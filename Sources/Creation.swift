@@ -17,7 +17,7 @@ extension Game {
     var defaultCamera:Camera {archive.world.setting.volcano ? mountainView:archive.region==nil ? overview:coastalView}
     func presentAtlas(){
         guard creation==nil, replay==nil else{return}
-        save()
+        stopTalk();save()
         command(9);command(0)
         hudHidden=false;hud.isHidden=false
         creation=Globe();regionPreview=nil;creatingAt=nil
@@ -49,7 +49,7 @@ extension Game {
         }
     }
     func install(_ next:Archive) {
-        archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
+        stopTalk();showTalk=false;watchTalk=false;archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
         renderer.underground=Subsurface();genealogy=nil;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero

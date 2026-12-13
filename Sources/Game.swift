@@ -9,6 +9,8 @@ final class Game:MTKView,MTKViewDelegate {
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var useTalk=false,showTalk=false,watchTalk=false
+    var talkID=UUID(),talkTask:URLSessionTask?,nextTalk=0.0
     var guide=false
     var genealogy:Selection?, watchBird=false
     var wildlifeID:Int?,census=false
@@ -120,7 +122,7 @@ final class Game:MTKView,MTKViewDelegate {
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
         if j==9 || j==10 {renderer.underground.mode=0}
-        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;guide=false;watchBird=false}
+        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false}
         switch j {
         case 0...4:
             if replay==nil { tool=j;follow=nil;renderer.preview = .zero }
@@ -129,6 +131,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 6: frozen.toggle()
         case 7: speed=(speed+1)%rates.count
         case 8:
+            stopTalk()
             if replay==nil {
                 save();replay=archive.past(max(0,archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick); speed=2; follow=nil;tool=0;renderer.preview = .zero
                 say("過去を再生中　現在の世界は停止しています")
@@ -196,6 +199,7 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if let s=genealogy {log.isHidden=s.group==0;log.stringValue="\n"+s.text(w)}
         if guide {log.isHidden=false;log.stringValue=fieldGuide(w)}
+        if showTalk {log.isHidden=false;log.stringValue=conversation(w)}
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]
@@ -237,7 +241,7 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.descend(g,Float(now-start))
             if now-start>=10 {finishCreation()}
         }
-        if creation==nil {advance(dt)}
+        if creation==nil {advance(dt);consider(now)}
         if replay==nil && !testing && creation==nil {
             if now-drainedAt>6 {
                 let news=archive.drain(notices.categories)
@@ -255,6 +259,7 @@ final class Game:MTKView,MTKViewDelegate {
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
+        if watchTalk,let c=observeDelivery(w) {renderer.camera=c}
         if watchBird {renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1)}
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             if a.species == .butterfly {renderer.camera.center=a.focus(w.seconds+(t-1)*0.1)}

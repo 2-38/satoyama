@@ -37,6 +37,15 @@ extension Mesh {
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
             }
+            if s>0 && ["水を運ぶ","水を渡す","受け取る"].contains(a.intent) {
+                wrist=shoulder+V(-0.085,-0.323,a.intent=="水を運ぶ" ? 0.21:0.381)
+                if a.intent != "受け取る" {
+                    let bucket=wrist+V(0,-0.093,0.057)
+                    rod(bucket,bucket+up*0.16,0.081,0.095,rgb(0x995e33),2,22)
+                    rod(bucket+up*0.154,bucket+up*0.158,0.087,0.087,rgb(0x319fbb),7,20)
+                    for h:Float in [0.033,0.126] {rod(bucket+up*h,bucket+up*(h+0.012),0.096,0.096,bark,7,18)}
+                }
+            }
             sweep([(shoulder+up*0.055-east*s*0.04,0.051,0.079),(shoulder,0.076,0.094),
                    (shoulder*0.55+elbow*0.45,0.079,0.083),(elbow+up*0.045,0.083,0.089),
                    (elbow,0.081,0.085),(elbow-up*0.042,0.086,0.088),
@@ -77,6 +86,9 @@ extension Mesh {
             let jaw=(genes[4]-0.5)*0.25+(female ? -0.045:0.045)
             let blink=1-smooth(0.008,0.093,abs(sin(t*0.83+identity)))
             let smile=0.5+0.5*sin(identity+t*1.33)
+            let speaks=a.intent=="頼む" || a.intent=="返事"
+            let speech:Float=speaks ? abs(sin(t*12))*0.007:0
+            let nod:Float=a.intent=="聞く" ? 0.11*sin(t*5.2):0
             for k in facial..<v.count {
                 let q=v[k].p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
@@ -91,6 +103,9 @@ extension Mesh {
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
                 p.y*=1+0.16*youth*lids-0.91*blink*lids
                 p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
+                p.y-=speech*smooth(0.065,0.079,-y)*front
+                p.y+=speech*eyes*smooth(0,0.021,y)*0.37
+                p.y-=nod*(p.z+0.074)
                 if y<0 {p.y*=1-0.23*youth}
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
