@@ -105,6 +105,20 @@ extension World {
         }
         return best
     }
+
+    // A cloud estimate uses only today's visible sky and current evaporation.
+    // Near saturation, favour an immediate need over suggesting a stroll.
+    // Never forecast a future tick, reserve inventory or detain either walker.
+    func nextConversation(ahead:Int)->Meeting? {
+        guard let walk=invitation(ahead:ahead) else {return meeting(ahead:ahead)}
+        guard let air=atmosphere,air.nearRain(precipitation,ahead),
+              let care=meeting(ahead:ahead),
+              let receiver=people.first(where:{$0.identity==care.receiver}),
+              (care.meal==true ? receiver.hunger:receiver.thirst)>=0.5,
+              let helper=people.first(where:{$0.identity==care.helper}),
+              presence(helper,receiver,ahead)>0.25 else {return walk}
+        return care
+    }
     func permits(_ m:Meeting)->Bool { refusal(m)==nil }
     // These are stale-world checks, separate from either resident's choice.
     func refusal(_ m:Meeting)->String? {
@@ -227,6 +241,29 @@ extension World {
     }
 }
 #if !SAVER
+
+// Ephemeral scheduling state. A lost opportunity can open one earlier
+// search at 4x, never an automatic resubmission of the same request.
+struct TalkRecovery {
+    private var missed:Meeting?
+    private var until=0.0
+
+    func blocks(_ m:Meeting,at now:Double)->Bool {
+        guard let last=missed,now<until,last.item==m.item else {return false}
+        return (last.receiver==m.receiver && last.helper==m.helper) ||
+            (last.receiver==m.helper && last.helper==m.receiver)
+    }
+    mutating func delay(_ m:Meeting,_ answer:Answer?,_ refusal:String?,fast:Bool,at now:Double)->Double {
+        guard let answer else {return 65}
+        guard fast,answer.ask,answer.agree,now>=until,let refusal,
+              ["rain","helper-left","requester-left","apart","need-met","bank"].contains(refusal)
+        else {return 8}
+        missed=m
+        until=now+8
+        return 2
+    }
+}
+
 extension Archive {
     mutating func resolve(_ candidate:Meeting,_ a:Answer)->Bool {
         var m=candidate
@@ -240,7 +277,8 @@ extension Archive {
         }
         guard world.permits(m),m.coherentRecall(a.request,true),m.coherentRecall(a.reply,false) else {return false}
         if a.engine != nil && a.silent != true {
-            guard a.ask,m.accepts(a.request,true,false) else {return false}
+            guard a.ask,m.accepts(a.request,true,false),m.fitsDeliveryTime(a.request,at:world.tick),
+                  m.fitsDeliveryTime(a.reply,at:world.tick) else {return false}
             if a.confirmed==false {
                 guard !a.agree,a.proposed != nil,a.reply==m.hourLabel+"に橋でどう？" else {return false}
             } else if !m.accepts(a.reply,false,a.agree) {return false}
@@ -294,9 +332,20 @@ extension Meeting {
         return true
     }
     var hasContextForWork:Bool {["先約あり","普請","畑仕事","通勤","修理"].contains(where:text.contains)}
+    // People ask for food or water to meet a current need. A promise to bring
+    // dinner during the morning would contradict the immediate hand-off.
+    func fitsDeliveryTime(_ line:String, at tick:Int)->Bool {
+        guard rendezvous == nil else {return true}
+        let hour=(8+(tick%2400)/100)%24
+        let lunch=["お昼","昼ご","昼食","ランチ"].contains(where:line.contains)
+        let supper=["夕食","夕飯","夕ご","晩ご","晩飯","夜ご","ディナー"].contains(where:line.contains)
+        if lunch && (meal != true || !(11...14).contains(hour)) {return false}
+        if supper && (meal != true || !(17...20).contains(hour)) {return false}
+        return !["夕方","今晩","今夜","夜に","あとで","後ほど","あとから","次の食事"].contains(where:line.contains)
+    }
     func accepts(_ s:String,_ first:Bool,_ agree:Bool)->Bool {
         func has(_ list:[String])->Bool {list.contains(where:s.contains)}
-        guard coherentRecall(s,first),(4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
+        guard fitsDeliveryTime(s,at:started),coherentRecall(s,first),(4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
               !has(["お手数","お気に召","夕方散歩","夕方一緒","夕方川","買","お主","おぬし","貴様","御座","ござる","あなた","あんた","庭","添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","酒","病","台風","自殺","http"]) else {return false}
         for fragment in [hourLabel,"会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
         let memory=text.contains("以前も散歩") || text.contains("差し入れ")
@@ -322,7 +371,7 @@ extension Meeting {
                 return (s.hasSuffix("？") || has(["しようよ","歩こうよ","しませんか。"])) && has(["散歩","歩か","歩き"]) && has(["夕方","夕刻","日が暮れる前","日暮れ","今日"]) && has(["しようよ","歩こうよ","しませんか。","ない？","か？","い？","どう？","くれる？","ません？","める？","う？","行く？","する？","行ける？"])
             }
             guard requesting,(s.hasSuffix("？") || has(["かな","お願い"])),!has(["行って","持って行","渡す","渡した","くれて","もらって","分けるよ","一緒に","持ってい"]) else {return false}
-            return meal==true ? has(["ご飯","食事","ごはん","食べ物","お昼"]):s.contains("水")
+            return meal==true ? has(["ご飯","食事","ごはん","食べ物","お昼","昼食","夕食","夕飯"]):s.contains("水")
         }
         if !agree {
             return refusal && !transport && !requesting && !hasTime && !s.hasSuffix("から。") && !has(["空腹","お腹","おなか","のど","喉","渇","お願い","うん、","会おう","会う","待","橋で","行こう","行く","行ける","歩ける","歩こう","いいよ","もちろん","承知","わかった","了解","約束しよう","大丈夫","都合がいい","できるよ"])

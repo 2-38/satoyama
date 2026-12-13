@@ -8,6 +8,7 @@ import Foundation
     static func main() throws {
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
+        if CommandLine.arguments.contains("--weather-talk") {try talkRecoveryTests();try weatherTrials();return}
         if CommandLine.arguments.contains("--presence") {try presenceTrials();return}
         if CommandLine.arguments.contains("--glance") {try glanceTrials();return}
         if CommandLine.arguments.contains("--rim") {try rimTrials();return}
@@ -19,6 +20,7 @@ import Foundation
         if CommandLine.arguments.contains("--sparrows") {try sparrowTrials();return}
         movieTimelineTests()
         try sparrowTrials()
+        try talkRecoveryTests()
         try councilTests()
         try strollTests()
         predatorTrial();try splitRecovery()
