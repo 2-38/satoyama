@@ -1,0 +1,13 @@
+#!/bin/bash
+# Optional per-user installation. Never select a saver or replace a module.
+set -eu
+cd "$(dirname "$0")/.."
+base="$HOME/Library/Screen Savers"
+target="$base/Satoyama.saver"
+codesign --verify --deep --strict Satoyama.saver
+mkdir -p "$base"
+mkdir "$target" || { echo "同名の項目があるため配置を中止しました" >&2; exit 1; }
+ditto Satoyama.saver "$target"
+codesign --verify --deep --strict "$target"
+diff -qr Satoyama.saver "$target"
+echo "$target"

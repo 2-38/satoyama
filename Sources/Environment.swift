@@ -6,7 +6,7 @@ struct Climate:Codable {
     static let normals:[String:Climate] = assetJSON("climate")
 }
 func assetJSON<T:Decodable>(_ name:String)->T {
-    let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"Assets") ?? URL(fileURLWithPath:"Assets/\(name).json")
+    let url=satoyamaBundle.url(forResource:name,withExtension:"json",subdirectory:"Assets") ?? URL(fileURLWithPath:"Assets/\(name).json")
     return try! JSONDecoder().decode(T.self,from:Data(contentsOf:url))
 }
 struct Region:Codable {

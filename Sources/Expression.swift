@@ -8,7 +8,7 @@ private struct Expression {
     }
     let channels:[[Delta]]
     init(_ name:String) {
-        let url=Bundle.main.url(forResource:name,withExtension:"pose",subdirectory:"Assets")!
+        let url=satoyamaBundle.url(forResource:name,withExtension:"pose",subdirectory:"Assets")!
         let data=try! Data(contentsOf:url)
         channels=data.withUnsafeBytes { bytes in
             let words=bytes.bindMemory(to:Int16.self)

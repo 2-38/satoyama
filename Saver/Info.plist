@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>run.kan.satoyama.scenery</string>
+<key>CFBundleName</key><string>Satoyama</string>
+<key>CFBundleDisplayName</key><string>里山</string>
+<key>CFBundleExecutable</key><string>SatoyamaScenery</string>
+<key>CFBundlePackageType</key><string>BNDL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>NSPrincipalClass</key><string>SatoyamaSaver</string>
+</dict></plist>
