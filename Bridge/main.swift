@@ -78,6 +78,9 @@ func serve(){
             result=["content":[["type":"text","text":json(reply)]],"isError":reply["ok"] as? Bool != true]
         default:error(-32601,"Method not found");continue
         }
+        if modern && (method=="tools/list" || method=="server/discover") {
+            result["cacheScope"]="private";result["ttlMs"]=0
+        }
         if modern {result["resultType"]="complete";result["_meta"]=[prefix+"serverInfo":info]}
         var o=base;o["result"]=result;print(json(o));fflush(stdout)
     }
