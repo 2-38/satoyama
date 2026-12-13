@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -41,6 +41,7 @@ struct Person:Codable {
     var pet:Companion?
     var identity:Int?, assignment:Int?
     var waterSource:String?
+    var atCup:BowlVisit?
     var intent="散歩"
 }
 struct Sip:Codable {
@@ -190,7 +191,7 @@ struct World:Codable {
         let home=human?.home ?? (houses.isEmpty ? 0:houses[j%houses.count])
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
-        let gift=gifts.last(where:{distance($0.p,a.p)<15})
+        let gift=gifts.last(where:{$0.rim != true && distance($0.p,a.p)<15})
         let building=lots.firstIndex(where:{$0.work>0 || $0.damage>0})
         let x:[Float]=[1,a.hunger,a.thirst,building==nil ? 0:1,a.experience,a.trait,a.species==0 ? 0:1,rain ? 1:0,gift?.kind==1 ? 1:0,gift?.kind==2 ? 1:0,a.flee>tick ? 1:0,(hour<5 || hour>21) ? 1:0]
         let policy=Policy.shared
@@ -261,10 +262,12 @@ struct World:Codable {
         if tick%10==0 { economy() }
         if tick%50==0 || lineage==nil {familyLife()}
         assignmentStep()
+        reserveRims()
         if tick%120==0 {community.cycle(day,temperature,daylight,rain,setting.coastline,water,era,habitat,activeHazard,&ecology)}
         for j in people.indices {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
+            if visitBowl(&a) {people[j]=a;continue}
             let strideScale=resident(a)?.stature(tick) ?? 1
             // Keep both feet planted while the other pedestrians walk around the pair.
             if let job=council,(job.phase==3 || (job.phase==4 && tick-job.at<24)),
@@ -357,7 +360,7 @@ struct World:Codable {
                     let before=a.thirst
                     a.thirst=max(0,a.thirst-0.04)
                     if a.intent=="水飲み",before>a.thirst,let actor=a.actorKey,
-                       let gift=gifts.last(where:{$0.kind==2 && distance($0.p,a.p)<2.4 && (a.waterSource==nil || $0.name==a.waterSource)}),
+                       let gift=gifts.last(where:{$0.rim != true && $0.kind==2 && distance($0.p,a.p)<2.4 && (a.waterSource==nil || $0.name==a.waterSource)}),
                        let request=gift.name {
                         let selected=a.waterSource==request
                         var list=sips ?? []
@@ -381,6 +384,7 @@ struct World:Codable {
                 a.p.y=row+(abs(row)==30 ? (row>0 ? -1:1):(a.p.y<row ? -1:1))*max(1.275,abs(a.p.y-row))
             }
             a.p=Walkway.project(a.p,passing ? 3:era)
+            avoidRims(&a)
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
         }

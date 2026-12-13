@@ -126,7 +126,7 @@ extension Mesh {
             }
         }
     }
-    func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool) {
+    func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil) {
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
         let surface=Surface.get(type+(detail ? "Near":"Far")), k=start
         let h:Float=cat ? 0.344:hare ? 0.347:0.422
@@ -135,7 +135,14 @@ extension Mesh {
         let feeding=eat*(1-drive)
         let tilt=simd_float3x3(simd_quatf(angle:feeding*0.51+0.04*sin(t*3),axis:east))
         let shift=V(0,bob+0.008*sin(t*3)-feeding*(head.y-0.194),feeding*0.117)
-        let newHead=head+shift
+        var newHead=head+shift
+        if let height=waterHeight {
+            // Keep the lower lip just above the water. The nose remains clear.
+            let lip=tilt*V(0,-0.095,cat ? 0.111:0.195)
+            let target=(height+0.006+0.003*sin(24*t))/size-lip.y
+            newHead.y+=(target-newHead.y)*feeding
+            newHead.z+=((cat ? 0.55:0.62)-lip.z-newHead.z)*feeding
+        }
         let foot=[(1 as Float,1 as Float),(-1,1),(1,-1),(-1,-1)].map { s,f -> V in
             let phase=gait+(s<0 ? .pi:0)+(f<0 ? (cat ? 2.54:3.02):0)
             let z=(cos(phase)<0 ? asin(sin(phase))*0.105:sin(phase)*0.165)*drive
@@ -191,6 +198,10 @@ extension Mesh {
             rod(mark(mouth),mark(V(0.052*s,-0.084,muzzle-0.066)),0.0027*size,0.0012*size,dark,0,5)
         }
         oval(mark(V(0,-0.058,muzzle)),V(0.025,0.015,0.014)*size*(cat ? 0.72:1),cat ? rgb(0xbc7369):dark,22,14)
+        if waterHeight != nil && feeding>0.97 {
+            let tip=mark(V(0,-0.095,cat ? 0.111:0.195))
+            oval(tip+V(0,-0.004,0.004),V(0.006,0.004,0.006),rgb(0xb5685b),15,7)
+        }
         var rings=[(V,Float,Float)]()
         for i in 0...18 {
             let u=Float(i)/18

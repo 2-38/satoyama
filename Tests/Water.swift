@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 func waterTrials() throws {
     var a=Archive()
@@ -19,7 +20,7 @@ func waterTrials() throws {
     }
     var c=Archive()
     for _ in 0..<363 {c.forward()}
-    c.inject(2,c.world.people[0].p,request:"pair")
+    c.inject(2,c.world.people[0].p,request:"pair",legacy:true)
     for _ in 0..<40 {c.forward()}
     let confirmed=Set((c.world.sips ?? []).filter{$0.selected==true}.map{$0.actor})
     precondition(confirmed.contains("person:0") && confirmed.contains("person:3"))
@@ -29,7 +30,7 @@ func waterTrials() throws {
     // A drink beside a newly placed gift, without choosing to go to it.
     var nearby=Archive()
     let p=nearby.world.people[0].p
-    nearby.inject(2,p,request:"vicinity")
+    nearby.inject(2,p,request:"vicinity",legacy:true)
     nearby.world.people[0].intent="水飲み"
     nearby.world.people[0].next=55
     nearby.world.people[0].goal=p
@@ -49,7 +50,7 @@ func visitorReplay()throws {
     let key="kan-pet-drink1",target="pet:4"
     let cat=a.world.people.first{$0.actorKey==target}!
     precondition(cat.species==2)
-    a.inject(2,cat.p,request:key,recipient:target)
+    a.inject(2,cat.p,request:key,recipient:target,legacy:true)
     while a.world.tick<592 {
         a.forward()
         if [489,499,585,592].contains(a.world.tick),let e=a.world.sips?.first(where:{$0.actor==target}) {
@@ -86,4 +87,31 @@ func visitorReplay()throws {
         precondition((e.selected==true)==(p["source"] as! String=="selectedGift"))
     }
     print("external observation + disk + replay OK",w.tick,people.count,animals.count,lots.count,drinks.count)
+}
+
+func rimTrials()throws {
+    try visitorReplay()
+    var baseline=Archive()
+    for _ in 0..<488 {baseline.forward()}
+    for target in ["pet:4","pet:5","person:2"] {
+        var a=baseline
+        let p=a.world.people.first{$0.actorKey==target}!.p
+        guard let bowl=a.inject(2,p,request:"rim",recipient:target) else {fatalError("placement")}
+        print("placed",target,p,bowl)
+        var minDistance:Float=99,minOther:Float=99
+        for j in 1...160 {
+            a.forward()
+            if j==13 {a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))}
+            let active=a.world.people.filter{$0.atCup != nil}
+            precondition(active.count<=1)
+            for b in a.world.people {
+                let d=distance(b.p,bowl)
+                minDistance=min(minDistance,d)
+                if b.atCup==nil {minOther=min(minOther,d)}
+                if j%10==1 && b.actorKey==target {print(j,b.intent,d,b.atCup?.hold ?? -1,b.thirst)}
+            }
+        }
+        print("min",minDistance,minOther,"sips",(a.world.sips ?? []).map{($0.actor,$0.tick,$0.before,$0.after)})
+        try Test.same(a.world,a.past(a.world.tick).world)
+    }
 }

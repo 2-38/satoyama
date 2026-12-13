@@ -26,11 +26,17 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
     }
-    mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil) {
-        let e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
+    @discardableResult
+    mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil,legacy:Bool=false)->P? {
+        var e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
+        if kind==2 && !legacy {
+            guard let place=world.bowlPosition(p,target:recipient) else {return nil}
+            e.p=place;e.rim=true;e.name=request ?? "tap."+String(commands.count)
+        }
         commands.append(e); world.act(e)
         if kind==3 { record(2,"解体が行われました") }
         detect()
+        return e.p
     }
     mutating func detect(){
         if !damaged && world.lots.contains(where:{$0.damage>0}) { damaged=true }
