@@ -13,7 +13,7 @@ extension Game {
     }
     func observe(_ section:String)->Object {
         let w=world
-        var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:Int(rates[speed]),"water":w.water,"food":w.food,"replay":replay != nil,"permission":agentModes[agentMode]]
+        var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:Int(rates[speed]),"water":w.water,"food":w.food,"replay":replay != nil,"permission":visitor ? "試験・観察、世話、追跡、速度":agentModes[agentMode]]
         if section=="people" || section=="all" {
             out["people"]=w.people.compactMap{p -> Object? in
                 guard let key=p.actorKey else {return nil}
@@ -53,11 +53,18 @@ extension Game {
         let partial=history.count>=128 && (history.first?.tick ?? 0)>=event.tick
         let state=subject != nil ? "target_drank":partial ? "history_incomplete":selected.isEmpty ? "no_confirmed_drink":"others_only"
         var result:Object=["ok":true,"world":archive.id.uuidString,"tick":world.tick,"request":key,"target":target,"placedTick":event.tick,"status":state,"expired":expired,"partialHistory":partial,"others":selected.filter{$0.actor != target}.map(drinkEntry),"nearbyOnly":records.filter{$0.selected != true}.map(drinkEntry)]
-        if let subject {result["targetDrink"]=drinkEntry(subject)}
+        if let subject {
+            result["targetDrink"]=drinkEntry(subject)
+            result["measuredThirstPercent"]=["before":round(subject.before*1000)/10,"after":round(subject.after*1000)/10]
+            result["measuredSummary"]=String(format:"%@ が飲みました。渇き %.1f%% → %.1f%%",target,subject.before*100,subject.after*100)
+        } else {
+            result["measuredSummary"]=partial ? "履歴が一部ありません":selected.isEmpty ? "飲水は未確認です":"別の個体の飲水だけを確認しました"
+        }
         return result
     }
     func agentRequest(_ r:Object)->Object {
         guard agentMode>0,creation==nil,let op=r["op"] as? String else {return failure("unavailable")}
+        if visitor && !["observe","water","water_result","food","follow","time"].contains(op) {return failure("visitor")}
         if op=="water_result" {return waterResult(r)}
         if op=="observe" {
             let s=r["section"] as? String ?? "all"
@@ -111,6 +118,7 @@ extension Game {
             if let target {result["target"]=target}
             result["x"]=p.x;result["z"]=p.y
             say("外部AI　"+actions[kind])
+            if visitor && kind==2 {captureOwnWindow("visitor-"+key,movie:true)}
             if testing && agentMode==2 && kind==2 && frozen {
                 // Isolated study only. The client has no camera or time access.
                 follow=j;renderer.camera.radius=5;renderer.camera.pitch=0.78

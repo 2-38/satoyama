@@ -37,3 +37,53 @@ func waterTrials() throws {
     precondition(nearby.world.sips?.first{$0.actor=="person:0"}?.selected==false)
     print("water evidence OK",confirmed.sorted())
 }
+
+// Reconstruct the isolated external client run from the event and its fixed
+// seed. Compare against the final read-only observation from that process.
+func visitorReplay()throws {
+    let raw=try Data(contentsOf:URL(fileURLWithPath:"Tests/Fixtures/visit1.json"))
+    let observed=try JSONSerialization.jsonObject(with:raw) as! [String:Any]
+    var a=Archive()
+    a.id=UUID(uuidString:observed["world"] as! String)!
+    for _ in 0..<488 {a.forward()}
+    let key="kan-pet-drink1",target="pet:4"
+    let cat=a.world.people.first{$0.actorKey==target}!
+    precondition(cat.species==2)
+    a.inject(2,cat.p,request:key,recipient:target)
+    while a.world.tick<592 {
+        a.forward()
+        if [489,499,585,592].contains(a.world.tick),let e=a.world.sips?.first(where:{$0.actor==target}) {
+            print("pet",a.world.tick,e.before,e.after,e.selected==true)
+        }
+    }
+    let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer {try? FileManager.default.removeItem(at:file)}
+    let store=Store(url:file.appendingPathComponent("visitor.plist"))
+    try store.save(&a)
+    let loaded=try store.load()
+    let w=loaded.past(592).world
+    try Test.same(w,a.world)
+    precondition(w.tick==observed["tick"] as! Int && w.era==observed["era"] as! Int && w.rain==observed["rain"] as! Bool)
+    func number(_ record:[String:Any],_ field:String)->Float {(record[field] as! NSNumber).floatValue}
+    precondition(w.food==number(observed,"food") && w.water==number(observed,"water"))
+    let people=observed["people"] as! [[String:Any]],animals=observed["wildlife"] as! [[String:Any]]
+    let lots=observed["lots"] as! [[String:Any]],drinks=observed["drinks"] as! [[String:Any]]
+    precondition(w.people.count==people.count && w.ecology.animals.count==animals.count && w.lots.count==lots.count && w.sips?.count==drinks.count)
+    for (a,p) in zip(w.people,people){
+        precondition(a.actorKey==p["id"] as? String && a.thirst==number(p,"thirst") && a.hunger==number(p,"hunger"))
+        precondition(a.p==P(number(p,"x"),number(p,"z")) && a.intent==p["intent"] as! String)
+    }
+    for (a,p) in zip(w.ecology.animals,animals){
+        precondition("wild:"+String(a.id)==p["id"] as! String && a.energy==number(p,"energy"))
+        precondition(a.p==P(number(p,"x"),number(p,"z")) && a.state==p["state"] as! String)
+    }
+    for (a,p) in zip(w.lots,lots){
+        precondition(String(describing:a.use)==p["use"] as! String && Float(a.damage)==number(p,"damage"))
+    }
+    for (e,p) in zip(w.sips!,drinks) {
+        precondition(e.actor==p["actor"] as! String && e.tick==p["tick"] as! Int && e.request==key)
+        precondition(e.before==number(p,"before") && e.after==number(p,"after"))
+        precondition((e.selected==true)==(p["source"] as! String=="selectedGift"))
+    }
+    print("external observation + disk + replay OK",w.tick,people.count,animals.count,lots.count,drinks.count)
+}

@@ -35,7 +35,7 @@ extension Game:SCRecordingOutputDelegate {
             previous=world
             window?.setContentSize(NSSize(width:900,height:540))
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+10){[self] in
+        DispatchQueue.main.asyncAfter(deadline:.now()+10){
             check("compact")
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+11){[self] in
