@@ -12,6 +12,11 @@ func councilTests()throws {
     precondition(!walk.accepts("17時に橋で会おう。17時に橋で会おう。",false,true))
     precondition(walk.accepts("そうだね。17時に橋で会おう。",false,true))
     precondition(walk.accepts("ごめん、また今度にしよう。",false,false))
+    precondition(!walk.accepts("夕方散歩、お気に召すか？",true,false))
+    precondition(!walk.accepts("夕方散歩しない？",true,false))
+    precondition(walk.accepts("夕方に一緒に散歩しない？",true,false))
+    precondition(!m.accepts("水を買ってきてくれる？",true,false))
+    precondition(m.accepts("水を汲んでくれる？",true,false))
     var unusual=a
     unusual.world.lineage!.members[m.helper].name="\"<|im_end|>\n\t海"
     precondition(unusual.world.meeting(false)?.text==m.text)
@@ -52,6 +57,19 @@ func councilTests()throws {
     let order=lunch.world.meeting(true)!
     precondition(!lunch.resolve(order,yes))
     let serve=Answer(ask:true,agree:true,request:"食事を一人分もらえる？",reply:"食事を分けてくるよ。")
+    // The kitchen used to sit outside the 1.30 m street clearance. This
+    // approach along the bank stayed pinned to x=4.036 until the job expired.
+    var bank=Archive(seed:13)
+    for _ in 0..<2530 {bank.forward()}
+    let runner=bank.world.people.firstIndex{$0.identity==2}!
+    let diner=bank.world.people.firstIndex{$0.identity==4}!
+    bank.world.people[runner].intent="休憩"
+    bank.world.people[diner].thirst=0.16
+    bank.world.people[diner].hunger=0.94
+    let fromBank=bank.world.meeting(true)!
+    precondition(Walkway.clear(fromBank.site) && bank.resolve(fromBank,serve))
+    for _ in 0..<470 where !bank.world.council!.complete {bank.forward()}
+    precondition(bank.world.council!.phase==4)
     var missing=lunch;missing.world.food=0
     precondition(!missing.resolve(order,serve))
     precondition(lunch.resolve(order,serve))

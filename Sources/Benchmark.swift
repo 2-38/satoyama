@@ -64,6 +64,7 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if CommandLine.arguments.contains("--latency") {latencyStudy();return}
         if CommandLine.arguments.contains("--talk") {
             for _ in 0..<2724 {archive.forward()}
             previous=archive.world

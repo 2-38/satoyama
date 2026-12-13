@@ -4,7 +4,8 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     static let shared=LocalTalk()
     static let model="qwen3-vl:8b"
     static let rules="""
-    日本の里山で暮らす住民ひとりを演じる。choiceは判断だけ。lineは実際に話す日本語の台詞全文のみ、35文字以内。人名、説明、引用符、絵文字、朝夕の景色、天候、距離、架空の思い出や仕事は禁止。相手と自分を取り違えない。20字程度で、普段の会話として自然な助詞を使う。話し相手への呼び掛けや代名詞は省く。隣人同士で穏やかな現代の会話。
+    日本の里山で暮らす住民ひとりを演じる。choiceは判断だけ。lineは実際に話す日本語の台詞全文のみ、35文字以内。人名、説明、引用符、絵文字、朝夕の景色、天候、距離、架空の思い出や仕事は禁止。相手と自分を取り違えない。20字程度で、普段の会話として自然な助詞を使う。話し相手への呼び掛けや代名詞は省く。隣人同士で穏やかな現代の会話。親しい相手に武士や店員のような言葉は使わない。
+    別の場面での口調の例。普段なら「ちょっと庭を見ていかない？」「うん、見てみたいな。」。断るなら「ごめんね、今日はやめておくよ。」。庭の話はしない。
     """
     lazy var session:URLSession = {
         let cfg=URLSessionConfiguration.ephemeral
@@ -23,7 +24,10 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             let property:[String:String]=decision ? ["type":"boolean"]:["type":"string"]
             let schema:[String:Any]=["type":"object","properties":[key:property],"required":[key],"additionalProperties":false]
             let full="<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
-            let body:[String:Any]=["model":Self.model,"stream":false,"format":schema,"raw":true,"prompt":full,"options":["temperature":decision ? 0.25:0.67,"num_predict":110,"num_ctx":2048],"keep_alive":"3m"]
+            var options:[String:Any]=["temperature":decision ? 0.25:0.67,"num_predict":110,"num_ctx":2048]
+            let control=CommandLine.arguments.contains("--latency") && CommandLine.arguments.contains("--default-batch")
+            if !control {options["num_batch"]=32}
+            let body:[String:Any]=["model":Self.model,"stream":false,"format":schema,"raw":true,"prompt":full,"options":options,"keep_alive":"3m"]
             var request=URLRequest(url:URL(string:"http://127.0.0.1:11434/api/generate")!)
             request.httpMethod="POST";request.setValue("application/json",forHTTPHeaderField:"Content-Type")
             request.httpBody=try? JSONSerialization.data(withJSONObject:body)
@@ -42,7 +46,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             infer(prompt,false){ record in
                 guard let raw=record["line"] as? String else {end(nil);return}
                 if m.accepts(raw,first,agree) {done(raw,true);return}
-                let correction=first ? (walk ? "「夕方に散歩」という表現を使って？で終える。":meal ? "「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "ごめん、から始めて約束を断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "ごめん、から始めて約束を断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
                 infer(prompt+"短く20文字程度。"+correction,false){ revised in
                     guard let value=revised["line"] as? String else {end(nil);return}
                     done(value,m.accepts(value,first,agree))
@@ -51,7 +55,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         }
         let busy=m.text.contains("先約あり")
         let opening=walk ? "あなたは招待者。相手を近くの川沿いの散歩に誘うか、自分の気質とこれまでの二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
-        let subject=walk ? "一緒に歩こうと誘う。夕方の予定に誘う。散歩という言葉を使い、気質や経験に合わせて話す。":meal ? "空腹なので食事がほしい。「食事を分けてもらえる？」で結ぶ。":"喉が渇いたので水がほしい。「水を汲んでくれる？」で結ぶ。"
+        let subject=walk ? "「夕方に」「一緒に散歩」を自然につないで誘う。気質に合わせる。「散歩しない？」などの質問にする。":meal ? "おなかがすいた。「食事を分けてもらえる？」と頼む。":"喉が渇いたので水がほしい。「水を汲んで」を使い、頼む。"
         let old=m.text.contains("以前も散歩")
         let helped=m.text.contains("相手が招待者に")
         let past=helped ? "この前はありがとう。":""
@@ -66,10 +70,12 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             phrase("あなたは先に話す人。"+voice+recall+subject+"質問は一つだけ。",true,false){ raw,genuine in
                 let line=genuine ? raw:fallback
                 let prior="相手から「"+line+"」と声を掛けられた。あなたは返答側。"
-                infer(prior+"相手への気持ち、相手との記憶、予定と気質から引き受けるならchoice=true。先約があるときはfalse。",true){ result in
+                let choicePrompt=busy ? "あなたは先約があり手が離せない。今は頼みを断るならchoice=false。承諾ならtrue。":"相手への気持ち、記憶、予定と気質から引き受けるならchoice=true。断るならfalse。"
+                infer(prior+choicePrompt,true){ result in
                     guard let choice=result["choice"] as? Bool else {end(nil);return}
+                    if CommandLine.arguments.last=="choices" {print("model agreed",choice,"schedule blocked",busy && choice)}
                     let ok=choice && !busy
-                    let role=ok ? (walk ? "承諾した。17時に橋で会うと伝える。17時、橋、会おうの三語を含め、会おう。で終える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は辞退した。「ごめん」か「また今度」を含めて断り、会う約束も運ぶ約束もしない。"
+                    let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「17時に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
                     phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok){ text,accepted in
                         let original=accepted && !text.contains(line)
                         let reply=ok ? (walk ? "いいね。17時に橋で会おう。":meal ? "うん、食事を分けてくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")

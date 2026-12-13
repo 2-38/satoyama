@@ -1,0 +1,32 @@
+control
+fixed (3840.0, 2160.0) 2557 SIMD3<Float>(2.6320226, 2.0450723, -0.4187793)
+trial-1-off completed 181 fps 59.99 frame p50/95/99 16.70/18.29/18.83 gpu 12.45/15.05/16.07 rss MB 353
+trial-1 local 2.9165689945220947 夕方、散歩してみない？ 17時に橋で会おう。 2
+trial-1-infer completed 166 fps 57.54 frame p50/95/99 16.74/25.69/30.77 gpu 7.75/48.04/63.19 rss MB 354
+trial-1-after completed 192 fps 59.86 frame p50/95/99 16.61/18.74/20.20 gpu 12.39/14.86/15.84 rss MB 354
+trial-2-off completed 192 fps 60.03 frame p50/95/99 16.69/17.58/19.06 gpu 12.70/15.01/16.02 rss MB 354
+trial-2 local 0.2882119417190552 散歩はまた今度にするね。 うん、またね。 0
+trial-2-infer completed 18 fps 61.86 frame p50/95/99 16.48/20.77/20.77 gpu 10.74/25.65/25.65 rss MB 354
+trial-2-after completed 192 fps 59.85 frame p50/95/99 16.74/17.82/19.44 gpu 10.87/15.02/16.35 rss MB 354
+trial-3-off completed 192 fps 59.88 frame p50/95/99 16.72/17.49/19.08 gpu 12.64/15.32/16.22 rss MB 354
+trial-3 local 1.776845932006836 夕方に散歩しない？ 17時に橋で会おう。 2
+trial-3-infer completed 107 fps 60.60 frame p50/95/99 16.68/19.52/21.24 gpu 7.23/13.15/22.07 rss MB 354
+trial-3-after completed 192 fps 59.79 frame p50/95/99 16.72/18.09/19.16 gpu 11.99/14.92/16.60 rss MB 354
+split
+fixed (3840.0, 2160.0) 2557 SIMD3<Float>(2.6320226, 2.0450723, -0.4187793)
+trial-1-off completed 180 fps 59.96 frame p50/95/99 16.71/17.50/18.84 gpu 12.60/15.11/16.47 rss MB 332
+trial-1 local 3.1998358964920044 夕方、散歩行かない？ 17時に橋で会おう。 2
+trial-1-infer completed 192 fps 60.83 frame p50/95/99 16.62/19.11/24.29 gpu 7.06/14.18/21.04 rss MB 351
+trial-1-after completed 192 fps 59.86 frame p50/95/99 16.73/17.80/18.89 gpu 11.19/15.10/16.90 rss MB 351
+trial-2-off completed 190 fps 59.97 frame p50/95/99 16.70/17.46/18.67 gpu 12.57/15.24/15.89 rss MB 351
+trial-2 local 0.33299100399017334 散歩はまた今度にするね。 うん、またね。 0
+trial-2-infer completed 20 fps 64.32 frame p50/95/99 15.50/20.32/20.32 gpu 9.45/30.02/30.02 rss MB 351
+trial-2-after completed 192 fps 59.82 frame p50/95/99 16.70/17.71/19.34 gpu 12.25/14.89/16.35 rss MB 351
+trial-3-off completed 182 fps 60.00 frame p50/95/99 16.75/17.52/18.11 gpu 12.56/15.40/16.30 rss MB 334
+trial-3 local 1.528407096862793 夕方、散歩しようか？ 17時に橋で会おう。 2
+trial-3-infer completed 92 fps 60.60 frame p50/95/99 16.74/18.98/19.94 gpu 7.12/9.61/20.06 rss MB 334
+trial-3-after completed 192 fps 59.69 frame p50/95/99 16.71/18.92/20.53 gpu 11.71/14.71/16.07 rss MB 352
+local-qwen (3840.0, 2160.0) 2 2738
+local decision 1.8298680782318115 夕方に散歩しない？ 17時に橋で会おう。 true true full 2
+local-qwen completed 870 fps 60.04 frame p50/95/99 16.69/20.80/24.31 gpu 12.16/15.25/17.27 rss MB 340
+local conversation 約束　別行動中 17時　橋のたもと
