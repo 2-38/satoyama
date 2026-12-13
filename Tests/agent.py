@@ -9,6 +9,17 @@ def cli(method,*args):
 
 def modern():
     meta={"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
+    with subprocess.Popen([exe,"--study","mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as p:
+        def discover(version,i):
+            request=dict(jsonrpc="2.0",id=i,method="server/discover",params={"_meta":{**meta,"io.modelcontextprotocol/protocolVersion":version}})
+            print(json.dumps(request),file=p.stdin,flush=True)
+            return json.loads(p.stdout.readline())
+        err=discover("2100-01-01",1)["error"]
+        assert err["code"]==-32022 and err["data"]["requested"]=="2100-01-01"
+        chosen=err["data"]["supported"][0]
+        assert chosen=="2026-07-28" and chosen in discover(chosen,2)["result"]["supportedVersions"]
+        print("negotiation",err,"retry",chosen)
+        p.stdin.close()
     inputs=[("server/discover",{}),("tools/list",{}),("tools/call",{"name":"observe","arguments":{"section":"people"}})]
     data="".join(json.dumps(dict(jsonrpc="2.0",id=i,method=name,params={**fields,"_meta":meta}))+"\n" for i,(name,fields) in enumerate(inputs))
     res=subprocess.check_output([exe,"--study","mcp"],input=data,text=True)
@@ -29,12 +40,17 @@ def chat(messages,tools):
 def structured(messages,tools):
     # Only expose targets after observation. The model may finish at any time.
     views=[json.loads(m["content"]) for m in messages if m.get("tool_name")=="observe"]
-    placed=any(m.get("tool_name")=="water" for m in messages)
+    placed=next((json.loads(m["content"]) for m in messages if m.get("tool_name")=="water"),None)
+    results=[json.loads(m["content"]) for m in messages if m.get("tool_name")=="water_result"]
     branches=[]
     for entry in tools:
-        if placed and views[-1]["drinks"]:break
+        if results:break
         f=entry["function"]
         fields=dict(f["parameters"]["properties"])
+        if f["name"]=="water_result":
+            if not placed:continue
+            fields={k:{"type":"string","enum":[placed[k]]} for k in ("world","request","target")}
+        if placed and f["name"]=="observe":continue
         if "section" in fields:fields["section"]={"type":"string","enum":["people"]}
         if f["name"]=="water":
             if not views or placed:continue
@@ -44,8 +60,12 @@ def structured(messages,tools):
         fields={"name":{"type":"string","enum":[f["name"]]},**fields}
         branches.append(dict(type="object",properties=fields,required=list(fields),additionalProperties=False))
     branches.append(dict(type="object",properties=dict(name=dict(type="string",enum=["finish"]),answer=dict(type="string")),required=["name","answer"],additionalProperties=False))
-    prompt="<|im_start|>system\nYou are a game agent. Choose ONE action as JSON or finish with an accurate Japanese report. First observe people. Then compare thirst among person IDs and select a highest-thirst resident for water. You MUST use observe after water. Then finish immediately. Only drinks.source selectedGift means drinks.actor really drank the gift. nearbyOnly is unconfirmed. Never invent a world or person id. Use exact values. Only water once. Tools: "+json.dumps(tools)+"<|im_end|>\n"
+    prompt="<|im_start|>system\nYou are a game agent. Choose ONE action as JSON or finish with an accurate Japanese report. First observe people. Then compare thirst among person IDs and select a highest-thirst resident for water. After water call water_result. Then finish with target ID and status in Japanese. Only target_drank confirms the target drank. others are different drinkers. nearbyOnly is unconfirmed. Include before and after thirst when available. Never invent a world or person id. Use exact values. Only water once. Tools: "+json.dumps(tools)+"<|im_end|>\n"
     for line in messages[1:]:
+        if line.get("tool_name")=="observe":
+            view=json.loads(line["content"])
+            residents=[{"id":p["id"],"thirst_per_1000":round(1000*p["thirst"])} for p in view["people"] if p["id"].startswith("person:")]
+            line=dict(role="tool",content=json.dumps({"world":view["world"],"residents":residents}))
         role="assistant" if line["role"]=="assistant" else "user"
         prompt+="<|im_start|>"+role+"\n"+(json.dumps(line["tool_calls"],ensure_ascii=False) if line.get("tool_calls") else line["content"])+"<|im_end|>\n"
     prompt+="<|im_start|>assistant\n"
@@ -59,10 +79,10 @@ def structured(messages,tools):
     return dict(role="assistant",content="",tool_calls=[dict(function=dict(name=name,arguments=action))])
 
 async def care(session,listing):
-    tools=[dict(type="function",function=dict(name=t.name,description=t.description,parameters=t.inputSchema)) for t in listing.tools if t.name in ("observe","water")]
-    messages=[dict(role="system",content="Use tools immediately one at a time. Think briefly. For observation use section people. Use exact IDs. No invented data."),dict(role="user",content="喉の渇きthirst最大の住民personを探し、target指定で近くに水を一度置き、その住民が飲めたかdrinksで見届けて。")]
+    tools=[dict(type="function",function=dict(name=t.name,description=t.description,parameters=t.inputSchema)) for t in listing.tools if t.name in ("observe","water","water_result")]
+    messages=[dict(role="system",content="Use tools immediately one at a time. Think briefly. For observation use section people. Use exact IDs. No invented data."),dict(role="user",content="喉の渇きthirst最大の住民personを探し、target指定で近くに水を一度置き、その住民が飲めたかwater_resultで見届けて。対象IDと結果を答えて。")]
     first=chosen=key=None
-    seen=False
+    evidence=None
     for _ in range(7):
         answer=(chat if "--native-tools" in sys.argv else structured)(messages,tools)
         messages.append(answer)
@@ -70,22 +90,24 @@ async def care(session,listing):
         for call in answer["tool_calls"]:
             f=call["function"]
             name,args=f["name"],f["arguments"]
-            assert name in ["observe","water"]
+            assert name in ["observe","water","water_result"]
             if name=="water":
                 assert first and not chosen and "target" in args
                 chosen=args["target"];key=args["request"]
-            if name=="observe" and chosen:await asyncio.sleep(4)
+            if name=="water_result" and chosen:await asyncio.sleep(4)
             out=json.loads((await session.call_tool(name,args)).content[0].text)
             print(name,args,out)
             if name=="observe":
                 if first is None:first=out
-                if chosen and any(d["source"]=="selectedGift" and d["actor"]==chosen and d["request"]==key and d["after"]<d["before"] for d in out["drinks"]):seen=True
+            if name=="water_result":
+                assert out["target"]==chosen and out["request"]==key
+                evidence=out
             messages.append(dict(role="tool",tool_name=name,content=json.dumps(out,ensure_ascii=False)))
     assert first and chosen
     humans={p["id"]:p["thirst"] for p in first["people"] if p["id"].startswith("person:")}
     assert humans[chosen]==max(humans.values())
-    print("selected",chosen,"observed drinking",seen)
-    assert seen
+    assert evidence
+    print("selected",chosen,"evidence",evidence["status"],"model",answer.get("content",""))
 
 async def run():
     params=StdioServerParameters(command=exe,args=["--study","mcp"])
@@ -109,6 +131,9 @@ async def run():
             assert cli("water",q)["error"]=="duplicate"
             assert cli("water",{**q,"request":"other","target":"person:999999"})["error"]=="target"
             await tool("water",target=w["people"][0]["id"])
+            receipt=dict(world=w["world"],request="water")
+            assert cli("water_result",receipt)["status"]=="no_confirmed_drink"
+            assert cli("water_result",{**receipt,"target":"person:999999"})["error"]=="target mismatch"
             await tool("follow",target=w["people"][0]["id"])
             await tool("weather",rain=True)
             after=cli("observe")

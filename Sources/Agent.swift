@@ -33,13 +33,32 @@ extension Game {
         if section=="events" || section=="all" {
             out["events"]=archive.history.filter{$0.tick<=w.tick}.suffix(30).map{["tick":$0.tick,"title":$0.title] as Object}
         }
-        out["drinks"]=(w.sips ?? []).suffix(24).map{e -> Object in
-            ["source":e.selected==true ? "selectedGift":"nearbyOnly","request":e.request,"actor":e.actor,"before":e.before,"after":e.after,"tick":e.tick]
-        }
+        out["drinks"]=(w.sips ?? []).suffix(24).map(drinkEntry)
         return out
+    }
+    private func drinkEntry(_ e:Sip)->Object {
+        ["source":e.selected==true ? "selectedGift":"nearbyOnly","request":e.request,"actor":e.actor,"before":e.before,"after":e.after,"tick":e.tick]
+    }
+    private func waterResult(_ input:Object)->Object {
+        guard input["world"] as? String==archive.id.uuidString else {return failure("world")}
+        guard let key=input["request"] as? String,
+              let event=archive.commands.last(where:{$0.tick<=world.tick && $0.kind==2 && $0.name==key}) else {return failure("unknown water request")}
+        guard let target=event.recipient else {return failure("untargeted or legacy placement")}
+        if let actor=input["target"],actor as? String != target {return failure("target mismatch")}
+        let history=world.sips ?? []
+        let records=history.filter{$0.request==key}
+        let selected=records.filter{$0.selected==true}
+        let subject=selected.first{$0.actor==target}
+        let expired=world.tick>event.tick+180
+        let partial=history.count>=128 && (history.first?.tick ?? 0)>=event.tick
+        let state=subject != nil ? "target_drank":partial ? "history_incomplete":selected.isEmpty ? "no_confirmed_drink":"others_only"
+        var result:Object=["ok":true,"world":archive.id.uuidString,"tick":world.tick,"request":key,"target":target,"placedTick":event.tick,"status":state,"expired":expired,"partialHistory":partial,"others":selected.filter{$0.actor != target}.map(drinkEntry),"nearbyOnly":records.filter{$0.selected != true}.map(drinkEntry)]
+        if let subject {result["targetDrink"]=drinkEntry(subject)}
+        return result
     }
     func agentRequest(_ r:Object)->Object {
         guard agentMode>0,creation==nil,let op=r["op"] as? String else {return failure("unavailable")}
+        if op=="water_result" {return waterResult(r)}
         if op=="observe" {
             let s=r["section"] as? String ?? "all"
             guard ["all","people","lots","animals","events"].contains(s) else {return failure("section")}
@@ -88,7 +107,8 @@ extension Game {
             }
             guard max(abs(p.x),abs(p.y))<(kind==4 ? 30:31) else {return failure("bounds")}
             guard kind<3 || flag("confirm")==true else {return failure("confirm")}
-            archive.inject(kind,p,request:key)
+            archive.inject(kind,p,request:key,recipient:target)
+            if let target {result["target"]=target}
             result["x"]=p.x;result["z"]=p.y
             say("外部AI　"+actions[kind])
             if testing && agentMode==2 && kind==2 && frozen {

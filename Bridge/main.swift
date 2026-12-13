@@ -25,7 +25,8 @@ let fields:Object=[
 ]
 let specs:[(String,String,[String],[String])]=[
     ("observe","Read the current world. people includes thirst (0..1, high means thirsty) and recent drinking events.",[],["section"]),
-    ("water","Place drinking water near target or x,z. Observe later to check who actually drank.",[],["target","x","z"]),
+    ("water_result","Read evidence for a targeted water request using its original world, request ID and optional target. Only target_drank confirms success. Others and proximity are separate.",[],["target"]),
+    ("water","Place drinking water near target or x,z. Call water_result afterwards with the same IDs.",[],["target","x","z"]),
     ("food","Place food near target or x,z.",[],["target","x","z"]),
     ("weather","Set rain on or off.",["rain"],[]),
     ("time","Change speed. Zero pauses.",["speed"],[]),
@@ -36,7 +37,7 @@ let specs:[(String,String,[String],[String])]=[
 let definitions:[Object]=specs.map{ name,description,extra,optional in
     let required=(name=="observe" ? []:["world","request"])+extra
     let schema:Object=["type":"object","properties":fields.filter{(required+optional).contains($0.key)},"required":required,"additionalProperties":false]
-    return ["name":name,"description":description,"inputSchema":schema,"annotations":["readOnlyHint":name=="observe","destructiveHint":["demolish","meteor"].contains(name),"openWorldHint":false]]
+    return ["name":name,"description":description,"inputSchema":schema,"annotations":["readOnlyHint":["observe","water_result"].contains(name),"destructiveHint":["demolish","meteor"].contains(name),"openWorldHint":false]]
 }
 func serve(){
     var legacy=false
@@ -57,7 +58,7 @@ func serve(){
         let version=meta?[prefix+"protocolVersion"] as? String
         let modern=version != nil || (!legacy && method != "initialize")
         if modern && version != api {
-            error(-32022,"Unsupported protocol version",["supportedVersions":[api],"requestedVersion":version ?? ""]);continue
+            error(-32022,"Unsupported protocol version",["supported":[api],"requested":version ?? ""]);continue
         }
         var result:Object=[:]
         switch method {
