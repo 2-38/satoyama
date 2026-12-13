@@ -15,7 +15,7 @@ struct Camera {
 }
 struct Uniforms {
     var vp,light,mirror,inv:M
-    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air:F
+    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver:F
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -40,6 +40,8 @@ class Renderer {
     var tiles=[Int:(Int,Batch)]()
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
+    var saver=F.zero, captureTransition=false
+    var outgoing:MTLTexture?
     var camera=overview
     var caption=""
     var reportHUD:MTLTexture?
@@ -156,6 +158,7 @@ class Renderer {
         defer {if compareLineage != nil {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
+            outgoing=nil;captureTransition=false
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
@@ -219,8 +222,15 @@ class Renderer {
                        screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
-                       air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)))
+                       air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver)
         let cmd=queue.makeCommandBuffer()!
+        if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
+            if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}
+            copy.copy(from:color,to:outgoing!)
+            copy.endEncoding()
+            captureTransition=false
+        }
+        if outgoing==nil {u.saver.z=1}
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
             if let target {
@@ -265,6 +275,7 @@ class Renderer {
         }
         let e=encoder(output,nil)
         e.setRenderPipelineState(post)
+        e.setFragmentTexture(outgoing ?? maps[0],index:3)
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)
         e.setFragmentTexture(reportHUD ?? ((underground.mode==1 && showScale || !caption.isEmpty) ? scaleOverlay(w,h,world):maps[0]),index:2)
         e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)

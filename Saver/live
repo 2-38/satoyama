@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+id=$(uuidgen)
+root="$PWD/Captures/live-$id"
+app="$PWD/Satoyama.app/Contents/MacOS/Satoyama"
+host="$PWD/.build/Viewer.app/Contents/MacOS/Viewer"
+module="$PWD/Satoyama.saver"
+mkdir -p "$root";cd "$root"
+echo "$root"
+trap '"$app" --saver-fixture "$id" clear' EXIT
+"$app" --saver-fixture "$id" write
+"$host" "$module" "$id" --live >test.log &
+pid=$!
+for action in damage shore city clear;do
+    sleep 11
+    "$app" --saver-fixture "$id" "$action"
+done
+wait "$pid"
+trap - EXIT
+grep '^loaded' test.log
+grep -q 'gifts 1 damage 1' test.log
+grep -q 'loaded true 4 9600' test.log
+grep -q 'loaded false 0 0' test.log
