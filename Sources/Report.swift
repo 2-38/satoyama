@@ -76,6 +76,7 @@ func report(_ renderer:Renderer,_ mode:String) throws {
         }
         return
     }
+    if mode=="matched-talk" {try restartConversations(renderer,matched:true);return}
     if mode=="restart-talk" {try restartConversations(renderer);return}
     if mode=="paths" {
         var a=Archive()

@@ -138,6 +138,12 @@ extension Game {
               let m=world.invitation(ahead:ahead) ?? world.meeting(ahead:ahead) else {return}
         if let prior=world.council,!prior.answer.agree,world.tick-prior.at<600,
            prior.meeting.receiver==m.receiver,prior.meeting.helper==m.helper,prior.meeting.item==m.item {return}
+        if testing && speed==1 && CommandLine.arguments.contains("--projected") {
+            let start=CACurrentMediaTime()
+            let skip=world.likelyToLeave(m)
+            print("forecast",world.tick,skip,(CACurrentMediaTime()-start)*1000)
+            if skip {nextTalk=now+0.55;return}
+        }
         if testing {print("candidate",world.tick,world.hour,rates[speed],m.item,m.receiver,m.helper);fflush(stdout)}
         let token=UUID(),identity=archive.id
         talkID=token
