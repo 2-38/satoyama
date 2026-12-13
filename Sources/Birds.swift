@@ -2,6 +2,27 @@ import Foundation
 import simd
 
 enum Watch {
+    // Slots refer to the same birds drawn by marine(), never to a separate
+    // specimen in the observation camera. Zero retains the original view.
+    static func slots(_ w:World)->[Int] {
+        guard w.setting.coastline && !w.community.values.isEmpty else {return [0]}
+        var result=[0]
+        for (slot,name) in [(1,"Larus crassirostris"),(2,"Larus schistisagus")] {
+            if let i=w.community.taxa.firstIndex(where:{$0.name==name}),
+               w.community.values.indices.contains(i),w.community.values[i]>=0.072 {
+                result.append(slot)
+            }
+        }
+        return result
+    }
+    static func flight(_ t:Float,_ j:Int)->(point:V,heading:Float,bank:Float,beat:Float,glide:Float) {
+        let phase=t*0.27+Float(j)*1.03
+        let beat=sin(t*15.4+Float(j)*3.47)
+        let glide=smooth(0.1,0.88,sin(t*1.24+Float(j)*1.5))
+        let h=4.8+sin(t*0.64+Float(j))+0.04*beat*glide
+        let p=V(17*sin(phase),h,-42+3.1*cos(phase))
+        return (p,atan2(17*cos(phase),-3.1*sin(phase)),0.22*sin(phase),beat,glide)
+    }
     static func focus(_ w:World,_ t:Float)->V {
         if w.community.north {
             let q=V(-8,ground(P(-8,31)),31)
@@ -11,11 +32,18 @@ enum Watch {
         let f=bird.dive(t*10)
         return V(2.68+(bird.point.x-2.68)*f,1.32-1.277*f*f,5.2+(bird.point.y-5.2)*f)
     }
-    static func view(_ w:World,_ t:Float)->Camera {
-        Camera(center:focus(w,t),yaw:w.community.north ? 1.94:0.04,pitch:w.community.north ? 0.16:0.38,radius:w.community.north ? 0.345:0.56)
+    static func view(_ w:World,_ t:Float,_ slot:Int=0)->Camera {
+        if slot>0 {
+            let flight=flight(t,slot-1)
+            return Camera(center:flight.point,yaw:0.64+0.26*sin(t*0.35),pitch:0.39,radius:1.69)
+        }
+        return Camera(center:focus(w,t),yaw:w.community.north ? 1.94:0.04,pitch:w.community.north ? 0.16:0.38,radius:w.community.north ? 0.345:0.56)
     }
-    static func title(_ w:World)->String {
-        w.community.north ? "函館湾 ・ ゴジュウカラ　 Sitta europaea":"広島湾 ・ カワセミ　 Alcedo atthis"
+    static func title(_ w:World,_ slot:Int=0)->String {
+        let region=w.community.north ? "函館湾":"広島湾"
+        if slot==1 {return region+" ・ ウミネコ　Larus crassirostris"}
+        if slot==2 {return region+" ・ オオセグロカモメ　Larus schistisagus"}
+        return w.community.north ? "函館湾 ・ ゴジュウカラ　 Sitta europaea":"広島湾 ・ カワセミ　 Alcedo atthis"
     }
 }
 extension Mesh {

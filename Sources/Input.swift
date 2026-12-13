@@ -39,7 +39,7 @@ extension Game {
             }
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
-        case "o":if !world.community.values.isEmpty { command(10);watchBird=true }
+        case "o":command(43)
         case "l":
             command(10)
             if let j=world.people.firstIndex(where:{$0.species==0}) {
