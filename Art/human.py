@@ -30,6 +30,7 @@ for sex in ('male','female'):
     mask=(q[:,1]>-.14)&(abs(q[:,0])<.103)
     head=trimesh.Trimesh(q,body[mask[body].all(axis=1)])
     head=max(head.split(only_watertight=False),key=lambda x:len(x.faces))
+    raw=head.copy()
     head=head.subdivide()
     trimesh.smoothing.filter_laplacian(head,lamb=.48,iterations=3,volume_constraint=False)
     x,y,z=head.vertices.T
@@ -57,15 +58,20 @@ for sex in ('male','female'):
 
     hairline=.058-.021*(x/.061)**2-.113*smooth(-.027,-.112,z)+.003*np.sin(x*88)
     hairline=np.maximum(hairline,-.074)
+    # Keep the helix and earlobe clear of the generated hair cap.
+    earCenter=-.076 if sex=='female' else -.085
+    ear=np.clip(1-((z-earCenter)/.038)**2,0,1)**.45
+    hairline=np.maximum(hairline,-.075+.108*ear*smooth(.048,.069,x))
     # Pull the open boundary to the surface, avoiding a hanging sheet at the ears.
     weight=smooth(.0,.037,y-hairline)
     c=mix(c,[.168,.12,.084],smooth(-.003,.008,y-hairline))
-    export(sex,head,c,20)
+    from expression import bake
+    export(sex,head,bake(root,sex,q,raw,head,c),20)
     reduced(head,c,sex,20)
     ids=(y>hairline)&(y>-.092)
     hair=head.copy()
     hair.vertices+=head.vertex_normals*(.0017+weight*(.008+.002*np.sin(z*96+x*60)+.014*smooth(.024,.108,y)))[:,None]
-    hair.vertices[:,1]-=(1-weight)*(y-hairline)*.92
+    hair.vertices[:,1]-=(1-weight)*(y-hairline)*.92*(1-.84*ear)
     hair.update_faces(ids[hair.faces].all(axis=1))
     hair.remove_unreferenced_vertices()
     trimesh.smoothing.filter_laplacian(hair,lamb=.37,iterations=3,volume_constraint=False)

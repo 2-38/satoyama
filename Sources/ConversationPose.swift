@@ -6,6 +6,7 @@ import Foundation
 struct ConversationPose {
     var jaw:Float=0, brow:Float=0, pitch:Float=0, yaw:Float=0
     var gaze=P.zero,gesture:Float=0
+    var warmth:Float=0, concern:Float=0, round:Float=0, wide:Float=0
     var engaged=false
     init() {}
     init(_ w:World,_ a:Person,_ sub:Float) {
@@ -33,7 +34,19 @@ struct ConversationPose {
             let u=abs(t-at)/width
             return u<1 ? 0.5+0.5*cos(u*Float.pi):0
         }
+        let decline=reply && !j.answer.agree
+        let response=beat(1.83,0.5)+0.45*beat(0.48,0.43)
+        warmth=0.11+(decline ? 0:response*(reply ? 0.46:0.26))
+        concern=decline ? 0.74*ease:0
         if speaker==id {
+            // Text timing only. Round and spread the lips for nearby kana.
+            let glyphs=Array(words)
+            let cursor=min(Float(max(0,glyphs.count-1)),max(0,(t-0.1)/2)*Float(glyphs.count))
+            for i in glyphs.indices {
+                let amount=max(0,1-abs(cursor-Float(i)))
+                if "おこそとのほもよろをうくすつぬふむゆるごぞどぶぷ".contains(glyphs[i]) {round+=amount*0.92}
+                if "いきしちにひみりえけせてねへめれぎじびでげ".contains(glyphs[i]) {wide+=amount*0.87}
+            }
             let syllable=(0.28+0.72*abs(sin(t*13.7+0.85*sin(t*7.4))))
             jaw=syllable*smooth(0.08,0.24,t)*(1-smooth(1.89,2.15,t))*(1-0.9*beat(pause,0.135))
             let away=(1-smooth(0.39,1.52,t))*ease*(0.28+0.72*nature.z)
