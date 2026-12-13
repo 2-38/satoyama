@@ -35,28 +35,66 @@ extension Mesh {
         let lod=close ? "":"Low"
         asset(name+lod,origin,nod);asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
-            let p=origin+nod*V((female ? 0.0315:0.0317)*s,-0.0008,0.003)
-            oval(p,V(0.0146,0.0144,0.0144),rgb(0xe0d4c7),22,18)
-            let gaze=nod*(turn.engaged ? V(turn.gaze.x,turn.gaze.y,0):V(0.00091*sin(t*1.43),0.0008*sin(t*2.25),0))
-            oval(p+gaze+nod*south*0.0134,V(0.0057,0.0057,0.0014),rgb(0x42271b),22,14)
-            oval(p+gaze+nod*south*0.0144,V(0.0027,0.0027,0.0008),rgb(0x150f0c),22,10)
-            if close {
-                oval(p+gaze+nod*V(-0.0018,0.0021,0.0151),V(repeating:0.00073),rgb(0xddddcc),6,8)
+            let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
+            let gaze=turn.engaged ? turn.gaze:P(0.00064*sin(t*1.43),0.00058*sin(t*2.25))
+            let rings=close ? 12:6,segments=close ? 32:16
+            let start=v.count
+            for ring in 0...rings {
+                let theta=Float(ring)*1.49/Float(rings)
+                for sector in 0..<segments {
+                    let angle=tau*Float(sector)/Float(segments)
+                    let offset=P(cos(angle),sin(angle))*sin(theta)
+                    let iris=(offset*0.014-gaze-P(0,0.00054))/0.00543
+                    let lens=1-smooth(0.2,1.16,length(iris))
+                    let coord=V(offset.x*0.0142,offset.y*0.0139,0.0141*cos(theta)+lens*0.00032)
+                    let normal=normalize(V(offset.x+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
+                    add(p+nod*coord,nod*normal,rotate(nod*south),30,iris.x,iris.y)
+                    if ring>0 {
+                        let a=UInt32(start+(ring-1)*segments+sector),b=UInt32(start+(ring-1)*segments+(sector+1)%segments)
+                        face(a,a+UInt32(segments),b+UInt32(segments),b)
+                    }
+                }
             }
         }
-        if close {
-            // Softly tapered locks lie against the scalp, with a small independent sway.
-            for j in -64...64 {
-                let x=Float(j)*0.00091
-                let y=0.057-0.017*pow(x/0.061,2)+0.002*cos(x*96)
-                let z=(female ? 0.016:0.018)-6.2*x*x
-                let u=Float(j)*4.48+sin(Float(j)*3.27)*2
-                let a=origin+nod*V(x,y+0.017,z-0.002)
-                let b=origin+nod*V(x+0.004,y,z+0.003)
-                let c=origin+nod*V(x+0.006*sin(x*79)+0.001*sin(t*2+u),y-0.003-0.003*cos(u),z+0.004)
-                let col=rgb(0x281e1a)*(1+0.2*cos(u))
-                rod(a,b,0.00081,0.00066,col,21,5)
-                rod(b,c,0.00066,0.00004,col,21,5)
+        if close && !hat {
+            // Root strip conforms to the forehead. Taper individual tufts over it.
+            let curl=0.0007*sin(t*1.7)
+            func fringe(_ x:Float,_ u:Float)->V {
+                let w=x*15
+                let edge=smooth(0.040,0.063,abs(x))
+                let part:Float=female ? 0.032:-0.019
+                let sweep=sin(38*(x-part))
+                let root:Float=(female ? 0.052:0.049)+0.0048*sweep+0.0018*cos(123*x)
+                let start=root-0.023*w*w+0.014*edge+0.00071*sin(x*519)
+                let y=start+u*0.042
+                let side=x+u*(0.019*sweep+0.003*sin(62*x))+curl*u
+                let z:Float=(female ? 0.024:0.027)-5.85*side*side-4.4*(y-0.026)*(y-0.026)
+                let layer=z+0.0022*sin(u*3.14)+0.00065*cos(x*348)
+                return origin+nod*V(side,y,layer-0.018*edge)
+            }
+            let first=v.count
+            for j in 0...7 {
+                for k in 0...92 {
+                    let x=Float(k-46)*0.00134
+                    let p=fringe(x,Float(j)/7)
+                    let n=normalize(V(x*11,0.33+0.067*Float(j),1))
+                    add(p,n,rgb(0x312221)*(0.85+0.15*sin(335*x)),21)
+                    if j>0 && k>0 {
+                        let a=UInt32(first+j*93+k)
+                        face(a-94,a-93,a,a-1)
+                    }
+                }
+            }
+            // Unequal spacing and lengths at the hairline avoid a sawtooth silhouette.
+            for j in -77...77 {
+                let id=Float(j),r=sin(id*8.76+cos(0.37*id))
+                let x=id*0.00064+r*0.00045
+                let col=rgb(0x392624)*(0.88+0.25*sin(x*374)+0.1*r)
+                let root=fringe(x,0.34+0.18*r)+south*0.0009
+                let mid=fringe(x,0.04)+south*(0.00051+0.00032*r)
+                let end=fringe(x-0.003+0.0028*r,-0.044-0.069*r)+south*0.00031
+                rod(root,mid,0.00023,0.00026,col,21,3)
+                rod(mid,end,0.00026,0.000041,col,21,3)
             }
         }
         if female { oval(origin+V(0,0.048,-0.198),V(0.057,0.054,0.066),rgb(0x251b14),21,16) }

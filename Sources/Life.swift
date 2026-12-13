@@ -3,7 +3,7 @@ import Foundation
 extension Mesh {
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose()) {
         let first=v.count
-        let skin=rgb(0xd69b74)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
+        let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
         let pants=rgb(0x283041), linen=rgb(0xebe2c8)
         let age=member?.age(tick) ?? 30
@@ -92,7 +92,13 @@ extension Mesh {
             }
         }
         loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
-        loft([(0.538,0.067,0.061,0.015),(0.566,0.064,0.058,0.015),(0.626,0.058,0.057,0.014),(0.67,0.061,0.058,0.013)],skin,20,32)
+        let neck=v.count
+        loft([(0.525,0.071,0.068,0.007),(0.561,0.064,0.06,0.004),(0.586,0.057,0.052,-0.003),
+              (0.61,0.051,0.043,-0.005),(0.65,0.042,0.036,-0.004)],V(0.82,0.602,0.474),20,36)
+        for i in neck..<v.count {
+            let h=v[i].p.y-base.y
+            v[i].c.w=0.67+0.08*smooth(0.55,0.61,h)
+        }
         let facial=v.count
         let female=member?.female ?? (j%3==1)
         portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn)
@@ -114,6 +120,12 @@ extension Mesh {
             for k in facial..<v.count {
                 let q=v[k].p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
+                if v[k].n.w==20 {
+                    v[k].p.w=p.x;v[k].c.w=p.y
+                    v[k].n.w=31+max(-0.23,min(0.12,p.z))
+                } else if v[k].n.w==21 {
+                    v[k].p.w=p.x;v[k].c.w=p.y
+                }
                 let a=abs(p.x),front=smooth(-0.067,0,p.z)
                 let eyes=smooth(0.01,0.024,a)*(1-smooth(0.044,0.068,a))*front
                 let y=p.y
@@ -130,6 +142,11 @@ extension Mesh {
                 p.y+=speech*eyes*smooth(0,0.021,y)*0.37
                 p.y-=nod*(p.z+0.074)
                 if y<0 {p.y*=1-0.23*youth}
+                if y < -0.094 && p.z < -0.032 {
+                    let blend=smooth(0.094,0.131,-y)*smooth(0.032,0.068,-p.z)
+                    p.x*=1-blend*0.13
+                    p.y-=blend*0.022
+                }
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
                 if v[k].n.w==21 && y>0.028 {
@@ -141,9 +158,14 @@ extension Mesh {
                 if turn.engaged {
                     let pivot=V(0,-0.081,-0.066)
                     p=rotation*(p-pivot)+pivot
+                    if v[k].n.w==30 {
+                        let axis=v[k].c.xyz
+                        v[k].c=F(rotate(rotation*V(dot(axis,right),axis.y,dot(axis,forward))),v[k].c.w)
+                    }
                     let n=v[k].n.xyz
                     v[k].n=F(rotate(rotation*V(dot(n,right),n.y,dot(n,forward))),v[k].n.w)
                 }
+                if v[k].n.w==21 {v[k].n.w=32}
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
         }
