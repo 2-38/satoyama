@@ -23,7 +23,7 @@ extension World {
                 返事をする人 社交性\(Int(100*x.personality.y)) 慎重さ\(Int(100*x.personality.z))。
                 返事をする人の予定は\(prior ? "先約あり、作業が夕方まで続きそう":"夕方は空いている")。
                 """
-                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:P(b.p.x>0 ? 4.06:-4.06,1.28),text:text,rendezvous:appointment)
+                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:P(b.p.x>0 ? 4.06:-4.06,1.28),text:text,rendezvous:appointment,firstStyle:y.voice,secondStyle:x.voice)
                 rank=score
             }
         }

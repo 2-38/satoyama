@@ -4,7 +4,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     static let shared=LocalTalk()
     static let model="qwen3-vl:8b"
     static let rules="""
-    住人ひとりを演じる。choice は自分の意思。reason は自分の気持ちを話す一文を自然な日本語で15文字以内。台詞の結びはゲームが付ける。人名、依頼文や質問、動作、他人の台詞、理由の解説、絵文字は禁止。事実にない天候や用事を作らない。
+    日本の里山で暮らす住民ひとりを演じる。choiceは判断だけ。lineは実際に話す日本語の台詞全文のみ、35文字以内。人名、説明、引用符、絵文字、朝夕の景色、天候、距離、架空の思い出や仕事は禁止。相手と自分を取り違えない。20字程度で、普段の会話として自然な助詞を使う。話し相手への呼び掛けや代名詞は省く。隣人同士で穏やかな現代の会話。
     """
     lazy var session:URLSession = {
         let cfg=URLSessionConfiguration.ephemeral
@@ -16,60 +16,67 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         let start=Date(),handle=TalkHandle()
         guard !m.text.contains("<|"),!m.text.contains("|>"),m.text.count<1200 else {finish(nil,0);return handle}
         let walk=m.rendezvous != nil
-        let item=m.item,need=m.meal==true ? "空腹":"渇き"
+        let item=m.item,meal=m.meal==true
         func end(_ answer:Answer?){finish(answer,Date().timeIntervalSince(start))}
-        func speak(_ prompt:String,_ done:@escaping (Bool,String)->Void){
-            let schema:[String:Any]=["type":"object","properties":["choice":["type":"boolean"],"reason":["type":"string"]],"required":["choice","reason"],"additionalProperties":false]
+        func infer(_ prompt:String,_ decision:Bool,_ done:@escaping (NSDictionary)->Void){
+            let key=decision ? "choice":"line"
+            let property:[String:String]=decision ? ["type":"boolean"]:["type":"string"]
+            let schema:[String:Any]=["type":"object","properties":[key:property],"required":[key],"additionalProperties":false]
             let full="<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
-            let body:[String:Any]=["model":Self.model,"stream":false,"format":schema,"raw":true,"prompt":full,"options":["temperature":0.32,"num_predict":120,"num_ctx":2048],"keep_alive":"3m"]
+            let body:[String:Any]=["model":Self.model,"stream":false,"format":schema,"raw":true,"prompt":full,"options":["temperature":decision ? 0.25:0.67,"num_predict":110,"num_ctx":2048],"keep_alive":"3m"]
             var request=URLRequest(url:URL(string:"http://127.0.0.1:11434/api/generate")!)
             request.httpMethod="POST";request.setValue("application/json",forHTTPHeaderField:"Content-Type")
             request.httpBody=try? JSONSerialization.data(withJSONObject:body)
             let task=self.session.dataTask(with:request){ data,response,error in
-                struct Statement:Decodable {let choice:Bool,reason:String}
                 guard error==nil,let data,data.count<32768,(response as? HTTPURLResponse)?.statusCode==200,
-                    let dict=try? JSONSerialization.jsonObject(with:data) as? [String:Any],dict["done"] as? Bool==true,
-                    dict["model"] as? String==Self.model,let text=dict["response"] as? String,
-                    let line=try? JSONDecoder().decode(Statement.self,from:Data(text.utf8)) else {end(nil);return}
-                let reason=line.reason.trimmingCharacters(in:CharacterSet(charactersIn:"。「」 "))
-                let forbidden=["頼む","おねがい","貸して","くれる","運ん","届け","汲ん","お願い","？","行く","代わりに","貸し","ちょうだい","持って","してよ","ほしい","欲しい"]+(walk ? []:m.meal==true ? ["喉","渇","水"]:["食事","ご飯","空腹"])
-                guard !reason.isEmpty,reason.count<=24,!forbidden.contains(where:reason.contains) else {end(nil);return}
-                done(line.choice,reason)
+                      let dict=try? JSONSerialization.jsonObject(with:data) as? [String:Any],dict["done"] as? Bool==true,
+                      dict["model"] as? String==Self.model,let text=dict["response"] as? String,
+                      let line=try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? NSDictionary else {end(nil);return}
+                if CommandLine.arguments.last=="dialogue",let raw=line["line"] as? String {print("raw",raw)}
+                done(line)
             }
             handle.run(task)
         }
-        func connect(_ text:String,_ ending:String)->String {
-            let separator=["から","ので","けど","し","て","だし","なら","だけど"].contains(where:text.hasSuffix) ? "、":"。"
-            return text+separator+ending
-        }
-        if walk {
-            speak("あなたは招待者。関係と自分の性格から夕方の散歩に誘うか決める。誘うならchoice=true。reasonは天気か今の気持ちだけ。場所や時刻や散歩に触れない。例「いい風だね」"){ ask,first in
-                if ["社交","招待","散歩","予定","時に","誘う"].contains(where:first.contains) {end(nil);return}
-                let line=connect(first,ask ? "夕方、川沿いを散歩しない？":"散歩はまた今度にするね。")
-                if !ask {end(Answer(ask:false,agree:false,request:line,reply:"また今度ね。"));return}
-                speak("相手が「"+line+"」と誘った。あなたは返答する人。自分の予定、性格と二人の思い出に基づき、会えるならchoice=true、先約があればfalse。reasonは自分の予定についての短い一言。「夕方」「散歩」「今日」「会おう」を繰り返さない。"){ ok,answer in
-                    if ok && ["無理","忙し","先約","断る"].contains(where:answer.contains) {end(nil);return}
-                    let reason=answer.components(separatedBy:"、").last ?? answer
-                    let response=reason.replacingOccurrences(of:"夕方は",with:"").replacingOccurrences(of:"夕方",with:"")
-                    let ending=ok ? "17時に橋のそばで会おう。":"また誘ってね。"
-                    let repeatEnd=["会おう","また","散歩","17時"].contains(where:response.contains)
-                    end(Answer(ask:true,agree:ok,request:line,reply:repeatEnd || response.count<2 ? ending:connect(response,ending)))
+        // A second wording attempt may change the sentence, never the decision.
+        func phrase(_ prompt:String,_ first:Bool,_ agree:Bool,_ done:@escaping (String,Bool)->Void) {
+            infer(prompt,false){ record in
+                guard let raw=record["line"] as? String else {end(nil);return}
+                if m.accepts(raw,first,agree) {done(raw,true);return}
+                let correction=first ? (walk ? "「夕方に散歩」という表現を使って？で終える。":meal ? "「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "ごめん、から始めて約束を断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                infer(prompt+"短く20文字程度。"+correction,false){ revised in
+                    guard let value=revised["line"] as? String else {end(nil);return}
+                    done(value,m.accepts(value,first,agree))
                 }
             }
-            return handle
         }
-        speak("あなたは先に話す依頼者。今は\(need)を感じ、\(item)が手元にない。相手に頼むならchoice=true。reasonに自分の今の体調や気持ちだけを短く話す。"){ ask,first in
-            let line=connect(first,ask ? "\(m.meal==true ? "食事を一人分":"水を一杯")もらえる？":"今回は大丈夫。")
-            if !ask {
-                let result=Answer(ask:false,agree:false,request:line,reply:"また声を掛けてね。")
-                end(result.valid ? result:nil);return
-            }
-            speak("相手は「"+line+"」と言った。あなたは返答する側。相手から"+item+"を頼まれた。体調の話は依頼者のもの。あなた自身の用事だけ答えて。今の用事と以前の助け合いを考える。手が空いていて安全なら引き受けるchoice=true。先約があり今は無理ならchoice=false。reasonには自分の都合だけを短く話す。"){ agree,second in
-                if ["お腹","喉","空腹","渇","助か","飲み","腹が","食べ"].contains(where:second.contains) || first==second {end(nil);return}
-                if agree && ["無理","できない","断","難し","忙し","ごめん","先約","危険"].contains(where:second.contains){end(nil);return}
-                let response=connect(second,agree ? "\(m.meal==true ? "食事を分けて":"水を汲んで")くるよ。":"今は手伝えないよ。")
-                let result=Answer(ask:ask,agree:agree,request:line,reply:response)
-                end(result.valid ? result:nil)
+        let busy=m.text.contains("先約あり")
+        let opening=walk ? "あなたは招待者。相手を近くの川沿いの散歩に誘うか、自分の気質とこれまでの二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
+        let subject=walk ? "一緒に歩こうと誘う。夕方の予定に誘う。散歩という言葉を使い、気質や経験に合わせて話す。":meal ? "空腹なので食事がほしい。「食事を分けてもらえる？」で結ぶ。":"喉が渇いたので水がほしい。「水を汲んでくれる？」で結ぶ。"
+        let old=m.text.contains("以前も散歩")
+        let helped=m.text.contains("相手が招待者に")
+        let past=helped ? "この前はありがとう。":""
+        let proposals=["夕方に散歩がてら、少し話せる？","よかったら、夕方の散歩に付き合ってくれる？","夕方、川沿いを散歩しない？"]
+        let fallback=walk ? (old ? "また夕方に二人で散歩しない？":past+proposals[(m.receiver+m.started/2400)%3]):meal ? "おなかがすいて。食事を分けてもらえる？":"のどが渇いたな。水を一杯もらえる？"
+        infer(opening+"誘う・頼むならchoice=true。",true){ decision in
+            guard let ask=decision["choice"] as? Bool else {end(nil);return}
+            if !ask {end(Answer(ask:false,agree:false,request:walk ? "散歩はまた今度にするね。":item+"は自分で用意するね。",reply:"うん、またね。",fullLines:0));return}
+            let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":""
+            let voice=m.firstStyle ?? "穏やかな口調。"
+            let tone=m.secondStyle ?? "穏やかな口調。"
+            phrase("あなたは先に話す人。"+voice+recall+subject+"質問は一つだけ。",true,false){ raw,genuine in
+                let line=genuine ? raw:fallback
+                let prior="相手から「"+line+"」と声を掛けられた。あなたは返答側。"
+                infer(prior+"相手への気持ち、相手との記憶、予定と気質から引き受けるならchoice=true。先約があるときはfalse。",true){ result in
+                    guard let choice=result["choice"] as? Bool else {end(nil);return}
+                    let ok=choice && !busy
+                    let role=ok ? (walk ? "承諾した。17時に橋で会うと伝える。17時、橋、会おうの三語を含め、会おう。で終える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は辞退した。「ごめん」か「また今度」を含めて断り、会う約束も運ぶ約束もしない。"
+                    phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok){ text,accepted in
+                        let original=accepted && !text.contains(line)
+                        let reply=ok ? (walk ? "いいね。17時に橋で会おう。":meal ? "うん、食事を分けてくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
+                        let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:reply,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original)
+                        end(answer.valid ? answer:nil)
+                    }
+                }
             }
         }
         return handle
@@ -105,7 +112,7 @@ extension Game {
                 if let answer,self.archive.resolve(m,answer) {
                     self.say(String(format:"端末内の相談　%.2f秒",elapsed))
                     if !self.hudHidden,self.genealogy==nil,!self.guide,!self.census,!self.journal,self.tool==0,self.renderer.underground.mode==0,self.follow==nil,self.wildlifeID==nil {self.showTalk=true}
-                    if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree)}
+                    if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree,"full",answer.fullLines ?? -1)}
                 } else {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
             }
         }

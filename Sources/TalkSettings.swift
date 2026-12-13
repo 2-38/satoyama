@@ -104,3 +104,81 @@ func missingService(_ r:Renderer) {
     precondition(!g.useTalk && g.world.tick==tick)
     print("offline probe failed safely, C/A/D and replay OK, era",g.world.era,"tick",tick)
 }
+
+func dialogueStudy()throws {
+    var adopted=0, count=0
+    func query(_ m:Meeting,_ tag:String)->Answer? {
+        let sem=DispatchSemaphore(value:0)
+        var result:Answer?
+        let task=LocalTalk.shared.request(m){answer,interval in
+            result=answer
+            if let a=answer {print(tag,m.started,m.receiver,m.helper,interval,a.request,a.reply,a.agree,a.fullLines ?? 0,a.firstGenerated ?? false,a.replyGenerated ?? false)}
+            sem.signal()
+        }
+        guard sem.wait(timeout:.now()+28) == .success else {task.cancel();return nil}
+        if let answer=result {adopted+=answer.fullLines ?? 0;count+=2}
+        else {print(tag,"invalid response")}
+        fflush(stdout)
+        return result
+    }
+    var reunion=false,refused=false
+    for seed:UInt64 in [13,5,81] {
+        var a=Archive(seed:seed)
+        var invitations=0
+        while a.world.tick<26500 && invitations<6 {
+            a.forward()
+            guard a.world.tick-(a.world.council?.at ?? -1000)>350,let m=a.world.invitation() else {continue}
+            let again=m.text.contains("以前も散歩")
+            invitations+=1
+            guard let response=query(m,again ? "reunion":"new"),a.resolve(m,response) else {continue}
+            for _ in 0..<2000 where !a.world.council!.complete {a.forward()}
+            let copy=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
+            let p=copy.past(a.world.tick)
+            let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+            let x=try enc.encode(p.world),y=try enc.encode(a.world)
+            precondition(x==y)
+            if a.world.council!.phase==15 {refused=true}
+            print("outcome",a.world.council!.phase,"replay",x==y)
+            if again {reunion=true;break}
+            if !reunion && a.world.council!.phase==14 {
+                var future=a.world
+                for _ in 0..<6800 {
+                    future.step()
+                    let arranged=future.tick>a.world.tick+3000
+                    if arranged {
+                        for j in future.people.indices where [m.receiver,m.helper].contains(future.people[j].identity ?? -1) {
+                            future.people[j].p=P(future.people[j].identity==m.receiver ? 5:6,0)
+                            future.people[j].crossing=nil
+                            future.people[j].thirst=0.33;future.people[j].hunger=0.25
+                        }
+                    }
+                    if let next=future.invitation(),next.text.contains("以前も散歩") {
+                        if let response=query(next,arranged ? "placed-reunion":"reunion") {
+                            var scene=Archive(seed:seed);scene.world=future
+                            scene.snapshots=[Snapshot(world:future,count:0)]
+                            precondition(scene.resolve(next,response))
+                            for _ in 0..<70 {scene.forward()}
+                            let saved=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(scene))
+                            let recorded=saved.past(scene.world.tick)
+                            let lhs=try enc.encode(recorded.world),rhs=try enc.encode(scene.world)
+                            precondition(lhs==rhs);print("reunion replay",lhs==rhs)
+                        } else {continue}
+                        reunion=true;break
+                    }
+                }
+            }
+            if reunion && refused {break}
+        }
+        if reunion && refused {break}
+    }
+    for type in [true,false] {
+        var a=Archive()
+        while a.world.tick<5500 {
+            a.forward()
+            if let m=a.world.meeting(type) {
+                _=query(m,type ? "meal":"water");break
+            }
+        }
+    }
+    print("full dialogue lines",adopted,"complement",count-adopted,"reunion",reunion)
+}

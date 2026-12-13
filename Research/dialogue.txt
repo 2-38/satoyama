@@ -1,0 +1,16 @@
+new 430 4 0 1.4210870265960693 夕方に散歩してみない？ 17時、橋で会おう。 true 2 true true
+outcome 6 replay true
+new 2530 5 9 1.37357497215271 夕方散歩どう？ 17時、橋で会おう。 true 2 true true
+outcome 14 replay true
+placed-reunion 7300 5 9 1.1936969757080078 この前も散歩楽しかったね。夕方にまた歩きたい？ 17時、橋で会おう。 true 2 true true
+reunion replay true
+new 4900 11 16 1.7961139678955078 お近所さん、夕方に散歩どう？ ごめん、先に済ませたい用事があるんだ。 false 1 true false
+outcome 15 replay true
+meal 400 4 2 1.60288405418396 おなかがすいて。食事を分けてもらえる？ うん、食事を分けてくるよ。 true 0 false false
+water 400 0 1 0.9713770151138306 喉が渇いた。水を汲んでくれる？ 水を汲んでくるね。 true 2 true true
+full dialogue lines 9 complement 3 reunion true
+offline probe failed safely, C/A/D and replay OK, era 3 tick 4400
+local-qwen (3840.0, 2160.0) 2 2738
+local decision 2.0388320684432983 お邪魔ですが、夕方に散歩どう？ 17時に橋で会おう。 true true full 2
+local-qwen completed 886 fps 59.99 frame p50/95/99 16.67/18.35/21.90 gpu 10.97/15.07/16.05 rss MB 325
+local conversation 約束　別行動中 17時　橋のたもと
