@@ -1,0 +1,18 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+id=$(uuidgen)
+root="$PWD/Captures/scenery-$id"
+app="$PWD/Satoyama.app/Contents/MacOS/Satoyama"
+host="$PWD/.build/Viewer.app/Contents/MacOS/Viewer"
+module="$PWD/Satoyama.saver"
+mkdir -p "$root/export" "$root/reset"
+echo "$root"
+trap '"$app" --saver-fixture "$id" clear' EXIT
+"$app" --saver-fixture "$id" write
+(cd "$root/export" && "$host" "$module" "$id" >test.log)
+grep -m1 '^loaded true' "$root/export/test.log"
+"$app" --saver-fixture "$id" clear
+trap - EXIT
+(cd "$root/reset" && "$host" "$module" "$id" >test.log)
+grep -m1 '^loaded false' "$root/reset/test.log"

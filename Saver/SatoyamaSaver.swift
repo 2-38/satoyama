@@ -27,11 +27,13 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         surface.colorPixelFormat = .bgra8Unorm
         addSubview(surface);view=surface;renderer=r
         var scene:World?
-        if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] == nil,
-           let data=UserDefaults(suiteName:Scenery.suite)?.data(forKey:Scenery.key),data.count<65536 {
+        let probe=ProcessInfo.processInfo.environment["SATO_SAVER_TEST"]
+        let fixture=probe.flatMap{UUID(uuidString:$0)}
+        if (probe==nil || fixture != nil),let data=Scenery.preferences(fixture)?.data(forKey:Scenery.key),data.count<65536 {
             scene=(try? PropertyListDecoder().decode(Scenery.self,from:data))?.scene()
         }
         let w=scene ?? World()
+        if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count);fflush(stdout)}
         state=w;previous=w;last=0;clock=0;carry=0
         r.showScale=false;r.volcanicView=w.setting.volcano
         if w.setting.coastline {r.region(Region.japan(w.setting.terrain==2),w.setting.seed)}
@@ -40,6 +42,7 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         animateOneFrame()
     }
     override func stopAnimation(){
+        let endTick=state?.tick,endTime=clock
         super.stopAnimation()
         lastGPU?.waitUntilCompleted();lastGPU=nil
         if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] != nil {
@@ -47,6 +50,11 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
             if !a.isEmpty {print("saver",isPreview,view?.drawableSize ?? .zero,"frames",a.count,"seconds",clock,"gpu median",a[a.count/2],"p99",a[(a.count-1)*99/100])}
         }
         samples=[];view?.delegate=nil;view?.releaseDrawables();view?.removeFromSuperview();view=nil;renderer=nil;state=nil;previous=nil
+        if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] != nil {
+            for _ in 0..<30 {animateOneFrame()}
+            precondition(clock==endTime && lastGPU==nil && state==nil && renderer==nil)
+            print("stopped",endTick ?? -1)
+        }
     }
     override func animateOneFrame(){
         guard let view,bounds.width>2,bounds.height>2 else {return}

@@ -40,7 +40,14 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
 }
-if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
+if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
+   let id=UUID(uuidString:CommandLine.arguments[2]) {
+    var w=World()
+    for _ in 0..<2400 {w.step()}
+    let fixture=CommandLine.arguments[3]=="write" ? Scenery(w):nil
+    precondition(Scenery.share(fixture,test:id))
+    print("fixture",fixture?.era ?? -1,fixture?.uses.count ?? 0)
+} else if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
     do { try report(Renderer(MTLCreateSystemDefaultDevice()!),CommandLine.arguments[i+1]) }
     catch { print(error);exit(1) }
 } else {

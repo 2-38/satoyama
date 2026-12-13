@@ -9,7 +9,7 @@ import AVFoundation
     var w:NSWindow!
     var views=[ScreenSaverView]()
     static func main(){
-        setenv("SATO_SAVER_TEST","1",1)
+        setenv("SATO_SAVER_TEST",CommandLine.arguments.count>2 ? CommandLine.arguments[2]:"1",1)
         let app=NSApplication.shared
         let delegate=Host()
         app.delegate=delegate;app.setActivationPolicy(.regular)
@@ -32,6 +32,7 @@ import AVFoundation
         DispatchQueue.main.asyncAfter(deadline:.now()+4) {
             miniature.stopAnimation();preview.orderOut(nil);precondition(miniature.subviews.isEmpty)
         }
+        let quick=CommandLine.arguments.count>2
         Task {@MainActor in
             do {
                 try await Task.sleep(for:.seconds(1))
@@ -49,15 +50,25 @@ import AVFoundation
                 let output=SCRecordingOutput(configuration:options,delegate:self)
                 try stream.addRecordingOutput(output)
                 try await stream.startCapture()
-                try await Task.sleep(for:.seconds(46))
+                try await Task.sleep(for:.seconds(quick ? 5:46))
                 try await stream.stopCapture()
                 print("movie",output.recordedFileSize)
             } catch {print(error)}
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+49){
+        DispatchQueue.main.asyncAfter(deadline:.now()+(quick ? 8:49)){
             primary.stopAnimation()
             precondition(!primary.isAnimating && primary.subviews.isEmpty)
-            primary.startAnimation();primary.animateOneFrame();primary.stopAnimation()
+            for i in 1...(quick ? 5:1) {
+                autoreleasepool {
+                    primary.startAnimation();primary.animateOneFrame();primary.stopAnimation()
+                }
+                var info=mach_task_basic_info()
+                var n=mach_msg_type_number_t(MemoryLayout.size(ofValue:info)/4)
+                _=withUnsafeMutablePointer(to:&info){ptr in
+                    ptr.withMemoryRebound(to:integer_t.self,capacity:Int(n)){task_info(mach_task_self_,task_flavor_t(MACH_TASK_BASIC_INFO),$0,&n)}
+                }
+                print("cycle",i,"RSS MiB",info.resident_size/1048576);fflush(stdout)
+            }
             precondition(primary.subviews.isEmpty)
             print("stop and restart OK");fflush(stdout)
             NSApp.terminate(nil)
