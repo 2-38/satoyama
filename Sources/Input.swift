@@ -18,6 +18,9 @@ final class Overlay:NSView {
 extension Game {
     override func keyDown(with event:NSEvent){
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
+        // An unhandled shortcut such as ⌘C must never fall through to C and
+        // start a model download, or to the other single-key game commands.
+        if !event.modifierFlags.intersection([.command,.control,.option]).isEmpty {return}
         if event.keyCode==53 {back();return}
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         if creation != nil {planetKey(key);return}

@@ -35,7 +35,10 @@ final class Soundscape {
             return noErr
         }
         source=node
-        engine.attach(node);engine.connect(node,to:engine.mainMixerNode,format:format)
-        do { try engine.start() } catch { NSLog("Audio unavailable %@",error.localizedDescription) }
+        engine.attach(node)
+        do {
+            try engine.connectNode(node,to:engine.mainMixerNode,format:format)
+            try engine.start()
+        } catch { NSLog("Audio unavailable %@",error.localizedDescription) }
     }
 }

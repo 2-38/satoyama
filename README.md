@@ -17,6 +17,8 @@ XcodeGen の定義は project.yml。Release ビルドに Assets を同梱し、�
 
 ## 最初の散歩
 
+「ヘルプ」→「里山の遊び方」で操作を確認できます。ヘルプ上部のメニューで「暮らしと自然」や資料の出典、会話モデルのライセンスへ移れます。本文はオフラインでも読めます。「里山」→「里山について」でアプリのバージョンとビルド番号を確認できます。
+
 普段使う時刻、停止、倍率、食事、水をひとつの操作面に集めました。設定は専用のウインドウで開きます。設計の参考は Apple HIG の[設定](https://developer.apple.com/design/human-interface-guidelines/settings)、[ツールバー](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[マテリアル](https://developer.apple.com/design/human-interface-guidelines/materials)、[アクセシビリティ](https://developer.apple.com/design/human-interface-guidelines/accessibility)です。
 
 * R で橋へ、L で住民へ、G で全景へ戻ります。左ドラッグで旋回、右または Shift ドラッグで平行移動、スクロールやピンチで拡縮します。鑑賞時に人物をクリックすると追跡します。

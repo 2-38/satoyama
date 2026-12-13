@@ -1,4 +1,6 @@
 name: Satoyama
+options:
+  developmentLanguage: ja
 targets:
   Satoyama:
     type: application
@@ -7,14 +9,26 @@ targets:
     sources:
       - Sources
       - Bridge/Channel.swift
+      - path: Art/Satoyama.icon
+        type: file
+        buildPhase: resources
+      - path: Art/Localization
+      - path: Art/Playing.md
+        buildPhase: resources
+      - path: CREDITS.md
+        buildPhase: resources
+      - path: Research/Terrain-attribution.md
+        buildPhase: resources
       - path: Assets
         type: folder
         buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: run.kan.satoyama
+      ASSETCATALOG_COMPILER_APPICON_NAME: Satoyama
+      MARKETING_VERSION: "0.1.0"
+      CURRENT_PROJECT_VERSION: "79"
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_CFBundleDisplayName: 里山
-      INFOPLIST_KEY_NSHumanReadableCopyright: Satoyama
       SWIFT_VERSION: "5.0"
       CODE_SIGN_IDENTITY: "-"
       CODE_SIGN_STYLE: Manual
