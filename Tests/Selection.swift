@@ -37,12 +37,16 @@ func predatorTrial(){
     }
 }
 func splitRecovery()throws {
-    var a=Archive(seed:17)
-    // Recreate the recorded pre-street simulation, then migrate on the split tick.
-    a.world.setting.streetVersion=nil
+    // Reproduce the original simulation (both older streets and flight)
+    // from tick zero, then apply both upgrades on the recorded split tick.
+    var legacy = Setting()
+    legacy.streetVersion = nil
+    legacy.sparrowVersion = nil
+    var a=Archive(seed:17,setting:legacy)
     while a.world.tick<47999 {a.world.step()}
     a.snapshots=[Snapshot(world:a.world,count:0)]
     a.forward()
+    a.upgradeSparrows()
     guard let id=a.world.ecology.divergence?.branch?.id else {preconditionFailure("seed 17 did not diverge")}
     a.rename("水辺のチョウ")
     a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
@@ -50,6 +54,9 @@ func splitRecovery()throws {
     let p=a.past(48000)
     precondition(a.history.filter{$0.category==7}.count==1 && a.world.ecology.divergence?.branch?.id==id)
     precondition(p.world.ecology.divergence?.branch?.name=="水辺のチョウ" && a.past(47999).world.ecology.divergence?.branch==nil)
+    precondition(a.commands.map { $0.kind } == [11,12,9])
+    a.snapshots = []
+    try Test.same(a.past(a.world.tick).world, a.world)
     print("branch replay OK",id)
 }
 

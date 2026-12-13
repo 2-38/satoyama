@@ -80,7 +80,9 @@ extension Game {
             after(1){measure("duck",7)}
             after(9){self.command(107)}
             after(10){measure("swallow",7)}
-            after(18){NSApp.terminate(nil)}
+            after(18){self.command(104)}
+            after(19){measure("sparrow",7)}
+            after(27){NSApp.terminate(nil)}
             return
         }
         if testing && CommandLine.arguments.contains("--days") {

@@ -16,7 +16,9 @@ import Foundation
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}
         if CommandLine.arguments.contains("--paths") {pathTests();return}
+        if CommandLine.arguments.contains("--sparrows") {try sparrowTrials();return}
         movieTimelineTests()
+        try sparrowTrials()
         try councilTests()
         try strollTests()
         predatorTrial();try splitRecovery()

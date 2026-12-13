@@ -77,7 +77,13 @@ private func inspectPictureEdges()throws {
     precondition(item.figure(0)?.expression?.engaged==true && item.figure(2)?.pose==nil)
     precondition(item.setting?.latitude != region.lat && item.setting?.climate==nil && item.sunlight != nil)
     precondition(item.region?.heights==region.heights && item.region?.lon==0 && item.region?.lat==0)
+    guard let bird = w.ecology.animals.firstIndex(where: { $0.flight != nil }) else {fatalError("missing sparrow")}
+    let birdID = w.ecology.animals[bird].id
+    w.ecology.animals[bird].flight = SparrowFlight()
     let talk=Scenery.Motion(w,100)
+    let climb = SparrowFlight(height:0.15, vertical:1.5, bank:0.20, spread:0.91)
+    w.ecology.animals[bird].flight = climb
+    w.ecology.animals.reverse()
     w.council!.phase=3;w.council!.at=w.tick;w.people[0].intent="受け取る"
     w.people[1].intent="水を渡す";w.tick+=1
     let pass=Scenery.Motion(w,100.1)
@@ -100,6 +106,14 @@ private func inspectPictureEdges()throws {
         precondition((person.atCup?.hold==8)==(i==2) && (frame?.figure(1)?.expression?.engaged==true)==(i==0))
         precondition((frame?.passing != nil)==(i==1))
     }
+    var mid=saved.scene()!,picture:Scenery?=saved
+    trail.apply(&mid,&picture,102.70)
+    let pose=mid.ecology.animals.first(where: { $0.id == birdID })!.flight!
+    precondition(abs(pose.height-0.075)<0.00001 && abs(pose.spread-0.455)<0.00001)
+    var invalid=saved
+    invalid.wild![0].flight=SparrowFlight(height:.nan)
+    precondition(invalid.scene()==nil)
+    for j in w.ecology.animals.indices {item.wild?[j].flight=nil}
     item.motion=nil;item.extendedCoast=nil;item.abundance=nil;item.groundWater=nil;item.sunlight=nil
     for i in w.people.indices {
         item.figures?[i].pose=nil;item.figures?[i].pace=nil;item.figures?[i].working=nil

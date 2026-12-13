@@ -53,9 +53,12 @@ extension Mesh {
                 rod(head+south*0.061*k,head+V(0,-0.08-0.12*strike,0.289)*k,0.029*k,0.002,rgb(0xd29321))
                 for side:Float in [-1,1] {oval(head+V(side*0.048,0.017,0.026)*k,V(repeating:0.009*k),bark)}
             case .sparrow:
-                let flying=active && a.pace>0
-                plumage(.sparrow,t,sin(t*53+Float(a.id))*0.68,flying,a.state=="採食" && !flying)
-                rescale(startIndex,V(repeating:scale))
+                let flying = a.flight.map { $0.spread > 0 } ?? (active && a.pace > 0)
+                let phase = t * 48 + Float(a.id) * 2.31
+                let accent = smooth(0.22, 0.92, sin(t*6.4 + Float(a.id)))
+                let lift = (0.64 + 0.29 * accent) * sin(phase) + 0.08
+                plumage(.sparrow,t,lift,flying,a.state=="採食" && !flying,a.flight)
+                sparrowPose(startIndex,scale,a.flight)
             case .bat:
                 let c=rgb(0x3c2b26)
                 oval(up*0.08*scale,V(0.042,0.048,0.088)*scale,c,9)

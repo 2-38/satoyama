@@ -23,6 +23,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="network" {try networkReport(r);return true}
     if mode=="small" || mode=="large" {try rangeReport(r,mode=="large");return true}
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
+    if mode=="sparrows" {try sparrowStudy(r);return true}
     if mode=="avian" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true
@@ -108,8 +109,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 r.caption=Watch.title(w,slot)
                 if slot==4 && sparrowID==nil {sparrowID=FieldBird.observed(w)?.id;print("sparrow",sparrowID ?? -1)}
                 let individual=slot==4 ? w.ecology.animals.first{$0.id==sparrowID}:nil
-                r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,slot,individual)
-                if slot==0 || slot>=4 {r.camera.radius=0.52}
+                r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,slot,individual,
+                                    after:r.camera,elapsed:1.0/30)
+                if slot==0 || slot>4 {r.camera.radius=0.52}
                 return w
             }
             let encoded=try PropertyListEncoder().encode(g.archive)
@@ -269,4 +271,62 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         return true
     }
     return false
+}
+
+func sparrowStudy(_ r:Renderer) throws {
+    let region=Region.japan(false)
+    let setting=Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:1)
+    let make={Archive(seed:81,setting:setting,region:region)}
+    var a=make()
+    r.region(region,81)
+    print("initial ID",FieldBird.observed(a.world)?.id ?? -1)
+    var samples="tick,id,x,y,z,terrain,pace,goal,state,open\n"
+    for _ in 0...1800 {
+        let w=a.world
+        for b in w.ecology.animals where b.species == .sparrow {
+            let p=FieldBird.sparrowCenter(w,b,w.seconds,b.size(w.tick))
+            samples+="\(w.tick),\(b.id),\(p.x),\(p.y),\(p.z),\(pos(b.p).y),\(b.pace),\(distance(b.goal,b.p)),\(b.state),\(Walkway.clear(b.p))\n"
+        }
+        a.forward()
+    }
+    try samples.write(toFile:"sample.csv",atomically:true,encoding:.utf8)
+    // Force a full reconstruction, not a jump to the latest checkpoint.
+    a.snapshots=[]
+    let latest=try JSONEncoder().encode(a)
+    let decoded=try JSONDecoder().decode(Archive.self,from:latest)
+    let enc=JSONEncoder()
+    enc.outputFormatting = .sortedKeys
+    let same=try enc.encode(a.world)==enc.encode(decoded.past(a.world.tick).world)
+    print("playback",same)
+    precondition(same)
+    // Same individual, same initial village, both parts at normal speed.
+    a=make()
+    let id=36
+    var prev=a.world
+    try movie(r,"takeoff",540){ i in
+        if i%3==0 {prev=a.world;a.forward()}
+        r.fraction=Float(i%3)/3
+        let w=a.world.interpolated(from:prev,r.fraction)
+        let bird=w.ecology.animals.first{$0.id==id}
+        r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,4,bird,after:r.camera,elapsed:1.0/30)
+        return w
+    }
+    while a.world.tick<1030 { a.forward() }
+    let slots = Watch.slots(a.world)
+    print("slots at sunset",slots)
+    precondition(slots.contains(4))
+    try movie(r,"dusk",660){ i in
+        if i%3==0 {prev=a.world;a.forward()}
+        r.fraction=Float(i%3)/3
+        let w=a.world.interpolated(from:prev,r.fraction)
+        let bird=w.ecology.animals.first{$0.id==id}
+        r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,4,bird,after:i==0 ? nil : r.camera,elapsed:1.0/30)
+        if i%78==0,let b=bird {print("roost",i,b.p,b.perch ?? -1,b.flight?.height ?? -1,Watch.slots(w))}
+        return w
+    }
+    let w=a.world
+    for b in w.ecology.animals where b.perch != nil && b.flight?.spread == 0 {
+        r.camera=Watch.view(w,w.seconds,4,b)
+        try capture(r,w,"rest-\(b.id).png",960,540)
+    }
 }

@@ -20,7 +20,10 @@ enum Watch {
         let names=w.community.taxa
         return ([0,1,2]+FieldBird.allCases.map{$0.rawValue}).filter{ slot in
             if slot==1 || slot==2 {if !w.setting.coastline {return false}}
-            else if w.hour<5.8 || w.hour>18 {return false}
+            else if w.hour<5.8 || w.hour>18 {
+                // A sparrow can still be followed to its roost at dusk.
+                if slot != 4 || !w.ecology.animals.contains(where: { $0.flight != nil }) { return false }
+            }
             if slot==4 && FieldBird.observed(w)==nil {return false}
             let key=scientific(w.community.north,slot)
             guard let i=names.firstIndex(where:{$0.name==key}),w.community.values.indices.contains(i) else {return false}
@@ -44,8 +47,9 @@ enum Watch {
         let f=bird.dive(t*10)
         return V(2.68+(bird.point.x-2.68)*f,1.32-1.277*f*f,5.2+(bird.point.y-5.2)*f)
     }
-    static func view(_ w:World,_ t:Float,_ slot:Int=0,_ individual:Critter?=nil)->Camera {
-        if let b=FieldBird(rawValue:slot) {return b.camera(w,t,individual)}
+    static func view(_ w:World,_ t:Float,_ slot:Int=0,_ individual:Critter?=nil,
+                     after previous:Camera?=nil, elapsed:Float=0, reduced:Bool=false)->Camera {
+        if let b=FieldBird(rawValue:slot) {return b.camera(w,t,individual,after:previous,elapsed:elapsed,reduced:reduced)}
         if slot>0 {
             let flight=flight(t,slot-1)
             return Camera(center:flight.point,yaw:0.64+0.26*sin(t*0.35),pitch:0.39,radius:1.69)

@@ -82,15 +82,20 @@ struct World:Codable {
     init(seed:UInt64=81,setting:Setting=Setting()){
         ecology=Ecology(seed:seed);community=Community(setting.terrain);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
+        if setting.sparrowVersion != nil { ecology.startFlightPaths() }
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
         familyLife()
     }
     mutating func spawn(_ species:Int) {
         let p=P(rng.r(3.5,11),rng.r(-1.45,1.45))*(people.count%3==2 ? -1:1)
-        people.append(Person(species:species,p:Walkway.project(p,era),goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
+        let entry = Walkway.project(p,era)
+        // Newcomers are added after the birds have steered this tick.
+        let start = tick > 0 && setting.sparrowVersion != nil ? spaceAtEntry(entry) : entry
+        people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==12 { setting.sparrowVersion=1;ecology.startFlightPaths(resuming:seconds);return }
         if e.kind==11 {setting.streetVersion=2;return}
         if e.kind==10 {council=e.agreement;return}
         if e.kind==9,let n=e.name {
@@ -410,6 +415,9 @@ extension World {
             let delta=b.heading-a.heading
             copy.ecology.animals[j].heading=a.heading+atan2(sin(delta),cos(delta))*t
             copy.ecology.animals[j].phase=a.phase+(b.phase-a.phase)*t
+            if let from = a.flight, let to = b.flight {
+                copy.ecology.animals[j].flight = from.between(to, t)
+            }
         }
         return copy
     }

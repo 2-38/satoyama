@@ -1,6 +1,6 @@
 import MetalKit
 extension Critter {
-    func focus(_ t:Float)->V {
+    func focus(_ t:Float, in w:World?=nil)->V {
         let phase=t*2+Float(id)
         var o=pos(p)
         switch species {
@@ -8,7 +8,9 @@ extension Critter {
         case .heron:o.y=max(0.006,o.y)+0.38
         case .firefly:o.y=0.87+0.29*sin(phase)
         case .bat:o.y=3.85+0.78*cos(phase)
-        case .sparrow:o.y+=(state != "休息" && pace>0 ? 1.6+sin(phase):0.02)+0.09
+        case .sparrow:
+            if let w { return FieldBird.sparrowCenter(w,self,t,size(w.tick)) }
+            o.y += (flight?.height ?? (state != "休息" && pace>0 ? 1.6+sin(phase):0)) + FieldBird.sparrow.height
         case .butterfly:o.y+=state != "休息" ? 0.76+0.19*sin(phase*1.9):0.035
         case .hare,.fox:o.y+=species == .hare ? 0.18:0.32
         }
@@ -95,7 +97,9 @@ extension Game {
 func branchFilm(_ r:Renderer)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.guide=true
-    var w=World(seed:17)
+    // Natural separation in the current simulation. The old seed-17
+    // recording is still checked separately in splitRecovery().
+    var w=World(seed:1)
     r.camera=Camera(center:V(0,1.18,10),yaw:Float.pi,pitch:0.19,radius:7.5)
     try movie(r,"divergence",300){i in
         for _ in 0..<161 {w.step()}
@@ -108,6 +112,7 @@ func branchFilm(_ r:Renderer)throws {
     if let id=w.ecology.divergence?.branch?.id {
         g.archive.world=w
         g.snapshotHUD()
+        print("observed split",w.tick,id,w.ecology.divergence!.branch!.born)
         r.compareLineage=id
         try capture(r,w,"matched.png")
         r.compareLineage=nil
