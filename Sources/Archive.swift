@@ -38,7 +38,7 @@ struct Archive:Codable {
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
-        if let c=world.council,c.at==world.tick,c.complete {record(8,"水の相談　"+c.description)}
+        if let c=world.council,c.at==world.tick,c.complete {record(8,c.meeting.item+"の相談　"+c.description)}
         if let b=world.ecology.divergence?.branch,b.born==world.tick {record(7,"架空種「"+b.name+"」が西岸で分岐")}
         if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
         for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }

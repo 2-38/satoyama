@@ -62,7 +62,22 @@ extension Game {
             let m=Measurements()
             print(name,drawableSize,world.era,world.tick)
             measurements=m
-            after(duration){ [self] in measurements=nil; after(0.18){ m.summarize(name) } }
+            after(duration){ [self] in measurements=nil; m.summarize(name) }
+        }
+        if CommandLine.arguments.contains("--talk") {
+            for _ in 0..<2724 {archive.forward()}
+            previous=archive.world
+            renderer.camera=Camera(center:V(7,1.49,0),yaw:0,pitch:0.26,radius:6)
+            after(1.5){[self] in
+                useTalk=true;showTalk=true;watchTalk=true
+                measure("local-qwen",14)
+            }
+            after(19){ [self] in
+                print("local conversation",world.council?.description ?? "none",world.council?.receipt ?? "")
+                stopTalk();useTalk=false;still("council-4k")
+                NSApp.terminate(nil)
+            }
+            return
         }
         if CommandLine.arguments.contains("--range") {
             let region=Region.japan(false)
