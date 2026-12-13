@@ -27,6 +27,12 @@ extension Mesh {
             }
         }
         pose()
+        let mouth=V(31,0.46,7)
+        oval(mouth-up*0.23,V(1.41,0.085,1.43),rgb(0x100f0e))
+        for j in 0..<22 {
+            let d=dir(Float(j)*tau/22)
+            oval(mouth+d*1.51,V(0.52,0.54,0.52)*rng.r(0.71,1.4),stone,3,10,0.23)
+        }
         for _ in 0..<66 {
             let z=rng.r(-34,34), s:Float=rng.r()<0.5 ? -1:1
             let p=P(rng.r(31.7,33.55)*s,z)

@@ -6,7 +6,10 @@ let panorama=overview
 final class Game:MTKView,MTKViewDelegate {
     let renderer:Renderer
     let notices=Notices(), sound=Soundscape()
-    let store:Store
+    var store:Store
+    var creation:Globe?,regionPreview:Region?,creatingAt:Double?
+    var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var wildlifeID:Int?,census=false
     var archive:Archive
     var replay:Playback?
     var world:World { replay?.world ?? archive.world }
@@ -28,7 +31,7 @@ final class Game:MTKView,MTKViewDelegate {
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Satoyama")
-        store=Store(url:folder.appendingPathComponent("world.plist"))
+        store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))
         archive=Archive()
         if !test && FileManager.default.fileExists(atPath:store.url.path) {
             do { archive=try store.load() } catch { readonly=true }
@@ -41,6 +44,7 @@ final class Game:MTKView,MTKViewDelegate {
         autoResizeDrawable=false
         delegate=self
         buildHUD()
+        renderer.region(archive.region,archive.origin);renderer.camera=defaultCamera
         if !test {
             sound.start()
             if readonly { say("保存を読み込めません。上書きを停止しました",60) }
@@ -93,7 +97,7 @@ final class Game:MTKView,MTKViewDelegate {
             panel(bar);bar.orientation = .horizontal;bar.alignment = .centerY;bar.spacing=2
             bar.edgeInsets=NSEdgeInsets(top:4,left:9,bottom:4,right:9)
         }
-        for (j,title) in ["鑑賞","ごはん","水","解体","隕石","天候","一時停止","×1","過去再生","全景","橋のそば","履歴","通知","音","保存","隠す H"].enumerated(){
+        for (j,title) in ["鑑賞","ごはん","水","解体","隕石","天候","一時停止","×1","過去再生","全景","橋のそば","履歴","通知","音","保存","隠す H","世界"].enumerated(){
             let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
             b.isBordered=false;b.font=NSFont.systemFont(ofSize:13,weight:.medium); b.contentTintColor = .white
             b.tag=j;buttons[j]=b
@@ -107,6 +111,9 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func choose(_ sender:NSButton){ command(sender.tag);window?.makeFirstResponder(self) }
     func command(_ j:Int){
+        if renderer.underground.mode != 0 && (1...5).contains(j) {say("地上に戻ってから操作してください");return}
+        if j==9 || j==10 {renderer.underground.mode=0}
+        if j<=4 || j==9 || j==10 {wildlifeID=nil}
         switch j {
         case 0...4:
             if replay==nil { tool=j;follow=nil;renderer.preview = .zero }
@@ -120,13 +127,24 @@ final class Game:MTKView,MTKViewDelegate {
                 say("過去を再生中　現在の世界は停止しています")
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world;resize()
-        case 9: follow=nil; renderer.camera=panorama
+        case 9: follow=nil; renderer.camera=defaultCamera
         case 10: follow=nil;renderer.camera=Camera()
         case 11: journal.toggle()
         case 12: if !testing { notices.settings(buttons[12]!) }
         case 13: sound.muted.toggle()
         case 14: if replay==nil { save(true) } else { say("過去再生中は保存しません") }
-        case 15: hudHidden.toggle();hud.isHidden=hudHidden;tool=0;renderer.preview = .zero
+        case 16:slots(buttons[16]!)
+        case 17,18:
+            tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero
+            renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
+        case 19:census.toggle()
+        case 20:
+            let animals=world.ecology.animals
+            if !animals.isEmpty {
+                let index=animals.firstIndex{$0.id==wildlifeID} ?? -1
+                wildlifeID=animals[(index+1)%animals.count].id;follow=nil;renderer.camera.radius=4
+            }
+        case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero
         default: break
         }
         refresh()
@@ -140,6 +158,13 @@ final class Game:MTKView,MTKViewDelegate {
     func refresh(){
         if hudHidden { return }
         let w=world
+        top.isHidden=creation != nil;controls.isHidden=creation != nil
+        if let g=creation {
+            log.isHidden=true;scrub.isHidden=true;note.isHidden=false
+            info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
+            note.stringValue=creatingAt != nil ? "世界を生成中　空白キーでスキップ":"1 広島　2 函館　3 火山"+(volcanic ? "有":"無")+"　4 軽減"+(reduceMotion ? "有":"無")+"　E 座標　Z 寄る　± 範囲　↵ 作成　Esc 戻る"
+            return
+        }
         let stamp=String(format:"%02d:%02d",Int(w.hour),Int(w.hour*60)%60)
         info.stringValue="\(replay==nil ? "現在":"過去")　時代 〈\(eras[w.era])〉　\(w.day)日目 \(stamp)　\(w.rain ? "雨":"晴")\n人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
         buttons[6]?.title=frozen ? "再開":"一時停止"
@@ -153,11 +178,22 @@ final class Game:MTKView,MTKViewDelegate {
         log.stringValue="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
             "\((e.tick+800)/2400+1)日目　"+e.title
         }.joined(separator:"\n")
+        if census {
+            log.isHidden=false
+            let eco=w.ecology
+            log.stringValue="\n生き物　幼体を含む\n"+Species.allCases.map{ s in
+                s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
+            }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
+        }
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]
             msg="\(["住人","犬","猫"][a.species]) \(j+1)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%"
         }
+        if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
+            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　親 \(a.mother)・\(a.father)"
+        }
+        if renderer.underground.mode != 0 {msg=renderer.underground.label}
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         note.stringValue=msg;note.isHidden=msg.isEmpty
@@ -183,7 +219,11 @@ final class Game:MTKView,MTKViewDelegate {
     func draw(in view:MTKView){
         let now=CACurrentMediaTime()
         let dt=last==0 ? 0:min(0.15,now-last);last=now
-        advance(dt)
+        if let g=creation,let start=creatingAt {
+            renderer.descend(g,Float(now-start))
+            if now-start>=10 {finishCreation()}
+        }
+        if creation==nil {advance(dt)}
         if replay==nil && !testing {
             if now-drainedAt>6 {
                 let news=archive.drain(notices.categories)
@@ -194,16 +234,20 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if now-hudAt>0.15 {
             refresh();hudAt=now
-            if !testing { sound.update(world,renderer.camera.center) }
+            if !testing { sound.update(world,renderer.camera.center,creation==nil ? 1:smooth(0.23,0.89,renderer.transition)) }
         }
         if now-timer>=1 { measured=Double(frames)/(now-timer);timer=now;frames=0 }
         let t=Float(carry)
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
+        if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
+            renderer.camera.center+=(pos(a.p)+up*0.35-renderer.camera.center)*min(1,Float(dt)*8)
+        }
         if let j=follow,j<w.people.count {
             let target=pos(w.people[j].p)+up*(w.people[j].species==0 ? 0.95:0.39)
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
+        if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera}
         guard let drawable=currentDrawable else { return }
         gate.wait()
         let cmd=renderer.draw(w,drawable.texture)

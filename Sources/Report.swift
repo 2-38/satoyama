@@ -20,6 +20,18 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     let pipe=Pipe(), process=Process()
     process.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
     process.arguments=["-loglevel","error","-y","-f","rawvideo","-pix_fmt","bgra","-s","1600x900","-r","30","-i","-","-c:v","h264_videotoolbox","-b:v","12M","-pix_fmt","yuv420p","-movflags","+faststart",name+".mp4"]
+    if name=="globe" || name=="north" {
+        var synth=Ambience()
+        var samples=[Float]()
+        for i in 0..<(frames*1600) {
+            let fade=smooth(0.23,0.89,(Float(i)/48000-2.5)/10)
+            samples.append(synth.sample(F(0.8,0,1,0)*fade,fade))
+        }
+        let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try samples.withUnsafeBytes{try Data($0).write(to:path)}
+        process.arguments!.insert(contentsOf:["-f","f32le","-ar","48000","-ac","1","-i",path.path,"-c:a","aac"],at:13)
+        process.terminationHandler={ _ in try? FileManager.default.removeItem(at:path) }
+    }
     process.standardInput=pipe
     try process.run()
     var data=Data(count:w*h*4)
@@ -39,6 +51,71 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
 func report(_ renderer:Renderer,_ mode:String) throws {
     var a=Archive()
     var prev=a.world
+    if ["globe","north","ferry","regions"].contains(mode) {
+        for north in (mode=="regions" ? [false,true]:[mode=="north"]) {
+            let r=Region.japan(north)
+            let g=Globe(lat:r.lat,lon:r.lon,width:r.width)
+            a=Archive(setting:Setting(coastline:true,latitude:r.lat,climate:r.climate),region:r)
+            renderer.region(r,81)
+            renderer.camera=coastalView
+            if mode=="regions" {
+                renderer.globe=g
+                try capture(renderer,a.world,"globe"+(north ? "north":"south")+".png")
+                renderer.descend(g,4.8)
+                try capture(renderer,a.world,"terrain"+(north ? "north":"south")+".png")
+                renderer.descend(g,10)
+                try capture(renderer,a.world,"bay"+(north ? "north":"south")+".png")
+            } else if mode=="ferry" {
+                renderer.camera=Camera(center:V(-2,0,-42),yaw:-0.1,pitch:0.57,radius:19)
+                try movie(renderer,"ferry",375){_ in a.forward();a.forward();return a.world}
+            } else {
+                try movie(renderer,mode,420){ i in
+                    let t=Float(i)/30
+                    var target=g
+                    target.lon-=Double(1-smooth(0,2.5,t))*88
+                    renderer.descend(target,max(0,t-2.5))
+                    if i>375 && i%3==0 { a.forward() }
+                    return a.world
+                }
+            }
+        }
+        return
+    }
+    if mode=="wild" {
+        renderer.camera=Camera(center:V(-14,1.42,31),yaw:0.28,pitch:0.39,radius:8)
+        try movie(renderer,"wild",450){ i in
+            if i%3==0 {prev=a.world;a.forward()}
+            let s:Species=i<210 ? .fox:.heron
+            if let animal=a.world.ecology.animals.first(where:{$0.species==s}){
+                renderer.camera.center=pos(animal.p)+up*0.4
+                renderer.camera.radius=s == .fox ? 5.1:3.6
+                renderer.camera.yaw=Float(i)*0.0021
+            }
+            renderer.fraction=Float(i%3)/3
+            return a.world.interpolated(from:prev,renderer.fraction)
+        }
+        return
+    }
+    if mode=="disasters" {try disasters(renderer);return}
+    if mode=="cave" {
+        for j in 0..<4 {
+            renderer.underground=Subsurface(mode:j==1 ? 2:1,cut:3,depth:[7,7,25,43][j],progress:0.57)
+            renderer.camera=renderer.underground.camera
+            try capture(renderer,a.world,"cave"+String(j)+".png")
+        }
+        try movie(renderer,"cave",540){i in
+            let t=Float(i)/30
+            var subsurface=Subsurface()
+            if t>1 {subsurface.mode=1;subsurface.cut=16-14*smooth(1,4,t)}
+            if t>4 && t<11 {subsurface.mode=2;subsurface.progress=0.07+smooth(4,11,t)*0.76}
+            if t>=11 {subsurface.depth=7+40*smooth(11,17,t)}
+            renderer.underground=subsurface
+            renderer.camera=t<1 ? overview:subsurface.camera
+            if i%3==0 {a.forward()}
+            return a.world
+        }
+        return
+    }
     if mode=="box" {
         try capture(renderer,a.world,"box.png")
         for _ in 0..<7610 { a.forward() }
@@ -113,4 +190,37 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     try capture(renderer,a.world,"village.png")
     renderer.camera=Camera(center:V(7,1.4,-0.3),yaw:0,pitch:0.19,radius:4.5)
     try capture(renderer,a.world,"people.png")
+}
+
+func disasters(_ r:Renderer) throws {
+    let coast=Region.japan(false)
+    r.region(coast,81)
+    var before=[World]()
+    for kind in [6,8] {
+        var seed:UInt64=1
+        while true {
+            var gen=RNG(seed:seed ^ 1031)
+            let a=gen.r()
+            if kind==8 && a<0.25 {break}
+            if kind==6 && a>=0.25 && a<0.59 && gen.r()<0.65 {
+                _=gen.r();let shift=gen.r()<0.57
+                if shift && gen.r(1.15,2.5)>1.7 {break}
+            }
+            seed+=1
+        }
+        var w=World(seed:seed,setting:Setting(coastline:true,volcano:true))
+        for _ in 0..<2980 {w.step()}
+        print("event",kind,"seed",seed)
+        before.append(w)
+    }
+    var w=before[0]
+    try movie(r,"disasters",630){ i in
+        if i==390 {w=before[1]}
+        let j=i>=390 ? i-390:i
+        if j<110 { if j%3==0 {w.step()} }
+        else {for _ in 0..<(j<305 && i<390 ? 1:7){w.step()} }
+        if i<390 {r.camera=Camera(center:V(-6,1,-26),yaw:2.88,pitch:0.61,radius:46)}
+        else {r.camera=Camera(center:V(-27,4,-26),yaw:0.68,pitch:0.36,radius:28)}
+        return w
+    }
 }

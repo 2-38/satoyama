@@ -1,0 +1,103 @@
+import Foundation
+import simd
+
+let coastalView=Camera(center:V(0,-4,-23),yaw:-0.23,pitch:0.65,radius:156)
+extension Mesh {
+    func coastline(_ region:Region,_ seed:UInt64){
+        var rng=RNG(seed:seed)
+        box(V(0,-2.25,-60),V(72.72,2.76,48),rgb(0xae7849),2)
+        box(V(0,-0.81,-60),V(72,0.24,48),rgb(0xc1a064),3)
+        for s:Float in [-1,1] {
+            box(V(s*36.15,-0.93,-60),V(0.84,0.24,48),rgb(0xae7849),2)
+            box(V(s*36.39,-1.12,-60),V(0.12,0.075,48),rgb(0xd4aa68),2)
+        }
+        box(V(0,-0.93,-84),V(72.85,0.24,0.84),timber,2)
+        let peak=max(230,region.heights.max() ?? 1)
+        func point(_ x:Int,_ y:Int)->V{
+            let index=max(0,min(y,143))*288+max(0,min(x,287))
+            let h=region.heights[index]
+            let edge=smooth(0,12,Float(min(min(x,288-x),min(y,144-y))))
+            return V(Float(x)*0.25-36,h<0 ? -0.45:0.23+Float(h)*8/Float(peak)*edge,Float(y)*0.25-84)
+        }
+        let first=start
+        for y in 0...144 {
+            for x in 0...288 {
+                let p=point(x,y)
+                let n=normalize(cross(point(x,y+1)-point(x,y-1),point(x+1,y)-point(x-1,y)))
+                let c=p.y<0.4 ? rgb(0xdac794):rgb(0x73944c)*rng.r(0.84,1.1)
+                let k=start
+                add(p,n,c,3)
+                if y>0 && x>0 {face(k-290,k-289,k,k-1)}
+            }
+        }
+        assert(start-first==289*145)
+        for j in 0..<288 {
+            for y in [0,144] {
+                let a=point(j,y), b=point(j+1,y)
+                quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,south)
+            }
+        }
+        for j in 0..<144 {
+            for x in [0,288] {
+                let a=point(x,j),b=point(x,j+1)
+                quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,east)
+            }
+        }
+        for _ in 0..<370 {
+            let p=point(Int(rng.r(1,287)),Int(rng.r(1,143)))
+            if p.y>0.5 { cedar(p,rng.r(0.37,1.01),&rng,true) }
+        }
+        for q in [V(5,0,-36),V(-11,0,-48)]{
+            let d:Float=q.z < -40 ? 1:-1
+            for j in 0..<18 {
+                let o=q+south*Float(j)*0.16*d
+                box(o+up*0.44,V(2.86,0.16,0.153),timber*rng.r(0.87,1.2),2)
+                if j%6==0 {
+                    for s:Float in [-1,1] { rod(o+east*1.28*s-up*0.42,o+east*1.28*s+up*0.76,0.084,0.085,bark,2) }
+                }
+            }
+        }
+        for j in 0..<5 {
+            let p=V(-14+Float(j)*1.48,0.27,-48.74)
+            box(p-up*0.12,V(1.52,0.83,2.48),stone,3)
+            box(p+up*0.64,V(1.22,0.96,1.56),rgb(0xe2d1b3))
+            box(p+up*1.14,V(1.31,0.19,1.69),rgb(0x525659),7)
+            box(p+V(0,0.68,0.79),V(0.73,0.48,0.06),rgb(0xfcc47f),5)
+        }
+    }
+    func marine(_ w:World,_ t:Float) {
+        let f=w.ferry.fraction
+        let q=V(5-16*f,w.tide+0.062+sin(t*2.6)*0.052,-40-4*f)
+        pose(q,w.ferry.phase<400 ? -1.815:1.326)
+        let white=rgb(0xeee6cf)
+        let hull=w.era<3 ? timber:rgb(0x214e6e)
+        for j in 0..<22 {
+            let u=Float(j)/22
+            let r=0.72*pow(max(0.015,sin((0.058+u*0.942)*Float.pi)),0.52)
+            box(V(0,0.159,u*3.74-1.9),V(r*2,0.45+0.22*u*u,0.175),hull,2)
+        }
+        if w.era<3 {
+            rod(up*0.4,up*3.09,0.045,0.023,bark)
+            quad(V(0,0.79,0),V(0,0.81,1.48),V(0,1.29,1.25),V(0,3,0),white,9,east)
+        } else {
+            box(V(0,0.85,-0.37),V(1.15,0.94,1.67),white)
+            box(V(0,1.04,-0.37),V(1.18,0.38,1.7),rgb(0x35576a),11)
+            box(V(0,1.4,-0.37),V(1.24,0.1,1.86),white)
+            rod(V(0,1.4,0),V(0,2.26,0),0.034,0.023,bark)
+        }
+        for j in 0..<Int(w.ferry.cargo) {
+            box(V(Float(j%3)*0.29-0.32,0.61+Float(j/3)*0.27,0.82),V(0.25,0.25,0.27),rgb(0xc68a49),2)
+        }
+        for j in 0..<w.ferry.passengers {
+            let o=V(Float(j)*0.51-0.26,0.48,-1.29)
+            rod(o,o+up*0.41,0.106,0.124,rgb(0x933d34))
+            oval(o+up*0.49,V(repeating:0.083),rgb(0xe2ae7a))
+        }
+        pose()
+        for j in 0..<6 {
+            let p=V(17*sin(t*0.17+Float(j)),3+sin(t+Float(j)),-42+2*cos(t*0.32+Float(j)))
+            oval(p,V(0.28,0.12,0.11),white)
+            for s:Float in [-1,1] {blade(p,p+V(0,0.28*sin(t*5+Float(j)),s*0.75),east*0.162,white,0.012)}
+        }
+    }
+}

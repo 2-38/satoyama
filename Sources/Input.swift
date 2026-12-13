@@ -8,10 +8,17 @@ final class Overlay:NSView {
 }
 extension Game {
     override func keyDown(with event:NSEvent){
-        if event.keyCode==53 { tool=0;follow=nil;renderer.preview = .zero;refresh();return }
+        if event.keyCode==53 { if creation != nil {finishCreation();return}; wildlifeID=nil; tool=0;follow=nil;renderer.preview = .zero;refresh();return }
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
+        case "u":command(17)
+        case "i":command(18)
+        case "\t":renderer.underground.branch.toggle()
+        case "n":presentAtlas()
+        case "b":command(19)
+        case "v":command(20)
         case " ":command(6)
         case "f":command(7)
         case "t":command(8)
@@ -28,14 +35,24 @@ extension Game {
         }
     }
     override func scrollWheel(with event:NSEvent) {
+        if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
+        if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
+        if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
         renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
     }
-    override func magnify(with event:NSEvent){ renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.magnification)))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }
         let d=event.locationInWindow
         if hypot(d.x-cursor.x,d.y-cursor.y)>3 { dragged=true }
+        if renderer.underground.mode==1 {renderer.underground.cut=max(-30,min(33,renderer.underground.cut+Float(event.deltaX)*0.09));return}
+        if renderer.underground.mode==2 {renderer.underground.yaw-=Float(event.deltaX)*0.006;renderer.underground.pitch+=Float(event.deltaY)*0.006;return}
+        if var g=creation {
+            let f=128/bounds.height/g.zoom
+            g.center(g.lat+event.deltaY*f,g.lon-event.deltaX*f/max(0.06,cos(g.lat*Double.pi/180)))
+            creation=g;renderer.globe=g;return
+        }
         renderer.camera.yaw-=Float(event.deltaX)*0.006
         renderer.camera.pitch=max(0.06,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
     }
@@ -88,7 +105,14 @@ extension Game {
         else { renderer.preview = .zero }
     }
     override func mouseUp(with event:NSEvent) {
-        if dragged { return }
+        if var g=creation {
+            if !dragged {
+                let p=convert(event.locationInWindow,from:nil)
+                if let coord=g.coordinate((p.x-bounds.midX)*2.44/bounds.height,(p.y-bounds.midY)*2.44/bounds.height) {g.center(coord.0,coord.1);creation=g}
+            }
+            updateAtlas();return
+        }
+        if dragged || renderer.underground.mode != 0 { return }
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             archive.inject(tool,p)

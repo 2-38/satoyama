@@ -14,7 +14,7 @@ final class Notices:NSObject, UNUserNotificationCenterDelegate {
     func send(_ news:[News],_ id:UUID) {
         guard enabled,!suspended,let last=news.last else { return }
         let content=UNMutableNotificationContent()
-        content.title="里山　"+(news.count>1 ? "\(news.count)件の出来事":names[last.category])
+        content.title="里山・ゲーム内　"+(news.count>1 ? "\(news.count)件の出来事":names[last.category])
         content.body=news.suffix(3).map{$0.title}.joined(separator:"　")
         let center=UNUserNotificationCenter.current()
         center.delegate=self

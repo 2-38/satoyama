@@ -1,0 +1,93 @@
+
+float tunnel(float3 p,float3 a,float3 b,float r) {
+    float3 d=b-a;
+    return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.))-r;
+}
+float caveDistance(float3 p){
+    float d=tunnel(p,float3(31,2,7),float3(23,-4,6),1.87);
+    d=min(d,tunnel(p,float3(23,-4,6),float3(9,-7,1),2.14));
+    d=min(d,tunnel(p,float3(17,-5.3,4),float3(9,-6,-9),1.84));
+    d=min(d,tunnel(p,float3(9,-6,-9),float3(-14,-5,-13),1.97));
+    d=min(d,tunnel(p,float3(-14,-5,-13),float3(-21,-9,3),2.23));
+    d=min(d,tunnel(p,float3(-21,-9,3),float3(5,-7,1),2.06));
+    d=min(d,(length((p-float3(4,-7,1))*float3(.59,1.,.76))-4.68)*.59);
+    d=min(d,(length((p-float3(-16,-7,1))*float3(.8,1.,.64))-3.75)*.64);
+    if(d<.85){
+        float bedding=sin(p.x*1.86+p.z*.68)*.18+sin(p.y*4.23+p.x*.63)*.093;
+        d+=bedding+.16*abs(sin(3.*p.x+p.z*1.5));
+        d+=.093*sin(p.y*10.+p.z*1.26);
+
+        float2 q=p.xz+p.y*float2(.36,.89);
+        d+=(noise(q*.69)-.5)*.64+(noise(q*2.4)-.5)*.19+(noise(q*5.7)-.5)*.06;
+    }
+    return d;
+}
+float3 geology(float3 p,constant U& u,texture2d<float> rock){
+    float depth=-p.y;
+    float2 uv=p.xy+.12*p.z;
+    float bend=sin(p.x*.24)*.23+sin(p.x*.6)*.08+noise(uv*.37)*.21;
+    float3 mineral=rock.sample(repeatS,uv*.19,level(0.)).rgb;
+    float3 col=depth<1.2+bend ? float3(.34,.18,.083):depth<4.+bend ? float3(.62,.38,.198):depth<8.1+bend ? float3(.51,.48,.39):float3(.41,.39,.35);
+    col*=.63+.38*noise(float2(p.x*.22,(depth+bend)*6.))+.11*sin((depth+bend)*12.);
+    if(depth>=13.){
+        float k=depth+bend;
+        col=k<18. ? float3(.33,.253,.205):k<32. ? mix(float3(.63,.186,.039),float3(1.36,.313,.063),(k-18.)/14.):k<42. ? float3(1.92,.63,.074):float3(2.93,1.66,.54);
+        if(k>18. && k<32.)col*=float3(.57,.86,.88)*(.62+.33*noise(uv*.62)+.18*noise(uv*2.3));
+        if(k>32. && k<42.)col*=.59+.56*noise(uv*.4+float2(.08*u.time.x,0.));
+    }
+    return col*(.42+mineral);
+}
+fragment float4 caveFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> rock [[texture(0)]]){
+    float4 h=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),1,1);
+    float3 ray=normalize(h.xyz/h.w-u.eye.xyz);
+    float3 eye=u.eye.xyz;
+    bool inside=u.cave.x>1.5;
+    float cut=inside ? 36.:u.cave.y;
+    float3 t1=(float3(-36.,-47.,-36.)-eye)/ray;
+    float3 t2=(float3(36.,.56,cut)-eye)/ray;
+    float3 nearT=min(t1,t2),farT=max(t1,t2);
+    float t=max(.01,max(nearT.x,max(nearT.y,nearT.z)));
+    float end=min(farT.x,min(farT.y,farT.z));
+    if(t>end) {if(inside)return float4(sky(ray,u),1); discard_fragment();}
+    float3 p=eye+ray*t;
+    if(!inside && caveDistance(p)>.0) {
+        return float4(geology(p,u,rock),1);
+    }
+    float water=-9.67+min(.89,u.cave.z*4.)+.053*sin(u.time.x*1.6+p.x);
+    bool pool=false;
+    for(int j=0;j<84;j++){
+        float s=-caveDistance(p);
+        if(p.y<water){pool=true;if(inside && ray.y<-.001)p=eye+ray*((water-eye.y)/ray.y);break;}
+        if(s<.009 || t>end)break;
+        t+=max(.009,s*.72);
+        p=eye+ray*t;
+    }
+    if(t>end) return float4(sky(ray,u),1);
+    float3 e=float3(.024,0,0);
+    float3 n=normalize(float3(caveDistance(p-e)-caveDistance(p+e),caveDistance(p-e.yxz)-caveDistance(p+e.yxz),caveDistance(p-e.zyx)-caveDistance(p+e.zyx)));
+    float2 uv=p.xz*.33+p.y*float2(.21,.34);
+    float3 tex=rock.sample(repeatS,uv,level(.6)).rgb;
+    float fissure=abs(sin(p.y*4.+p.x*.91+noise(p.xz*1.36)*1.25));
+    tex*=.59+.5*smoothstep(.03,.24,fissure);
+    tex*=.65+.61*rock.sample(repeatS,p.xy*.17+p.z*.037,level(1.)).rgb;
+
+    float3 l=normalize(eye-p+float3(1.,1.,0));
+    float spec=pow(saturate(dot(n,l)),36.);
+    float3 lamp=float3(.86,.69,.49)*(.22+.84*saturate(dot(n,l)))/(1.+.017*t*t);
+    if(!inside)lamp=float3(.3,.37,.41)*(.58+.51*abs(n.z));
+    float entrance=exp(-distance(p,float3(29.,0.,7.))*.27);
+    float3 glow=float3(.062,.19,.23)*exp(-abs(p.y-water)*.62);
+    float3 color=(lamp+entrance*float3(2.4,2.27,1.78)*u.sun.w+glow)*tex*tex+.023+spec*.074;
+    if(pool){
+        float wave=noise(uv*4.+u.time.x*.63);
+        color=float3(.019,.064,.065)*(.52+wave)+float3(.26,.38,.39)*pow(wave,7.)+float3(.004,.009,.009)*sin(uv.y*34.+u.time.x+noise(uv*6.)*9.);
+    }
+    if(inside){
+        float2 screen=in.uv*float2(32.,1.);
+        float seed=hash(float2(floor(screen.x),0.));
+        float y=fract(u.time.x*(.43+seed)+seed*143.);
+        float drop=length(float2((fract(screen.x)-.5)*.22,in.uv.y-y));
+        if(seed<min(.89,.1+u.cave.z*3.) && drop<.007) color+=.28;
+    }
+    return float4(color,1);
+}

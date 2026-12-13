@@ -1,0 +1,11 @@
+{
+ "Larus schistisagus": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Charadriiformes",
+  "scientificName": "Larus schistisagus",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ }
+}
