@@ -3,7 +3,8 @@ import MetalKit
 extension LocalTalk {
     // Probe a fixed loopback endpoint only. There is deliberately no pull path.
     func probe(_ completion:@escaping (Bool)->Void)->URLSessionTask {
-        var r=URLRequest(url:URL(string:"http://127.0.0.1:11434/api/tags")!)
+        let port=Array(CommandLine.arguments.suffix(2))==["--report","offline"] ? 1:11434
+        var r=URLRequest(url:URL(string:"http://127.0.0.1:\(port)/api/tags")!)
         r.timeoutInterval=2
         let task=session.dataTask(with:r){data,response,error in
             guard error==nil,(response as? HTTPURLResponse)?.statusCode==200,
@@ -16,6 +17,7 @@ extension LocalTalk {
 }
 extension Game {
     var talkTitle:String {
+        if scriptedConsultation {return "条件試験"}
         if replay != nil {return "会話 記録"}
         if !useTalk {return "会話 切 C"}
         return modelReady ? "会話 入 C":"会話 待 C"
@@ -58,12 +60,7 @@ func firstConversations(_ r:Renderer,_ mode:String)throws {
         if let c=g.world.council,!observed {print("auto",g.world.tick,c.description);observed=true}
         r.fraction=Float(g.carry)
         let w=g.world.interpolated(from:g.previous,r.fraction)
-        if let c=g.observeDelivery(w) {
-            r.camera.center+=(c.center-r.camera.center)*0.14
-            r.camera.yaw+=atan2(sin(c.yaw-r.camera.yaw),cos(c.yaw-r.camera.yaw))*0.14
-            r.camera.pitch+=(c.pitch-r.camera.pitch)*0.14
-            r.camera.radius+=(c.radius-r.camera.radius)*0.14
-        }
+        r.camera=g.followConversation(w,r.camera,1.0/30)
         if i%5==0 {g.snapshotHUD()}
         return w
     }
@@ -76,4 +73,34 @@ func firstConversations(_ r:Renderer,_ mode:String)throws {
     g.command(8);g.toggleTalk()
     precondition(g.replay != nil && !g.useTalk)
     print("offline toggle and replay suppression OK")
+}
+
+// Negative integration test against an unavailable loopback service. Never change
+// the running daemon, notification permissions, user defaults or the live store.
+func missingService(_ r:Renderer) {
+    _=NSApplication.shared
+    let g=Game(r,true)
+    g.isPaused=true
+    func key(_ value:String){
+        g.keyDown(with:NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,characters:value,charactersIgnoringModifiers:value,isARepeat:false,keyCode:0)!)
+    }
+    g.command(4);key("c")
+    precondition(g.useTalk && g.tool==4)
+    key("a");key("d")
+    precondition(g.tool==0 && g.showTalk && !g.watchTalk)
+    g.consider(CACurrentMediaTime())
+    let deadline=Date().addingTimeInterval(3)
+    while g.probeTask != nil && Date()<deadline {RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
+    precondition(!g.modelReady && g.probeTask==nil)
+    g.speed=1
+    for _ in 0..<1100 {g.advance(0.1);g.consider(CACurrentMediaTime())}
+    precondition(g.world.era>=1 && g.talkTask==nil && g.world.council==nil)
+    let tick=g.world.tick
+    key("t");key("c");key("a");key("d")
+    precondition(g.replay != nil && g.useTalk && g.showTalk && !g.watchTalk)
+    g.consider(CACurrentMediaTime()+100)
+    precondition(g.probeTask==nil && g.talkTask==nil)
+    key("t");key("c")
+    precondition(!g.useTalk && g.world.tick==tick)
+    print("offline probe failed safely, C/A/D and replay OK, era",g.world.era,"tick",tick)
 }

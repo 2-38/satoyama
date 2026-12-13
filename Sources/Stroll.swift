@@ -43,7 +43,7 @@ extension World {
             if tick-job.at>=48 {
                 job.phase=job.answer.agree ? 11:15;job.at=tick
                 people[i].next=tick;people[j].next=tick
-                job.receipt=job.answer.agree ? "17時　橋のたもと":"今日は見送り"
+                job.receipt=job.answer.agree ? "17時　橋のたもと":""
             } else {
                 people[i].intent=tick-job.at<24 ? "聞く":"返事"
                 people[j].intent=tick-job.at<24 ? "頼む":"聞く"
