@@ -10,7 +10,7 @@ final class Game:MTKView,MTKViewDelegate {
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
     var useTalk=false,showTalk=false,watchTalk=false
-    var talkID=UUID(),talkTask:URLSessionTask?,nextTalk=0.0
+    var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guide=false
     var genealogy:Selection?, watchBird=false
     var wildlifeID:Int?,census=false

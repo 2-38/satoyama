@@ -43,6 +43,7 @@ struct Person:Codable {
     var intent="散歩"
 }
 struct World:Codable {
+    var memory:[Agreement]?
     var council:Agreement?
     var districts:[District]?
     var lineage:Lineage?

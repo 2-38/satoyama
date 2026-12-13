@@ -1,0 +1,19 @@
+village (3840.0, 2160.0) 0 14
+village completed 314 fps 60.06 frame p50/95/99 16.71/22.26/25.34 gpu 7.42/13.05/13.25 rss MB 378
+city (3840.0, 2160.0) 4 7684
+impact (3840.0, 2160.0) 4 7737
+city completed 320 fps 60.00 frame p50/95/99 16.69/16.96/17.16 gpu 5.48/5.99/6.09 rss MB 387
+impact completed 364 fps 60.02 frame p50/95/99 16.68/16.93/17.34 gpu 5.66/6.03/7.22 rss MB 387
+accelerated (3840.0, 2160.0) 4 8745
+end 16645 4 496
+basin (3840.0, 2160.0) 2 2989
+basin completed 363 fps 59.99 frame p50/95/99 16.70/17.46/19.82 gpu 13.37/15.15/15.56 rss MB 517
+eruption (3840.0, 2160.0) 3 3056
+mountain-city (3840.0, 2160.0) 4 7520
+eruption completed 384 fps 60.03 frame p50/95/99 16.76/18.34/19.66 gpu 7.14/12.88/15.02 rss MB 524
+mountain-city completed 372 fps 60.13 frame p50/95/99 16.74/17.33/17.64 gpu 12.86/14.97/15.51 rss MB 525
+range-120x (3840.0, 2160.0) 4 7593
+long 19593 541 4 36
+long 31594 546 4 36
+long 43575 418 4 36
+long 55256 432 4 36

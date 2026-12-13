@@ -37,9 +37,16 @@ extension Mesh {
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
             }
-            if s>0 && ["水を運ぶ","水を渡す","受け取る"].contains(a.intent) {
-                wrist=shoulder+V(-0.085,-0.323,a.intent=="水を運ぶ" ? 0.21:0.381)
-                if a.intent != "受け取る" {
+            if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け"].contains(a.intent) {
+                wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)
+                if a.intent=="取り分け" {
+                    wrist=shoulder+V(-0.13,-0.45+0.144*sin(t*5),0.36)
+                } else if a.intent.hasPrefix("食事") {
+                    let dish=wrist+V(-0.061,-0.021,0.037)
+                    rod(dish,dish+up*0.069,0.056,0.129,rgb(0xae3a22),7,18)
+                    oval(dish+up*0.068,V(0.117,0.042,0.118),rgb(0xfff7df),9,15)
+                    for j in 0...3 {oval(dish+up*0.106+dir(Float(j)*1.57)*0.041,V(0.034,0.025,0.024),j%2==0 ? rgb(0xf19c43):rgb(0x628437),4)}
+                } else if a.intent != "受け取る" {
                     let bucket=wrist+V(0,-0.093,0.057)
                     rod(bucket,bucket+up*0.16,0.081,0.095,rgb(0x995e33),2,22)
                     rod(bucket+up*0.154,bucket+up*0.158,0.087,0.087,rgb(0x319fbb),7,20)
@@ -141,6 +148,17 @@ extension Mesh {
             else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
         }
         pose()
+        for sx:Float in [-1,1] {
+            for sz:Float in [-1,1] {
+                let spring=V(3.21*sx,0.59,1.91*sz)
+                box(spring+up*0.19,V(0.66,0.38,0.68),stone,24)
+                box(spring+up*0.386,V(0.54,0.011,0.57),rgb(0x47a0ab),7)
+                let foot=spring-east*sx*0.26
+                rod(foot,foot+up*0.86,0.049,0.042,rgb(0x868745),2,10)
+                rod(foot+up*0.73,spring+up*0.64,0.042,0.036,rgb(0xb0a875),2,10)
+                rod(spring+up*0.64,spring+up*0.39,0.009,0.006,rgb(0x8ac1cc),7,5)
+            }
+        }
         for g in world.gifts {
             let o=pos(g.p)
             rod(o,o+up*0.093,0.21,0.26,bark,2,20)
