@@ -49,6 +49,46 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode=="cloth" {
+        // Comparison rig: preserve an adult's actual animation, appearance,
+        // clock and light. Move the subject to the open bridge for each take.
+        var a=Archive()
+        for _ in 0..<488 {a.forward()}
+        let p=a.world.people.first{$0.identity==2}!.p
+        _=a.inject(2,p,request:"sample",recipient:"person:2")
+        var previous=a.world
+        func shot(_ i:Int)->World {
+            if i%3==0 {previous=a.world;a.forward()}
+            let u=Float(i%3)/3
+            var w=a.world.interpolated(from:previous,u)
+            var model=w.people.first{$0.identity==2}!
+            model.p = .zero;model.heading=0
+            w.people=[model]
+            if let cup=model.atCup {w.gifts=[Event(tick:cup.start,kind:2,p:P(0,0.46),rim:true)]}
+            else {w.gifts=[]}
+            renderer.fraction=u
+            renderer.camera=Camera(center:V(0,1.57,0),yaw:0.48+0.88*sin(Float(i)*0.022),pitch:0.08,radius:2.30)
+            return w
+        }
+        var states=[World]()
+        for i in 0..<216 {states.append(shot(i))}
+        for i in [0,24,71,164] {
+            renderer.fraction=Float(i%3)/3
+            renderer.camera=Camera(center:V(0,1.61,0),yaw:i==24 ? 1.12:0.37,pitch:0.12,radius:2.24)
+            try capture(renderer,states[i],"look-\(i).png",3840,2160)
+        }
+        renderer.camera=Camera(center:V(0,1.83,0),yaw:0.22,pitch:0.08,radius:1.21)
+        for era in [0,4] {
+            var w=states[2];w.era=era
+            try capture(renderer,w,"torso-\(era).png")
+        }
+        try movie(renderer,"cloth",states.count){i in
+            renderer.fraction=Float(i%3)/3
+            renderer.camera=Camera(center:V(0,1.57,0),yaw:0.48+0.88*sin(Float(i)*0.022),pitch:0.08,radius:2.30)
+            return states[i]
+        }
+        return
+    }
     if try studies(renderer,mode) {return}
     var a=Archive()
     var prev=a.world

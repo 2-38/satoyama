@@ -64,6 +64,16 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if CommandLine.arguments.contains("--cloth") {
+            frozen=true
+            for _ in 0..<488 {archive.forward()}
+            previous=world
+            let p=world.people.first{$0.identity==2}!.p
+            renderer.camera=Camera(center:pos(p)+up,yaw:-1.57,pitch:0.23,radius:2.85)
+            after(1.5){measure("cloth-4k",8)}
+            after(10){NSApp.terminate(nil)}
+            return
+        }
         if CommandLine.arguments.contains("--agent-test") {agentStudy();return}
         if testing,CommandLine.arguments.contains("--rim") {
             frozen=true
