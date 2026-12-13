@@ -6,6 +6,7 @@ extension Mesh {
     func regional(_ w:World,_ t:Float) {
         let community=w.community
         if community.values.isEmpty {return}
+        localBirds(w,t)
         let north=community.north
         var rng=RNG(seed:w.setting.seed)
         for (j,taxon) in community.taxa.enumerated(){

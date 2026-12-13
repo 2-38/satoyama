@@ -143,7 +143,7 @@ extension Mesh {
         let slots=Watch.slots(w)
         for j in 0..<6 {
             let kind=w.community.values.isEmpty ? 0:(w.community.north ? 1+j%2:1)
-            if !slots.contains(kind) {continue}
+            if kind != 0 && !slots.contains(kind) {continue}
             let f=Watch.flight(t,j)
             pose(f.point,f.heading)
             gull(kind,f.bank,f.beat*f.glide,f.glide*cos(t*15.4+Float(j)*3.47))

@@ -1,6 +1,15 @@
 import AppKit
 
-extension Game:NSMenuItemValidation {
+extension Game:NSMenuItemValidation,NSMenuDelegate {
+    func menuNeedsUpdate(_ menu:NSMenu) {
+        menu.removeAllItems()
+        let slots=Watch.slots(world)
+        if slots.isEmpty {menu.addItem(withTitle:"現在観察できる地域の鳥はいません",action:nil,keyEquivalent:"")}
+        for slot in slots {
+            let item=menu.addItem(withTitle:Watch.label(world.community.north,slot),action:#selector(menuCommand(_:)),keyEquivalent:"")
+            item.target=self;item.tag=100+slot
+        }
+    }
     func installMenus(){
         guard let bar=NSApp.mainMenu,let app=bar.items.first?.submenu else{return}
         func populate(_ menu:NSMenu,_ entries:[(Int,String,String)]) {
@@ -26,12 +35,20 @@ extension Game:NSMenuItemValidation {
         let danger=NSMenu(title:"破壊")
         care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
         populate(danger,[(3,"解体する場所を選ぶ　3",""),(4,"隕石の落下地点を選ぶ　4","")])
-        _=group("観察",[(9,"全景　G",""),(10,"橋のそば　R",""),(42,"住民を追う　L",""),(20,"野生動物を追う　V",""),(43,"野鳥を追う　O",""),(-1,"",""),(23,"家系図　K",""),(22,"図鑑　Y",""),(19,"生態系　B",""),(-1,"",""),(17,"地下断面　U",""),(18,"洞窟　I",""),(44,"水の経路　W","")])
+        let observe=group("観察",[(9,"全景　G",""),(10,"橋のそば　R",""),(42,"住民を追う　L",""),(20,"野生動物を追う　V",""),(43,"野鳥を追う　O",""),(-1,"",""),(23,"家系図　K",""),(22,"図鑑　Y",""),(19,"生態系　B",""),(-1,"",""),(17,"地下断面　U",""),(18,"洞窟　I",""),(44,"水の経路　W","")])
+        let birds=NSMenu(title:"野鳥を選ぶ")
+        birds.delegate=self
+        observe.insertItem(withTitle:birds.title,action:nil,keyEquivalent:"",at:5).submenu=birds
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
     }
     func validateMenuItem(_ item:NSMenuItem)->Bool {
         let id=item.tag
+        if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
+        if (100...109).contains(id) {
+            item.state=watchBird && birdSlot==id-100 ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && Watch.slots(world).contains(id-100)
+        }
         if id==24 {return true}
         if id==30 {return agentMode != 0}
         if id==35 {item.title=watchPanel==nil ? "小窓に切り替える":"通常の表示に戻る";return creation==nil}

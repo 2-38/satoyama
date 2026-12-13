@@ -64,6 +64,17 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if testing && CommandLine.arguments.contains("--avian") {
+            let region=Region.japan(false)
+            archive=Archive(seed:81,setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:1),region:region)
+            previous=world;renderer.region(region,81);speed=0
+            command(103)
+            after(1){measure("duck",7)}
+            after(9){self.command(107)}
+            after(10){measure("swallow",7)}
+            after(18){NSApp.terminate(nil)}
+            return
+        }
         if testing && CommandLine.arguments.contains("--days") {
             let seed=UInt64(CommandLine.arguments.last!)!
             archive=Archive(seed:seed);previous=world;speed=1;useTalk=true;frozen=false
