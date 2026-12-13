@@ -1,7 +1,7 @@
 import MetalKit
 import UserNotifications
 
-let panorama=Camera(center:V(0,4,0),yaw:-0.18,pitch:0.93,radius:78)
+let panorama=overview
 
 final class Game:MTKView,MTKViewDelegate {
     let renderer:Renderer
@@ -93,7 +93,7 @@ final class Game:MTKView,MTKViewDelegate {
             panel(bar);bar.orientation = .horizontal;bar.alignment = .centerY;bar.spacing=2
             bar.edgeInsets=NSEdgeInsets(top:4,left:9,bottom:4,right:9)
         }
-        for (j,title) in ["鑑賞","ごはん","水","解体","隕石","天候","一時停止","×1","過去再生","全景","初期視点","履歴","通知","音","保存","隠す H"].enumerated(){
+        for (j,title) in ["鑑賞","ごはん","水","解体","隕石","天候","一時停止","×1","過去再生","全景","橋のそば","履歴","通知","音","保存","隠す H"].enumerated(){
             let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
             b.isBordered=false;b.font=NSFont.systemFont(ofSize:13,weight:.medium); b.contentTintColor = .white
             b.tag=j;buttons[j]=b

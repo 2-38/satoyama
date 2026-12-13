@@ -40,7 +40,7 @@ class Renderer {
     var tiles=[Int:(Int,Batch)]()
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
-    var camera=Camera()
+    var camera=overview
     var preview=F.zero, blast=F.zero
     var fraction:Float=1
     var matrix=matrix_identity_float4x4
@@ -73,7 +73,7 @@ class Renderer {
         let m=Mesh(); m.terrain(); m.nature()
         worldBatch=Batch(m,d)
         let water=Mesh()
-        water.quad(V(-4,0,-80),V(-4,0,80),V(4,0,80),V(4,0,-80),up,8)
+        water.quad(V(-4,0,-34),V(-4,0,34),V(4,0,34),V(4,0,-34),up,8)
         river=Batch(water,d)
         shade=texture(4096,4096,.depth32Float)
     }
@@ -104,7 +104,7 @@ class Renderer {
         if let road,world.era>0 { batches.append(road.1) }
         let dynamic=Mesh()
         blast=dynamic.effects(world,fraction,camera.eye)
-        dynamic.life(world,fraction)
+        dynamic.life(world,fraction,camera.eye)
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
         let a=(world.hour-6)*tau/24, altitude=sin(a)
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
