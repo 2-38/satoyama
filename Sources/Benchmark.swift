@@ -107,6 +107,7 @@ extension Game {
         }
         if CommandLine.arguments.contains("--visitor") {visitorStudy();return}
         if CommandLine.arguments.contains("--panel") {panelStudy();return}
+        if CommandLine.arguments.contains("--interface") {interfaceStudy();return}
         if CommandLine.arguments.contains("--glass") {glassStudy();return}
         if CommandLine.arguments.contains("--latency") {latencyStudy();return}
         if CommandLine.arguments.contains("--talk") {

@@ -5,6 +5,7 @@ let panorama=overview
 
 final class Game:MTKView,MTKViewDelegate {
     var visitor=false
+    var stillUI=false
     var watchPanel:WatchingPanel?,hover:WatchHover?
     var agentSocket:AgentSocket?
     var agentMode=0
@@ -372,7 +373,7 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.descend(g,Float(now-start))
             if now-start>=10 {finishCreation()}
         }
-        if creation==nil {advance(dt);consider(now)}
+        if creation==nil && !stillUI {advance(dt);consider(now)}
         if replay==nil && !testing && creation==nil {
             if !readonly {sceneryFeed.publish(archive)}
             if now-drainedAt>6 {

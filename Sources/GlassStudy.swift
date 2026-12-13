@@ -88,3 +88,46 @@ extension Game:SCRecordingOutputDelegate {
         }
     }
 }
+
+extension Game {
+    // Dedicated UI comparison. Hold the simulation at the same tick without
+    // changing which transport icon the running game normally displays.
+    func interfaceStudy(){
+        guard testing else {return}
+        stillUI=true
+        for _ in 0..<488 {archive.forward()}
+        previous=world
+        let snapshot=archive
+        print("study",archive.origin,world.tick,world.era,world.hour)
+        func at(_ seconds:Double,_ body:@escaping ()->Void){
+            DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:body)
+        }
+        func picture(_ t:Double,_ name:String,_ prepare:@escaping ()->Void){
+            at(t){[self] in
+                prepare();layoutSubtreeIfNeeded();refresh()
+                print(name,world.tick,bounds,renderer.camera);fflush(stdout)
+            }
+            at(t+0.45){[self] in captureOwnWindow(name)}
+        }
+        picture(1,"01-watch"){}
+        picture(2.5,"02-water"){[self] in command(2)}
+        picture(4,"03-time"){[self] in command(0);command(7);command(6);until=0}
+        picture(5.5,"04-past"){[self] in
+            for _ in 0..<488 {archive.forward()}
+            command(8);scrub.doubleValue=488;seek()
+        }
+        picture(7,"05-guide"){[self] in
+            command(8);archive=snapshot;previous=world;until=0;command(22)
+        }
+        picture(8.5,"06-family"){[self] in command(22);command(23);follow=nil;renderer.camera=defaultCamera}
+        picture(10,"07-options"){[self] in command(23);command(9);until=0}
+        picture(11.5,"08-compact"){[self] in window?.setContentSize(NSSize(width:900,height:560))}
+        picture(13,"09-compact-water"){[self] in command(2)}
+        picture(14.5,"10-compact-detail"){[self] in command(0);until=0;command(22)}
+        at(16){[self] in command(22);stillUI=false;captureOwnWindow("11-interface",movie:true)}
+        for (delay,id) in [(17,2),(18,0),(19,7),(20,6),(21,22),(23,22),(24,8),(25,8)] {
+            at(Double(delay)){[self] in command(id)}
+        }
+        at(29){NSApp.terminate(nil)}
+    }
+}
