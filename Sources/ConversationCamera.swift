@@ -11,7 +11,7 @@ extension Game {
         let predict = !(testing && CommandLine.arguments.contains("--prior-lens"))
         let separate = predict && !(testing && CommandLine.arguments.contains("--flat-focus"))
         let visibility=ConversationView(w,a,b,renderer.fraction)
-        let x=pos(a.p),y=pos(b.p)
+        let x=w.footing(a.p),y=w.footing(b.p)
         let along:Float=desired.center.x<0 ? 1.57:-1.57
         var target=desired.center
         let close=job.phase==3 || job.phase==4
@@ -147,7 +147,7 @@ extension Game {
                         if distanceCost>1.0 && !clear(old.eye,v) {cost+=4.0}
                     } else if (talk || walking) && w.people.contains(where:{ person in
                         if person.identity==a.identity || person.identity==b.identity || person.species != 0 {return false}
-                        let p=pos(person.p)+up*1.48
+                        let p=w.footing(person.p)+up*1.48
                         let u=dot(p-v,target-v)/length_squared(target-v)
                         return u>0 && u<0.94 && distance(v+(target-v)*u,p)<0.43
                     }) {continue}
@@ -278,15 +278,15 @@ struct ConversationView {
     var walkers=[Walker]()
     var markers=[V]()
     init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
-        let x=pos(a.p),y=pos(b.p)
+        let x=w.footing(a.p),y=w.footing(b.p)
         for p in [a,b] {
-            let foot=pos(p.p),h=w.resident(p)?.stature(w.tick) ?? 1
+            let foot=w.footing(p.p),h=w.resident(p)?.stature(w.tick) ?? 1
             markers.append(foot+up*(1.63*h))
             markers.append(foot+up*(1.28*h))
             markers.append(foot+up*(1.02*h)+dir(p.heading)*0.22)
         }
         for p in w.people where p.identity != a.identity && p.identity != b.identity && p.species==0 {
-            let foot=pos(p.p)
+            let foot=w.footing(p.p)
             if min(distance(x,foot),distance(y,foot))>9 {continue}
             let remain=distance(p.goal,p.p)
             let speed=min(1.8,p.pace)

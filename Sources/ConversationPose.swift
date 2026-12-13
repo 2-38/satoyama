@@ -30,7 +30,7 @@ struct ConversationPose:Codable {
         guard let b=w.people.first(where:{$0.identity==other}) else {return}
         let delta=b.p-a.p
         let d=max(0.4,length(delta))
-        let dy=pos(b.p).y-pos(a.p).y+1.63*((w.resident(b)?.stature(w.tick) ?? 1)-(w.resident(a)?.stature(w.tick) ?? 1))
+        let dy=w.footing(b.p).y-w.footing(a.p).y+1.63*((w.resident(b)?.stature(w.tick) ?? 1)-(w.resident(a)?.stature(w.tick) ?? 1))
         let age=Float(w.tick-j.at-(last ? 48:reply ? 24:0))+sub
         let nature=w.resident(a)?.personality ?? V(repeating:0.5)
         let t=age*0.1

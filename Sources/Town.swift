@@ -1,6 +1,50 @@
 import simd
 import Foundation
 
+// Keep the visible road, its white lines and the surface used by figures
+// in one place. Simulation and archive coordinates remain in metres above
+// terrain. A paving layer must not move a bird perched on a branch.
+enum Paving {
+    struct Slab {
+        let center, size:V
+        var stripe=false
+    }
+    static let reach:Float=30
+    static let rows=3
+    static let slabs:[Slab]={
+        var out=[Slab]()
+        for s:Float in [-1,1] {
+            for row in -rows...rows {
+                let z=Float(row)*10
+                let start:Float=row==0 ? 3.27:4
+                out.append(Slab(center:V(s*(reach+start)*0.5,0.564,z),size:V(reach-start,0.066,3.16)))
+                for side:Float in [-1,1] {
+                    out.append(Slab(center:V(s*17,0.601,z+side*1.31),size:V(25.8,0.012,0.042),stripe:true))
+                }
+            }
+            for j in 0...2 {
+                let x:Float=j==0 ? 4:Float(j)*9+3.5
+                out.append(Slab(center:V(x*s,0.549,0),size:V(j==0 ? 0.93:1.64,0.079,Float(rows)*20)))
+            }
+        }
+        return out
+    }()
+
+    static func height(_ p:P, _ paved:Bool)->Float {
+        var h=floorY(p)
+        if !paved || abs(p.x)<3.26 || abs(p.x)>reach || abs(p.y)>31.59 {return h}
+        for part in slabs where abs(p.x-part.center.x)<=part.size.x*0.5 &&
+                                  abs(p.y-part.center.z)<=part.size.z*0.5 {
+            h=max(h,part.center.y+part.size.y*0.5)
+        }
+        return h
+    }
+}
+
+extension World {
+    func footing(_ p:P)->V {V(p.x,Paving.height(p,era>=3),p.y)}
+}
+
 extension Mesh {
     func streets(_ era:Int) {
         let reach:Float=[12,21,21,30,30][era]
@@ -35,31 +79,21 @@ extension Mesh {
             }
             return
         }
-        let paving=rgb(0x58595a)
+        for part in Paving.slabs {
+            if part.stripe {box(part.center,part.size,rgb(0xd5cfc3))}
+            else {box(part.center,part.size,rgb(0x58595a),3)}
+        }
         for s:Float in [-1,1] {
-            for row in -rows...rows {
+            for row in -Paving.rows...Paving.rows {
                 let z=Float(row)*10
-                let start:Float=row==0 ? 3.27:4
-                if era>0 {
-                    box(V(s*(reach+start)*0.5,0.564,z),V(reach-start,0.066,asphalt ? 3.16:2.26),paving,3)
-                }
-                if asphalt {
-                    for side:Float in [-1,1] {
-                        box(V(s*17,0.601,z+side*1.31),V(25.8,0.012,0.042),rgb(0xd5cfc3))
-                        for x:Float in [5,13,22,29] {
-                            let root=V(s*x,0.58,z+Walkway.lampOffset*side)
-                            rod(root,root+up*3.7,0.058,0.034,rgb(0x47494c),7)
-                            let o=root+up*3.7
-                            rod(o,o-south*side*0.72,0.047,0.035,rgb(0x47494c),7)
-                            box(o-south*side*0.74,V(0.22,0.135,0.39),rgb(0xffd48a),6)
-                        }
+                for side:Float in [-1,1] {
+                    for x:Float in [5,13,22,29] {
+                        let root=V(s*x,0.58,z+Walkway.lampOffset*side)
+                        rod(root,root+up*3.7,0.058,0.034,rgb(0x47494c),7)
+                        let o=root+up*3.7
+                        rod(o,o-south*side*0.72,0.047,0.035,rgb(0x47494c),7)
+                        box(o-south*side*0.74,V(0.22,0.135,0.39),rgb(0xffd48a),6)
                     }
-                }
-            }
-            if rows>0 {
-                for j in 0...min(era,2) {
-                    let x:Float=j==0 ? 4:Float(j)*9+3.5
-                    box(V(x*s,0.549,0),V(j==0 ? 0.93:1.64,0.079,Float(rows)*20),paving,3)
                 }
             }
         }

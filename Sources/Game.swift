@@ -266,7 +266,7 @@ final class Game:MTKView,MTKViewDelegate {
             let slots=Watch.slots(world)
             if !slots.isEmpty && (j==43 || slots.contains(j-100)) {
                 let next=watchBird ? ((slots.firstIndex(of:birdSlot) ?? -1)+1)%slots.count:0
-                command(10);watchBird=true;birdSlot=j==43 ? slots[next]:j-100
+                command(10);until=0;watchBird=true;birdSlot=j==43 ? slots[next]:j-100
                 observedSparrow=birdSlot==4 ? FieldBird.observed(world)?.id:nil
             }
         case 44:renderer.showWater.toggle()
@@ -376,11 +376,20 @@ final class Game:MTKView,MTKViewDelegate {
             msg="追跡　\(who)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%"
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
-            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　親 \(a.mother)・\(a.father)"
+            let parents=a.mother==0 ? "初代":"親 #\(a.mother)・#\(a.father)"
+            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　\(parents)"
         }
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
-        if watchBird {msg=Watch.title(w,birdSlot)+"　O 次の鳥"}
+        if let s=genealogy,s.group != 0,follow==nil,wildlifeID==nil,!watchBird {msg="家系記録 #\(s.id)　追跡なし"}
+        if watchBird && msg.isEmpty {
+            if birdSlot==4,let a=w.ecology.animals.first(where:{$0.id==observedSparrow}) {
+                let stage=w.tick-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
+                let bay=w.community.north ? "函館湾":"広島湾"
+                msg="\(bay) ・ スズメ #\(a.id)　\(stage)　\(a.state)"
+                if genealogy==nil && !guide && !showTalk {msg+="　Tab 次の一羽　K 家系　O 次の鳥"}
+            } else {msg=Watch.title(w,birdSlot)+"　O 次の鳥"}
+        }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         if let j=follow,w.people.indices.contains(j),let key=w.people[j].actorKey,
