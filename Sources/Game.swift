@@ -236,13 +236,10 @@ final class Game:MTKView,MTKViewDelegate {
             NSPasteboard.general.setString("'"+escaped+"' mcp",forType:.string)
             say("起動コマンドをコピーしました")
         case 37,38:
-            guard !testing,replay==nil,let prefs=UserDefaults(suiteName:Scenery.suite) else {return}
-            if j==37,let data=try? PropertyListEncoder().encode(Scenery(world)) {
-                prefs.set(data,forKey:Scenery.key)
-                say("区画と時刻、住民の位置を記録しました")
-            } else if j==38 {
-                prefs.removeObject(forKey:Scenery.key);say("初期の景色に戻しました")
-            }
+            guard !testing,replay==nil else {return}
+            if Scenery.share(j==37 ? Scenery(world):nil) {
+                say(j==37 ? "区画と時刻、住民の位置を記録しました":"初期の景色に戻しました")
+            } else {say("景色を共有できませんでした")}
         case 35:togglePanel()
         case 30...33:localAccess(j-30)
         case 25:presentAtlas()

@@ -32,3 +32,19 @@ struct Scenery:Codable {
         return w
     }
 }
+
+import ScreenSaver
+extension Scenery {
+    static func preferences(_ test:UUID?=nil)->ScreenSaverDefaults? {
+        let module=test.map{suite+".test."+$0.uuidString} ?? suite
+        return ScreenSaverDefaults(forModuleWithName:module)
+    }
+    static func share(_ value:Scenery?,test:UUID?=nil)->Bool {
+        guard let prefs=preferences(test) else {return false}
+        if let value {
+            guard let data=try? PropertyListEncoder().encode(value) else {return false}
+            prefs.set(data,forKey:key)
+        } else {prefs.removeObject(forKey:key)}
+        return prefs.synchronize()
+    }
+}
