@@ -86,6 +86,67 @@ extension Mesh {
             rod(V(x,y,2.34),V(x,y,3.05),0.11,0.11,timber*rng.r(0.65,1.22),2)
         }
     }
+    // Local metres. All levels share the same plant origins and silhouettes.
+    func millet(_ base:V,_ h:Float,_ mature:Bool,_ rng:inout RNG) {
+        let angle=rng.r(0,tau)
+        let tilt=dir(angle)*rng.r(0.035,0.14)
+        let green=rgb(mature ? 0x94a440:0x71933a)*rng.r(0.72,1.14)
+        let tip=base+(up+tilt)*h
+        func flex(_ p:V)->Float {min(0.054,max(0,p.y-base.y)*0.047)}
+        for side in [east,south] {
+            let k=start
+            let normal=cross(up,side)
+            for t:Float in [0,1] {
+                let p=base+(tip-base)*t
+                let width=side*(0.005-0.002*t)
+                add(p-width,normal,green,4,flex(p),0.48+0.52*t)
+                add(p+width,normal,green,4,flex(p),0.48+0.52*t)
+            }
+            face(k,k+1,k+3,k+2)
+        }
+        for j in 0..<6 {
+            let t=0.12+Float(j)*0.128+rng.r(-0.033,0.033)
+            let origin=base+(tip-base)*t
+            let d=dir(angle+Float(j)*3.041+rng.r(-0.35,0.35))
+            let side=cross(up,d)
+            let extent=rng.r(0.135,0.205)
+            let width=rng.r(0.007,0.015)
+            let color=green*(0.64+t*0.54)
+            let k=start
+            for z:Float in [0,0.33,0.66,1] {
+                let q=origin+extent*(d*z+up*z*(1.44-(1.58-0.72*t)*z))
+                let n=normalize(up-d*(1.44-2*(1.58-0.72*t)*z))
+                let u=side*(width*(z==1 ? 0.04:z==0 ? 0.3:1))
+                add(q-u,n,color,4,flex(q))
+                add(q+u,n,color*1.08,4,flex(q))
+            }
+            for i:UInt32 in 0..<3 {let n=k+2*i;face(n,n+1,n+3,n+2)}
+        }
+        if !mature {return}
+        let bend=rng.r(0.52,1.67)
+        let span=rng.r(0.077,0.154)
+        let radius=rng.r(0.007,0.0145)
+        let gold=rgb(0xb79a4c)*rng.r(0.76,1.16)
+        let d=normalize(tilt),side=cross(up,d)
+        var q=tip
+        for j in 0...4 {
+            let t=Float(j)*0.25
+            let phi=0.15+bend*t
+            let tangent=d*sin(phi)+up*cos(phi)
+            if j>0 {q+=tangent*span*0.25}
+            let k=start
+            for i in 0..<5 {
+                let a=Float(i)*tau/5
+                let n=side*cos(a)+cross(tangent,side)*sin(a)
+                let loc=q+n*(radius*(j==4 ? 0.17:j==0 ? 0.53:1))
+                add(loc,n,gold*rng.r(0.78,1.15),4,flex(loc))
+                if j>0 {
+                    let a=k+UInt32(i),b=k+UInt32((i+1)%5)
+                    face(a-5,b-5,b,a)
+                }
+            }
+        }
+    }
     func plot(_ j:Int,_ lot:Lot){
         var rng=RNG(seed:UInt64(j+112))
         let p=lotCenter(j)
@@ -119,34 +180,34 @@ extension Mesh {
             case .farm:
                 for x in -5...5 {
                     let a=Float(x)*0.6
+                    let edgeStart=rng.r(2.65,2.99),edgeEnd=rng.r(2.58,3.0)
                     // Continuous raised soil with sloping sides and tapered ends.
                     for k in -18...18 {
                         let z=Float(k)*0.18
-                        let fade=smooth(2.85,3.24,abs(z))
-                        let sway=0.025*sin(a*3.4+z*2)
+                        let fade=smooth(z<0 ? edgeStart:edgeEnd,3.21,abs(z))
                         for i in -4...4 {
                             let u=Float(i)*0.25
                             let crown=1-smooth(0.32,1,abs(u))
-                            let h=(0.035+0.089*crown)*(1-fade)-0.048*fade
+                            let sway=0.025*sin((a+0.30*u)*3.4+z*2)
+                            let taper=smooth(2.91,3.3,abs(a+0.30*u))
+                            let h=(0.068+0.056*crown)*(1-fade)-0.048*fade-taper*0.14
                             let loc=V(a+0.30*u+sway,h+0.009*sin(z*9+a+u*3),z)
                             let n=normalize(V(u*0.68,1,fade*z*0.16))
                             let idx=start
-                            add(loc,n,V(repeating:0.65+0.19*crown),34)
+                            let margin=max(taper,smooth(2.46,3.17,abs(z)))
+                            add(loc,n,V(repeating:0.65+0.19*crown),34,0,margin)
                             if k > -18 && i > -4 {face(idx-10,idx-9,idx,idx-1)}
                         }
                     }
                     for z in -10...10 {
-                        let o=V(a+rng.r(-0.104,0.104),0.11,Float(z)*0.286+rng.r(-0.09,0.09))
-                        let height=rng.r(0.26,0.57)*(1+0.23*sin(a+o.z*1.73))
-                        let leafColor=rgb(0x859d44)*rng.r(0.64,1.12)
-                        for _ in 0..<9 {
-                            let d=dir(rng.r(0,tau))
-                            let middle=o+d*0.084+up*height*rng.r(0.46,0.78)
-                            let end=o+d*rng.r(0.16,0.29)+up*height*rng.r(0.42,1.3)
-                            let u=cross(d,up)*rng.r(0.013,0.032)
-                            quad(o-u*0.45,o+u*0.45,middle+u,middle-u,leafColor*0.77,4,normalize(up-d))
-                            blade(middle,end,u,leafColor,0.028)
-                        }
+                        let offset=Float(z)*0.281+rng.r(-0.06,0.06)
+                        guard offset >= -edgeStart && offset<=edgeEnd && rng.r()>0.054 else {continue}
+                        let dx=rng.r(-0.096,0.096)+0.025*sin(a*3.4+offset*2)
+                        let root=V(a+dx,0.087,offset)
+                        let vigor=sat(0.55+0.20*cos(a*1.65-offset)+0.18*sin(a+offset*2.1)+rng.r(-0.28,0.28))
+                        let mature=vigor>0.48 && rng.r()>0.19
+                        let height=0.36+vigor*0.69
+                        millet(root,height,mature,&rng)
                     }
                 }
                 for s:Float in [-1,1] {
