@@ -37,26 +37,38 @@ for sex in ('male','female'):
     c=np.tile([.82,.602,.474],(len(x),1))
     front=smooth(-.008,.014,z)
     c=mix(c,[.79,.423,.347],.45*front*np.exp(-((x-.044)/.019)**2-((y+.024)/.016)**2))
-    c=mix(c,[.62,.29,.243],smooth(.025,.013,x)*smooth(.009,.003,abs(y+(.075 if sex=='male' else .068)))*front)
-    c=mix(c,[.30,.12,.104],(z<.018)*front*smooth(.024,.012,x)*smooth(.008,.003,abs(y+.075)))
-    c=mix(c,[.38,.17,.12],front*smooth(.021,.013,abs(x-.031))*smooth(.011,.002,abs(y+.001))*.48)
-    brow=.47*front*smooth(.0038,.001,abs(y-.015+.37*abs(x-.037)))*smooth(.024,.016,abs(x-.034))
-    c=mix(c,[.125,.093,.07],brow)
+    lip=.075 if sex=='male' else .068
+    bow=y+lip-.0025*(x/.02)**2+.0013*np.cos(x*340)
+    c=mix(c,[.77,.37,.328],np.exp(-(x/.019)**4-(bow/.007)**2)*front)
+    c=mix(c,[.40,.188,.137],np.exp(-(x/.019)**4-(bow/.0018)**2)*front*.7)
+    orbit=front*np.exp(-((x-.033)/.019)**4-((y+.0008)/.009)**2)
+    c=mix(c,[.57,.293,.198],orbit*.32)
+    ridge=.016+.0038*np.exp(-((x-.040)/.013)**2)-.003*smooth(.04,.055,x)
+    brow=front*np.exp(-((y-ridge)/(.0028 if sex=='female' else .0034))**2-((x-.034)/.018)**4)
+    c=mix(c,[.19,.12,.078],brow*.91)
     # Gradual shadow under the nose with two tiny nostril recesses.
     c*=1-(.09*np.exp(-((y+.044)/.009)**2-(x/.016)**2)*front)[:,None]
     c=mix(c,[.25,.112,.085],front*np.exp(-((x-.009)/.0036)**2-((y+.046)/.0028)**2)*.8)
-    export(sex,head,c,20)
+
     def reduced(mesh,colors,name,material):
         from scipy.spatial import cKDTree
         low=mesh.simplify_quadric_decimation(face_count=680)
         export(name+'Low',low,colors[cKDTree(mesh.vertices).query(low.vertices)[1]],material)
+
+    hairline=.058-.021*(x/.061)**2-.113*smooth(-.027,-.112,z)+.003*np.sin(x*88)
+    hairline=np.maximum(hairline,-.074)
+    # Pull the open boundary to the surface, avoiding a hanging sheet at the ears.
+    weight=smooth(.0,.037,y-hairline)
+    c=mix(c,[.168,.12,.084],smooth(-.003,.008,y-hairline))
+    export(sex,head,c,20)
     reduced(head,c,sex,20)
-    hairline=.049-.013*(x/.056)**2-.145*smooth(-.005,-.094,z)+.002*np.sin(x*218)
     ids=(y>hairline)&(y>-.092)
     hair=head.copy()
-    hair.vertices+=head.vertex_normals*(.009+.003*np.sin(z*96+x*60)+.012*smooth(.024,.108,y))[:,None]
+    hair.vertices+=head.vertex_normals*(.0017+weight*(.008+.002*np.sin(z*96+x*60)+.014*smooth(.024,.108,y)))[:,None]
+    hair.vertices[:,1]-=(1-weight)*(y-hairline)*.92
     hair.update_faces(ids[hair.faces].all(axis=1))
     hair.remove_unreferenced_vertices()
+    trimesh.smoothing.filter_laplacian(hair,lamb=.37,iterations=3,volume_constraint=False)
     x,y,z=hair.vertices.T
     c=np.array([.144,.107,.086])[None,:]*(1+.21*np.sin(x*551+y*33))[:,None]
     export(sex+'Hair',hair,c,21)

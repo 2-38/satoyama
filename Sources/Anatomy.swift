@@ -31,22 +31,32 @@ extension Mesh {
     func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float=0){
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
-        let nod=simd_float3x3(simd_quatf(angle:0.106*sin(t*1.4),axis:up))
+        let nod=simd_float3x3(simd_quatf(angle:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
         asset(name+lod,origin,nod);asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
-            let p=origin+nod*V((female ? 0.0304:0.0311)*s,-0.0008,0.003)
+            let p=origin+nod*V((female ? 0.0315:0.0317)*s,-0.0008,0.003)
             oval(p,V(0.0146,0.0144,0.0144),rgb(0xe0d4c7),22,18)
-            let gaze=nod*V(0.0022*sin(t*1.43),0.0012*sin(t*2.25),0)
-            oval(p+gaze+nod*south*0.0134,V(0.006,0.006,0.0014),rgb(0x42271b),22,14)
-            oval(p+gaze+nod*south*0.0144,V(0.0035,0.0035,0.0008),rgb(0x150f0c),22,10)
+            let gaze=nod*V(0.00091*sin(t*1.43),0.0008*sin(t*2.25),0)
+            oval(p+gaze+nod*south*0.0134,V(0.0057,0.0057,0.0014),rgb(0x42271b),22,14)
+            oval(p+gaze+nod*south*0.0144,V(0.0027,0.0027,0.0008),rgb(0x150f0c),22,10)
             if close {
-                oval(p+nod*V(-0.0018,0.0021,0.0151),V(repeating:0.00073),rgb(0xddddcc),6,8)
-                for k in 0...17 {
-                    let x=Float(k)*0.002-0.017
-                    let a=origin+nod*V(s*(0.033+x),0.018-15*x*x,0.021-0.35*x)
-                    rod(a,a+nod*V(s*0.006,0.003,-0.0018),0.00067-youth*0.00038,0.00019,rgb(0x402919),21,4)
-                }
+                oval(p+gaze+nod*V(-0.0018,0.0021,0.0151),V(repeating:0.00073),rgb(0xddddcc),6,8)
+            }
+        }
+        if close {
+            // Softly tapered locks lie against the scalp, with a small independent sway.
+            for j in -64...64 {
+                let x=Float(j)*0.00091
+                let y=0.057-0.017*pow(x/0.061,2)+0.002*cos(x*96)
+                let z=(female ? 0.016:0.018)-6.2*x*x
+                let u=Float(j)*4.48+sin(Float(j)*3.27)*2
+                let a=origin+nod*V(x,y+0.017,z-0.002)
+                let b=origin+nod*V(x+0.004,y,z+0.003)
+                let c=origin+nod*V(x+0.006*sin(x*79)+0.001*sin(t*2+u),y-0.003-0.003*cos(u),z+0.004)
+                let col=rgb(0x281e1a)*(1+0.2*cos(u))
+                rod(a,b,0.00081,0.00066,col,21,5)
+                rod(b,c,0.00066,0.00004,col,21,5)
             }
         }
         if female { oval(origin+V(0,0.048,-0.198),V(0.057,0.054,0.066),rgb(0x251b14),21,16) }
