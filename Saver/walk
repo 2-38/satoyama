@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+id=$(uuidgen)
+root="$PWD/Captures/walk-$id"
+app="$PWD/Satoyama.app/Contents/MacOS/Satoyama"
+host="$PWD/.build/Viewer.app/Contents/MacOS/Viewer"
+module="$PWD/Satoyama.saver"
+mkdir -p "$root";cd "$root"
+echo "$root"
+trap '"$app" --saver-fixture "$id" clear' EXIT
+"$app" --saver-fixture "$id" walk >source.log &
+writer=$!
+sleep 1
+"$host" "$module" "$id" --live >test.log &
+pid=$!
+wait "$writer"
+sleep 6
+"$app" --saver-fixture "$id" empty
+wait "$pid"
+grep -q 'wild 0' test.log
+grep -q 'gifts 1' test.log
+grep -q 'damage 1' test.log
