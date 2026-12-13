@@ -231,6 +231,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float2 lamp=float2(min(min(abs(abs(p.x)-5.),abs(abs(p.x)-13.)),min(abs(abs(p.x)-22.),abs(abs(p.x)-29.))),abs(p.z-round(p.z*.1)*10.)-.8);
         color+=albedo*float3(1.2,.82,.42)*(1.-day)*exp(-dot(lamp,lamp)*.42);
     }
+    if(u.stage.y>0. && max(abs(p.x),abs(p.z))>38. && m!=8 && day<.94){
+        float x=abs(p.x),z=p.z;
+        float roadX=29.+smoothstep(29.,138.,z)*(41.*sin(z*.011)+z*.075);
+        float roadZ=30.+smoothstep(29.,138.,x)*((p.x<0.?33.:31.)+(p.x<0.?23.:29.)*sin(x*(p.x<0.?.018:.016))+7.*sin(x*.043));
+        float2 across=float2(x-round(x/18.)*18.,z-roadZ);
+        float2 down=float2(z-round(z/18.)*18.,p.x-roadX);
+        float pool=min(dot(across,across),dot(down,down));
+        color+=albedo*(1.-day)*(.165*float3(.7,.83,1.)+float3(1.2,.72,.31)*exp(-.057*pool));
+    }
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
     if(u.preview.w>0.){
         float d=distance(p.xz,u.preview.xz);

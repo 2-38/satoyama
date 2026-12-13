@@ -29,18 +29,26 @@ extension Mesh {
                 box(V(0,y,s*1524),V(3048,4,1),rgb(0xd7b574),7)
             }
         }
-        for (j,end) in [(0,202),(1,1326),(2,1137)] {
+        for (j,end) in [(0,236),(1,1360),(2,1170)] {
             for k in 29..<end {
                 let p=Trail.path(j,Float(k)),q=Trail.path(j,Float(k+1))
-                let d=j==2 ? P(2.06,0):P(0,2.06)
-                quad(Cone.point(p-d)+up*0.16,Cone.point(q-d)+up*0.16,Cone.point(q+d)+up*0.16,Cone.point(p+d)+up*0.16,rgb(0xb99a68),3,up)
+                let along=normalize(q-p)
+                let d=P(-along.y,along.x)*2.06
+                if k%18==0 && Trail.hubs.contains(where:{distance($0,p)<104}) {
+                    let foot=Cone.point(p+d*1.14)
+                    rod(foot,foot+up*3.1,0.081,0.057,timber,2,8)
+                    let head=foot+up*3.1-V(d.x,0,d.y)*0.57
+                    rod(foot+up*2.94,head,0.038,0.035,timber,2,8)
+                    box(head,V(0.37,0.175,0.37),rgb(0xffdd93),6)
+                }
+                quad(Cone.point(p-d)+up*0.16,Cone.point(q-d)+up*0.16,Cone.point(q+d)+up*0.16,Cone.point(p+d)+up*0.16,rgb(0xb99a68),29,up)
             }
         }
     }
-    func hamlet(_ index:Int,_ stage:Int) {
+    func hamlet(_ index:Int,_ stage:Int,_ near:Bool) {
         let hub=Trail.hubs[index]
         var rng=RNG(seed:UInt64(index*548+989))
-        let road:Float=index>0 && index%2==0 ? 1:0
+        let axial=index>0 && index%2==0
         for a in -4...4 {
             for b in -4...4 {
                 let p=hub+P(Float(a)*31,Float(b)*31)
@@ -56,16 +64,50 @@ extension Mesh {
                 }
             }
         }
+        var footprints=[P]()
         for l in 0...max(1,stage*6+2) {
-            let line=Float(l/2-1)*12
-            let d:Float=l%2==0 ? 1:-1
-            let q=hub+P(line*(1-road),line*road)
-            let p=Trail.path(index,road==1 ? q.y:abs(q.x))+P(road,1-road)*d*10
-            let o=Cone.point(p)
+            let row=l/2
+            let center=Trail.lengths[index]
+            let station=center+Float(row<5 ? row-2:row-7)*12.4
+            let side:Float=l%2==0 ? 1:-1
+            let axis=normalize(Trail.path(index,station+1)-Trail.path(index,station-1))
+            let normal=P(-axis.y,axis.x)*side
+            let street=Trail.path(index,station)
+            let p=street+normal*(row<5 ? 11.3:24.6)
+            if footprints.contains(where:{distance($0,p)<10.8}) {continue}
+            let offset=axial ? p.y:abs(p.x)
+            let pathGap=(-12...12).map{distance(Trail.path(index,offset+Float($0)),p)}.min()!
+            if pathGap<8.2 {continue}
+            footprints.append(p)
+            let o=Cone.point(p)+up*0.19
             if stage<0 {oval(o,V(4,1.5,3),stone,3,9,0.29);continue}
-            let floors=stage>=3 ? 1+Int(rng.r(0,Float(stage))):1
+            let floors=stage>=3 && l%3==1 ? 3:1
             let h=Float(floors)*2.96
-            pose(o,road*1.5708+(d>0 ? .pi:0))
+            pose(o,atan2(-normal.x,-normal.y))
+            if near {
+                var local=RNG(seed:UInt64(377+index*37+l*439))
+                box(-up*0.72,V(7.76,1.5,6.94),stone,24)
+                if floors>1 {urban(.flat,l,&local)}
+                else {house(l%4==0,&local)}
+                for j in 0...11 {
+                    let point=o+forward*(3.5+Float(j)*0.44)
+                    let y=Cone.height(P(point.x,point.z))+0.174
+                    box(V(0,y-o.y,3.5+Float(j)*0.44),V(local.r(0.87,1.21),0.069,0.39),stone*local.r(0.8,1.19),24)
+                }
+                for x in 0...4 {
+                    for k in 0...9 {
+                        let q=V(1.14+Float(x)*0.53,0,4.1+Float(k)*0.37)
+                        let v=o+rotate(q)
+                        let base=q+up*(Cone.height(P(v.x,v.z))-o.y+0.098)
+                        let green=rgb(l%2==0 ? 0x639532:0x9caa40)*local.r(0.71,1.18)
+                        for j in 0...6 {
+                            let d=dir(Float(j)*2.4)
+                            blade(base,base+d*0.25+up*local.r(0.19,0.54),cross(d,up)*0.052,green,0.046)
+                        }
+                    }
+                }
+                pose();continue
+            }
             box(up*(h*0.5-0.9),V(7.1,h+1.8,5.3),rgb(0xd6bd94)*rng.r(0.72,1.08),3)
             for side:Float in [-1,1] {
                 let slope=V(0,-1,1.72*side)

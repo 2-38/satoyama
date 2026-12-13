@@ -161,9 +161,12 @@ class Renderer {
             basin(&batches)
             for k in Trail.hubs.indices {
                 let stage=world.districts?[k].key ?? 0
-                if outposts[k]?.0 != stage {
-                    let mesh=Mesh();mesh.hamlet(k,stage)
-                    outposts[k]=(stage,Batch(mesh,device))
+                let range=distance(camera.eye,Cone.point(Trail.hubs[k]))
+                let near=range<110 || ((outposts[k]?.0 ?? 0)>50 && range<140)
+                let key=stage+(near ? 100:0)
+                if outposts[k]?.0 != key {
+                    let mesh=Mesh();mesh.hamlet(k,stage,near)
+                    outposts[k]=(key,Batch(mesh,device))
                 }
                 batches.append(outposts[k]!.1)
             }
@@ -188,7 +191,8 @@ class Renderer {
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
         let a=(world.hour-6)*tau/24, altitude=sin(a)+(world.daylight-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
-        let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(sun*72,.zero)
+        let focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
+        let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(focus+sun*72,focus)
         let proj=camera.vp(Float(w)/Float(h))
         var shake=V.zero
         if let quake=world.hazards.last(where:{$0.kind==6}) {
