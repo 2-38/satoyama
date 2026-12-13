@@ -1,0 +1,35 @@
+timeout 12 45 集合時刻を過ぎて合流できず　予定を解除
+timeout 13 30 二人が離れたため中止　予定を解除
+weekdays 5 4 28
+revised false samples 4800 mean 6.528958333333334 p95 19 pets 8525 close 1585 crossings 49
+revised true samples 4800 mean 5.678333333333334 p95 9 pets 7082 close 4950 crossings 42
+weekdays 13 4 29
+revised false samples 4800 mean 7.7283333333333335 p95 16 pets 7098 close 1905 crossings 63
+revised true samples 4800 mean 4.18375 p95 8 pets 2717 close 1298 crossings 47
+weekdays 81 4 28
+revised false samples 4800 mean 11.530833333333334 p95 23 pets 10314 close 4150 crossings 52
+revised true samples 4800 mean 5.633333333333334 p95 8 pets 2356 close 2423 crossings 53
+stroll false 7403 11 16時　橋のたもと 0
+stroll false 7896 12 16時　橋のたもと 0
+stroll false 8000 13 16時の約束　再会　川沿いを二人で散歩 0
+stroll false 8494 14 16時の約束　再会　二人の散歩 1 回 0
+revised false samples 1200 mean 18.9325 p95 26 pets 4908 close 916 crossings 18
+stroll true 7403 11 16時　橋のたもと 0
+stroll true 7900 12 16時　橋のたもと 0
+stroll true 8023 13 16時の約束　再会　川沿いを二人で散歩 0.0
+stroll true 8072 14 16時の約束　再会　二人の散歩 1 回 4.343654
+revised true samples 1200 mean 5.285833333333334 p95 14 pets 2062 close 132 crossings 25
+old replay true 7331 16時
+stage 7403 約束　別行動中 16時　橋のたもと
+stage 7900 待ち合わせ 16時　橋のたもと
+stage 8023 散歩中 16時の約束　再会　川沿いを二人で散歩
+metres 0.0 moving 0 gap 1.6173831
+stage 8072 散歩を終えました 16時の約束　再会　二人の散歩 1 回
+metres 4.343654 moving 43 gap 1.007291
+replay 7331 8000 8072 true
+turns116.png 12.032624974381179
+turns180.png 11.266166693530977
+turns246.png 10.508916690014303
+actual 8000 待ち合わせ
+turns660.png 11.426250042859465
+actual 8070 散歩中

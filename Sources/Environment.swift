@@ -33,6 +33,7 @@ struct Setting:Codable {
     var climate:Climate?
     var altitude:Float=0
     var terrain=0
+    var streetVersion:Int?=2
 }
 struct Reservoir:Codable {
     var soil:Double=3, fast:Double=0, slow:Double=1, discharged:Double=0, evaporated:Double=0, flux:Double=0

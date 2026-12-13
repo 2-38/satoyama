@@ -2,6 +2,7 @@ import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="portraits" || mode=="light" {try familyReport(r,true);return true}
     if mode=="late" {try lateAppointment(r);return true}
+    if mode=="streets" {try streetComparison(r);return true}
     if mode=="reroute" {try replayAppointment(r);return true}
     if mode=="again" {try laterInvitation(r);return true}
     if ["encounter","fourth","schedule","turns","opening","later"].contains(mode) {try encounter(r,mode);return true}

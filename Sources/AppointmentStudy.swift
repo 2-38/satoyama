@@ -62,3 +62,31 @@ func lateAppointment(_ r:Renderer)throws {
     try store.save(&g.archive)
     try encounter(r,"opening")
 }
+
+// Re-use the old decision without changing the residents, weather or RNG.
+func streetComparison(_ r:Renderer)throws {
+    var a=try Store(url:URL(fileURLWithPath:"input.plist")).load()
+    guard let event=a.commands.last(where:{$0.kind==10}),let m=event.agreement?.meeting else {return}
+    let old=a.past(a.world.tick)
+    let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+    let lhs=try enc.encode(old.world),rhs=try enc.encode(a.world)
+    precondition(lhs==rhs)
+    a.world=a.past(event.tick).world
+    a.snapshots.removeAll{$0.world.tick>event.tick}
+    a.history.removeAll{$0.tick>event.tick}
+    a.commands.removeAll{$0.tick>event.tick}
+    a.upgradeStreets()
+    print("old replay true",event.tick,m.hourLabel)
+    var phase=10
+    for _ in 0..<1500 where a.world.council?.complete != true {
+        a.forward()
+        if let job=a.world.council,job.phase != phase {
+            print("stage",a.world.tick,job.description,job.receipt)
+            if let step=job.progress {print("metres",step.together,"moving",step.moving,"gap",distance(step.lastA,step.lastB))}
+            phase=job.phase
+        }
+    }
+    let store=Store(url:URL(fileURLWithPath:"encounter.plist"))
+    try store.save(&a)
+    try encounter(r,"turns")
+}

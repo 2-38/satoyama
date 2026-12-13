@@ -37,9 +37,19 @@ struct Archive:Codable {
             damaged=false; record(4,"復興が完了しました")
         }
     }
+    mutating func upgradeStreets(){
+        guard world.setting.streetVersion==nil else {return}
+        let e=Event(tick:world.tick,kind:11,p:.zero)
+        commands.append(e);world.act(e)
+    }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
+        // Upgrade only on a live tick after any pending legacy job. Log the
+        // boundary so historical playback keeps the former routes and RNG.
+        if world.setting.streetVersion==nil && world.council?.complete != false {
+            upgradeStreets()
+        }
         if let c=world.council,c.at==world.tick,c.complete {record(8,c.meeting.item+"の相談　"+c.description)}
         if world.tick%1200==0 {for b in world.ecology.lineages where b.born==world.tick {record(7,"架空種「"+b.name+"」が"+b.region+"で分岐")}}
         if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
@@ -66,7 +76,9 @@ struct Archive:Codable {
             return Playback(world:snap.world,index:snap.count)
         }
         let point=snapshots.last(where:{$0.world.tick<=target && $0.world.tick >= (migration?.world.tick ?? 0)}) ?? migration
-        var player=Playback(world:point?.world ?? World(seed:origin,setting:world.setting),index:point?.count ?? 0)
+        var initial=world.setting
+        if point==nil && commands.contains(where:{$0.kind==11}) {initial.streetVersion=nil}
+        var player=Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
         player.seek(target,commands)
         return player
     }

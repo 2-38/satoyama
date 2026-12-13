@@ -38,7 +38,11 @@ func predatorTrial(){
 }
 func splitRecovery()throws {
     var a=Archive(seed:17)
-    while a.world.tick<48000 {a.forward()}
+    // Recreate the recorded pre-street simulation, then migrate on the split tick.
+    a.world.setting.streetVersion=nil
+    while a.world.tick<47999 {a.world.step()}
+    a.snapshots=[Snapshot(world:a.world,count:0)]
+    a.forward()
     guard let id=a.world.ecology.divergence?.branch?.id else {preconditionFailure("seed 17 did not diverge")}
     a.rename("水辺のチョウ")
     a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
