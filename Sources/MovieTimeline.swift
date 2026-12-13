@@ -28,8 +28,43 @@ struct MovieTimeline: Codable {
         return (floorTick + 1, Float(remainder) / Float(denominator))
     }
 
+    /// Keep ordinary clips continuous. Beyond one day per second the sky
+    /// would flash, or alias into an arbitrary hour. Show actual noon views
+    /// between the exact start and end instants instead.
+    var album: MovieAlbum? {
+        let count = frames / Self.rate
+        guard count >= 2, last - first > count * Self.day else { return nil }
+        return MovieAlbum(timeline: self, seconds: count)
+    }
+
     static func stamp(_ tick: Int) -> String {
         let minute = ((tick % day + 800) % day) * 3 / 5
         return "\((tick + 800) / day + 1)日目 " + String(format:"%02d:%02d", minute / 60, minute % 60)
+    }
+}
+
+struct MovieAlbum {
+    let ticks: [Int]
+    private let lastFrame: Int
+
+    fileprivate init(timeline: MovieTimeline, seconds: Int) {
+        var times = [timeline.first]
+        lastFrame = timeline.frames - 1
+        let day = MovieTimeline.day
+        for i in 1..<seconds {
+            let near = timeline.at(lastFrame * i / seconds).tick
+            // The game starts at 08:00. Noon is 400 ticks later.
+            times.append((near + 800) / day * day + 400)
+        }
+        times.append(timeline.last)
+        ticks = times
+    }
+
+    func dissolve(_ frame: Int) -> (index: Int, amount: Float) {
+        let position = frame * (ticks.count - 1)
+        let index = min(ticks.count - 2, position / lastFrame)
+        let portion = Float(position - index * lastFrame) / Float(lastFrame)
+        let v = min(1, max(0, (portion - 0.12) / 0.76))
+        return (index, v * v * (3 - 2 * v))
     }
 }

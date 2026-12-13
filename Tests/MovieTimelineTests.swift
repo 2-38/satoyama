@@ -31,5 +31,27 @@ func movieTimelineTests() {
             }
         }
     }
+    for seconds in [10, 30, 60] {
+        let limit = 2400 * seconds
+        precondition(plan(0, limit, 0, seconds)!.album == nil)
+        for first in [0, 399, 401, 1599, 2200, 99119] {
+            for span in [limit + 1, limit * 3, Int.max / 4] {
+                let t = plan(first, first + span, 0, seconds)!
+                let a = t.album!
+                precondition(a.ticks.first == first && a.ticks.last == first + span)
+                precondition(a.ticks.count == seconds + 1)
+                precondition(a.ticks.dropFirst().dropLast().allSatisfy { $0 % 2400 == 400 })
+                precondition(zip(a.ticks, a.ticks.dropFirst()).allSatisfy { $0 < $1 })
+                precondition(a.dissolve(0) == (0, 0) && a.dissolve(t.frames - 1) == (seconds - 1, 1))
+                var previous: Float = 0
+                for frame in 0..<t.frames {
+                    let (i, weight) = a.dissolve(frame)
+                    let sample = Float(i) + weight
+                    precondition(sample >= previous && sample - previous < 0.068)
+                    previous = sample
+                }
+            }
+        }
+    }
     print("movie timeline, endpoints and coverage OK", checks)
 }

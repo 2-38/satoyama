@@ -30,6 +30,8 @@ final class MovieOptions: NSView {
         sound.state = audio ? .on : .off
         summary.textColor = .secondaryLabelColor
         summary.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        summary.maximumNumberOfLines = 2
+        summary.alignment = .center
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "期間"), period],
             [NSTextField(labelWithString: "長さ"), duration],
@@ -49,6 +51,8 @@ final class MovieOptions: NSView {
         addSubview(stack)
         NSLayoutConstraint.activate([
             grid.widthAnchor.constraint(equalToConstant: 320),
+            summary.widthAnchor.constraint(equalToConstant: 376),
+            summary.heightAnchor.constraint(equalToConstant: 36),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
@@ -65,7 +69,8 @@ final class MovieOptions: NSView {
         guard let t = timeline else { return }
         let length = Double(t.frames) / Double(MovieTimeline.rate)
         let interval = MovieTimeline.stamp(t.first) + " → " + MovieTimeline.stamp(t.last)
-        summary.stringValue = interval + String(format: "　%.1f秒", length)
+        let style = t.album == nil ? "選んだ期間を続けて映します" : "期間が長いため、正午の景色をつないで映します"
+        summary.stringValue = interval + String(format: "　%.1f秒", length) + "\n" + style
     }
 }
 
@@ -154,7 +159,7 @@ final class MoviePanel: NSObject {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.job === writer, !writer.isCancelled else { return }
                         self.setProgress(percent)
-                        self.label.stringValue = "「\(name)」を書き出しています　\(percent)%"
+                        self.label.stringValue = "「\(name)」を書き出しています…"
                     }
                 }
                 // AppKit enters a nested modal run loop while quit waits.
