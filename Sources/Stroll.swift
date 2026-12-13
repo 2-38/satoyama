@@ -51,14 +51,14 @@ extension World {
         for a in local {
             for b in local where a.identity != b.identity && a.p.x*b.p.x>0 && distance(a.p,b.p)<3.9 {
                 guard let x=resident(a),let y=resident(b) else {continue}
-                let last=memory?.last{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id]) && ($0.phase==4 || $0.phase==14)}
+                let last=memory?.last{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id]) && ($0.phase==4 || $0.phase==14 || ($0.phase==6 && $0.meeting.rendezvous != nil))}
                 let relatives=x.partner==y.id || x.parents.contains(y.id) || y.parents.contains(x.id)
                 let score:Float=(last==nil ? 0:last?.meeting.helper==x.id ? 4:2)+(relatives ? 1:0)+y.personality.y
                 if rank>=score {continue}
                 let site=P(b.p.x>0 ? 4.06:-4.06,1.28)
                 let slots=walkTimes(a,b,site)
                 guard let appointment=slots.first else {continue}
-                let old=last.map{$0.phase==14 ? "以前も散歩した（"+$0.meeting.hourLabel+"の約束）":($0.meeting.helper==x.id ? "相手が招待者に":"招待者が相手に")+$0.meeting.item+"の差し入れをした"} ?? "最近の約束なし"
+                let old=last.map{$0.meeting.recollection($0.phase,x.id)} ?? "最近の約束なし"
                 let prior=["荷運び","普請","通勤","畑仕事"].contains(a.intent)
                 let text="""
                 \(eras[era])の晴れた日。\(relatives ? "家族":"近所の知人")。\(old)。
@@ -148,5 +148,13 @@ extension World {
             people[k].goal=P(side*(Walkway.bankX+(k==i ? 0.052:-0.05)),z+(k==i ? 0.43:-0.43))
             people[k].intent=job.phase==13 ? "二人で散歩":"待ち合わせ"
         }
+    }
+}
+
+extension Meeting {
+    func recollection(_ phase:Int,_ listener:Int)->String {
+        if phase==6 {return "前の散歩は中止。二人は歩いていない"}
+        if phase==14 {return "以前も散歩した（"+hourLabel+"の約束）"}
+        return (helper==listener ? "相手が招待者に":"招待者が相手に")+item+"の差し入れをした"
     }
 }

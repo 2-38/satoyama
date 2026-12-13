@@ -28,7 +28,7 @@ final class LocalTalk:@unchecked Sendable {
             infer(prompt,false){ record in
                 guard let raw=record["line"] as? String else {end(nil);return}
                 if scene.accepts(raw,first,agree) {done(raw,true);return}
-                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? scene.hourLabel+"に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? scene.hourLabel+"に橋で会おう。で終える。":meal ? "「ご飯を持ってくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
                 infer(prompt+"短く20文字程度。"+correction,false){ revised in
                     guard let value=revised["line"] as? String else {end(nil);return}
                     done(value,scene.accepts(value,first,agree))
@@ -38,31 +38,31 @@ final class LocalTalk:@unchecked Sendable {
         let busy=m.text.contains("先約あり")
         let opening=walk ? "あなたは招待者。選べる時刻は二人とも都合がつく。近くの川沿いの散歩に誘うか、自分の気質と二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
         let subject=walk ? "「夕方に」「一緒に散歩」を自然につないで誘う。気質に合わせる。「散歩しない？」などの質問にする。":meal ? "おなかがすいた。「食事を分けてもらえる？」と頼む。":"喉が渇いたので水がほしい。「水を汲んで」を使い、頼む。"
-        let old=m.text.contains("以前も散歩")
-        let helped=m.text.contains("相手が招待者に")
-        let past=helped ? "この前はありがとう。":""
+        let old=m.previous == .walked
+        let helped=m.previous == .received
+        let past=helped ? "この前はありがとう。":m.previous == .cancelled ? "今日こそ、":""
         let proposals=["夕方に散歩がてら、少し話せる？","よかったら、夕方の散歩に付き合ってくれる？","夕方、川沿いを散歩しない？"]
         let fallback=walk ? (old ? "また夕方に二人で散歩しない？":past+proposals[(m.receiver+m.started/2400)%3]):meal ? "おなかがすいて。食事を分けてもらえる？":"のどが渇いたな。水を一杯もらえる？"
-        infer(opening+"誘う・頼むならchoice=true。",true){ decision in
+        infer(m.perspective(first:true)+opening+"誘う・頼むならchoice=true。",true){ decision in
             guard let ask=decision["choice"] as? Bool else {end(nil);return}
             if !ask {end(Answer(ask:false,agree:false,request:"",reply:"",fullLines:0,silent:true));return}
-            let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":""
+            let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":m.previous == .cancelled ? "「今日こそ」で誘う。":""
             let voice=m.firstStyle ?? "穏やかな口調。"
             let tone=m.secondStyle ?? "穏やかな口調。"
-            phrase("あなたは先に話す人。"+voice+recall+subject+"質問は一つだけ。",true,false){ raw,genuine in
+            phrase(m.perspective(first:true)+voice+recall+subject+"質問は一つだけ。",true,false){ raw,genuine in
                 let line=genuine ? raw:fallback
-                let prior="相手から「"+line+"」と声を掛けられた。あなたは返答側。"
+                let prior=m.perspective(first:false)+"相手から「"+line+"」と声を掛けられた。あなたは返答側。"
                 let choicePrompt=busy ? "あなたは先約があり手が離せない。今は頼みを断るならchoice=false。承諾ならtrue。":"相手への気持ち、記憶、予定と気質から引き受けるならchoice=true。断るならfalse。"
                 func respond(_ ok:Bool,_ time:Int?=nil,_ confirmation:Bool?=nil) {
                     var scene=m
                     if let time {scene.rendezvous=time}
                     let hour=scene.hourLabel
-                    let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「"+hour+"に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
+                    let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「"+hour+"に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「ご飯を持ってくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
                     phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok,scene){ text,accepted in
                         let original=accepted && !text.contains(line)
-                        let reply=ok ? (walk ? "いいね。"+hour+"に橋で会おう。":meal ? "うん、食事を分けてくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
+                        let reply=ok ? (walk ? "いいね。"+hour+"に橋で会おう。":meal ? "うん、ご飯を持ってくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
                         let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:reply,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original,proposed:time,confirmed:confirmation)
-                        end(answer.valid ? answer:nil)
+                        end(answer)
                     }
                 }
                 if let slots=m.slots {
@@ -73,7 +73,7 @@ final class LocalTalk:@unchecked Sendable {
                         if hour==0 {respond(false);return}
                         guard let k=hours.firstIndex(of:hour) else {end(nil);return}
                         let time=slots[k]
-                        let prompt="あなたは最初に誘った人。「"+line+"」と誘い、相手が"+Meeting.label(time)+"を提案した。自分の予定と気持ちから、この時刻で会うならchoice=true、見送るならfalse。"
+                        let prompt=m.perspective(first:true)+"あなたは最初に誘った人。「"+line+"」と誘い、相手が"+Meeting.label(time)+"を提案した。自分の予定と気持ちから、この時刻で会うならchoice=true、見送るならfalse。"
                         infer(prompt,true){ decision in
                             guard let yes=decision["choice"] as? Bool else {end(nil);return}
                             if !yes {

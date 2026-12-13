@@ -197,7 +197,15 @@ extension Archive {
             if a.agree && !m.accepts(a.reply,false,true) {return false}
             if !a.agree && a.reply.contains("会おう") {return false}
         }
-        guard a.valid,(!a.ask || a.request.contains(m.item)),(m.rendezvous != nil || !a.agree || a.reply.contains(m.item)),world.permits(m) else {return false}
+        guard world.permits(m),m.coherentRecall(a.request,true),m.coherentRecall(a.reply,false) else {return false}
+        if a.engine != nil && a.silent != true {
+            guard a.ask,m.accepts(a.request,true,false) else {return false}
+            if a.confirmed==false {
+                guard !a.agree,a.proposed != nil,a.reply==m.hourLabel+"に橋でどう？" else {return false}
+            } else if !m.accepts(a.reply,false,a.agree) {return false}
+        } else {
+            guard a.valid,(!a.ask || a.request.contains(m.item)),(m.rendezvous != nil || !a.agree || a.reply.contains(m.item)) else {return false}
+        }
         let accepted=a.ask && a.agree
         let job=Agreement(meeting:m,answer:a,phase:!a.ask ? (m.rendezvous != nil ? 15:5):(m.rendezvous != nil ? 10:0),at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)
@@ -210,36 +218,87 @@ extension Archive {
 
 #endif
 extension Meeting {
+    enum Previous {case none,received,delivered,cancelled,walked}
+    var previous:Previous {
+        guard rendezvous != nil else {return .none}
+        if text.contains("前の散歩は中止") {return .cancelled}
+        if text.contains("相手が招待者に") {return .received}
+        if text.contains("招待者が相手に") {return .delivered}
+        if text.contains("以前も散歩") {return .walked}
+        return .none
+    }
+    func perspective(first:Bool)->String {
+        guard rendezvous != nil else {return first ? "あなたが今頼む側。":"相手が今頼む側。"}
+        let position=first ? "あなたが散歩に誘う側。":"あなたは散歩に誘われた側。"
+        switch previous {
+        case .none:return position
+        case .walked:return position+"以前は二人で歩いた。"
+        case .cancelled:return position+"前回は中止で会えなかった。今回は新しい誘い。"
+        case .received,.delivered:
+            let recipient=(previous == .received)==first
+            return position+(recipient ? "以前あなたが相手から受け取った。":"以前あなたが相手に届けた。")+"今日は散歩だけ。品物や受け渡しの話はしない。"
+        }
+    }
+    // History may colour the invitation. Keep delivery verbs and ambiguous
+    // acknowledgements out of proposals, especially when the roles reverse.
+    func coherentRecall(_ line:String,_ first:Bool)->Bool {
+        guard rendezvous != nil else {return true}
+        func has(_ words:[String])->Bool {words.contains(where:line.contains)}
+        if has(["水","食事","届け","渡","運ん","差し入れ","汲","持って","もらった","くれた","あげた","手伝","飲","お礼","お返し","助か","どうぞ","これを"]) {return false}
+        let gratitude=has(["ありがと","感謝"])
+        if gratitude && !((previous == .received && first) || (previous == .delivered && !first)) {return false}
+        if previous != .walked && has(["歩いた","歩けた","楽しかった","散歩した","会えた","会った","前も","前の散歩","また一緒"]) {return false}
+        if previous == .cancelled && has(["また","前","先日","あの時","今度も","こないだ"]) {return false}
+        if (previous == .delivered || previous == .received) && has(["前","先日","あの時","こないだ"]) && !gratitude {return false}
+        return true
+    }
+    var hasContextForWork:Bool {["先約あり","普請","畑仕事","通勤","修理"].contains(where:text.contains)}
     func accepts(_ s:String,_ first:Bool,_ agree:Bool)->Bool {
         func has(_ list:[String])->Bool {list.contains(where:s.contains)}
-        guard (4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
-              !has(["お手数","お気に召","夕方散歩","夕方一緒","夕方川","水汲","食事分け","買","お主","おぬし","貴様","御座","ござる","あなた","あんた","庭","添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","今から","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","今夜","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","仕事","酒","病","台風","自殺","http"]) else {return false}
+        guard coherentRecall(s,first),(4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
+              !has(["お手数","お気に召","夕方散歩","夕方一緒","夕方川","買","お主","おぬし","貴様","御座","ござる","あなた","あんた","庭","添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","酒","病","台風","自殺","http"]) else {return false}
         for fragment in [hourLabel,"会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
         let memory=text.contains("以前も散歩") || text.contains("差し入れ")
         let walks=s.components(separatedBy:"散歩").count-1
         if walks>1 && !(walks==2 && memory && first && s.contains("。") && s.hasSuffix("？")) {return false}
-        if !memory && has(["差し入れ","この前","前回","あの時","先日","久しぶり","お礼","お返し","前に","いつも","こないだ","前の","また一緒","もらった","くれた"]) {return false}
+        if !memory && has(["差し入れ","この前","前回","あの時","先日","久しぶり","お礼","お返し","いつも","こないだ","前の","また一緒","もらった","くれた"]) {return false}
         if has(["水","食事"]) && !text.contains("差し入れ") && rendezvous != nil {return false}
         if has(["先約","予定がある","忙し"]) && !text.contains("先約あり") {return false}
-        let refusal=has(["ごめん","また今度","難し","無理","できない","やめ","行けな","断","忙し","またの機会"])
+        let water=has(["水","汲","くんで","喉","のど","渇"])
+        let food=has(["食事","ご飯","ごはん","食べ物","お昼","台所","空腹","お腹","おなか","食べ"])
+        let walk=rendezvous != nil
+        if walk ? (food || water):(meal==true ? water:food) {return false}
+        if has(["いらない","要らない","あげる","あげよう","行こうか","頼んだ","もう渡","もう食","持ってきた","持って来た","後で","駅で","公園","学校","家で","あした","あす","今朝","翌","来週","次の日","代わりに","気が変わ","やっぱり"]) {return false}
+        if has(["仕事","作業中","修理"]) && !hasContextForWork {return false}
+        let refusal=has(["ごめん","また今度","難し","無理","できない","やめ","行けな","行けそうにない","行けません","断","忙し","またの機会","離せ","抜けられ","動けな","行かないよ","悪いけど","いけない","会えな","都合が悪"])
+        let transport=has(["くる","来る","持っていく","持って行く","届ける","運ぶ","持ってくね","届けに行"])
+        let requesting=has(["くれる","くれない","くれます","もらえる","もらえない","お願いでき","ちょうだい","頼める"])
+        let hasTime=has(["時","分後","正午","昼過ぎ"]) || s.contains(where:{$0.isASCII && $0.isNumber})
         if first {
-            if refusal || s.filter({$0=="？"}).count>1 || !s.contains(item) || !s.hasSuffix("？") {return false}
-            if rendezvous != nil {
-                if memory && !has(["前","また","ありがとう","お礼","お返し","助か"]) {return false}
-                return !s.contains("時") && has(["夕方","夕刻","今日"]) && has(["ない？","か？","い？","どう？","くれる？","ません？","める？","う？","行く？","する？","行ける？"])
+            if refusal || transport || has(["今夜","今から"]) || hasTime || s.filter({$0=="？"}).count>1 {return false}
+            if walk {
+                if (previous == .received || previous == .walked) && !has(["前","また","ありがとう","お礼","お返し","助か"]) {return false}
+                return (s.hasSuffix("？") || has(["しようよ","歩こうよ","しませんか。"])) && has(["散歩","歩か","歩き"]) && has(["夕方","夕刻","日が暮れる前","日暮れ","今日"]) && has(["しようよ","歩こうよ","しませんか。","ない？","か？","い？","どう？","くれる？","ません？","める？","う？","行く？","する？","行ける？"])
             }
-            let delivery=meal==true ? has(["食事を分け","食事を持って","食事を届け"]):has(["水を汲","水をくん","水を一杯","水を持って","水をもら"])
-            return delivery && has(["くれる","もらえる"]) && !has(["行ってくる","運ぶよ","汲んでくる"])
+            guard requesting,(s.hasSuffix("？") || has(["かな","お願い"])),!has(["行って","持って行","渡す","渡した","くれて","もらって","分けるよ","一緒に","持ってい"]) else {return false}
+            return meal==true ? has(["ご飯","食事","ごはん","食べ物","お昼"]):s.contains("水")
         }
         if !agree {
-            return refusal && !s.hasSuffix("から。") && !has(["空腹","お腹","おなか","のど","喉","渇","お願い","うん、","会おう","待","橋","時","くる","行こう","いいよ","もちろん","運ぶ","承知","届ける","わかった","了解","約束しよう"])
+            return refusal && !transport && !requesting && !hasTime && !s.hasSuffix("から。") && !has(["空腹","お腹","おなか","のど","喉","渇","お願い","うん、","会おう","会う","待","橋で","行こう","行く","行ける","歩ける","歩こう","いいよ","もちろん","承知","わかった","了解","約束しよう","大丈夫","都合がいい","できるよ"])
         }
-        if refusal || has(["くれる","もらえる","できません","ないよ","やめ","やっぱり","だめ","先約"]) {return false}
-        if rendezvous != nil {
-            let rest=s.replacingOccurrences(of:hourLabel,with:"")
-            return s.contains(hourLabel) && s.contains("橋") && s.contains("会おう") && !s.contains("？") && !rest.contains("時") && !rest.contains(where:{$0.isNumber}) && !rest.contains("分後")
+        if refusal || requesting || has(["今夜"]) || s.contains("？") || has(["お願い","できません","ないよ","ないわ","いかない","行かない","だめ","先約","行けません","やめ","行きません"]) {return false}
+        if let time=rendezvous {
+            let hour=8+(time%2400)/100
+            let digits=["〇","一","二","三","四","五","六","七","八","九"]
+            let shorthand=String(hour-12)+"時"
+            let numeral=digits[(hour-12)%10]+"時"
+            let clock=s.replacingOccurrences(of:"十"+digits[hour%10]+"時",with:hourLabel).replacingOccurrences(of:numeral,with:shorthand)
+            let label=clock.contains(hourLabel) ? hourLabel:shorthand
+            if label==shorthand && !has(["夕方","午後"]) {return false}
+            let rest=clock.replacingOccurrences(of:label,with:"")
+            return clock.components(separatedBy:label).count==2 && s.contains("橋") && has(["会おう","待って","集合","橋で。","橋でね","落ち合"]) && !rest.contains("時") && !rest.contains(where:{$0.isASCII && $0.isNumber}) && !has(["分後","じゃなく","過ぎ","からは","まで","分に"])
         }
-        return s.contains(item) && s.contains("くる") && !has(["喉","空腹","お腹","のど","助か","渇"])
+        return !hasTime && transport && !has(["喉","空腹","お腹","のど","助か","渇","自分の分","お願い","食べてくる","飲んでくる"]) && has(["持","取","汲","くんで","分け","運","届","台所","水場"])
     }
 }
 

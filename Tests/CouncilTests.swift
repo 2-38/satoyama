@@ -173,3 +173,17 @@ func strollTests()throws {
     }
     precondition(successes>0)
 }
+
+func speechCases(_ path:String)throws {
+    struct Line:Decodable {let task,role,text:String;let expected:String?}
+    let lines=try JSONDecoder().decode([Line].self,from:Data(contentsOf:URL(fileURLWithPath:path)))
+    var matched=0
+    for test in lines {
+        let context=test.role=="decline" ? "先約あり、修理のため仕事中":""
+        let meeting=Meeting(started:0,helper:1,receiver:2,site:.zero,text:context,meal:test.task=="food",rendezvous:test.task=="walk" ? 900:nil)
+        let use=meeting.accepts(test.text,test.role=="ask",test.role=="accept")
+        let prediction=use ? "use":"discard"
+        if prediction==test.expected {matched+=1} else {print(prediction,test.task,test.role,test.text)}
+    }
+    print("speech",matched,"/",lines.count)
+}
