@@ -2,7 +2,7 @@
 set -eu
 dir=.build/Viewer.app/Contents
 mkdir -p "$dir/MacOS"
-xcrun swiftc -parse-as-library Saver/Host.swift Saver/SignalProbe.swift -o "$dir/MacOS/Viewer"
+xcrun swiftc -parse-as-library Saver/Host.swift Saver/SignalProbe.swift Saver/ClipProbe.swift Sources/FilmWriter.swift -o "$dir/MacOS/Viewer"
 cat >"$dir/Info.plist" <<'PLIST'
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>run.kan.satoyama.host</string><key>CFBundleExecutable</key><string>Viewer</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>
 PLIST

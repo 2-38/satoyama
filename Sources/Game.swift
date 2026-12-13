@@ -30,6 +30,14 @@ final class Game:MTKView,MTKViewDelegate {
     var wildlifeID:Int?,census=false
     var archive:Archive
     var replay:Playback?
+    var lastView: Camera?
+    var activeMovie: MoviePanel?
+    var moviePanel: MoviePanel {
+        if let activeMovie { return activeMovie }
+        let panel = MoviePanel()
+        activeMovie = panel
+        return panel
+    }
     var world:World { replay?.world ?? archive.world }
     private var followLift:Float=0,followAngle:Float=0
     var speed=0,frozen=false,hudHidden=false,tool=0,follow:Int?
@@ -225,6 +233,7 @@ final class Game:MTKView,MTKViewDelegate {
             if replay==nil { tool=tool==j ? 0:j;until=0;follow=nil;renderer.preview = .zero }
             if tool>0 { say(actions[tool]+"　場所をクリック　Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
+        case 46: exportMovie()
         case 6: frozen.toggle()
         case 7: speed=(speed+1)%rates.count
         case 8:
@@ -510,6 +519,7 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.camera=observed.unobstructed(w)
         } else {followLift=0;followAngle=0}
         renderer.glance = replay==nil && !frozen && useTalk && speed<=1 ? glance:nil
+        lastView = renderer.camera
         let cmd=renderer.draw(w,drawable.texture)
         renderer.glance=nil
         renderer.camera=orbit

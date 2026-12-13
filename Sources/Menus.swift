@@ -47,7 +47,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         edit.addItem(withTitle:"コピー",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
         edit.addItem(withTitle:"ペースト",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"すべてを選択",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
-        _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+rates.enumerated().map{(60+$0.offset,"\(Int($0.element)) 倍","")}+[(-1,"",""),(8,"過去を再生　T","")])
+        _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+rates.enumerated().map{(60+$0.offset,"\(Int($0.element)) 倍","")}+[(-1,"",""),(8,"過去を再生　T",""),(46,"タイムラプスを書き出す…","")])
         let care=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5",""),(-1,"","")])
         let danger=NSMenu(title:"破壊")
         care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
@@ -69,6 +69,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
     func validateMenuItem(_ item:NSMenuItem)->Bool {
         let id=item.tag
         if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
+        if id==46 {
+            let ongoing = activeMovie?.job != nil
+            item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"
+            return ongoing || (creation==nil && watchPanel==nil && world.tick > (archive.migration?.world.tick ?? 0))
+        }
         if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
         if (100...109).contains(id) {
             item.state=watchBird && birdSlot==id-100 ? .on:.off
