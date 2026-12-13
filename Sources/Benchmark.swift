@@ -65,6 +65,36 @@ extension Game {
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
         if CommandLine.arguments.contains("--agent-test") {agentStudy();return}
+        if testing,CommandLine.arguments.contains("--rim") {
+            frozen=true
+            for _ in 0..<488 {archive.forward()}
+            previous=world;command(10)
+            let pet=CommandLine.arguments.contains("--dog") ? "pet:5":"pet:4"
+            let target=CommandLine.arguments.contains("--person") ? "person:2":pet
+            let close=CommandLine.arguments.contains("--close")
+            if !close {togglePanel()}
+            agentMode=3
+            let id=archive.id.uuidString
+            let aim=agentRequest(["op":"follow","target":target,"request":"track","world":id])
+            precondition(aim["ok"] as? Bool==true)
+            if close {
+                renderer.camera.radius=target=="person:2" ? 2.86:1.68
+                renderer.camera.pitch=0.30
+            }
+            after(1.5){[self] in
+                captureOwnWindow("rim",movie:true)
+                let water=agentRequest(["op":"water","target":target,"request":"kan-pet-drink1","world":id])
+                print("placement",water)
+                precondition(water["ok"] as? Bool==true)
+            }
+            after(2.12){[self] in frozen=false}
+            after(12.7){[self] in
+                frozen=true
+                print("outcome",target,world.tick,world.sips ?? [])
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--visitor") {visitorStudy();return}
         if CommandLine.arguments.contains("--panel") {panelStudy();return}
         if CommandLine.arguments.contains("--glass") {glassStudy();return}
