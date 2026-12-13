@@ -11,7 +11,7 @@ extension Game:SCRecordingOutputDelegate {
             self.refresh()
             self.hud.layoutSubtreeIfNeeded()
             print(name,self.bounds,self.drawableSize,self.info.frame,self.top.frame)
-            precondition(!self.top.frame.intersects(self.info.frame))
+            precondition(self.top.isHidden || self.info.isHidden || !self.top.frame.intersects(self.info.frame))
             for v in [self.top,self.controls,self.info] {
                 precondition(self.bounds.contains(v.frame))
             }
