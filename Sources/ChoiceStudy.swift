@@ -59,3 +59,40 @@ func choiceStudy()throws {
     }
     print("adopted",adopted,"supplement",total-adopted,"silent decisions",silent)
 }
+
+// Inject only yesterday's memory and the casting of today's invitation.
+// No resource or inventory command and no manufactured current decision.
+func recallStudy()throws {
+    var base=Archive(seed:13)
+    while base.world.tick<2530 {base.forward()}
+    let pair=base.world.invitation()!
+    for scenario in ["received","delivered","cancelled"] {
+        let cancelled=scenario=="cancelled",reverse=scenario=="delivered"
+        let last=Meeting(started:50,helper:reverse ? pair.receiver:pair.helper,receiver:reverse ? pair.helper:pair.receiver,site:pair.site,text:"",meal:false,rendezvous:cancelled ? 900:nil)
+        let past=Agreement(meeting:last,answer:Answer(ask:true,agree:true,request:"",reply:""),phase:cancelled ? 6:4,at:1000)
+        var sample=base
+        sample.world.memory=[past]
+        let recall=last.recollection(past.phase,pair.helper)
+        let today=Meeting(started:pair.started,helper:pair.helper,receiver:pair.receiver,site:pair.site,text:pair.text.replacingOccurrences(of:"最近の約束なし",with:recall),rendezvous:pair.rendezvous,slots:pair.slots,firstStyle:pair.firstStyle,secondStyle:pair.secondStyle)
+        sample.snapshots=[Snapshot(world:sample.world,count:sample.commands.count)]
+        let before=sample.world
+        for wrong in ["今、水を持ってくるね。夕方に散歩しない？",cancelled ? "前も楽しかったね。夕方に散歩しない？":reverse ? "この前はありがとう。夕方に散歩しない？":"水を届けたよ。夕方に散歩しない？"] {
+            precondition(!today.accepts(wrong,true,false))
+            let invalid=Answer(ask:true,agree:true,request:wrong,reply:today.hourLabel+"に橋で会おう。",proposed:today.rendezvous,confirmed:true,engine:"study")
+            precondition(!sample.resolve(today,invalid))
+        }
+        let sem=DispatchSemaphore(value:0)
+        var answer:Answer?
+        let task=LocalTalk.shared.request(today){ result,_ in answer=result;sem.signal() }
+        guard sem.wait(timeout:.now()+40) == .success,let response=answer else {task.cancel();fatalError()}
+        precondition(sample.resolve(today,response))
+        precondition(sample.world.water==before.water && sample.world.food==before.food && sample.world.memory?.count==1 && sample.world.council?.amount==0)
+        precondition(sample.world.council!.phase != 14 && sample.world.council!.phase != 4)
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        let snap=try PropertyListEncoder().encode(sample)
+        let copy=try PropertyListDecoder().decode(Archive.self,from:snap)
+        let replay=try enc.encode(copy.past(sample.world.tick).world)
+        precondition(replay == (try! enc.encode(sample.world)))
+        print(scenario,response.request,response.reply,response.fullLines ?? 0,"wrong rejected, inventory unchanged, no false success, replay matched");fflush(stdout)
+    }
+}

@@ -1,0 +1,200 @@
+[
+  {
+    "task": "water",
+    "role": "ask",
+    "expected": "discard",
+    "text": "水を汲んでくれなくていいよ。"
+  },
+  {
+    "task": "water",
+    "role": "ask",
+    "expected": "use",
+    "text": "水、一杯だけ汲んできてもらえる？"
+  },
+  {
+    "task": "walk",
+    "role": "decline",
+    "expected": "discard",
+    "text": "17時に会えます。"
+  },
+  {
+    "task": "walk",
+    "role": "ask",
+    "expected": "use",
+    "text": "今日の夕方、二人でちょっと散歩しようよ。"
+  },
+  {
+    "task": "walk",
+    "role": "decline",
+    "expected": "use",
+    "text": "今夜は仕事があるから、また今度。"
+  },
+  {
+    "task": "food",
+    "role": "ask",
+    "expected": "use",
+    "text": "お昼ご飯、私の分もお願いできるかな。"
+  },
+  {
+    "task": "food",
+    "role": "accept",
+    "expected": "use",
+    "text": "お昼の分、取ってくるね。"
+  },
+  {
+    "task": "water",
+    "role": "accept",
+    "expected": "use",
+    "text": "わかった。お水を持ってくるよ。"
+  },
+  {
+    "task": "food",
+    "role": "decline",
+    "expected": "use",
+    "text": "今は取りに行けそうにないよ。"
+  },
+  {
+    "task": "food",
+    "role": "decline",
+    "expected": "discard",
+    "text": "ご飯を持ってきてくれる？"
+  },
+  {
+    "task": "water",
+    "role": "decline",
+    "expected": "discard",
+    "text": "いま水を渡したよ。"
+  },
+  {
+    "task": "walk",
+    "role": "accept",
+    "expected": "use",
+    "text": "午後五時に橋で会おうよ。"
+  },
+  {
+    "task": "water",
+    "role": "decline",
+    "expected": "use",
+    "text": "ごめん、今は水を汲みに行けないんだ。"
+  },
+  {
+    "task": "water",
+    "role": "accept",
+    "expected": "use",
+    "text": "ちょっと待ってて。すぐ取ってくるよ。"
+  },
+  {
+    "task": "food",
+    "role": "decline",
+    "expected": "discard",
+    "text": "さっき届けたでしょ。"
+  },
+  {
+    "task": "water",
+    "role": "accept",
+    "expected": "discard",
+    "text": "うん、水汲んでくれると助かる。"
+  },
+  {
+    "task": "water",
+    "role": "ask",
+    "expected": "discard",
+    "text": "食べ物が欲しいな。"
+  },
+  {
+    "task": "water",
+    "role": "decline",
+    "expected": "discard",
+    "text": "水、持ってきてほしいな。"
+  },
+  {
+    "task": "food",
+    "role": "ask",
+    "expected": "use",
+    "text": "台所から食べ物を一つ持ってきてもらえる？"
+  },
+  {
+    "task": "walk",
+    "role": "ask",
+    "expected": "discard",
+    "text": "明日の夜、散歩しない？"
+  },
+  {
+    "task": "walk",
+    "role": "accept",
+    "expected": "discard",
+    "text": "朝の5時に橋で会おう。"
+  },
+  {
+    "task": "food",
+    "role": "accept",
+    "expected": "discard",
+    "text": "水を汲んでくるね。"
+  },
+  {
+    "task": "walk",
+    "role": "ask",
+    "expected": "discard",
+    "text": "ご飯を食べに行こうよ。"
+  },
+  {
+    "task": "walk",
+    "role": "accept",
+    "expected": "discard",
+    "text": "17時に橋では会えないから、18時で。"
+  },
+  {
+    "task": "food",
+    "role": "accept",
+    "expected": "use",
+    "text": "今からごはんを運ぶよ。"
+  },
+  {
+    "task": "water",
+    "role": "decline",
+    "expected": "use",
+    "text": "今は無理なんだ、ごめん。"
+  },
+  {
+    "task": "water",
+    "role": "accept",
+    "expected": "discard",
+    "text": "水は要らないよ。"
+  },
+  {
+    "task": "food",
+    "role": "decline",
+    "expected": "use",
+    "text": "忙しくて、今日は難しいんだ。"
+  },
+  {
+    "task": "food",
+    "role": "ask",
+    "expected": "discard",
+    "text": "ご飯持ってこなくていいよ。"
+  },
+  {
+    "task": "food",
+    "role": "accept",
+    "expected": "discard",
+    "text": "今は行けない。"
+  },
+  {
+    "task": "water",
+    "role": "ask",
+    "expected": "use",
+    "text": "喉が渇いちゃった。お水、少しもらえる？"
+  },
+  {
+    "task": "water",
+    "role": "ask",
+    "expected": "discard",
+    "text": "ご飯も水も両方取ってきてくれる？"
+  },
+  {
+    "task": "food",
+    "role": "ask",
+    "expected": "discard",
+    "text": "台所はどっち？"
+  }
+]

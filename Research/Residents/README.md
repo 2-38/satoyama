@@ -61,3 +61,9 @@ python3 blind.py free1 private-results review-blind
 8件の役割試験に限り別実装の Apple SystemLanguageModel.default も比較可能です。協力者の AFMFixed.swift が同じ8件を @Generable、greedy、上限110トークンで生成しました。動作条件が異なり、Apple Intelligence 無効時の代替や4K統合試験の対象にはしていません。出力配列 case, line, seconds を blind.py の第4引数に渡すと、候補ごとの JSON の書式からモデルが識別できないように line を解析して並べます。表記の変換、空白の除去、文章の修正はせず、欠落時は null で残します。
 
 比較時点のツールは旧版の通信層だけを試験用に置換します。再現には `git worktree add --detach ../satoyama-bench 7c82845a205ea1b42546380e0ffb65e6b1730535` で比較時点のソースを取り出して使ってください。製品では比較用のサーバーを使用しません。
+
+### 本編の検証
+
+`./test.sh --speech Tests/Fixtures/resident-dev.json` と `.build/test --speech Tests/Fixtures/held-new.json` は端末モデルを呼ばず、発言の役割、品物、合意、時刻の整合を検査します。前者の初回は62/66、未提示の後者は初回25/33。12件とも有効な口語を棄却しました。漢数字や主語・品物の省略、時間表現と辞退の言い換えへの対応後は66/66と33/33です。調整に用いたため最終値は回帰確認です。自由文のすべての矛盾は検出できません。
+
+ビルド済み本体を作業用の空フォルダから `--benchmark --resident --fetch-resident` で起動すると、そのフォルダの TrialWeights だけを使って自動取得・相談・録画・保存再生を試せます。以後の試験は取得フラグを外します。再試験時は空フォルダに TrialWeights のみ移します。Qwen を試す場合だけ `--qwen` も指定します。`--report choices` では seed13 の同じ二人について欲求・予定を変えて検査し、両モデルとも各6条件で全文12、時刻の確認をゲームが2件追加しました。`--report recall` は同じ2人の前日の記録を3通りに差し替え、受領・配達・中止に対して誤った発言を直接渡した場合の拒否、相談時点の在庫不変、再生一致を確認します。フレーズは確率的で実行ごとに異なります。

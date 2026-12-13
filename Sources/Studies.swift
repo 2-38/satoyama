@@ -1,6 +1,6 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
-    if ["choices","dialogue","council","meal","decline","natural","stroll","postpone","record","late","again"].contains(mode) {try ResidentEngine.shared.loadStudy()}
+    if ["recall","choices","dialogue","council","meal","decline","natural","stroll","postpone","record","late","again"].contains(mode) {try ResidentEngine.shared.loadStudy()}
     if mode=="portraits" || mode=="light" {try familyReport(r,true);return true}
     if mode=="late" {try lateAppointment(r);return true}
     if mode=="streets" {try streetComparison(r);return true}
@@ -8,6 +8,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="again" {try laterInvitation(r);return true}
     if ["encounter","fourth","schedule","turns","opening","later"].contains(mode) {try encounter(r,mode);return true}
     if mode=="coverage" {coverageStudy();return true}
+    if mode=="recall" {try recallStudy();return true}
     if mode=="choices" {try choiceStudy();return true}
     if mode=="dialogue" {try dialogueStudy();return true}
     if mode=="offline" {missingService(r);return true}
