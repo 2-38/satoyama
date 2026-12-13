@@ -89,3 +89,23 @@ final class Atlas {
         return result
     }
 }
+
+// Only fixed public coordinates. This test never reads the active player slot.
+func coverageStudy() {
+    let finished=DispatchSemaphore(value:0)
+    Task.detached {
+        defer {finished.signal()}
+        for (lat,lon) in [(-33.86,151.21),(-16.8,179.99),(87.5,-179.999)] {
+            var g=Globe()
+            g.center(lat,lon)
+            do {
+                let r=try await Atlas.shared.detailed(g)
+                let decoded=try PropertyListDecoder().decode(Region.self,from:PropertyListEncoder().encode(r))
+                precondition(decoded.lat==lat && abs(decoded.lon-lon)<0.0001 && decoded.heights==r.heights && r.heights.count==41472)
+                print("selection",lat,lon,r.source ?? "global",r.heights.min()!,r.heights.max()!,r.climate != nil)
+            } catch {print("selection",lat,lon,error.localizedDescription)}
+            fflush(stdout)
+        }
+    }
+    if finished.wait(timeout:.now()+150) != .success {print("coverage timeout")}
+}

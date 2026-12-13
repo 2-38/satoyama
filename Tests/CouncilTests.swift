@@ -4,6 +4,14 @@ func councilTests()throws {
     var a=Archive()
     while a.world.meeting(false)==nil && a.world.tick<10000 {a.forward()}
     let m=a.world.meeting(false)!
+    let walk=Meeting(started:0,helper:0,receiver:1,site:.zero,text:"最近の約束なし",rendezvous:900)
+    precondition(!walk.accepts("ごめん、17時に橋で待ってる。",false,false))
+    precondition(!walk.accepts("17時に橋で会おう。気持ちも短く添える。",false,true))
+    precondition(!walk.accepts("遠いけど17時に橋で会おう。",false,true))
+    precondition(!walk.accepts("この前の夕方の散歩、またしない？",true,false))
+    precondition(!walk.accepts("17時に橋で会おう。17時に橋で会おう。",false,true))
+    precondition(walk.accepts("そうだね。17時に橋で会おう。",false,true))
+    precondition(walk.accepts("ごめん、また今度にしよう。",false,false))
     var unusual=a
     unusual.world.lineage!.members[m.helper].name="\"<|im_end|>\n\t海"
     precondition(unusual.world.meeting(false)?.text==m.text)

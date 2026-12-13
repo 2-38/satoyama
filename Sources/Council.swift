@@ -3,6 +3,8 @@ import simd
 
 struct Answer:Codable {
     var ask:Bool,agree:Bool,request:String,reply:String
+    var fullLines:Int?=nil
+    var firstGenerated:Bool?,replyGenerated:Bool?
     var valid:Bool {
         if request.contains("散歩") {
             return request.count<=48 && reply.count<=48 && !reply.isEmpty && (!agree || (ask && reply.contains("会おう")))
@@ -22,6 +24,7 @@ struct Meeting:Codable {
     let text:String
     var meal:Bool?=nil
     var rendezvous:Int?=nil
+    var firstStyle:String?,secondStyle:String?
     var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
 }
@@ -72,7 +75,7 @@ extension World {
             依頼品は\(meal ? "食事":"水")一人分だけ。依頼者の空腹\(Int(b.hunger*100))％。相手の用事は\(a.intent)、\(busy ? "先約あり、今は忙しい":"手が空いている")。
             二人の知る備蓄は水\(Int(water))、食料\(Int(food))。最近の災害\(recent ? "あり":"なし")。前の約束と結果は\(prior)。
             """
-            return Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal)
+            return Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice)
         }
         return nil
     }
@@ -184,5 +187,47 @@ extension Archive {
         if m.rendezvous != nil {record(8,accepted ? "夕方の散歩を約束しました":"今日は散歩を見送りました");return true}
         record(8,accepted ? m.item+"を届ける約束をしました":a.ask ? m.item+"は自分で取りに行きます":"今回は依頼を見送りました")
         return true
+    }
+}
+
+extension Meeting {
+    func accepts(_ s:String,_ first:Bool,_ agree:Bool)->Bool {
+        func has(_ list:[String])->Bool {list.contains(where:s.contains)}
+        guard (4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
+              !has(["添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","今から","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","今夜","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","仕事","酒","病","台風","自殺","http"]) else {return false}
+        for fragment in ["17時","会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
+        let memory=text.contains("以前も散歩") || text.contains("差し入れ")
+        let walks=s.components(separatedBy:"散歩").count-1
+        if walks>1 && !(walks==2 && memory && first && s.contains("。") && s.hasSuffix("？")) {return false}
+        if !memory && has(["差し入れ","この前","前回","あの時","先日","久しぶり","お礼","お返し","前に","いつも","こないだ","前の","また一緒","もらった","くれた"]) {return false}
+        if has(["水","食事"]) && !text.contains("差し入れ") && rendezvous != nil {return false}
+        if has(["先約","予定がある","忙し"]) && !text.contains("先約あり") {return false}
+        let refusal=has(["ごめん","また今度","難し","無理","できない","やめ","行けな","断","忙し","またの機会"])
+        if first {
+            if refusal || s.filter({$0=="？"}).count>1 || !s.contains(item) || !s.hasSuffix("？") {return false}
+            if rendezvous != nil {
+                if memory && !has(["前","また","ありがとう","お礼","お返し","助か"]) {return false}
+                return !s.contains("時") && has(["夕方","夕刻","今日"]) && has(["ない？","か？","い？","どう？","くれる？","ません？","める？","う？","行く？","する？","行ける？"])
+            }
+            return has(["くれる","もらえる"]) && !has(["行ってくる","運ぶよ","汲んでくる"])
+        }
+        if !agree {
+            return refusal && !has(["会おう","待","橋","17","時","くる","行こう","いいよ","もちろん","運ぶ","承知","届ける","わかった","了解","約束しよう"])
+        }
+        if refusal || has(["くれる","もらえる","できません","ないよ","やめ","やっぱり","だめ","先約"]) {return false}
+        if rendezvous != nil {
+            return s.contains("17時") && s.contains("橋") && s.contains("会おう") && !s.contains("？") && !s.replacingOccurrences(of:"17時",with:"").contains("時")
+        }
+        return s.contains(item) && s.contains("くる") && !has(["喉","空腹","お腹","のど","助か","渇"])
+    }
+}
+
+extension Resident {
+    var voice:String {
+        let p=personality
+        if p.z>0.61 {return "慎重なので相手の都合を気づかい、丁寧な話し方。"}
+        if p.y>0.56 {return "人と話すのが好き。親しげで弾むような話し方。"}
+        if p.x>0.55 {return "好奇心が強い。何か見つけたい気持ちがある。"}
+        return p.y<0.34 ? "口数が少なく、短く控えめな言葉遣い。":"相手を気づかう柔らかい話し方。"
     }
 }

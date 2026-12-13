@@ -74,7 +74,8 @@ extension Game {
         let status=w.tick<d.crossingAt ? "川で隔離":"両岸を往来"
         var title="\n蝶の系統樹　　"+status+"\n\n共通祖先　里の蝶　現在 "+String(n)+" 匹\n│\n"
         guard let b=selectedBranch(w) else {
-            return title+"東岸と西岸の花畑\n\n両岸の成体 第\(d.observedGeneration)世代\n複数形質の差が続いた世代　\(d.streak)\n\nY 閉じる"
+            let count=w.ecology.animals.filter{$0.species == .butterfly && $0.p.x<0}.count
+            return title+"西岸　\(count) 匹　　東岸　\(n-count) 匹\n\n両岸の成体 第\(d.observedGeneration)世代\n複数形質の差が続いた世代　\(d.streak)\n\nY 閉じる"
         }
         let kind=b.kind ?? .butterfly
         let entries=w.ecology.lineages
@@ -94,7 +95,7 @@ func branchFilm(_ r:Renderer)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.guide=true
     var w=World(seed:17)
-    r.camera=Camera(center:V(0,1.05,8.3),yaw:0,pitch:0.54,radius:10.7)
+    r.camera=Camera(center:V(0,1.18,10),yaw:Float.pi,pitch:0.19,radius:7.5)
     try movie(r,"divergence",300){i in
         for _ in 0..<161 {w.step()}
         if i%5==0 {g.archive.world=w;g.snapshotHUD()}

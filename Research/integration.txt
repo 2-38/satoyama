@@ -1,0 +1,91 @@
+handoff 4
+meal 4
+prior meal 2 4 tick 2550 invite with 4 2 without 3 0
+prior trial true
+meal replay OK 台所 52.5 → 51.5
+空腹 46 → 0％
+Council accepted, duplicate, cancellation, stale, absent, refusal, mid-delivery save and replay OK
+walk 5 450 900 6 [6, 10, 11]
+walk 5 2520 3300 6 [6, 10, 11]
+walk 5 4900 5700 6 [6, 10, 11, 12]
+walk 5 7300 8100 14 [10, 11, 12, 13, 14]
+walk 13 430 900 6 [6, 10, 11]
+walk 13 2530 3300 14 [10, 11, 12, 13, 14]
+walk 81 400 900 6 [6, 10, 11]
+walk 81 2550 3300 6 [6, 10, 11]
+walk 81 4900 5700 6 [6, 10, 11, 12]
+walk 81 7300 8100 6 [6, 10, 11, 12]
+hare 5 fox true background 0.16 alive 0 pigment 0.0 kills 14 mutations 4
+hare 5 fox true background 0.86 alive 0 pigment 0.0 kills 15 mutations 4
+hare 5 fox false background 0.16 alive 21 pigment 0.37788 kills 0 mutations 12
+hare 5 fox false background 0.86 alive 21 pigment 0.37788 kills 0 mutations 12
+hare 9 fox true background 0.16 alive 0 pigment 0.0 kills 11 mutations 3
+hare 9 fox true background 0.86 alive 0 pigment 0.0 kills 13 mutations 3
+hare 9 fox false background 0.16 alive 21 pigment 0.26603037 kills 0 mutations 21
+hare 9 fox false background 0.86 alive 21 pigment 0.26603037 kills 0 mutations 21
+hare 13 fox true background 0.16 alive 0 pigment 0.0 kills 11 mutations 2
+hare 13 fox true background 0.86 alive 0 pigment 0.0 kills 9 mutations 0
+hare 13 fox false background 0.16 alive 20 pigment 0.517541 kills 0 mutations 13
+hare 13 fox false background 0.86 alive 20 pigment 0.517541 kills 0 mutations 13
+hare 81 fox true background 0.16 alive 0 pigment 0.0 kills 15 mutations 1
+hare 81 fox true background 0.86 alive 0 pigment 0.0 kills 11 mutations 1
+hare 81 fox false background 0.16 alive 21 pigment 0.30984393 kills 0 mutations 10
+hare 81 fox false background 0.86 alive 21 pigment 0.30984393 kills 0 mutations 10
+branch replay OK 58000
+background save advanced while writing 2 1343
+older save read only memories 271501 8300 9281
+older save read only kin5 605509 8300 9281
+path checks 326125 violations 0
+era 1 400 5
+era 2 1460 8
+era 3 3030 14
+era 4 4930 22
+time 0.29976701736450195 era 4 2019.4803 36 180.0 180.0
+OK 2149207
+seed 1 era 4 population 33 towers 15
+seed 2 era 4 population 31 towers 14
+seed 5 era 4 population 32 towers 14
+seed 7 era 4 population 34 towers 14
+seed 13 era 4 population 36 towers 14
+seed 29 era 4 population 33 towers 14
+seed 79 era 4 population 34 towers 14
+seed 101 era 4 population 34 towers 14
+seed 321 era 4 population 35 towers 14
+seed 887 era 4 population 34 towers 14
+Stress, replay and notification filters OK
+kin 5 members 77 generations 5 births 52 mean difference parents unrelated siblings 0.16729188 0.23870891 0.16435641
+kin 19 members 74 generations 5 births 45 mean difference parents unrelated siblings 0.16254021 0.26978388 0.16278659
+kin 81 members 68 generations 5 births 38 mean difference parents unrelated siblings 0.17909403 0.33529255 0.15377979
+animal births 野ウサギ 31
+animal births キツネ 10
+animal births 小魚 333
+animal births サギ 10
+animal births スズメ 88
+animal births 蝶 204
+animal births ホタル 184
+animal births コウモリ 36
+animal kin pets false 1792 0.14013854 other seed 0.24612541 siblings 470 0.13361025
+animal births dog 25
+animal births cat 18
+animal kin pets true 86 0.16004208 other seed 0.23817545 siblings 19 0.13038799
+cone 293.46838 25.130692 1.5550098 [SIMD2<Float>(76.44394, 24.48957), SIMD2<Float>(-261.1282, 177.22597), SIMD2<Float>(-145.70866, -82.12607), SIMD2<Float>(-274.90668, 100.722404), SIMD2<Float>(-309.56424, -140.03651)]
+vehicle clearance to centre 0.44499964 body overlap 0
+west -202.0 bridge peak 3 through 42 minimum centres 0.95973563 under45cm 0
+district visits [28, 23, 19, 11, 9, 7, 5, 4] development [5, 5, 5, 5, 5, 5, 5, 4]
+pets 19 14 9 [8, 8] kingfisher Kingfisher(target: 0, start: 40588, point: SIMD2<Float>(1.8058925, 6.7093067), caught: 21, attempts: 36, escapes: 15, energy: 0.0, rng: test.RNG(seed: 7998901832341366208), lastMeal: 40599)
+catchment 5585 1583.8343498093984 1156.4887592534842 11.599999999999989 -3.552713678800501e-13
+geography 34.261 132.409 0.61241317
+geography -34.0 151.1 0.057291668
+geography 82.0 179.99 1.0
+geography -78.5 -179.99 0.0
+geography 90.0 12.0 1.0
+rain 0.0 lag 16 balance 3.552713678800501e-15 discharge 5.104065484861934
+rain 3.95 lag 2 balance -3.552713678800501e-15 discharge 9.010220419796559
+hazard run 11 4 27 116 3000
+hazard run 29 4 28 116 2699
+hazard run 74 4 26 116 2579
+natural quake wave eruption [32, 8, 24]
+ecology false false mean hares 4.790277777777778 births 868 kills 0 hunger 365 descendants 444
+ecology false true mean hares 17.381481481481483 births 1084 kills 0 hunger 420 descendants 493
+ecology true false mean hares 1.4759259259259259 births 649 kills 72 hunger 247 descendants 329
+ecology true true mean hares 2.4717592592592594 births 891 kills 184 hunger 320 descendants 380
