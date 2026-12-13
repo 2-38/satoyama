@@ -207,7 +207,7 @@ extension Mesh {
                 }
                 p*=1+0.77*youth
                 if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
-                if turn.engaged {
+                if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
                     p=rotation*(p-pivot)+pivot
                     if v[k].n.w==30 {
@@ -240,7 +240,7 @@ extension Mesh {
         }
         rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
     }
-    func life(_ world:World,_ fraction:Float,_ eye:V) {
+    func life(_ world:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil) {
         let time=world.seconds+(fraction-1)*0.1
         fauna(world,eye,time)
         regional(world,time)
@@ -269,7 +269,7 @@ extension Mesh {
                     dock=pos(world.gifts[index].p)+up*0.097
                     occupied.insert(index)
                 }
-                human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction),fraction,dock) }
+                human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction,glance),fraction,dock) }
             else {
                 let begin=v.count
                 let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0

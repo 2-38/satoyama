@@ -32,3 +32,33 @@ M4 Max で既取得の E4B と通信禁止の試験プロセスを使った比�
 `--report matched-talk` は上記3種でそれぞれ320刻み、通常速と4倍で同じ経過時間まで新規候補を募ります。終了時に推論中なら時計を止めず、その返答を処理してから検証します。通常速では3件中3件、4倍では3件中0件を記録しました。4倍では相手の移動2件、雨1件で失効しました。いずれも結果の残らない打ち切りは0件です。
 
 `--projected --report matched-talk` は試験時の4倍速だけで、二人の現在の予定と速度を複製し、次の意思決定まで最大56刻み歩かせる比較です。将来の天候・乱数・在庫を参照しません。予測で除外した候補は0件、記録件数は0件のままでした。現時点の行き先だけでは予測できない移動もあるため、この追加の除外判定は通常プレイに採用していません。
+
+## A short roadside glance
+
+A discarded experiment capped walking speed at 0.22 m/s while waiting for
+inference, only away from the bridge and on the same clear roadside.
+Paired tests sampled seeds 1–40 every 80 ticks through tick 2399. At 18
+ticks latency this activated on 18/456 candidates, involving 33 of 282
+distinct (seed, person) speakers. Eligibility never improved. At 72 ticks
+it activated on 17/456, involving 32 of 279 speakers. One case changed
+(seed 26 tick 1040) because slowing down delayed meeting a need. The
+bridge exit count in these windows was 11 in both arms, and person-ticks
+within 55 cm of another pedestrian went from 40 to 38. These sparse
+exposures do not establish a traffic benefit. At restart on 13/81/37 and
+31/72/71 the experimental build applied 6/6 at 1× and 0/6 at 4×. Four
+expired in rain and two after a participant left. No new movement rule,
+replay event, speed cap or agreement was retained from that experiment.
+
+The shipped gesture is visual feedback for a pending inference. Only after
+the initiator chooses to ask, the pair can briefly glance at one another
+if already on the same side away from the bridge with room for pedestrians.
+No pause, routing change or simulated time prediction. This transient cue
+is absent from timeline playback and reload. Accepted conversation and
+outcomes continue to use the existing records. Run `./test.sh --glance`.
+In an isolated trial directory with the verified trial weight, use
+`--report matched-talk --fast-only` (also `--additional`) to compare
+restart opportunities. Use `--benchmark --days 13` (or 81, 37) for a
+fresh world at 4× with normal rendering, model preparation and two
+simulation days, followed by replay from origin without checkpoints.
+Wall-clock model latency affects the first candidate. Fixed-seed samples
+are not guaranteed to involve the same event.

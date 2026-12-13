@@ -9,6 +9,7 @@ import Foundation
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
         if CommandLine.arguments.contains("--presence") {try presenceTrials();return}
+        if CommandLine.arguments.contains("--glance") {try glanceTrials();return}
         if CommandLine.arguments.contains("--rim") {try rimTrials();return}
         if CommandLine.arguments.contains("--water") {try waterTrials();return}
         if CommandLine.arguments.contains("--streets") {try streetTests();return}

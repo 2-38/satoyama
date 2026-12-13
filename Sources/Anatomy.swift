@@ -38,7 +38,7 @@ extension Mesh {
         asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
-            let gaze=turn.engaged ? turn.gaze:P(0.0005*sin(t*1.43),0.00044*sin(t*2.25)-0.00043)
+            let gaze=turn.engaged || turn.looking ? turn.gaze:P(0.0005*sin(t*1.43),0.00044*sin(t*2.25)-0.00043)
             let rings=close ? 12:6,segments=close ? 32:16
             let start=v.count
             for ring in 0...rings {

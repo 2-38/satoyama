@@ -352,3 +352,39 @@ extension Resident {
         return p.y<0.34 ? "口数が少なく、短く控えめな言葉遣い。":"相手を気づかう柔らかい話し方。"
     }
 }
+
+// Presentation only. Unconfirmed intentions never enter the world or its log.
+struct Glance {
+    let start,one,two:Int
+    init(_ m:Meeting,_ tick:Int){start=tick;one=m.receiver;two=m.helper}
+    func other(_ a:Person)->Int? {
+        guard let id=a.identity else {return nil}
+        return id==one ? two:id==two ? one:nil
+    }
+    func clear(_ w:World)->Bool {
+        guard w.tick>=start,w.tick-start<22,!w.rain,!w.activeHazard,
+            !w.effects.contains(where:{$0.kind==4 && w.tick-$0.tick<22}),
+            let a=w.people.first(where:{$0.identity==one}),
+            let b=w.people.first(where:{$0.identity==two}),
+            w.available(a),w.available(b),distance(a.p,b.p)<3.5,
+            a.p.x*b.p.x>0,a.p.y*b.p.y>0 else {return false}
+        for p in [a,b] {
+            guard abs(p.p.x)>5.18,abs(p.p.y)>0.74,p.goal.x*p.p.x>0,
+                p.atCup==nil,max(p.hunger,p.thirst)<0.80,p.pace<1.36,
+                !["通勤","荷運び","避難","雨宿り","親と一緒","道を譲る"].contains(p.intent) else {return false}
+        }
+        let axis=b.p-a.p
+        var pets=0
+        for p in w.people where other(p)==nil {
+            let u=sat(dot(p.p-a.p,axis)/max(0.001,length_squared(axis)))
+            let d=distance(p.p,a.p+u*axis)
+            if p.species != 0 {
+                if d<1 {pets+=1}
+                if pets>1 {return false}
+                continue
+            }
+            if d<0.58 || (d<0.96 && p.pace>0.28 && dot(a.p+u*axis-p.p,p.goal-p.p)>0) {return false}
+        }
+        return true
+    }
+}

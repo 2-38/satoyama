@@ -51,6 +51,7 @@ class Renderer {
     var showScale=true
     var underground=Subsurface()
     var globe:Globe?
+    var glance:Glance?
     var transition:Float=0
     var tile:MTLTexture?
     var volcanicView=false
@@ -193,7 +194,7 @@ class Renderer {
         if let road,world.era>0 { batches.append(road.1) }
         let dynamic=Mesh()
         blast=dynamic.effects(world,fraction,camera.eye)
-        dynamic.life(world,fraction,camera.eye)
+        dynamic.life(world,fraction,camera.eye,glance)
         if world.setting.coastline {dynamic.marine(world,world.seconds)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
         if let id=compareLineage {
