@@ -119,16 +119,31 @@ extension Mesh {
             case .farm:
                 for x in -5...5 {
                     let a=Float(x)*0.6
-                    box(V(a,0,0),V(0.55,0.23,6.2),rgb(0x624931),3)
+                    // Continuous raised soil with sloping sides and tapered ends.
+                    for k in -18...18 {
+                        let z=Float(k)*0.18
+                        let fade=smooth(2.85,3.24,abs(z))
+                        let sway=0.025*sin(a*3.4+z*2)
+                        for i in -4...4 {
+                            let u=Float(i)*0.25
+                            let crown=1-smooth(0.32,1,abs(u))
+                            let h=(0.035+0.089*crown)*(1-fade)-0.048*fade
+                            let loc=V(a+0.30*u+sway,h+0.009*sin(z*9+a+u*3),z)
+                            let n=normalize(V(u*0.68,1,fade*z*0.16))
+                            let idx=start
+                            add(loc,n,V(repeating:0.65+0.19*crown),34)
+                            if k > -18 && i > -4 {face(idx-10,idx-9,idx,idx-1)}
+                        }
+                    }
                     for z in -10...10 {
                         let o=V(a+rng.r(-0.104,0.104),0.11,Float(z)*0.286+rng.r(-0.09,0.09))
-                        let height=rng.r(0.29,0.67)
-                        let leafColor=rgb(0x98af39)*rng.r(0.68,1.2)
+                        let height=rng.r(0.26,0.57)*(1+0.23*sin(a+o.z*1.73))
+                        let leafColor=rgb(0x859d44)*rng.r(0.64,1.12)
                         for _ in 0..<9 {
                             let d=dir(rng.r(0,tau))
-                            let middle=o+d*0.084+up*height*0.64
+                            let middle=o+d*0.084+up*height*rng.r(0.46,0.78)
                             let end=o+d*rng.r(0.16,0.29)+up*height*rng.r(0.42,1.3)
-                            let u=cross(d,up)*0.026
+                            let u=cross(d,up)*rng.r(0.013,0.032)
                             quad(o-u*0.45,o+u*0.45,middle+u,middle-u,leafColor*0.77,4,normalize(up-d))
                             blade(middle,end,u,leafColor,0.028)
                         }

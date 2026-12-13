@@ -6,7 +6,36 @@ extension Mesh {
         let reach:Float=[12,21,21,30,30][era]
         let rows=[0,1,2,3,3][era]
         let asphalt=era>=3
-        let paving=asphalt ? rgb(0x58595a):rgb(0xc1a17a)
+        if !asphalt {
+            var verge=RNG(seed:1774)
+            for row in -rows...rows {
+                for _ in 0..<680 {
+                    let x=verge.r(-reach,reach)
+                    let side:Float=verge.r()<0.5 ? -1:1
+                    let z=Float(row)*10+side*verge.r(0.97,1.61)
+                    let p=P(x,z)
+                    if abs(x)<4.5 || abs(abs(x)-12.5)<1 || abs(abs(x)-21.5)<1 {continue}
+                    let patch=sin(x*2.41+z)*cos(x+z*3.47)
+                    if patch<verge.r(-1.3,0.38) {continue}
+                    let height=verge.r(0.07,0.208)*(1+patch*0.44)
+                    grasses(p,height,&verge)
+                    if patch>0.29 {
+                        let root=pos(p)-up*0.012
+                        for _ in 0..<5 {
+                            let axis=dir(verge.r(0,tau))
+                            let mid=root+axis*0.066+up*height*0.54
+                            let tip=mid+axis*0.08+up*verge.r(-0.041,0.072)
+                            let width=cross(axis,up)*verge.r(0.012,0.027)
+                            let color=rgb(0x60903e)*verge.r(0.72,1.19)
+                            quad(root-width*0.1,root+width*0.1,mid+width,mid-width,color*0.72,4,normalize(up-axis))
+                            blade(mid,tip,width,color,0.009)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        let paving=rgb(0x58595a)
         for s:Float in [-1,1] {
             for row in -rows...rows {
                 let z=Float(row)*10

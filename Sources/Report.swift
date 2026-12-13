@@ -50,6 +50,30 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
     if mode=="restart-talk" {try restartConversations(renderer);return}
+    if mode=="paths" {
+        var a=Archive()
+        for _ in 0..<488 {a.forward()}
+        let home=Camera(center:pos(P(7,0))+up*0.53,yaw:-1.1,pitch:0.29,radius:4.45)
+        let bridgeView=Camera(center:pos(P(3.6,0))+up*0.67,yaw:-1.34,pitch:0.19,radius:5.9)
+        let sky=Camera(center:pos(P(5,0)),yaw:-0.25,pitch:1.17,radius:23)
+        let farm=Camera(center:pos(P(8,5))+up*0.3,yaw:-0.8,pitch:0.42,radius:6)
+        print("path study",a.world.tick,a.world.lots.prefix(4).map{$0.use})
+        for (name,view) in [("bridge",bridgeView),("home",home),("sky",sky),("farm",farm),("rows",Camera(center:pos(P(8,4))+up*0.35,yaw:2.98,pitch:0.48,radius:5.25))] {
+            renderer.camera=view
+            try capture(renderer,a.world,name+".png",3840,2160)
+        }
+        renderer.camera=home
+        var wet=a.world;wet.rain=true
+        try capture(renderer,wet,"rain.png",3840,2160)
+        try movie(renderer,"path",180){i in
+            let u=Float(i)/180
+            renderer.camera=Camera(center:pos(P(3.6+4*u,0))+up*0.64,yaw:-1.34+0.67*u,pitch:0.19+0.22*u,radius:5.9-1.7*u)
+            if i%3==0 {a.forward()}
+            renderer.fraction=Float(i%3)/3
+            return a.world
+        }
+        return
+    }
     if mode=="cloth" || mode=="hands" {
         // Comparison rig: preserve an adult's actual animation, appearance,
         // clock and light. Move the subject to the open bridge for each take.
