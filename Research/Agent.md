@@ -1,0 +1,55 @@
+# 起動中の箱庭と遊ぶ
+
+右上の「住民会話」は村の住民同士が端末内で相談する機能です。外部のプレイヤーには、別の「AI連携」を使います。まず「観察のみ」で内容を確認し、水や食料を置きたいときは「世話」を選びます。「全操作」は天候、追跡、時間、解体と隕石まで許します。いつでも「切」で停止できます。起動時と世界切替時は切です。試験用起動では別のソケットを開きます。
+
+同じ macOS ユーザーのプロセスを信頼する仕組みです。有効な間は同じユーザーの他のプログラムも接続できます。職場や他人のアカウントと共有する環境では許可範囲に注意してください。通信は所有者専用ディレクトリの Unix ソケット。TCP、常駐サービス、任意のシェルやファイル操作はありません。接続先のAIサービスが外部モデルなら、読む情報をそこへ渡す可能性があります。下の実機試験はMacのループバックだけを使います。
+
+## CLI
+
+```sh
+cd /Users/kan/DEVELOP/kandotrun/satoyama
+open Satoyama.app
+# 画面の AI連携で世話を許可した後
+cli="$PWD/Satoyama.app/Contents/Helpers/satoyama"
+"$cli" observe '{"section":"people"}'
+# WORLD と person:0 は上で読んだ world と対象の id に差し替えます
+"$cli" water '{"world":"WORLD","request":"water-001","target":"person:0"}'
+"$cli" observe '{"section":"people"}'
+"$cli" food '{"world":"WORLD","request":"meal-002","x":6.2,"z":0.7}'
+```
+
+観察結果は JSON です。section は people（人・犬猫）、animals（野生）、lots（区画）、events（最近の出来事）、all（既定）。人の名前や画面の表示番号とは別に id を返します。座標は箱庭中央基準で x と z がメートル。操作範囲は両軸の絶対値31未満、隕石は30未満。food と water は target または座標の片方だけを指定します。target は配置時点の位置です。水は備蓄を17増やし、給水地点が180 tick 残ります。配置だけで特定の誰かが飲む保証はありません。
+
+drinks で request と actor を照合します。selectedGift はその水を目標に選び、給水の有効期間中に2.4m以内で停止し「水飲み」で渇きが減った記録です。nearbyOnly は近所で飲んだ記録で、その水を選んだ証拠にはできません。before は最初の一口の直前、after は直近の一口の直後の渇き（0〜1）です。個体別にまとめて直近24件を表示。水は共有備蓄で、一口の体積は個別計量していません。
+
+全操作時の follow は target、weather は rain 真偽値、time は speed 0（一時停止）、1、4、16、48、120 のいずれか。demolish と meteor は座標に加え `"confirm":true` が必須。破壊の許可を具体的に受けた場合だけ使用します。全ての変更に観察で得た world と新規 request（半角英数字、ハイフン、下線の1〜80文字）が必要です。再試行には同じ request を使います。同一世界では別操作への使い回しも拒否します。過去再生や地下表示中、世界作成中は操作できません。時間倍率と視点は表示設定です。世界に作用する操作は通常の履歴に記録します。既存の保存がディスクに届く前の強制終了には対応しません。
+
+## Codex での例
+
+利用者が自分で選んだ場合に限り、Codex の設定に次を追加できます。ゲームから設定を変更することはありません。AI連携メニューから stdio の起動コマンドもコピーできます。
+
+```toml
+[mcp_servers.satoyama]
+command = "/Users/kan/DEVELOP/kandotrun/satoyama/Satoyama.app/Contents/Helpers/satoyama"
+args = ["mcp"]
+```
+
+「observeで喉の渇いた住民を探し、近くに一度だけ水を置いて。数秒後にもう一度観察し、同じ住民がその水を飲んだか、ほかに誰が飲んだかを教えて」と試せます。
+
+[Codex MCP 設定](https://developers.openai.com/codex/mcp)・[MCP versioning](https://modelcontextprotocol.io/specification/latest/basic/versioning)・[Inspector](https://modelcontextprotocol.io/docs/tools/inspector)・[Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+
+## 検証方法
+
+専用ディレクトリでアプリの実行ファイルに `--benchmark --agent-test` を渡します。試験専用の一時世界でのみ全操作を有効にし、通常のストア、システム通知、音声は使いません。別ターミナルでリポジトリから以下を実行します。
+
+```sh
+uv run --no-project --with 'mcp>=1.15,<2' python Tests/agent.py "$PWD/Satoyama.app/Contents/Helpers/satoyama"
+```
+
+給水試験は両方のコマンドの末尾に `--care` を付けます。アプリのみさらに `--later` で別の開始時刻になります。試験用の観察と世話を許可し、外側のモデルには observe と water だけを公開。世界を停止して選択を待ち、配置後は試験側で選択対象を追跡し1秒後から通常速で動かします。録画は試験ウインドウのみです。
+
+Mac の Python MCP SDK 1.30.0 は initialize で 2025-11-25。2026-07-28 は独自の JSON-RPC クライアントで各リクエストのメタデータを付与し、server/discover、tools/list、tools/call を照合。Inspector 2.19.0 の CLI でも observe を実行。Codex の既存設定は変更していません。
+
+Ollama qwen3-vl:8b の /api/chat は短い上限で空の応答があり、長くしても再現しました。Tests/agent.py の --native-tools がこの経路です。既定の試験は /api/generate の raw モードで、tools/list の schema から生成可能な JSON を制限します。観察まで給水不可、観察後は実在する住民IDからモデルが選択、給水は一度だけ、結果が得られれば報告のみです。モデルは途中で終了も可能です。対象や場所の正解をテストから入力しません。
+
+実機の初回確認では tick 363 の人5人中3人が同率最大の渇き0.498。モデルは佐々木蒼 person:0 を選択。給水 req1、373に蒼が0.506から0、387に石田美緒 person:3 が0.517から再確認時0.046まで飲みました。応答は観察0.94、給水3.80、再観察0.61、報告3.80秒。931で再生一致。570からの再試験では同じ人を選び、両名が飲みましたがモデルは別の飲み手だけを報告しました。1150で再生一致。発話だけで成否を確定せずログを確認してください。CLI・SDK併用の全操作試験では941で再生一致。別世界、再送（異なる操作で同じIDを含む）、範囲外、不明な対象、破壊同意なし、過去再生中、観察権限での給水を拒否しました。

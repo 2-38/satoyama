@@ -7,6 +7,7 @@ struct News:Codable {
 struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     var dynamics:Int?
+    var agentRequests:[String]?
     var migration:Snapshot?
     var format=1, policy=Policy.shared.version
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
@@ -25,8 +26,8 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
     }
-    mutating func inject(_ kind:Int,_ p:P) {
-        let e=Event(tick:world.tick,kind:kind,p:p)
+    mutating func inject(_ kind:Int,_ p:P,request:String?=nil) {
+        let e=Event(tick:world.tick,kind:kind,p:p,name:request)
         commands.append(e); world.act(e)
         if kind==3 { record(2,"解体が行われました") }
         detect()

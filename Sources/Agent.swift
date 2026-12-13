@@ -1,0 +1,109 @@
+import MetalKit
+
+extension Game {
+    func localAccess(_ level:Int) {
+        if level==0 {agentSocket=nil}
+        else if agentSocket==nil {agentSocket=AgentSocket(self,test:testing)}
+        agentMode=agentSocket==nil ? 0:level
+        say(level != agentMode ? "接続を開けませんでした":"外部AI　"+agentModes[agentMode])
+        buttons[28]?.title="AI連携 "+["切","観察","世話","全操作"][agentMode]
+        buttons[28]?.wantsLayer=true
+        buttons[28]?.layer?.cornerRadius=13
+        buttons[28]?.layer?.backgroundColor=(agentMode==3 ? NSColor.systemRed.withAlphaComponent(0.72):agentMode==0 ? .clear:NSColor.black.withAlphaComponent(0.52)).cgColor
+    }
+    func observe(_ section:String)->Object {
+        let w=world
+        var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:Int(rates[speed]),"water":w.water,"food":w.food,"replay":replay != nil,"permission":agentModes[agentMode]]
+        if section=="people" || section=="all" {
+            out["people"]=w.people.compactMap{p -> Object? in
+                guard let key=p.actorKey else {return nil}
+                return ["id":key,"name":w.resident(p)?.name ?? (p.species==1 ? "犬":"猫"),"x":p.p.x,"z":p.p.y,"intent":p.intent,"thirst":p.thirst,"hunger":p.hunger]
+            }
+        }
+        if section=="animals" || section=="all" {
+            out["wildlife"]=w.ecology.animals.map{a -> Object in
+                ["id":"wild:"+String(a.id),"species":a.species.name,"x":a.p.x,"z":a.p.y,"energy":a.energy,"state":a.state]
+            }
+        }
+        if section=="lots" || section=="all" {
+            out["lots"]=w.lots.enumerated().map{i,b -> Object in
+                ["id":i,"x":lotCenter(i).x,"z":lotCenter(i).y,"use":String(describing:b.use),"damage":b.damage]
+            }
+        }
+        if section=="events" || section=="all" {
+            out["events"]=archive.history.filter{$0.tick<=w.tick}.suffix(30).map{["tick":$0.tick,"title":$0.title] as Object}
+        }
+        out["drinks"]=(w.sips ?? []).suffix(24).map{e -> Object in
+            ["source":e.selected==true ? "selectedGift":"nearbyOnly","request":e.request,"actor":e.actor,"before":e.before,"after":e.after,"tick":e.tick]
+        }
+        return out
+    }
+    func agentRequest(_ r:Object)->Object {
+        guard agentMode>0,creation==nil,let op=r["op"] as? String else {return failure("unavailable")}
+        if op=="observe" {
+            let s=r["section"] as? String ?? "all"
+            guard ["all","people","lots","animals","events"].contains(s) else {return failure("section")}
+            return observe(s)
+        }
+        guard agentMode>=2,agentMode==3 || ["water","food"].contains(op) else {return failure("permission")}
+        guard !readonly,replay==nil,renderer.underground.mode==0 else {return failure("inactive")}
+        guard r["world"] as? String==archive.id.uuidString else {return failure("world")}
+        guard let key=r["request"] as? String,(1...80).contains(key.utf8.count),
+              key.utf8.allSatisfy({(48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,95].contains($0)}) else {return failure("request")}
+        guard archive.agentRequests?.contains(key) != true else {return failure("duplicate")}
+        let target=r["target"] as? String
+        let j=world.people.firstIndex{$0.actorKey != nil && $0.actorKey==target}
+        let wild=world.ecology.animals.first{"wild:"+String($0.id)==target}
+        func number(_ name:String)->Double? {
+            guard let n=r[name] as? NSNumber,CFGetTypeID(n) != CFBooleanGetTypeID(),n.doubleValue.isFinite else {return nil}
+            return n.doubleValue
+        }
+        func flag(_ name:String)->Bool? {
+            guard let n=r[name] as? NSNumber,CFGetTypeID(n)==CFBooleanGetTypeID() else {return nil}
+            return n.boolValue
+        }
+        var result:Object=["ok":true,"op":op,"world":archive.id.uuidString,"tick":world.tick,"request":key]
+        switch op {
+        case "time":
+            guard let value=number("speed"),value==0 || rates.contains(value) else {return failure("speed")}
+            frozen=value==0
+            if let i=rates.firstIndex(of:value){speed=i}
+        case "weather":
+            guard let rain=flag("rain") else {return failure("rain")}
+            if rain != world.rain {command(5)}
+        case "follow":
+            guard j != nil || wild != nil else {return failure("target")}
+            watchTalk=false;watchBird=false;genealogy=nil;follow=j;wildlifeID=wild?.id
+            renderer.camera.radius=4;renderer.camera.pitch=0.74
+            if let j {renderer.camera.yaw=world.people[j].p.x<0 ? 1.57:-1.57}
+        case "food","water","demolish","meteor":
+            let kind=["food":1,"water":2,"demolish":3,"meteor":4][op]!
+            let p:P
+            if r["target"] != nil {
+                guard kind<3,r["x"]==nil,r["z"]==nil,let q=j.map({world.people[$0].p}) ?? wild?.p else {return failure("target")}
+                p=q
+            } else {
+                guard let x=number("x"),let z=number("z") else {return failure("coordinates")}
+                p=P(Float(x),Float(z))
+            }
+            guard max(abs(p.x),abs(p.y))<(kind==4 ? 30:31) else {return failure("bounds")}
+            guard kind<3 || flag("confirm")==true else {return failure("confirm")}
+            archive.inject(kind,p,request:key)
+            result["x"]=p.x;result["z"]=p.y
+            say("外部AI　"+actions[kind])
+            if testing && agentMode==2 && kind==2 && frozen {
+                // Isolated study only. The client has no camera or time access.
+                follow=j;renderer.camera.radius=5;renderer.camera.pitch=0.78
+                renderer.camera.center=pos(p)+up
+                renderer.camera.yaw=p.x<0 ? 1.57:-1.57
+                captureOwnWindow("care",movie:true)
+                DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.frozen=false}
+            }
+        default:return failure("unknown")
+        }
+        if archive.agentRequests==nil {archive.agentRequests=[]}
+        archive.agentRequests?.append(key)
+        refresh()
+        return result
+    }
+}

@@ -4,6 +4,9 @@ import UserNotifications
 let panorama=overview
 
 final class Game:MTKView,MTKViewDelegate {
+    var agentSocket:AgentSocket?
+    var agentMode=0
+    let agentModes=["切","観察のみ","観察と世話","全操作（破壊を含む）"]
     let renderer:Renderer
     let notices=Notices(), sound=Soundscape()
     var pending:Checkpoint?
@@ -73,13 +76,14 @@ final class Game:MTKView,MTKViewDelegate {
         let ratio=min(scale,3840/max(bounds.width,1),2160/max(bounds.height,1))
         drawableSize=CGSize(width:Int(bounds.width*ratio),height:Int(bounds.height*ratio))
         let scaleUI=max(1,min(1.42,(bounds.width/1240*10).rounded()/10))
-        if guiScale != scaleUI {
+        if guiScale != scaleUI || (bounds.width<1020) != (info.font?.pointSize==11) {
             guiScale=scaleUI
             let font=NSFont.monospacedDigitSystemFont(ofSize:13*guiScale,weight:.medium)
-            for label in [info,note] { label.font=font }
+            info.font=NSFont.monospacedDigitSystemFont(ofSize:bounds.width<1020 ? 11:13*guiScale,weight:.medium)
+            note.font=font
             for (j,b) in buttons {
                 b.font=NSFont.systemFont(ofSize:13*guiScale,weight:.medium)
-                widths[j]?.constant=(j==21 ? 96:j>10 ? 34:j==8 ? 80:j==6 ? 48:57)*guiScale
+                widths[j]?.constant=(j==28 ? 102:j==21 ? 104:j>10 ? 32:j==8 ? 80:j==6 ? 48:57)*guiScale
                 heights[j]?.constant=32*guiScale
             }
         }
@@ -165,6 +169,13 @@ final class Game:MTKView,MTKViewDelegate {
             heights[id]=b.heightAnchor.constraint(equalToConstant:32);heights[id]?.isActive=true
             top.addArrangedSubview(b)
         }
+        let access=NSButton(title:"AI連携 切",target:self,action:#selector(choose(_:)))
+        access.tag=28;access.isBordered=false;access.contentTintColor = .white
+        access.toolTip="外部エージェントへの許可と停止　住民の会話とは別の設定"
+        buttons[28]=access
+        widths[28]=access.widthAnchor.constraint(equalToConstant:102);widths[28]?.isActive=true
+        heights[28]=access.heightAnchor.constraint(equalToConstant:32);heights[28]?.isActive=true
+        top.addArrangedSubview(access)
         scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
         panel(scrub)
         guiScale=0;refresh();resize()
@@ -206,6 +217,23 @@ final class Game:MTKView,MTKViewDelegate {
                 if id==27 {item.state=reduceMotion ? .on:.off}
             }
             menu.popUp(positioning:nil,at:.zero,in:buttons[24])
+        case 28:
+            let menu=NSMenu()
+            for (index,label) in agentModes.enumerated() {
+                let item=menu.addItem(withTitle:"外部AI　"+label,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.target=self;item.tag=30+index;item.state=index==agentMode ? .on:.off
+            }
+            menu.addItem(.separator())
+            let copy=menu.addItem(withTitle:"MCP 起動コマンドをコピー",action:#selector(menuCommand(_:)),keyEquivalent:"")
+            copy.tag=29;copy.target=self
+            menu.popUp(positioning:nil,at:.zero,in:buttons[28])
+        case 29:
+            let path=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/satoyama").path
+            let escaped=path.replacingOccurrences(of:"'",with:"'\\''")
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("'"+escaped+"' mcp",forType:.string)
+            say("起動コマンドをコピーしました")
+        case 30...33:localAccess(j-30)
         case 25:presentAtlas()
         case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false
         case 27:reduceMotion.toggle()
@@ -253,7 +281,13 @@ final class Game:MTKView,MTKViewDelegate {
             buttons[id]?.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)
             buttons[id]?.imagePosition = .imageOnly
         }
-        for j in 0...4 { buttons[j]?.contentTintColor=j==tool ? .systemYellow:.white }
+        for j in 0...4 {
+            guard let b=buttons[j] else {continue}
+            b.wantsLayer=true;b.layer?.cornerRadius=13*guiScale
+            b.layer?.backgroundColor=(j==tool ? NSColor.black.withAlphaComponent(0.65):NSColor.clear).cgColor
+            b.contentTintColor = .white
+            b.setAccessibilityValue(j==tool ? "選択中":"未選択")
+        }
         scrub.isHidden=replay==nil
         scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(w.tick)
         log.isHidden = !journal
@@ -285,6 +319,10 @@ final class Game:MTKView,MTKViewDelegate {
         if watchBird {msg=Watch.title(w)}
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
+        if let j=follow,w.people.indices.contains(j),let key=w.people[j].actorKey,
+           let e=w.sips?.last(where:{$0.actor==key && $0.selected==true && w.tick-$0.tick<72}) {
+            msg+="　給水を飲んだ "+String(Int(e.before*100))+"→"+String(Int(e.after*100))+"%"
+        }
         note.stringValue=msg;note.isHidden=msg.isEmpty
     }
     func finishCheckpoint(_ wait:Bool){
@@ -308,6 +346,9 @@ final class Game:MTKView,MTKViewDelegate {
                 if previous.tick>=archive.world.tick { frozen=true;break }
                 replay!.seek(previous.tick+1,archive.commands)
             } else { archive.forward() }
+            if let j=follow,previous.people.indices.contains(j),let key=previous.people[j].actorKey {
+                follow=world.people.firstIndex{$0.actorKey==key}
+            }
         }
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){}
