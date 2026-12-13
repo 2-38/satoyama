@@ -10,6 +10,9 @@ extension Game {
         preferences.conversation.performClick(nil)
         precondition(useTalk)
         let switching=CommandLine.arguments.contains("--switch-model")
+        // A deliberately short final file and a complete, unverified
+        // download in a private TrialWeights folder. No network required.
+        let repairing=CommandLine.arguments.contains("--repair-model")
         var ready=0.0,stage=0
         func poll(){
             let t=CACurrentMediaTime()
@@ -17,7 +20,20 @@ extension Game {
                 print("timeout",modelStatus,world.tick);NSApp.terminate(nil);return
             }
             switch stage {
-            case 0 where t-base>0.6:
+            case 0 where repairing && probeTask==nil:
+                precondition(!modelReady && modelRecovery.damaged)
+                precondition(preferences.action.title=="再取得")
+                precondition(partialBytes==residentChoice.bytes)
+                captureOwnWindow("damaged",subject:preferences.window)
+                stage=20
+            case 20 where t-base>1.2:
+                preferences.action.performClick(nil)
+                precondition(probeTask != nil && modelRecovery.repairing)
+                stage=21
+            case 21 where verifying:
+                captureOwnWindow("repairing",subject:preferences.window)
+                stage=1
+            case 0 where !repairing && t-base>0.6:
                 captureOwnWindow("preparing",subject:preferences.window);stage=switching ? 5:1
             case 5 where t-base>1.3:
                 preferences.action.performClick(nil)
@@ -46,6 +62,10 @@ extension Game {
                 NSApp.terminate(nil);return
             case 1 where modelReady:
                 ready=t
+                if repairing {
+                    precondition(!modelRecovery.repairing && !modelRecovery.damaged && partialBytes==0)
+                    print("verified repair",residentChoice.title,residentChoice.bytes)
+                }
                 print("hash ready",world.tick,t-base)
                 preferences.sync();captureOwnWindow("model",subject:preferences.window)
                 stage=2
@@ -116,13 +136,61 @@ func failureStudy(_ renderer:Renderer)throws {
         precondition(!fm.fileExists(atPath:path.path) && !fm.fileExists(atPath:part.path))
     }
     try check("通信")
+    // Advance just the scheduler clock, so a disconnected machine cannot
+    // spin or start new work while the owner has switched conversations off.
+    g.toggleTalk()
+    for (n,seconds) in [10.0,30,90,0].enumerated() {
+        let t=CACurrentMediaTime()
+        if n>0 {
+            g.consider(g.nextProbe-0.001)
+            precondition(g.probeTask==nil)
+        }
+        g.consider(max(t,g.nextProbe))
+        let timeout=Date().addingTimeInterval(40)
+        while g.probeTask != nil && Date()<timeout {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.01))
+        }
+        precondition(g.probeTask==nil && !g.modelReady && g.modelStatus.contains("通信"))
+        if seconds>0 {precondition(g.nextProbe>=t+seconds && g.nextProbe.isFinite)}
+        else {precondition(g.nextProbe == .infinity)}
+    }
+    g.toggleTalk()
+    g.consider(CACurrentMediaTime()+500)
+    precondition(g.probeTask==nil && g.modelRecovery.attempts==0)
+    g.removeModel()
+    print("bounded retries, cancellation OK")
     try Data([1]).write(to:path)
     try check("サイズ")
+    try Data([1]).write(to:path)
+    try Data([2,3]).write(to:part)
+    g.toggleTalk();g.consider(CACurrentMediaTime())
+    let cap=Date().addingTimeInterval(30)
+    while g.probeTask != nil && Date()<cap {
+        RunLoop.current.run(until:Date().addingTimeInterval(0.01))
+    }
+    precondition(g.modelRecovery.damaged && !g.modelReady)
+    g.retryModel()
+    while g.probeTask != nil && Date()<cap {
+        RunLoop.current.run(until:Date().addingTimeInterval(0.01))
+    }
+    let unmodified=try Data(contentsOf:path),pending=try Data(contentsOf:part)
+    precondition(!g.modelReady && g.probeTask==nil && g.modelStatus.contains("通信"))
+    precondition(unmodified==Data([1]) && pending==Data([2,3]))
+    g.removeModel()
+    print("failed repair preserved previous file and resume offset")
     try Data([1]).write(to:path)
     let h=try FileHandle(forWritingTo:path);try h.truncate(atOffset:UInt64(model.bytes));try h.close()
     try check("SHA-256")
     g.studyFreeBytes=0
     try check("空き容量")
+    try fm.createSymbolicLink(at:part,withDestinationURL:sibling)
+    do {
+        try WeightTransfer(model,root).remove()
+        preconditionFailure("linked entry removed")
+    } catch WeightIssue.changed {}
+    let protected=try Data(contentsOf:sibling)
+    precondition(protected==Data([42]))
+    try fm.removeItem(at:part)
     try fm.removeItem(at:sibling)
     print("off, offline, short, corrupt, capacity, sibling model and save intact")
 }

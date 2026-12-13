@@ -108,6 +108,7 @@ extension Game {
     func stopTalk(){
         glance=nil
         ResidentEngine.shared.stop();prefixReady=false;modelReady=false;nextProbe=0;modelStatus=""
+        modelRecovery=ModelRecovery()
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
@@ -129,6 +130,8 @@ extension Game {
                     self.talkTask=nil
                     self.prefixReady=ready
                     self.nextTalk=ready ? 0:CACurrentMediaTime()+65
+                    self.modelStatus=ready ? "使用可能":"会話を開始できません。約1分後に再試行します"
+                    if self.preferences.window.isVisible {self.preferences.sync()}
                     if self.testing {print("prefix",ready,CACurrentMediaTime()-now,self.world.tick);fflush(stdout)}
                 }
             }
@@ -166,7 +169,11 @@ extension Game {
                 self.talkTask=nil;self.glance=nil
                 if self.preferences.window.isVisible {self.preferences.sync()}
                 guard self.useTalk,self.replay==nil,self.creation==nil,!self.frozen,self.speed<=1,!self.readonly else {return}
-                if answer==nil {self.prefixReady=false}
+                if answer==nil {
+                    self.prefixReady=false
+                    self.modelStatus="応答がありません。約1分後に再試行します"
+                    if self.preferences.window.isVisible {self.preferences.sync()}
+                }
                 self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
                 let resolved=answer.map{self.archive.resolve(m,$0)} ?? false
                 if self.testing {

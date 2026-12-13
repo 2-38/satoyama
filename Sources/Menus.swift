@@ -150,7 +150,7 @@ final class Preferences:NSObject {
         else if sender===remove {game.removeModel()}
         else if sender===action {
             if game.probeTask != nil || !game.useTalk {game.toggleTalk()}
-            else {game.chooseModel(game.residentChoice)}
+            else {game.retryModel()}
         }
         else if sender===access {game.command(30+access.indexOfSelectedItem)}
         else if sender===feed {game.command(feed.state == .on ? 37:38)}
@@ -159,31 +159,37 @@ final class Preferences:NSObject {
     }
     func sync(){
         conversation.state=game.useTalk ? .on:.off
-        conversation.isEnabled=game.replay==nil && game.creation==nil
+        conversation.isEnabled=game.replay==nil && game.creation==nil && !game.readonly
         let choice=game.residentChoice
         models.selectItem(at:choice.rawValue);models.isEnabled=conversation.isEnabled
         let busy=game.probeTask != nil
         let partial=game.partialBytes
         let installed=FileManager.default.fileExists(atPath:choice.file(game.modelFolder).path)
-        let remaining=String(format:"%.2f GB",Double(max(0,choice.bytes-Int64(partial)))/1e9)
+        let left=max(0,choice.bytes-Int64(partial))
+        let remaining=left<10_000_000 ? "10 MB未満":String(format:"%.2f GB",Double(left)/1e9)
+        let repair=game.modelRecovery.damaged || game.modelRecovery.repairing
         transferBar.isHidden = !busy || game.verifying
         verifyBar.isHidden = !busy || !game.verifying
         NSAnimationContext.runAnimationGroup { context in
             context.duration=0;context.allowsImplicitAnimation=false
             (game.verifying ? verifyBar:transferBar).doubleValue=game.modelFraction
         }
-        detail.stringValue=game.modelReady ? "このMacだけで推論します。会話を切ってもモデルは残ります。":
-            busy && game.verifying ? "取得したモデルの内容を確認しています。":installed ? "保存済み · "+choice.source:partial>0 ? choice.source+" · 残り "+remaining:
-            "初回に "+choice.source+" から自動取得"
+        if game.modelReady {detail.stringValue="このMacだけで推論します。会話を切ってもモデルは残ります。"}
+        else if busy && game.verifying {detail.stringValue="モデルの内容を確認しています。"}
+        else if repair && !busy {detail.stringValue="新しいファイルを照合してから、古いファイルを置き換えます。"}
+        else if partial>0 {detail.stringValue=choice.source+(left==0 ? " · 照合待ち":" · 残り "+remaining)}
+        else if installed && !repair {detail.stringValue="保存済み · "+choice.source}
+        else {detail.stringValue=(repair ? "再取得先　":"初回に自動取得　")+choice.source}
         if game.replay != nil {status.stringValue="過去再生中は停止"}
+        else if game.readonly {status.stringValue="世界を読み込めないため会話を停止しています"}
         else if busy {
             status.stringValue=game.modelStatus+String(format:"   %.2f / %@",game.modelFraction*Double(choice.bytes)/1e9,choice.size)
-        } else if game.talkTask != nil {status.stringValue="端末内で相談中"}
+        } else if game.talkTask != nil {status.stringValue=game.prefixReady ? "端末内で相談中":"このMacで会話の準備中"}
         else if !game.modelStatus.isEmpty {status.stringValue=game.modelStatus}
         else if partial>0 {status.stringValue="取得を中断しました。次回は続きから取得します。"}
         else {status.stringValue=game.useTalk ? "準備中":"会話は切です"}
         action.isHidden=game.modelReady
-        action.title=busy ? (game.verifying ? "確認を中止":"取得を中断"):game.useTalk ? "再試行":partial>0 ? "取得を再開":"会話を入れる"
+        action.title=busy ? (game.verifying ? "確認を中止":"取得を中断"):game.useTalk ? (repair ? "再取得":"再試行"):partial>0 ? "取得を再開":"会話を入れる"
         action.isEnabled=conversation.isEnabled && !game.modelReady
         remove.isEnabled=conversation.isEnabled && !busy && (installed || partial>0)
         remove.title=game.useTalk ? "会話を切りモデルを削除":"モデルを削除"
