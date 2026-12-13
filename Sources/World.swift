@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -75,7 +75,12 @@ struct World:Codable {
     }
     mutating func act(_ e:Event) {
         if e.kind==10 {council=e.agreement;return}
-        if e.kind==9,let n=e.name {ecology.divergence?.branch?.name=n;return}
+        if e.kind==9,let n=e.name {
+            if e.branchID==nil || e.branchID==ecology.divergence?.branch?.id {ecology.divergence?.branch?.name=n}
+            else if e.branchID==ecology.channel?.branch?.id {ecology.channel?.branch?.name=n}
+            else if e.branchID==ecology.meadow?.branch?.id {ecology.meadow?.branch?.name=n}
+            return
+        }
         if e.kind==5 { rain.toggle();atmosphere?.override=rain ? 48:-48; return }
         effects.append(e)
         if e.kind<=2 {

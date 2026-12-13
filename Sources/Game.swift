@@ -13,7 +13,8 @@ final class Game:MTKView,MTKViewDelegate {
     var modelReady=false,nextProbe=0.0,probeTask:URLSessionTask?
     var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
-    var guide=false
+    var guidePage=0
+    var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
     var genealogy:Selection?, watchBird=false
     var wildlifeID:Int?,census=false
     var archive:Archive

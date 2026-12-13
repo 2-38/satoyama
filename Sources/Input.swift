@@ -18,10 +18,15 @@ extension Game {
             watchTalk=false
             if !showTalk {tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false}
             showTalk.toggle();refresh()
-        case "y":showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;refresh()
+        case "q":if guide {guidePage+=1;renderer.compareLineage=nil;refresh()}
+        case "x":if guide,let b=selectedBranch(world),b.kind != .fish {
+            renderer.compareLineage=renderer.compareLineage==nil ? b.id:nil
+        }
+        case "y":watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;refresh()
         case "d":
             if showTalk && world.council != nil {watchTalk.toggle();follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0;return}
-            if guide,let a=world.ecology.animals.first(where:{$0.branch != nil}) {
+            if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id}) {
+                renderer.compareLineage=nil
                 watchBird=false;follow=nil;wildlifeID=a.id
                 renderer.camera=Camera(center:a.focus(world.seconds),yaw:1.2,pitch:0.79,radius:0.24)
             }

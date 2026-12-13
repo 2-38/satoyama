@@ -1,0 +1,26 @@
+2026-12-14 00:20:59.009 xcodebuild[34877:5860341] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+local-qwen (3840.0, 2160.0) 2 2738
+local decision 0.924793004989624 夕焼けが好き。夕方、川沿いを散歩しない？ 空いてるから、17時に橋のそばで会おう。 true true
+local-qwen completed 891 fps 59.94 frame p50/95/99 16.69/18.15/21.95 gpu 11.64/15.02/27.18 rss MB 328
+local conversation 約束　別行動中 17時　橋のたもと
+village (3840.0, 2160.0) 0 14
+village completed 313 fps 59.99 frame p50/95/99 16.66/22.94/25.12 gpu 4.73/12.04/22.95 rss MB 376
+city (3840.0, 2160.0) 4 7679
+city completed 311 fps 60.00 frame p50/95/99 16.69/17.00/17.14 gpu 5.54/6.06/6.19 rss MB 385
+impact (3840.0, 2160.0) 4 7742
+impact completed 370 fps 59.97 frame p50/95/99 16.71/17.36/18.28 gpu 11.92/14.87/15.54 rss MB 385
+accelerated (3840.0, 2160.0) 4 8737
+accelerated completed 365 fps 60.02 frame p50/95/99 16.65/18.69/25.73 gpu 4.92/24.99/33.14 rss MB 497
+end 17137 4 497
+basin (3840.0, 2160.0) 2 2987
+basin completed 383 fps 59.93 frame p50/95/99 16.71/18.73/19.91 gpu 5.92/13.92/14.92 rss MB 511
+eruption (3840.0, 2160.0) 2 3056
+eruption completed 383 fps 60.06 frame p50/95/99 16.71/17.31/17.80 gpu 8.00/14.92/15.24 rss MB 512
+mountain-city (3840.0, 2160.0) 4 7520
+mountain-city completed 372 fps 60.13 frame p50/95/99 16.75/17.48/17.86 gpu 11.97/14.98/15.67 rss MB 533
+range-120x (3840.0, 2160.0) 4 7593
+long 19253 537 4 36
+long 31494 541 4 36
+long 43495 541 4 36
+long 55595 432 4 36
+range-120x completed 2759 fps 60.00 frame p50/95/99 16.72/17.58/18.40 gpu 11.05/14.98/15.79 rss MB 432

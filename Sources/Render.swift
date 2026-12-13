@@ -43,6 +43,7 @@ class Renderer {
     var camera=overview
     var caption=""
     var reportHUD:MTLTexture?
+    var compareLineage:Int?
     var showWater=false
     var legend:(Int,MTLTexture)?
     var showScale=true
@@ -150,6 +151,8 @@ class Renderer {
         return device.makeTexture(descriptor:desc)!
     }
     func draw(_ world:World,_ output:MTLTexture)->MTLCommandBuffer {
+        let savedView=camera
+        defer {if compareLineage != nil {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
@@ -189,6 +192,13 @@ class Renderer {
         dynamic.life(world,fraction,camera.eye)
         if world.setting.coastline {dynamic.marine(world,world.seconds)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
+        if let id=compareLineage {
+            let plate=Mesh()
+            if plate.specimens(world,id) {
+                batches=[Batch(plate,device)]
+                camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.209)
+            }
+        }
         let a=(world.hour-6)*tau/24, altitude=sin(a)+(world.daylight-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
         let focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
