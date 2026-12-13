@@ -7,6 +7,7 @@ struct BowlVisit:Codable {
     var key:String
     var slot:P
     var start:Int
+    var cupReturn:Bool?
     var hold=0
     var leaving:Int?
     var height:Float=0.075
@@ -86,13 +87,13 @@ extension World {
                 let score=d-a.thirst+(g.recipient==a.actorKey ? -4:0)
                 if score<best,let q=rimSlot(a,g.p) {choice=j;slot=q;best=score}
             }
-            if let j=choice {people[j].atCup=BowlVisit(key:key,slot:slot,start:tick)}
+            if let j=choice {people[j].atCup=BowlVisit(key:key,slot:slot,start:tick,cupReturn:people[j].species==0 ? g.cupReturn:nil)}
         }
     }
     mutating func visitBowl(_ a:inout Person)->Bool {
         guard var visit=a.atCup else {return false}
         guard let gift=gifts.first(where:{$0.rim==true && $0.name==visit.key}),
-              let actor=a.actorKey,eligible(a),!activeHazard,tick-visit.start<74 else {
+              let actor=a.actorKey,eligible(a),!activeHazard,tick-visit.start<74 || visit.cupReturn==true && visit.leaving != nil else {
             a.atCup=nil;a.next=tick;return false
         }
         let p=gift.p
@@ -117,7 +118,7 @@ extension World {
                 !people.contains(where:{$0.actorKey != a.actorKey && distance($0.p,p)<0.37})
             if let elapsed=visit.leaving {
                 visit.leaving=elapsed+1
-                if elapsed>=5 {
+                if elapsed>=(visit.cupReturn==true ? 22:5) {
                     a.atCup=nil;a.next=tick+19;a.intent="散歩"
                     a.goal=Walkway.project(a.p-facing*1.2,era)
                     return true

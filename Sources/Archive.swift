@@ -31,7 +31,7 @@ struct Archive:Codable {
         var e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
         if kind==2 && !legacy {
             guard let place=world.bowlPosition(p,target:recipient) else {return nil}
-            e.p=place;e.rim=true;e.name=request ?? "tap."+String(commands.count)
+            e.p=place;e.rim=true;e.cupReturn=true;e.name=request ?? "tap."+String(commands.count)
         }
         commands.append(e); world.act(e)
         if kind==3 { record(2,"解体が行われました") }

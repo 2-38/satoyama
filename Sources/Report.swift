@@ -49,7 +49,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
-    if mode=="cloth" {
+    if mode=="cloth" || mode=="hands" {
         // Comparison rig: preserve an adult's actual animation, appearance,
         // clock and light. Move the subject to the open bridge for each take.
         var a=Archive()
@@ -62,9 +62,9 @@ func report(_ renderer:Renderer,_ mode:String) throws {
             let u=Float(i%3)/3
             var w=a.world.interpolated(from:previous,u)
             var model=w.people.first{$0.identity==2}!
-            model.p = .zero;model.heading=0
+            model.p = mode=="hands" ? P(7,0):.zero;model.heading=0
             w.people=[model]
-            if let cup=model.atCup {w.gifts=[Event(tick:cup.start,kind:2,p:P(0,0.46),rim:true)]}
+            if let cup=model.atCup {w.gifts=[Event(tick:cup.start,kind:2,p:model.p+P(0,0.46),name:cup.key,rim:true)]}
             else {w.gifts=[]}
             renderer.fraction=u
             renderer.camera=Camera(center:V(0,1.57,0),yaw:0.48+0.88*sin(Float(i)*0.022),pitch:0.08,radius:2.30)
@@ -72,6 +72,32 @@ func report(_ renderer:Renderer,_ mode:String) throws {
         }
         var states=[World]()
         for i in 0..<216 {states.append(shot(i))}
+        if mode=="hands" {
+            handStudy(states);fflush(stdout)
+            let center=pos(P(7,0))+V(0,0.83,0.17)
+            for (label,yaw) in [("profile",Float(1.57)),("angle",Float(0.48))] {
+                renderer.camera=Camera(center:center,yaw:yaw,pitch:0.10,radius:3.15)
+                try movie(renderer,label,183){i in
+                    renderer.fraction=Float(i%3)/3
+                    return states[i]
+                }
+            }
+            return
+        }
+        var seen=Set<String>()
+        for (i,w) in states.enumerated() where i%3==2 {
+            let actor=w.people[0]
+            let visit=actor.atCup
+            let stage=visit?.leaving.map{"return"+String($0)} ?? "hold"+String(visit?.hold ?? -1)
+            guard ["hold3","hold7","hold13","hold20","return4","hold-1"].contains(stage),seen.insert(stage).inserted else {continue}
+            print("stage",stage,i,actor.intent)
+            for (side,yaw) in [("front",Float(0.12)),("right",Float(1.38))] {
+                renderer.fraction=0.67
+                let h:Float=stage=="hold7" || stage=="return4" ? 0.93:stage=="hold20" ? 1.91:1.39
+                renderer.camera=Camera(center:V(0.05,h,0.20),yaw:yaw,pitch:0.13,radius:1.46)
+                try capture(renderer,w,side+"-"+stage+".png",1280,720)
+            }
+        }
         for i in [0,24,71,164] {
             renderer.fraction=Float(i%3)/3
             renderer.camera=Camera(center:V(0,1.61,0),yaw:i==24 ? 1.12:0.37,pitch:0.12,radius:2.24)

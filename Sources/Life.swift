@@ -1,7 +1,7 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose()) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
@@ -13,12 +13,22 @@ extension Mesh {
         let amp=sat(a.pace*1.25), g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
         let work=a.intent=="普請" && a.pace<0.1
-        let hold=Float(a.atCup?.hold ?? 0)
-        let crouch=smooth(0,6,hold)*(1-smooth(9,17,hold))
-        let y=0.913+bob-0.52*crouch, shift=sin(g)*0.03*amp
+        let hold=max(0,Float(a.atCup?.hold ?? 0)+fraction-1)
+        let release=a.atCup?.leaving.map{Float($0)+fraction} ?? 0
+        let approach=smooth(0,6,hold)
+        let gradual=a.atCup?.cupReturn==true
+        let returnDown=smooth(0,gradual ? 11:4,release)
+        let closeHand=smooth(5,7.5,hold)*(1-smooth(gradual ? 11.4:4,gradual ? 14:5,release))
+        let take=approach*(1-smooth(gradual ? 12:4,gradual ? 20:6,release))
+        let raiseCup=smooth(8,17,hold)*(1-returnDown)
+        let crouch=approach*(1-raiseCup)*(1-smooth(gradual ? 13:4,gradual ? 23:6,release))
+        let sipAmount=smooth(15,17,hold)*(1-smooth(0,gradual ? 4:1.6,release))
+        let swirl=0.94+0.06*sin(4*t)
+        let tilt=a.atCup==nil ? 0.5+0.5*sin(3*t):sipAmount*swirl
+        let y=0.913+bob-0.572*crouch, shift=sin(g)*0.03*amp
         let rest=(1-amp)*(1-crouch)
         let body=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
-        let lean=simd_float3x3(simd_quatf(angle:0.94*crouch,axis:east))
+        let lean=simd_float3x3(simd_quatf(angle:1.16*crouch,axis:east))
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
@@ -45,24 +55,25 @@ extension Mesh {
                 elbow+=V(0.028,0.085,0.093)*turn.gesture
                 wrist+=V(-0.136,0.438,0.241)*turn.gesture
             }
+            var vessel:V?
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
                 if a.intent=="水飲み" {
-                    let sip=0.5+0.5*sin(3*t)
-                    wrist=shoulder+V(-0.09,-0.14+0.19*sip,0.26-0.10*sip)
-                    elbow=shoulder+V(0.037,-0.218+0.053*sip,0.152)
-                    if let station=a.atCup {
-                        let scale=member?.stature(tick) ?? 1
-                        let take=V(0.075,station.height/scale+0.045,0.46/scale)
-                        wrist=wrist*(1-crouch)+take*crouch
-                        let axis=normalize(wrist-shoulder)
-                        let d=V(0.12,-0.22,-0.16)
-                        elbow=(wrist+shoulder)*0.5+normalize(d-axis*dot(axis,d))*sqrt(max(0.0003,0.30*0.30-length_squared(wrist-shoulder)*0.25))
-                    }
-                    let cup=wrist+V(-0.068,0.033,0.018)
-                    let axis=normalize(V(0,1,-0.58*sip))
-                    rod(cup-axis*0.05,cup+axis*0.04,0.035,0.05,rgb(0xeeebda),7,18)
-                    rod(cup+axis*0.038,cup+axis*0.041,0.045,0.045,rgb(0x598290),7,18)
+                    let size=member?.stature(tick) ?? 1
+                    let rim=a.atCup?.height ?? 0.075
+                    let dockLocation=cupDock ?? (base+forward*0.46+up*(rim+0.022))
+                    let point=(dockLocation-base)/size
+                    let dock=V(dot(point,right),point.y,dot(point,forward))/V(1+youth*0.084,1-youth*0.155,1+youth*0.084)
+                    let lip=V(body.x,y+0.645-youth*0.029,0.164)
+                    let amount:Float=a.atCup==nil ? 1:raiseCup
+                    let held:Float=a.atCup==nil ? 1:take
+                    let transit=amount*(1-amount)
+                    var center=dock*(1-amount)+lip*amount+V(0.225,-0.33,0.40)*transit
+                    if a.atCup==nil {center+=V(0,-0.26,0.143)*(1-tilt)}
+                    let gripPoint=center+V(0.068,-0.033,-0.018)
+                    let hanging=shoulder+V(0.068,-0.52,0.096)
+                    wrist=hanging*(1-held)+gripPoint*held
+                    if a.atCup==nil || (a.atCup?.hold ?? 0)>0 {vessel=center}
                 }
             }
             if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
@@ -90,13 +101,30 @@ extension Mesh {
                     for h:Float in [0.033,0.126] {rod(bucket+up*h,bucket+up*(h+0.012),0.096,0.096,bark,7,18)}
                 }
             }
+            if a.atCup != nil {
+                if s<0 {wrist+=V(-0.08,0.24,0.18)*crouch}
+                let arm=armPose(shoulder,wrist,s)
+                elbow=arm.elbow;wrist=arm.wrist
+                if let center=vessel {
+                    // Keep the cup at the water surface until the fingers close.
+                    // Let go only after the cup has touched down again.
+                    let attached=smooth(0,0.025,raiseCup)
+                    let cup=center*(1-attached)+(wrist+V(-0.068,0.033,0.018))*attached
+                    teaCup(cup,tilt,smooth(5,8,hold)*(1-smooth(17,30,hold)))
+                    vessel=cup
+                }
+                handTrace?(s,shoulder,elbow,wrist,vessel,tilt,body)
+            } else if let center=vessel {teaCup(center,tilt,0.9)}
             sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
-            let side=normalize(cross(hand,east))
-            let across=cross(side,hand)
+            let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
+            let carry=s>0 && (handoff != nil || a.intent.hasSuffix("を運ぶ") || a.intent=="取り分け")
+            if detail {
+                rod(wrist-hand*0.024,wrist+hand*0.018,0.031,0.027,skin,20,12)
+            }
             if detail && a.pace<0.08 && a.intent=="水飲み" && s>0 {
-                grip((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,0.5+0.5*sin(3*t))
-            } else if detail { asset((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
+                grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand)
+            } else if detail { relaxedHand(name,wrist,hand,s,carry ? 0.38:0.92+0.10*sin(identity+t*2+s),carry) }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
         let old=base,torso=v.count
@@ -221,10 +249,18 @@ extension Mesh {
                 exchange=exchange!+(lip-exchange!)*raise
             }
         }
+        var occupied=Set<Int>()
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
-            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction)) }
+            if a.species==0 {
+                var dock:V?
+                if let station=a.atCup,station.hold>0,a.pace<0.08,a.intent=="水飲み",
+                   let index=world.gifts.firstIndex(where:{$0.rim==true && ($0.name==station.key || (station.key.isEmpty && distance(a.p,$0.p)<0.55))}) {
+                    dock=pos(world.gifts[index].p)+up*0.097
+                    occupied.insert(index)
+                }
+                human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction),fraction,dock) }
             else {
                 let begin=v.count
                 let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0
@@ -245,9 +281,12 @@ extension Mesh {
                 rod(spring+up*0.64,spring+up*0.39,0.009,0.006,rgb(0x8ac1cc),7,5)
             }
         }
-        for g in world.gifts {
+        for (index,g) in world.gifts.enumerated() {
             let o=pos(g.p)
             if g.rim==true {
+                if !occupied.contains(index) {
+                    teaCup(o+up*0.097,0,0)
+                }
                 rod(o,o+up*0.013,0.122,0.125,bark,2,28)
                 rod(o+up*0.011,o+up*0.075,0.123,0.173,rgb(0x947453),2,32)
                 rod(o+up*0.071,o+up*0.075,0.158,0.158,rgb(0x62858b),7,32)
