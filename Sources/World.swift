@@ -6,11 +6,11 @@ let actions=["鑑賞","食べ物","水","解体","隕石","天気"]
 func stream(_ z:Float)->Float { 1.2*sin(z*0.26)+0.32*sin(z*0.55) }
 func bank(_ p:P)->Float { abs(p.x-stream(p.y))+0.13*sin(p.y*1.7) }
 func ground(_ p:P)->Float {
-    let r=length(p)
-    let hill=smooth(31,62,r)*(9+4*sin(p.x*0.22)+3*cos(p.y*0.3)+2*sin(p.x+p.y*0.45))
-    let ridge=smooth(52,130,r)*(26+15*sin(p.x*0.07)*cos(p.y*0.088)+7*cos(p.x*0.17))
-    let w=smooth(1.38,2.48,bank(p))
-    return -0.42+w*(0.98+hill+ridge)+0.026*sin(p.x*2)*cos(p.y*1.1)
+    let r=max(abs(p.x),abs(p.y))
+    let hill=smooth(30.7,34,r)*(1-smooth(34,36,r))*(0.59+0.38*sin(p.x*0.72)+0.3*cos(p.y*0.59))
+    let pond=bank(p)-0.76*smooth(26,29,abs(p.y))+0.45*pow(max(0,abs(p.y)-30),2)
+    let w=max(smooth(1.38,2.48,pond),smooth(31.2,33.74,abs(p.y)))
+    return -0.42+w*(0.98+hill)+0.026*sin(p.x*2)*cos(p.y*1.1)
 }
 func bridge(_ p:P)->Bool { abs(p.y)<1.25 && abs(p.x)<3.4 }
 func floorY(_ p:P)->Float { bridge(p) ? 0.68-0.009*p.x*p.x : ground(p) }
@@ -233,6 +233,7 @@ struct World:Codable {
                 if l<gap && l>0.00001 { a.p+=q/l*(gap-l)*0.56 }
             }
             if abs(a.p.x)<3.6 && abs(a.p.y)<2.2 { a.p.y=max(-0.92,min(0.92,a.p.y)) }
+            a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
         }
     }

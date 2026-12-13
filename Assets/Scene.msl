@@ -28,7 +28,7 @@ vertex Mask depthVS(uint j [[vertex_id]],device V *v [[buffer(0)]],constant U& u
     return {u.light*float4(sway(v[j].p,u),1),float2((v[j].n.w-14.)*2.5,v[j].c.w)};
 }
 fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(14)]],texture2d<float> cedar [[texture(15)]]){
-    if(in.uv.x>=10.0) {
+    if(in.uv.x>=10.0 && in.uv.x<11.1) {
         if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<.32) discard_fragment();
     } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
 }
@@ -65,7 +65,13 @@ vertex Screen screenVS(uint i [[vertex_id]]){
 }
 fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]]){
     float4 p=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),1,1);
-    return float4(sky(normalize(p.xyz/p.w-u.eye.xyz),u),1);
+    float3 d=normalize(p.xyz/p.w-u.eye.xyz);
+    if(u.eye.w<0.)return float4(sky(d,u),1);
+    float2 point=u.eye.xz+d.xz*(-3.75-u.eye.y)/min(-.0001,d.y);
+    float2 outside=max(abs(point+float2(1.4,-1.8))-36.,0.);
+    float shadow=1.-.58*exp(-length(outside)*.24)-.12*exp(-length(outside)*.065);
+    float3 bg=mix(float3(.019,.028,.043),float3(.165,.188,.17),u.sun.w);
+    return float4(bg*shadow*(1.15-.56*length(in.uv-.5)),1);
 }
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,12> maps [[texture(1)]],
@@ -109,6 +115,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(tex.b>.45) base=float3(.29,.17,.09);
         ao=.96; m=4;
     }
+    if(m==19) {
+        float2 uv=float2(p.x+p.z,p.y);
+        base*=maps[0].sample(repeatS,uv*.26).rgb*2.9;
+        base*=.89+.18*sin(p.y*7.+noise(uv*.7)*2.);
+    }
     if(m==4) rough=.62;
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
     if(m==7) rough=.37;
@@ -122,6 +133,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(m==16)base*=.65+.35*smoothstep(-.45,.15,cos(uv.x*24.+sin(n.y*4.)*2.));
         base+=.088*pow(1.-abs(dot(n,view)),3.);
     }
+    if(m==20){ rough=.56; base*=.966+.066*noise(float2(n.x,n.y)*127.); }
+    if(m==21){ rough=.39; base*=.68+.6*noise(float2(n.x*63.,n.y*7.)); }
+    if(m==22){ rough=.29; }
     if(m==11){
         rough=.19;
         float lit=hash(floor(p.xz*2.)+floor(p.y*.35));
@@ -144,6 +158,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float3 ambient=mix(float3(.14,.116,.094),float3(.36,.46,.58),n.y*.5+.5);
     float3 albedo=pow(max(float3(0.),base),float3(2.2));
     float3 color=(albedo*ambient*ao*(.72+rain*.2)+light*sun*nl*(albedo+spec)*(1.-.9*rain))*day;
+    if(m==20) color+=albedo*float3(.18,.092,.069)*day;
     if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
     color+=albedo*float3(.084,.139,.266)*(1.-day)+emission;
     if(m==8) {
@@ -166,7 +181,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float d=distance(p.xz,u.preview.xz);
         color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
-    float fog=1.-exp(-pow(dist*(.0032+rain*.0045),1.68));
+    float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.71)*(.0048+rain*.006),1.68));
     float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
     return float4(mix(color,air,fog),1);
 }

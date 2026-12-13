@@ -28,9 +28,9 @@ extension Game {
         }
     }
     override func scrollWheel(with event:NSEvent) {
-        renderer.camera.radius=max(1.45,min(104,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
     }
-    override func magnify(with event:NSEvent){ renderer.camera.radius=max(1.45,min(104,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.magnification)))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }
@@ -44,7 +44,7 @@ extension Game {
         let cam=renderer.camera
         let dx=Float(event.deltaX),dz=Float(event.deltaY)
         let change=(cross(up,dir(cam.yaw))*dx+dir(cam.yaw)*dz)*cam.radius/Float(bounds.height)
-        renderer.camera.center=simd_clamp(cam.center-change,V(-32,0.7,-32),V(32,32,32))
+        renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,-32),V(32,32,32))
     }
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)
@@ -55,9 +55,9 @@ extension Game {
     func pick(_ e:NSEvent)->P? {
         let (origin,d)=ray(e)
         var depth:Float=0.1
-        while depth<155 {
+        while depth<200 {
             let q=origin+d*depth, p=P(q.x,q.z)
-            if max(abs(p.x),abs(p.y))<32 {
+            if max(abs(p.x),abs(p.y))<(tool==4 ? 30:31) {
                 if q.y<=floorY(p) {return p}
                 if tool>=3 {
                     for j in world.lots.indices {

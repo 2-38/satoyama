@@ -39,8 +39,38 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
 func report(_ renderer:Renderer,_ mode:String) throws {
     var a=Archive()
     var prev=a.world
+    if mode=="box" {
+        try capture(renderer,a.world,"box.png")
+        for _ in 0..<7610 { a.forward() }
+        try capture(renderer,a.world,"boxcity.png")
+        return
+    }
+    if mode=="orbit" {
+        try movie(renderer,"orbit",330){ i in
+            let u=smooth(0,1,Float(i)/330)
+            let t=smooth(0.24,1,Float(i)/330)
+            renderer.camera=Camera(center:overview.center*(1-t)+V(5.8,1.4,-0.32)*t,yaw:-0.51+u*1.21,pitch:0.78-t*0.58,radius:124*pow(0.047,t))
+            if i%3==0 {prev=a.world;a.forward()}
+            renderer.fraction=Float(i%3)/3
+            return a.world.interpolated(from:prev,renderer.fraction)
+        }
+        return
+    }
+    if mode=="models" {
+        for (j,label) in ["human","dog","cat"].enumerated(){
+            let p=P(6.3,0.04)
+            a.world.people=[Person(species:j,p:p,goal:p,heading:0)]
+            for close in [false,true] {
+                let center=close ? [V(0,1.64,0.04),V(0,0.61,0.35),V(0,0.36,0.22)][j]:[V(0,0.88,0),V(0,0.42,0),V(0,0.29,0)][j]
+                let radius:Float=close ? [0.57,0.68,0.44][j]:[2.47,1.33,0.91][j]
+                renderer.camera=Camera(center:pos(p)+center,yaw:close ? 0.48:0.98,pitch:0.096,radius:radius)
+                try capture(renderer,a.world,label+(close ? "-face":"-body")+".png",1280,720)
+            }
+        }
+        return
+    }
     if mode=="city" || mode=="evolution" || mode=="meteor" {
-        renderer.camera=Camera(center:V(0,4,0),yaw:-0.18,pitch:0.93,radius:78)
+        renderer.camera=overview
         if mode=="evolution" {
             try movie(renderer,"evolution",480){ i in
                 for _ in 0..<16 { a.forward() }

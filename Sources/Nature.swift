@@ -4,10 +4,9 @@ import simd
 let bark=rgb(0x634331), stone=rgb(0x999388), timber=rgb(0x77452b)
 extension Mesh {
     func terrain(){
-        let radius=218
+        let radius=180
         func axis(_ j:Int)->Float {
-            let a=Float(abs(j))
-            return (j<0 ? -1:1)*(a*0.22+pow(max(0,a-150)*0.18,2))
+            Float(j)*0.2
         }
         for j in -radius...radius {
             for l in -radius...radius {
@@ -17,7 +16,7 @@ extension Mesh {
                 let n=normalize(V(-dx,d*2,-dz))
                 let shade=0.88+0.12*sin(p.x*1.8+p.y)*cos(p.y)
                 let k=start, w=UInt32(radius*2+1)
-                add(V(p.x,ground(p),p.y),n,V(near ? 1:0,shade,smooth(1.7,2.65,bank(p))),1)
+                add(V(p.x,ground(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)
                 if j > -radius && l > -radius { face(k-w-1,k-w,k,k-1) }
             }
         }
@@ -96,11 +95,7 @@ extension Mesh {
     }
     func nature(){
         var rng=RNG()
-        for _ in 0..<1320 {
-            let p=P(rng.r(-79,79),rng.r(-79,79))
-            if max(abs(p.x),abs(p.y))<31 || bank(p)<2.7 { continue }
-            cedar(pos(p),rng.r(5,14),&rng,length(p)>40)
-        }
+        diorama()
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)
