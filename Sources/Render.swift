@@ -283,6 +283,35 @@ extension Camera {
     // Shorten the actual boom without changing the user's zoom setting.
     func unobstructed(_ w:World)->Camera {
         guard radius<14, abs(center.x)<35,abs(center.z)<35 else {return self}
+        // Prefer a clear view from the road or stream before clipping into
+        // an eave. Include cases where the target is inside a roof footprint.
+        func free(_ candidate:Camera)->Bool {
+            for i in 1...16 {
+                let p=center+(candidate.eye-center)*(Float(i)/16)
+                if p.y<floorY(P(p.x,p.z))+0.13 {return false}
+                for j in w.lots.indices {
+                    let q=abs(P(p.x,p.z)-lotCenter(j))
+                    if q.x>4.08 || q.y>3.97 {continue}
+                    switch w.lots[j].use {
+                    case .tower:if p.y<40 {return false}
+                    case .flat:if p.y<15 {return false}
+                    case .home,.shop,.mill:
+                        if p.y<2.8 && (q.y>3.44 || q.x>3.56) {continue}
+                        if p.y<7 {return false}
+                    default:break
+                    }
+                }
+            }
+            return true
+        }
+        if free(self) {return self}
+        for r in [radius,min(radius,3.2),min(radius,1.5)] {
+            for angle:Float in [0,0.45,-0.45,0.94,-0.94,1.57,-1.57,2.2,-2.2,3.14] {
+                var test=self
+                test.radius=r;test.yaw+=angle
+                if free(test) {return test}
+            }
+        }
         var out=self
         let ray=(eye-center)/radius
         for j in w.lots.indices where [.home,.shop,.mill,.flat,.tower].contains(w.lots[j].use) {

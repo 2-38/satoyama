@@ -41,6 +41,15 @@ extension Mesh {
             }
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
+                if a.intent=="水飲み" {
+                    let sip=0.5+0.5*sin(3*t)
+                    wrist=shoulder+V(-0.09,-0.14+0.19*sip,0.26-0.10*sip)
+                    elbow=shoulder+V(0.037,-0.218+0.053*sip,0.152)
+                    let cup=wrist+V(-0.068,0.033,0.018)
+                    let axis=normalize(V(0,1,-0.58*sip))
+                    rod(cup-axis*0.05,cup+axis*0.04,0.035,0.05,rgb(0xeeebda),7,18)
+                    rod(cup+axis*0.038,cup+axis*0.041,0.045,0.045,rgb(0x598290),7,18)
+                }
             }
             if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
                 wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)

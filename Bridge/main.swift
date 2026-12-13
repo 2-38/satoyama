@@ -1,0 +1,92 @@
+import Foundation
+
+var args=Array(CommandLine.arguments.dropFirst())
+let testing=args.first=="--study"
+if testing {args.removeFirst()}
+func call(_ request:Object)->Object {
+    let fd=Channel.open(testing,server:false)
+    guard fd>=0 else {return failure("Open Satoyama and enable local access in settings")}
+    defer {close(fd)}
+    Channel.send(fd,request)
+    return Channel.receive(fd,limit:2097152) ?? failure("No reply. Check observe before retrying with the same request ID.")
+}
+let api="2026-07-28", prefix="io.modelcontextprotocol/"
+let info=["name":"satoyama","version":"1.0.0"]
+let versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]
+let fields:Object=[
+    "world":["type":"string","description":"world UUID from observe"],
+    "request":["type":"string","description":"Unique request ID. Reuse it when retrying."],
+    "target":["type":"string","description":"Exact ID from observe, e.g. person:2"],
+    "x":["type":"number"],"z":["type":"number"],
+    "confirm":["type":"boolean","const":true],
+    "speed":["type":"integer","enum":[0,1,4,16,48,120]],
+    "rain":["type":"boolean"],
+    "section":["type":"string","enum":["people","animals","lots","events","all"]]
+]
+let specs:[(String,String,[String],[String])]=[
+    ("observe","Read the current world. people includes thirst (0..1, high means thirsty) and recent drinking events.",[],["section"]),
+    ("water","Place drinking water near target or x,z. Observe later to check who actually drank.",[],["target","x","z"]),
+    ("food","Place food near target or x,z.",[],["target","x","z"]),
+    ("weather","Set rain on or off.",["rain"],[]),
+    ("time","Change speed. Zero pauses.",["speed"],[]),
+    ("follow","Track a person or animal.",["target"],[]),
+    ("demolish","Destructive. Demolish at x,z only on explicit approval.",["x","z","confirm"],[]),
+    ("meteor","Destructive. Meteor at x,z only on explicit approval.",["x","z","confirm"],[])
+]
+let definitions:[Object]=specs.map{ name,description,extra,optional in
+    let required=(name=="observe" ? []:["world","request"])+extra
+    let schema:Object=["type":"object","properties":fields.filter{(required+optional).contains($0.key)},"required":required,"additionalProperties":false]
+    return ["name":name,"description":description,"inputSchema":schema,"annotations":["readOnlyHint":name=="observe","destructiveHint":["demolish","meteor"].contains(name),"openWorldHint":false]]
+}
+func serve(){
+    var legacy=false
+    while let line=readLine(){
+        let msg=object(line)
+        let id=msg?["id"] ?? NSNull()
+        let base:Object=["id":id,"jsonrpc":"2.0"]
+        func error(_ code:Int,_ message:String,_ detail:Object=[:]){
+            var o=base
+            o["error"]=["code":code,"message":message,"data":detail] as Object
+            print(json(o));fflush(stdout)
+        }
+        guard let msg else {error(-32700,"Parse error");continue}
+        guard msg["jsonrpc"] as? String=="2.0",let method=msg["method"] as? String else {error(-32600,"Invalid Request");continue}
+        guard msg["id"] != nil else {continue}
+        let p=msg["params"] as? Object ?? [:]
+        let meta=p["_meta"] as? Object
+        let version=meta?[prefix+"protocolVersion"] as? String
+        let modern=version != nil || (!legacy && method != "initialize")
+        if modern && version != api {
+            error(-32022,"Unsupported protocol version",["supportedVersions":[api],"requestedVersion":version ?? ""]);continue
+        }
+        var result:Object=[:]
+        switch method {
+        case "initialize":
+            let v=p["protocolVersion"] as? String ?? ""
+            legacy=true
+            result=["serverInfo":info,"capabilities":["tools":Object()],"protocolVersion":versions.contains(v) ? v:versions[0]]
+        case "server/discover":
+            result=["supportedVersions":[api],"capabilities":["tools":Object()]]
+        case "ping":break
+        case "tools/list": result["tools"]=definitions
+        case "tools/call":
+            guard let name=p["name"] as? String,specs.contains(where:{$0.0==name}),
+                  var a=(p["arguments"] ?? Object()) as? Object,a["op"]==nil else {error(-32602,"Unknown tool or invalid arguments");continue}
+            a["op"]=name
+            let reply=call(a)
+            result=["content":[["type":"text","text":json(reply)]],"isError":reply["ok"] as? Bool != true]
+        default:error(-32601,"Method not found");continue
+        }
+        if modern {result["resultType"]="complete";result["_meta"]=[prefix+"serverInfo":info]}
+        var o=base;o["result"]=result;print(json(o));fflush(stdout)
+    }
+}
+if args==["mcp"] {serve()}
+else if args.count==1 && args[0]=="observe" {let r=call(["op":"observe"]);print(json(r));if r["ok"] as? Bool != true {exit(1)}}
+else if args.count==2,var a=object(args[1]) {
+    a["op"]=args[0]
+    let r=call(a);print(json(r));if r["ok"] as? Bool != true {exit(1)}
+} else {
+    print("satoyama observe | satoyama mcp | satoyama <tool> '<JSON arguments>'")
+    print(json(definitions))
+}

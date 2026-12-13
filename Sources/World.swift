@@ -40,9 +40,25 @@ struct Person:Codable {
     var trip:Int?, travel:Float?
     var pet:Companion?
     var identity:Int?, assignment:Int?
+    var waterSource:String?
     var intent="散歩"
 }
+struct Sip:Codable {
+    let request,actor:String
+    let tick:Int
+    let before:Float
+    var after:Float
+    var selected:Bool?
+}
+extension Person {
+    var actorKey:String? {
+        if let id=identity,species==0 {return "person:"+String(id)}
+        if let id=pet?.id,species != 0 {return "pet:"+String(id)}
+        return nil
+    }
+}
 struct World:Codable {
+    var sips:[Sip]?
     var bonds:[String:Int]?
     var memory:[Agreement]?
     var council:Agreement?
@@ -168,6 +184,7 @@ struct World:Codable {
         return c-P(0,c.y>0 ? 3.65:-3.65)
     }
     mutating func decide(_ a:inout Person,_ j:Int) {
+        a.waterSource=nil
         let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
         let human=resident(a)
         let home=human?.home ?? (houses.isEmpty ? 0:houses[j%houses.count])
@@ -190,6 +207,7 @@ struct World:Codable {
             }
             a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(tick)<4 ? "親と一緒":"遊び"
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
+            if g.kind==2 {a.waterSource=g.name}
             a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
             let radius:Float=a.species==0 ? 1.74:0.69
             a.goal=g.p+P(sin(angle),cos(angle))*radius
@@ -335,7 +353,23 @@ struct World:Codable {
                 }
                 if a.intent=="普請" || a.intent=="散歩" { a.experience=sat(a.experience+0.003) }
                 if (a.intent=="ごはん" || a.intent=="休息") && food>0.1 { a.hunger=max(0,a.hunger-0.04) }
-                if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 { a.thirst=max(0,a.thirst-0.04) }
+                if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 {
+                    let before=a.thirst
+                    a.thirst=max(0,a.thirst-0.04)
+                    if a.intent=="水飲み",before>a.thirst,let actor=a.actorKey,
+                       let gift=gifts.last(where:{$0.kind==2 && distance($0.p,a.p)<2.4 && (a.waterSource==nil || $0.name==a.waterSource)}),
+                       let request=gift.name {
+                        let selected=a.waterSource==request
+                        var list=sips ?? []
+                        if let i=list.lastIndex(where:{$0.actor==actor && $0.request==request && $0.selected==selected}) {
+                            list[i].after=a.thirst
+                        } else {
+                            list.append(Sip(request:request,actor:actor,tick:tick,before:before,after:a.thirst,selected:selected))
+                            if list.count>128 {list.removeFirst()}
+                        }
+                        sips=list
+                    }
+                }
             }
             for k in people.indices where j != k {
                 let q=a.p-people[k].p, l=length(q)

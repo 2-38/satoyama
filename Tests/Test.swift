@@ -6,6 +6,7 @@ import Foundation
         precondition(left==right)
     }
     static func main() throws {
+        if CommandLine.arguments.contains("--water") {try waterTrials();return}
         if CommandLine.arguments.contains("--streets") {try streetTests();return}
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}

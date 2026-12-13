@@ -19,8 +19,8 @@ extension Game {
     var talkTitle:String {
         if scriptedConsultation {return "条件試験"}
         if replay != nil {return "会話 記録"}
-        if !useTalk {return "会話 切 C"}
-        return modelReady ? "会話 入 C":"会話 待 C"
+        if !useTalk {return "住民会話 切"}
+        return modelReady ? "住民会話 入":"住民会話 待"
     }
     func toggleTalk(){
         guard creation==nil,replay==nil else {say("過去再生中は相談しません");return}

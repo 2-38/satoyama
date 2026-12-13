@@ -6,6 +6,7 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - Sources
+      - Bridge/Channel.swift
       - path: Assets
         type: folder
         buildPhase: resources
