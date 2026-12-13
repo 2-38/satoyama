@@ -47,6 +47,7 @@ final class Game:MTKView,MTKViewDelegate {
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
     var buttons=[Int:NSButton](), summaryOpen=false
     lazy var preferences=Preferences(self)
+    lazy var handbook=Handbook()
     var guiScale:CGFloat=0
     var measurements:Measurements?
     let gate=DispatchSemaphore(value:3)

@@ -64,6 +64,10 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if testing && CommandLine.arguments.contains("--handbook") {
+            handbookStudy()
+            return
+        }
         if testing && CommandLine.arguments.contains("--avian") {
             let region=Region.japan(false)
             archive=Archive(seed:81,setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:1),region:region)

@@ -21,8 +21,17 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             }
         }
         app.removeAllItems()
+        app.addItem(withTitle:"里山について",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        app.addItem(.separator())
         populate(app,[(24,"設定…",","),(-1,"","")])
+        let services=NSMenu(title:"サービス")
+        app.addItem(withTitle:services.title,action:nil,keyEquivalent:"").submenu=services
+        NSApp.servicesMenu=services
+        app.addItem(.separator())
         app.addItem(withTitle:"里山を隠す",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(withTitle:"ほかを隠す",action:#selector(NSApplication.hideOtherApplications(_:)),keyEquivalent:"h").keyEquivalentModifierMask=[.command,.option]
+        app.addItem(withTitle:"すべてを表示",action:#selector(NSApplication.unhideAllApplications(_:)),keyEquivalent:"")
+        app.addItem(.separator())
         app.addItem(withTitle:"里山を終了",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         func group(_ name:String,_ entries:[(Int,String,String)]) -> NSMenu {
             let m=NSMenu(title:name)
@@ -30,6 +39,14 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             populate(m,entries);return m
         }
         _=group("世界",[(25,"地球儀から新規作成…","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"集落の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
+        let edit=group("編集",[])
+        edit.addItem(withTitle:"取り消す",action:Selector(("undo:")),keyEquivalent:"z")
+        edit.addItem(withTitle:"やり直す",action:Selector(("redo:")),keyEquivalent:"Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle:"カット",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"コピー",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"ペースト",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"すべてを選択",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+rates.enumerated().map{(60+$0.offset,"\(Int($0.element)) 倍","")}+[(-1,"",""),(8,"過去を再生　T","")])
         let care=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5",""),(-1,"","")])
         let danger=NSMenu(title:"破壊")
@@ -41,9 +58,17 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         observe.insertItem(withTitle:birds.title,action:nil,keyEquivalent:"",at:5).submenu=birds
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let help=group("ヘルプ",[])
+        for (page,label,key) in [(0,"里山の遊び方","?"),(1,"暮らしと自然",""),(2,"素材とライセンス","")] {
+            let item=help.addItem(withTitle:label,action:#selector(Handbook.openPage(_:)),keyEquivalent:key)
+            item.tag=page
+            item.target=handbook
+        }
+        NSApp.helpMenu=help
     }
     func validateMenuItem(_ item:NSMenuItem)->Bool {
         let id=item.tag
+        if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
         if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
         if (100...109).contains(id) {
             item.state=watchBird && birdSlot==id-100 ? .on:.off
