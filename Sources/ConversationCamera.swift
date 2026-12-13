@@ -9,7 +9,8 @@ extension Game {
               let b=w.people.first(where:{$0.identity==job.meeting.receiver}) else {return old}
         if job.complete && w.tick-job.at>24 {return old}
         let predict = !(testing && CommandLine.arguments.contains("--prior-lens"))
-        let visibility=ConversationView(w,a,b)
+        let separate = predict && !(testing && CommandLine.arguments.contains("--flat-focus"))
+        let visibility=ConversationView(w,a,b,renderer.fraction)
         let x=pos(a.p),y=pos(b.p)
         let along:Float=desired.center.x<0 ? 1.57:-1.57
         var target=desired.center
@@ -50,9 +51,40 @@ extension Game {
             return true
         }
         var goal=desired.eye
-        if job.phase==11 {goal=V(0,9.8,0)}
-        else {
+        if job.phase==11 {
+            goal=V(0,9.8,0)
+            if separate {
+                // Between the invitation and the walk, show the bridge and
+                // both neighbourhoods. The camera is over the river, looking
+                // along it, before the walkers start to approach each other.
+                let span=distance(x,y)
+                let amount=smooth(6.8,11.5,span)
+                let midpoint=(x+y)*0.5+up*1.15
+                target=desired.center+(midpoint-desired.center)*(0.58*amount)
+                let height=max(13,4+span*0.94,3+distance(midpoint,desired.center))
+                let high=V(0,target.y+height,target.z+height*0.53)
+                goal+=(high-goal)*amount
+            }
+        } else {
             let dx=abs(x.x-y.x)
+            let approach = separate && job.phase==12
+            let aspect=max(0.4,Float(bounds.width/max(1,bounds.height)))
+            // The meeting may start with the two walkers more than a street
+            // apart. Fit both from feet to crown, with room for their stride.
+            let focal=Camera().vp(aspect).columns.1.y
+            func fit(_ direction:V,_ shoulders:Bool=false)->Float {
+                let across=normalize(cross(up,direction))
+                let vertical=cross(direction,across)
+                var radius:Float=0
+                for point in [shoulders ? visibility.markers[1]:x,
+                              shoulders ? visibility.markers[4]:y,
+                              visibility.markers[0]+up*0.18,visibility.markers[3]+up*0.18] {
+                    let offset=point-target
+                    let half=max(abs(dot(offset,across))/aspect,abs(dot(offset,vertical)))
+                    radius=max(radius,dot(offset,direction)+(half+0.16)*focal/0.78)
+                }
+                return radius
+            }
             let spread=talk ? max(1.29,0.69+distance(x,y)*0.82):close ? desired.radius:min(10,max(2.58,2.23+distance(x,y)*0.78))
             let side:Float=target.z>0 ? .pi:0
             var best:Float=Float.infinity
@@ -65,18 +97,53 @@ extension Game {
             if measured {
                 views += [near-0.59,near+0.59,near+Float.pi-0.35,near+Float.pi+0.35,along+0.60,along-0.60,old.yaw]
             }
+            if separate && talk {
+                // In a narrow street the two sides of the pair can have
+                // entirely different backgrounds. Include smaller adjustments
+                // that keep both speakers in profile.
+                views += [near-0.18,near+0.18,near-0.48,near+0.48,near-0.73,near+0.73,near-0.86,near+0.86,near-0.96,near+0.96]
+            }
+            let brim = talk && separate && w.era<3 && [a,b].contains { w.resident($0)?.female == false && (w.resident($0)?.age(w.tick) ?? 0)>20 }
+            let pitchChoices:[Float] = !separate ? [0.025,0.16,0.28] :
+                (brim ? [-0.045,0.06,0.14,0.225,0.345] : [0.025,0.14,0.28,0.43,0.55,0.695,0.81])
             for (index,yaw) in views.enumerated() {
-                for elevation:Float in (walking ? [0.23,0.51,0.85]:talk ? [0.025,0.16,0.28]:[desired.pitch,0.79,1.08]) {
-                    let v=target+(dir(yaw)*cos(elevation)+up*sin(elevation))*spread
+                for elevation:Float in (walking ? [0.23,0.51,0.85]:talk ? pitchChoices:[desired.pitch,0.79,1.08]) {
+                    let direction=dir(yaw)*cos(elevation)+up*sin(elevation)
+                    var radius=approach ? max(spread,fit(direction)):spread
+                    if talk && separate && brim {
+                        // Keep only a chest-up two-shot for nearby listeners,
+                        // allow the brim and the nearer face some headroom.
+                        let forward=abs(dot(direction,x-y))
+                        let closer=spread-min(0.36,forward*0.41)
+                        radius=max(1.08,closer)
+                    }
+                    if talk && separate && aspect<1.5 {
+                        radius=max(radius,fit(direction,true))
+                    }
+                    let v=target+direction*radius
                     var cost=Float(index)*0.19+abs(elevation-(talk ? 0.025:desired.pitch))+0.1*distance(v,old.eye)
                         + (dx>0.55 && abs(sin(yaw))>0.91 ? 1.1:0)
                     if measured {
                         let distanceCost=distance(v,old.eye)
                         let angle=abs(dot(normalize(v-target),normalize(x-y+east*0.0001)))
-                        let penalty=visibility.score(v)
+                        let penalty=visibility.score(v,traffic:separate,background:separate && talk)
                         cost=0.018*Float(min(9,index))+abs(elevation-(talk ? 0.09:0.37))
                         cost+=distanceCost*(reduceMotion ? 0.55:0.30)+min(1.6,penalty)*0.36+penalty*1.3
-                        cost+=max(0,angle-0.60)*(walking ? 3.8:6)
+                        if approach {cost+=max(0,radius-spread)*0.26}
+                        cost+=max(0,angle-(talk && separate ? 0.79:0.60))*(walking ? 3.8:6)
+                        if talk && separate {
+                            if brim {
+                                cost+=4*max(0,elevation-0.11)
+                                cost+=1.55*(1-smooth(1.35,1.70,distance(x,y)))*visibility.middle(v,target,aspect)
+                            }
+                            let turn=dot(dir(yaw),dir(near))
+                            // Keep the established side of the conversation.
+                            let swing = abs(atan2(sin(yaw-old.yaw),cos(yaw-old.yaw)))
+                            if old.radius < 4.4 && turn < -0.25 {cost += 8}
+                            cost += max(0,0.565-abs(turn))*14
+                            cost += swing*(reduceMotion ? 1.05 : 0.69)
+                            if old.radius < 4.4 && swing>1.1 {cost+=1.3}
+                        }
                         if distanceCost>1.0 && !clear(old.eye,v) {cost+=4.0}
                     } else if (talk || walking) && w.people.contains(where:{ person in
                         if person.identity==a.identity || person.identity==b.identity || person.species != 0 {return false}
@@ -120,12 +187,97 @@ extension Game {
 // Approximate the angular coverage of moving bystanders with vertical capsules.
 // Read positions and goals only. No speculative world steps or random draws.
 struct ConversationView {
+
+    /// The two boxes follow the sill and cabin in Mesh.traffic. A flat
+    /// road rectangle alone would miss a passing roof at shoulder height.
+    struct Vehicle {
+        let chassis, cabin: V
+        init(_ road:Car) {
+            let base=V(road.p.x,0.599,road.p.y)
+            chassis=base+up*0.51
+            cabin=base+up*1.17-dir(road.yaw)*0.405
+        }
+        func blocks(_ eye:V,_ point:V) -> Bool {
+            let d=point-eye
+            func intersects(_ center:V,_ half:V) -> Bool {
+                var lo:Float = 0, hi:Float = 1
+                for axis in 0..<3 {
+                    let p=center[axis]-eye[axis],r=half[axis]
+                    if abs(d[axis])<0.00001 {
+                        if abs(p)>r {return false}
+                    } else {
+                        let a=(p-r)/d[axis],b=(p+r)/d[axis]
+                        lo=max(lo,min(a,b));hi=min(hi,max(a,b))
+                        if lo>hi {return false}
+                    }
+                }
+                return true
+            }
+            return intersects(chassis,V(1.71,0.41,0.74)) || intersects(cabin,V(1.11,0.36,0.67))
+        }
+    }
+    static let moments:[Float] = [0,0.40,0.85,1.4,2.1]
+    var vehicles = [[Vehicle]]()
+    func trafficMask(_ eye:V,_ sample:Int)->Int {
+        if vehicles.isEmpty {return 0}
+        var mask=0
+        for car in vehicles[sample] {
+            for (i,mark) in markers.enumerated() where mask & (1<<i)==0 && car.blocks(eye,mark) {
+                mask |= 1<<i
+            }
+        }
+        return mask
+    }
+
+    // A visible face may still blend into someone standing behind the
+    // speaker. Project the other head perpendicular to the eye-to-face
+    // ray. The farther it is behind the speaker, the less it matters.
+    func backdrop(_ eye:V,_ seconds:Float) -> Float {
+        var score:Float=0
+        for index in [0,3] {
+            let v=markers[index]-eye
+            let norm=max(0.001,length_squared(v))
+            var worst:Float=0
+            for walker in walkers {
+                let offset=walker.head-eye+walker.velocity*min(seconds,walker.limit)
+                let depth=dot(offset,v)/norm
+                if depth<0.97 || depth>3.8 {continue}
+                let gap=length(offset-v*depth)
+                let margin=walker.headRadius+0.175*depth
+                let close=1-smooth(0.43*margin,1.20*margin,gap)
+                worst=max(worst,close*(1-smooth(1.1,3.8,depth)))
+            }
+            score+=worst
+        }
+        return score
+    }
+
+    // A head in the middle of a two-shot can read as a third speaker
+    // even when it does not cover either face. Prefer clear negative space.
+    func middle(_ eye:V,_ target:V,_ aspect:Float) -> Float {
+        let z=normalize(target-eye),x=normalize(cross(up,z)),y=cross(z,x)
+        let radius=distance(eye,target)
+        var worst:Float=0
+        for walker in walkers {
+            let d=walker.head-eye
+            let depth=dot(d,z)
+            if depth<0.08 || depth>radius*3.2 {continue}
+            let size=2.14/depth
+            let edge=max(abs(dot(d,x))/aspect,abs(dot(d,y)))
+            let gap=(edge-walker.headRadius*0.29)*size
+            let middle=1-smooth(0.19,0.89,gap)
+            worst=max(worst,middle*(1-smooth(1.05,3.15,depth/radius)))
+        }
+        return worst
+    }
+
     struct Walker {
         let foot:V,velocity:V,limit:Float,height:Float,radius:Float
+        let head:V,headRadius:Float
     }
     var walkers=[Walker]()
     var markers=[V]()
-    init(_ w:World,_ a:Person,_ b:Person) {
+    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
         let x=pos(a.p),y=pos(b.p)
         for p in [a,b] {
             let foot=pos(p.p),h=w.resident(p)?.stature(w.tick) ?? 1
@@ -139,8 +291,23 @@ struct ConversationView {
             let remain=distance(p.goal,p.p)
             let speed=min(1.8,p.pace)
             let h=w.resident(p)?.stature(w.tick) ?? 1
-            let hat=w.era<3 && w.resident(p)?.female==false
-            walkers.append(Walker(foot:foot,velocity:dir(p.heading)*speed,limit:min(2.2,remain/max(0.01,speed)),height:(hat ? 1.85:1.76)*h,radius:(hat ? 0.285:0.246)*h))
+            let hat=w.era<3 && w.resident(p)?.female==false && (w.resident(p)?.age(w.tick) ?? 0)>20
+            let head = foot+up*(1.62*h)
+            walkers.append(Walker(foot:foot,velocity:dir(p.heading)*speed,limit:min(2.2,remain/max(0.01,speed)),
+                                  height:(hat ? 1.85:1.76)*h,radius:(hat ? 0.285:0.246)*h,
+                                  head:head,headRadius:(hat ? 0.285:0.154)*h))
+        }
+        if w.era==4 && a.identity != b.identity {
+            let midpoint=(a.p+b.p)*0.5
+            let range=max(11,0.5*distance(a.p,b.p)+6)
+            // Same clock and paths as the cars drawn by the renderer.
+            let t=w.seconds+(fraction-1)*0.1
+            vehicles=Self.moments.map { delta in
+                (0..<14).compactMap { j in
+                    let car=Car(j,t+delta)
+                    return distance_squared(midpoint,car.p) < range*range ? Vehicle(car) : nil
+                }
+            }
         }
     }
     func coverage(_ v:V,_ seconds:Float)->Int {
@@ -161,10 +328,14 @@ struct ConversationView {
         }
         return mask
     }
-    func score(_ eye:V)->Float {
+    func score(_ eye:V,traffic:Bool=false,background:Bool=false)->Float {
         var result:Float=0
-        for t:Float in [0,0.40,0.85,1.4,2.1] {
-            let bits=coverage(eye,t)
+        for (sample,t) in Self.moments.enumerated() {
+            let cars=traffic ? trafficMask(eye,sample) : 0
+            if background && sample<4 {
+                result+=0.96*backdrop(eye,t)/(1+2*t)
+            }
+            let bits=coverage(eye,t) | cars
             if bits==0 {continue}
             let faces=(bits & 9).nonzeroBitCount
             result+=Float(bits.nonzeroBitCount+faces*3)/(1+2*t)
