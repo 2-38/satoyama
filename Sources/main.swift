@@ -44,9 +44,14 @@ if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
    let id=UUID(uuidString:CommandLine.arguments[2]) {
     let action=CommandLine.arguments[3]
     var setting=Setting()
-    let coast=action=="shore"
-    if coast {setting.coastline=true;setting.terrain=1}
-    var a=Archive(seed:81,setting:setting,region:coast ? Region.japan(false):nil)
+    let bay=action=="south" || action=="north"
+    let coast=action=="shore" || bay
+    let region=coast ? Region.japan(action=="north"):nil
+    if let region {
+        setting.coastline=true;setting.terrain=action=="north" ? 2:1
+        if bay {setting.latitude=region.lat;setting.climate=region.climate}
+    }
+    var a=Archive(seed:81,setting:setting,region:region)
     let feed=SceneryFeed(test:id)
     if action=="clear" {
         precondition(feed.set(false,a))
@@ -55,7 +60,7 @@ if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
         restarted.publish(a,flush:true)
         precondition(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
     } else {
-        let steps=action=="city" ? 9600:coast ? 1180:action=="walk" ? 240:2400
+        let steps=bay ? 488:action=="city" ? 9600:coast ? 1180:action=="walk" ? 240:2400
         for _ in 0..<steps {a.forward()}
         if action=="walk" {
             let start=ProcessInfo.processInfo.systemUptime
