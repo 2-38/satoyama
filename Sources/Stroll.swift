@@ -41,7 +41,7 @@ extension World {
         }
     }
 
-    func invitation()->Meeting? {
+    func invitation(ahead:Int=0)->Meeting? {
         guard era>=1,food>24,water>24,hour>=9,hour<15.4,!activeHazard,!rain,council?.complete != false else {return nil}
         let today=tick/2400
         if memory?.contains(where:{$0.meeting.rendezvous.map{$0/2400==today}==true})==true {return nil}
@@ -53,7 +53,7 @@ extension World {
                 guard let x=resident(a),let y=resident(b) else {continue}
                 let last=memory?.last{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id]) && ($0.phase==4 || $0.phase==14 || ($0.phase==6 && $0.meeting.rendezvous != nil))}
                 let relatives=x.partner==y.id || x.parents.contains(y.id) || y.parents.contains(x.id)
-                let score:Float=(last==nil ? 0:last?.meeting.helper==x.id ? 4:2)+(relatives ? 1:0)+y.personality.y
+                let score:Float=(last==nil ? 0:last?.meeting.helper==x.id ? 4:2)+(relatives ? 1:0)+y.personality.y+presence(a,b,ahead)*2.4
                 if rank>=score {continue}
                 let site=P(b.p.x>0 ? 4.06:-4.06,1.28)
                 let slots=walkTimes(a,b,site)

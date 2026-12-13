@@ -109,6 +109,10 @@ extension Game {
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
+        if world.activeHazard {
+            if talkTask != nil {stopTalk()}
+            return
+        }
         lookForModel(now)
         guard useTalk,modelReady,creation==nil,replay==nil,!frozen,speed<=1,now>=nextTalk,talkTask==nil,!readonly else {return}
         // No meeting, deadline or world state is captured during cold startup.
@@ -129,7 +133,11 @@ extension Game {
             return
         }
         nextTalk=now+2
-        guard let m=world.invitation() ?? world.meeting(),world.tick-(world.council?.at ?? -1000)>340 else {return}
+        let ahead=speed==0 ? 18:72
+        guard world.tick-(world.council?.at ?? -1000)>340,
+              let m=world.invitation(ahead:ahead) ?? world.meeting(ahead:ahead) else {return}
+        if let prior=world.council,!prior.answer.agree,world.tick-prior.at<600,
+           prior.meeting.receiver==m.receiver,prior.meeting.helper==m.helper,prior.meeting.item==m.item {return}
         if testing {print("candidate",world.tick,world.hour,rates[speed],m.item,m.receiver,m.helper);fflush(stdout)}
         let token=UUID(),identity=archive.id
         talkID=token
