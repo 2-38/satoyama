@@ -43,6 +43,7 @@ struct Person:Codable {
     var intent="散歩"
 }
 struct World:Codable {
+    var bonds:[String:Int]?
     var memory:[Agreement]?
     var council:Agreement?
     var districts:[District]?
@@ -251,7 +252,7 @@ struct World:Codable {
             var dest=a.goal
             let heading:Float=a.goal.x>0 ? 1:-1
             let track=heading*0.51
-            if abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0 {
+            if a.intent != "二人で散歩" && (abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0) {
                 let opposite=a.p.x*a.goal.x<0
                 let row=round(a.p.y/10)*10
                 if opposite && abs(a.p.y-track)<0.44 && abs(a.p.x)<4.72 {

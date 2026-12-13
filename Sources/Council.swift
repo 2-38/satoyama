@@ -4,6 +4,9 @@ import simd
 struct Answer:Codable {
     var ask:Bool,agree:Bool,request:String,reply:String
     var valid:Bool {
+        if request.contains("散歩") {
+            return request.count<=48 && reply.count<=48 && !reply.isEmpty && (!agree || (ask && reply.contains("会おう")))
+        }
         if ask && ((!request.contains("水") && !request.contains("食事")) || (!request.contains("くれる") && !request.contains("もらえる")) || request.contains("行ってくる")) {return false}
         if reply.contains("くれる") || reply.contains("もらえる") {return false}
         if agree && (!ask || (!reply.contains("水") && !reply.contains("食事")) || !reply.contains("くる") || reply.contains("くれる") || reply.contains("無理")) {return false}
@@ -18,17 +21,18 @@ struct Meeting:Codable {
     let site:P
     let text:String
     var meal:Bool?=nil
-    var item:String {meal==true ? "食事":"水"}
+    var rendezvous:Int?=nil
+    var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
 }
 struct Agreement:Codable {
     let meeting:Meeting,answer:Answer
     var phase=0,amount:Float=0
     var at=0,receipt=""
-    var complete:Bool {(4...6).contains(phase) || phase==9}
-    var selfService:Bool {phase==7 || phase==9}
+    var complete:Bool {(4...6).contains(phase) || phase==9 || phase==14 || phase==15}
+    var selfService:Bool {phase==7 || phase==9 || phase==14 || phase==15}
     var description:String {
-        ["相談",meeting.source+"へ","運搬中","手渡し","受け渡し完了","見送り","中止","自分で"+meeting.source+"へ","取り分け中","自分で受取済み"][phase]
+        ["相談",meeting.source+"へ","運搬中","手渡し","受け渡し完了","見送り","中止","自分で"+meeting.source+"へ","取り分け中","自分で受取済み","お誘い","約束　別行動中","待ち合わせ","散歩中","散歩を終えました","見送り"][phase]
     }
 }
 extension World {
@@ -74,12 +78,21 @@ extension World {
     func permits(_ m:Meeting)->Bool {
         guard era>=1,!activeHazard,(m.meal==true ? food:water)>=2,tick>=m.started,tick-m.started<=160,(council?.meeting.started ?? -1)<m.started,council?.complete != false,
             let a=people.first(where:{$0.identity==m.helper}),let b=people.first(where:{$0.identity==m.receiver}),a.identity != b.identity,available(a),available(b) else {return false}
+        if let target=m.rendezvous {
+            return !rain && tick+100<target && distance(a.p,b.p)<5 && food>18 && water>18
+        }
         if m.meal==true && lots[b.p.x>0 ? 0:1].use != .home {return false}
         return (m.meal==true ? b.hunger:b.thirst)>0.18 && distance(a.p,b.p)<5 && a.p.x*m.site.x>0 && b.p.x*m.site.x>0
     }
     mutating func assignmentStep(){
         guard var job=council,!job.complete else {return}
         let m=job.meeting
+        if let t=m.rendezvous {
+            stroll(&job,t)
+            if job.complete {memory=Array(((memory ?? [])+[job]).suffix(32))}
+            council=job
+            return
+        }
         let meal=m.meal==true
         guard !activeHazard,(!meal || lots[m.site.x>0 ? 0:1].use == .home),tick-m.started<480,
               let i=people.firstIndex(where:{$0.identity==m.helper}),
@@ -145,11 +158,12 @@ extension World {
 }
 extension Archive {
     mutating func resolve(_ m:Meeting,_ a:Answer)->Bool {
-        guard a.valid,(!a.ask || a.request.contains(m.item)),(!a.agree || a.reply.contains(m.item)),world.permits(m) else {return false}
+        guard a.valid,(!a.ask || a.request.contains(m.item)),(m.rendezvous != nil || !a.agree || a.reply.contains(m.item)),world.permits(m) else {return false}
         let accepted=a.ask && a.agree
-        let job=Agreement(meeting:m,answer:a,phase:a.ask ? 0:5,at:world.tick)
+        let job=Agreement(meeting:m,answer:a,phase:m.rendezvous != nil ? 10:a.ask ? 0:5,at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)
         commands.append(event);world.act(event)
+        if m.rendezvous != nil {record(8,accepted ? "夕方の散歩を約束しました":"今日は散歩を見送りました");return true}
         record(8,accepted ? m.item+"を届ける約束をしました":a.ask ? m.item+"は自分で取りに行きます":"今回は依頼を見送りました")
         return true
     }
