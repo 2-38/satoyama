@@ -102,7 +102,8 @@ extension Game {
         precondition(index >= 0)
         frozen = true
         archive = Archive(seed: 81)
-        for _ in 0..<7_200 { archive.forward() }
+        let last = CommandLine.arguments.contains("--album-history") ? 155_000 : 7_200
+        for _ in 0..<last { archive.forward() }
         renderer.region(nil, 81)
         previous = world
         renderer.camera = overview
@@ -127,7 +128,7 @@ extension Game {
                         seen = true
                         captureOwnWindow("writing", subject: panel.window)
                     } else if seen && panel.job == nil {
-                        precondition(panel.bar.doubleValue == 100 && archive.world.tick > 7200)
+                        precondition(panel.bar.doubleValue == 100 && archive.world.tick > last)
                         print("movie from sheet", archive.world.tick, panel.action.title)
                         try? await Task.sleep(for: .milliseconds(450))
                         captureOwnWindow("finished", subject: panel.window)
@@ -163,7 +164,8 @@ extension Game {
             options.duration.selectItem(withTag: CommandLine.arguments.contains("--long-movie") ? 60 : 10)
             options.sound.state = .on
             options.update()
-            precondition(options.timeline?.first == 0 && options.timeline?.last == 7200)
+            precondition(options.timeline?.first == 0 && options.timeline?.last == world.tick)
+            precondition((options.timeline?.album != nil) == CommandLine.arguments.contains("--album-history"))
             options.layoutSubtreeIfNeeded()
             if let image = options.bitmapImageRepForCachingDisplay(in: options.bounds) {
                 options.cacheDisplay(in: options.bounds, to: image)
@@ -188,4 +190,24 @@ extension Game {
             }
         }
     }
+}
+
+func longMovieStudy(_ renderer: Renderer) throws {
+    var a = Archive(seed: 81)
+    for _ in 0..<96_725 { a.forward() }
+    let timeline = MovieTimeline(earliest: 0, through: a.world.tick, days: 0, seconds: 10)!
+    let camera = Camera(center: V(1, 10, 0), yaw: -0.23, pitch: 0.72, radius: 90)
+    let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let dest = root.appendingPathComponent("days.mp4")
+    guard !FileManager.default.fileExists(atPath: dest.path) else { throw MovieFailure.settings }
+    let movie = MovieRequest(archive: a, endpoint: a.world, timeline: timeline, camera: camera,
+                             underground: Subsurface(), showWater: false, sound: true)
+    let start = ProcessInfo.processInfo.systemUptime
+    try MovieJob().write(movie, to: MovieDestination(dest)) { value in
+        if value % 25 == 0 { print("album", value); fflush(stdout) }
+    }
+    print("end", a.world.tick, "seconds", ProcessInfo.processInfo.systemUptime - start)
+    renderer.camera = camera
+    try capture(renderer, a.past(0).world, "first.png")
+    try capture(renderer, a.world, "last.png")
 }

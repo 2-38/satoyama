@@ -77,6 +77,7 @@ enum MovieRender {
         defer { if !finished { writer.cancel() } }
         var player = job.archive.past(t.first)
         var previous = player.world
+        let album = try t.album.map { try MovieAlbumPass($0, job, renderer, player, owner) }
         // AVFoundation can hold one input until the other track is further
         // ahead. The sound generator follows a second lightweight playback
         // cursor. It can advance independently, without retaining video frames.
@@ -90,8 +91,8 @@ enum MovieRender {
             do {
                 for frame in 0..<t.frames {
                     try Task.checkCancellation()
-                    cursor.seek(t.at(frame).tick, job.archive.commands)
-                    let (level, coast) = Soundscape.mix(cursor.world, job.camera.center)
+                    if album == nil { cursor.seek(t.at(frame).tick, job.archive.commands) }
+                    let (level, coast) = album?.sound(frame) ?? Soundscape.mix(cursor.world, job.camera.center)
                     for i in samples.indices {
                         let j = frame * chunk + i
                         let fade = min(1, Float(min(j, t.frames * chunk - j - 1)) / 12_000)
@@ -109,21 +110,25 @@ enum MovieRender {
         var updated = -1
         for frame in 0..<t.frames {
             guard getppid() == owner else { throw MovieFailure.interrupted }
-            let sample = t.at(frame)
-            if player.world.tick < sample.tick {
-                player.seek(sample.tick - 1, job.archive.commands)
-                previous = player.world
-                player.seek(sample.tick, job.archive.commands)
-            }
-            guard player.world.tick == sample.tick else { throw MovieFailure.timeline }
             let picture = try writer.surface()
-            let command = autoreleasepool {
-                let w = sample.fraction == 1 ? player.world : player.world.interpolated(from: previous, sample.fraction)
-                renderer.fraction = sample.fraction
-                let cmd = renderer.draw(w, picture.texture)
-                cmd.commit()
-                return cmd
+            let command: MTLCommandBuffer
+            if let album {
+                command = try await album.mix(frame, into: picture.texture, renderer)
+            } else {
+                let sample = t.at(frame)
+                if player.world.tick < sample.tick {
+                    player.seek(sample.tick - 1, job.archive.commands)
+                    previous = player.world
+                    player.seek(sample.tick, job.archive.commands)
+                }
+                guard player.world.tick == sample.tick else { throw MovieFailure.timeline }
+                command = autoreleasepool {
+                    let w = sample.fraction == 1 ? player.world : player.world.interpolated(from: previous, sample.fraction)
+                    renderer.fraction = sample.fraction
+                    return renderer.draw(w, picture.texture)
+                }
             }
+            command.commit()
             await command.completed()
             guard command.status == .completed else { throw MovieFailure.command }
             try await writer.append(picture, at: CMTime(value: Int64(frame), timescale: Int32(rate)))
@@ -134,7 +139,7 @@ enum MovieRender {
                 updated = percent
             }
         }
-        guard player.world.tick == t.last else { throw MovieFailure.timeline }
+        guard album != nil || player.world.tick == t.last else { throw MovieFailure.timeline }
         writer.finishFrames()
         try await audio.value
         try await writer.finish(at: CMTime(value: Int64(t.frames), timescale: Int32(rate)))
