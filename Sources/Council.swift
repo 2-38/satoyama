@@ -184,6 +184,7 @@ extension World {
         council=job
     }
 }
+#if !SAVER
 extension Archive {
     mutating func resolve(_ candidate:Meeting,_ a:Answer)->Bool {
         var m=candidate
@@ -206,6 +207,7 @@ extension Archive {
     }
 }
 
+#endif
 extension Meeting {
     func accepts(_ s:String,_ first:Bool,_ agree:Bool)->Bool {
         func has(_ list:[String])->Bool {list.contains(where:s.contains)}

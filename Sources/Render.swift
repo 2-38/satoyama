@@ -107,7 +107,7 @@ class Renderer {
     var matrix=matrix_identity_float4x4
     init(_ d:MTLDevice) throws {
         device=d; queue=d.makeCommandQueue()!
-        let url=Bundle.main.resourceURL!.appendingPathComponent("Assets")
+        let url=satoyamaBundle.resourceURL!.appendingPathComponent("Assets")
         let source=try ["Scene.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float) throws ->MTLRenderPipelineState {

@@ -5,3 +5,4 @@
 Captures/
 __pycache__/
 *.pyc
+*.saver/

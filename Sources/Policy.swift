@@ -1,12 +1,20 @@
 import Foundation
+#if SAVER
+let satoyamaBundle=Bundle(for:SatoyamaSaver.self)
+#else
+let satoyamaBundle=Bundle.main
+#endif
 struct Policy:Codable {
     let version:Int
     let trip,village:[[Float]]
     static let shared:Policy = {
-        let url=Bundle.main.url(forResource:"policy",withExtension:"json",subdirectory:"Assets") ?? URL(fileURLWithPath:"Assets/policy.json")
+        let url=satoyamaBundle.url(forResource:"policy",withExtension:"json",subdirectory:"Assets") ?? URL(fileURLWithPath:"Assets/policy.json")
         return try! JSONDecoder().decode(Policy.self,from:Data(contentsOf:url))
     }()
     func sample(_ weights:[[Float]],_ state:[Float],_ rng:inout RNG,_ nature:V?=nil,_ evening:P = .zero)->Int {
+        #if SAVER
+        return min(4,Int(rng.r()*5))
+        #else
         var scores=weights.map{ row -> Float in
             var s:Float=0
             for j in state.indices { s+=row[j]*state[j] }
@@ -20,5 +28,6 @@ struct Policy:Codable {
         var u=rng.r()*scores.reduce(0,+)
         for j in scores.indices { u-=scores[j]; if u<=0 { return j } }
         return scores.count-1
+        #endif
     }
 }

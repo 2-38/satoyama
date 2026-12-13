@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+files=(Sources/{Ambience,Anatomy,Architecture,Atlas,Basin,Birds,Butterflies,Coast,Community,ConversationPose,Council,Diorama,Disasters,Divergence,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Policy,Relief,Render,Scenery,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
+if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
+mkdir -p .build
+d=Satoyama.saver/Contents
+mkdir -p "$d/MacOS" "$d/Resources"
+xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaScenery -parse-as-library -whole-module-optimization -emit-object "${files[@]}" -o .build/Scenery.o
+xcrun swiftc -target arm64-apple-macosx27.0 -Xlinker -bundle .build/Scenery.o -o "$d/MacOS/SatoyamaScenery"
+ditto Assets "$d/Resources/Assets"
+cp Saver/Info.plist "$d/Info.plist"
+codesign --force --sign - Satoyama.saver
+codesign --verify --deep --strict Satoyama.saver

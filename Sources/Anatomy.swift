@@ -6,7 +6,7 @@ struct Surface {
     private static var cache=[String:Surface]()
     static func get(_ name:String)->Surface {
         if let mesh=cache[name] { return mesh }
-        let file=Bundle.main.url(forResource:name,withExtension:"mesh",subdirectory:"Assets")!
+        let file=satoyamaBundle.url(forResource:name,withExtension:"mesh",subdirectory:"Assets")!
         let data=try! Data(contentsOf:file)
         let count=data.withUnsafeBytes{Int($0.loadUnaligned(as:UInt32.self))}
         let end=8+count*48

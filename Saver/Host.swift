@@ -1,0 +1,66 @@
+import AppKit
+import ScreenSaver
+import ScreenCaptureKit
+import AVFoundation
+
+// Loads the actual finished bundle in a clean process. Nothing from the game
+// is linked into this executable, and no other application's window is read.
+@main final class Host:NSObject,NSApplicationDelegate,SCRecordingOutputDelegate {
+    var w:NSWindow!
+    var views=[ScreenSaverView]()
+    static func main(){
+        setenv("SATO_SAVER_TEST","1",1)
+        let app=NSApplication.shared
+        let delegate=Host()
+        app.delegate=delegate;app.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate){app.run()}
+    }
+    func applicationDidFinishLaunching(_ notification:Notification){
+        let bundle=Bundle(path:CommandLine.arguments[1])!
+        let klass=bundle.principalClass as! ScreenSaverView.Type
+        let rect=NSRect(x:90,y:90,width:960,height:540)
+        w=NSWindow(contentRect:rect,styleMask:[.titled],backing:.buffered,defer:false)
+        let primary=klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false)!
+        let miniature=klass.init(frame:NSRect(x:0,y:0,width:280,height:160),isPreview:true)!
+        let preview=NSWindow(contentRect:miniature.frame,styleMask:[.borderless],backing:.buffered,defer:false)
+        preview.contentView=miniature;preview.makeKeyAndOrderFront(nil)
+        w.contentView=primary;w.title="里山";w.makeKeyAndOrderFront(nil)
+        views=[primary,miniature]
+        for v in views {v.startAnimation();precondition(v.isAnimating)}
+        print("started",bundle.bundleIdentifier!,primary.animationTimeInterval,miniature.animationTimeInterval)
+        fflush(stdout)
+        DispatchQueue.main.asyncAfter(deadline:.now()+4) {
+            miniature.stopAnimation();preview.orderOut(nil);precondition(miniature.subviews.isEmpty)
+        }
+        Task {@MainActor in
+            do {
+                try await Task.sleep(for:.seconds(1))
+                let available=try await SCShareableContent.currentProcess
+                guard let own=available.windows.first(where:{Int($0.windowID)==w.windowNumber && $0.owningApplication?.processID==getpid()}) else {print("missing host window");fflush(stdout);return}
+                print("recording own view",own.frame);fflush(stdout)
+                let c=SCStreamConfiguration()
+                c.width=Int(own.frame.width)*2;c.height=Int(own.frame.height)*2
+                c.capturesAudio=false;c.captureMicrophone=false;c.showsCursor=false;c.ignoreShadowsSingleWindow=true
+                c.minimumFrameInterval=CMTime(value:1,timescale:30)
+                let options=SCRecordingOutputConfiguration()
+                options.outputURL=URL(fileURLWithPath:"saver.mp4")
+                options.outputFileType = .mp4;options.videoCodecType = .h264
+                let stream=SCStream(filter:SCContentFilter(desktopIndependentWindow:own),configuration:c,delegate:nil)
+                let output=SCRecordingOutput(configuration:options,delegate:self)
+                try stream.addRecordingOutput(output)
+                try await stream.startCapture()
+                try await Task.sleep(for:.seconds(46))
+                try await stream.stopCapture()
+                print("movie",output.recordedFileSize)
+            } catch {print(error)}
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+49){
+            primary.stopAnimation()
+            precondition(!primary.isAnimating && primary.subviews.isEmpty)
+            primary.startAnimation();primary.animateOneFrame();primary.stopAnimation()
+            precondition(primary.subviews.isEmpty)
+            print("stop and restart OK");fflush(stdout)
+            NSApp.terminate(nil)
+        }
+    }
+}

@@ -5,7 +5,7 @@ final class Atlas {
     let data:Data
     var texture:MTLTexture?
     init() {
-        let path=Bundle.main.url(forResource:"relief",withExtension:"bin",subdirectory:"Assets")!
+        let path=satoyamaBundle.url(forResource:"relief",withExtension:"bin",subdirectory:"Assets")!
         data=try! Data(contentsOf:path,options:.mappedIfSafe)
     }
     func global(_ device:MTLDevice)->MTLTexture {
@@ -26,6 +26,7 @@ final class Atlas {
         r.heights.map{Float($0)}.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,288,144),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:288*4)}
         return t
     }
+    #if !SAVER
     func read(_ url:String) async throws -> Data {
         var request=URLRequest(url:URL(string:url)!)
         request.timeoutInterval=12
@@ -88,8 +89,10 @@ final class Atlas {
         }
         return result
     }
+    #endif
 }
 
+#if !SAVER
 // Only fixed public coordinates. This test never reads the active player slot.
 func coverageStudy() {
     let finished=DispatchSemaphore(value:0)
@@ -109,3 +112,4 @@ func coverageStudy() {
     }
     if finished.wait(timeout:.now()+150) != .success {print("coverage timeout")}
 }
+#endif

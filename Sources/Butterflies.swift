@@ -50,6 +50,7 @@ extension Mesh {
         }
     }
 }
+#if !SAVER
 extension Game {
     func selectedBranch(_ w:World)->Branch? {
         let entries=w.ecology.lineages
@@ -131,6 +132,7 @@ func branchFilm(_ r:Renderer)throws {
 }
 
 // Compare the nearest adult to each population mean on the same plane.
+#endif
 extension Mesh {
     func specimens(_ w:World,_ id:Int)->Bool {
         guard let b=w.ecology.lineages.first(where:{$0.id==id}),b.kind != .fish else {return false}
