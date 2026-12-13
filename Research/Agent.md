@@ -71,3 +71,5 @@ Ollama qwen3-vl:8b の /api/chat は短い上限で空の応答があり、長�
 Macでテスト用の小窓を使う場合はアプリの実行ファイルを専用の空フォルダから `--benchmark --visitor` で起動します。通常プレイとは別の試験世界で、同じユーザーの `satoyama --study mcp` だけが使用するソケットを開きます。観察、世話、追跡、速度のみ。開始は停止状態、給水の際に試験用の小窓のみ10秒録画します。自動終了は10分です。自動起動には登録しません。
 
 --visitor 実機の記録は `Tests/Fixtures/visit1.json`。別端末で488から猫 pet:4 に給水し、489で犬 pet:5 と同時に最初の飲水を記録。499で猫60.1%→16.9%、585と592で0%。テスト起動では自動保存を切っていたため、最終状態そのものを採取できた範囲は観察JSONです。操作と種を再現した世界を別ストアで書き戻して再生し、592で備蓄、10人・匹、野生60匹、36区画、6件の飲水記録を観察値と照合しました。`./test.sh --visitor-replay` がこの試験です。
+
+公式 Python SDK 2.3.0 も `uv run --no-project --with mcp==2.3.0 python Tests/sdk2.py "$PWD/Satoyama.app/Contents/Helpers/satoyama" --live` で確認。実機の同一小窓で SDK 2.3.0 が9ツールを読み tick 24 で観察、SDK 1.30.0 が tick 27 で給水し備蓄38.50→55.50。2026-07-28 の tools/list と server/discover は [キャッシュ指定](https://py.sdk.modelcontextprotocol.io/client/caching/) を private、0ms とします。
