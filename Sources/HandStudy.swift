@@ -46,13 +46,14 @@ func handStudy(_ frames:[World]) {
             for v in vertices where v.n.w==20 {
                 let delta=v.p.xyz-final(center)
                 let h=dot(delta,axis)/size
-                if abs(h)>0.044 {continue}
+                let wall=max(-0.044,min(0.044,h))
                 let radius=length(delta-axis*dot(delta,axis))/size
-                gap=min(gap,abs(radius-(0.042+0.18*h))*size)
+                gap=min(gap,length(P(radius-(0.042+0.18*wall),h-wall))*size)
             }
             for (side,a,b,c) in arms {
                 let upper=distance(a,b),lower=distance(b,c)
-                precondition(upper<=0.31 && lower<=0.28)
+                precondition(abs(upper/size-0.296)<0.0001 && abs(lower/size-0.268)<0.0001)
+                if visit.hold==17 && visit.leaving==nil {precondition(distance(rim,mouth)<0.009)}
                 let values=[upper,lower,gap,distance(rim,mouth),clearance,final(center).y-visit.height].map{String(format:"%.2f",$0*1000)}
                 print(age,frame,visit.hold,visit.leaving ?? -1,Int(side),values.joined(separator:" "))
             }

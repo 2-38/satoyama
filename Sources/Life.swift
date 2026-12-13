@@ -20,9 +20,9 @@ extension Mesh {
         let returnDown=smooth(0,gradual ? 11:4,release)
         let closeHand=smooth(5,7.5,hold)*(1-smooth(gradual ? 11.4:4,gradual ? 14:5,release))
         let take=approach*(1-smooth(gradual ? 12:4,gradual ? 20:6,release))
-        let raiseCup=smooth(8,17,hold)*(1-returnDown)
+        let raiseCup=smooth(8,16,hold)*(1-returnDown)
         let crouch=approach*(1-raiseCup)*(1-smooth(gradual ? 13:4,gradual ? 23:6,release))
-        let sipAmount=smooth(15,17,hold)*(1-smooth(0,gradual ? 4:1.6,release))
+        let sipAmount=smooth(14,16,hold)*(1-smooth(0,gradual ? 4:1.6,release))
         let swirl=0.94+0.06*sin(4*t)
         let tilt=a.atCup==nil ? 0.5+0.5*sin(3*t):sipAmount*swirl
         let y=0.913+bob-0.572*crouch, shift=sin(g)*0.03*amp
@@ -103,14 +103,23 @@ extension Mesh {
             }
             if a.atCup != nil {
                 if s<0 {wrist+=V(-0.08,0.24,0.18)*crouch}
-                let arm=armPose(shoulder,wrist,s)
-                elbow=arm.elbow;wrist=arm.wrist
+                // Solve in the final body proportions. The youth transform below
+                // compresses only below the waist and would shorten a lowered arm.
+                let widen=1+youth*0.084,shorten=youth*0.155
+                func shaped(_ q:V)->V {
+                    V(q.x*widen,q.y-min(q.y,0.9)*shorten,q.z*widen)
+                }
+                func unshaped(_ q:V)->V {
+                    V(q.x/widen,min(q.y/(1-shorten),q.y+0.9*shorten),q.z/widen)
+                }
+                let arm=armPose(shaped(shoulder),shaped(wrist),s)
+                elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
                 if let center=vessel {
                     // Keep the cup at the water surface until the fingers close.
                     // Let go only after the cup has touched down again.
                     let attached=smooth(0,0.025,raiseCup)
                     let cup=center*(1-attached)+(wrist+V(-0.068,0.033,0.018))*attached
-                    teaCup(cup,tilt,smooth(5,8,hold)*(1-smooth(17,30,hold)))
+                    teaCup(cup,tilt,smooth(5,8,hold)*(1-smooth(16,29,hold)))
                     vessel=cup
                 }
                 handTrace?(s,shoulder,elbow,wrist,vessel,tilt,body)

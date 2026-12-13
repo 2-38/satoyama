@@ -145,6 +145,16 @@ func cupTiming()throws {
         for _ in 1...112 {
             a.forward()
             let subject=a.world.people.first{$0.identity==2}!
+            if subject.atCup?.hold==20 {
+                var interruption=a.world
+                let idx=interruption.people.firstIndex{$0.identity==2}!
+                interruption.people[idx].flee=interruption.tick+30
+                let prior=interruption.sips?.first?.after
+                interruption.step()
+                precondition(interruption.people[idx].atCup==nil && interruption.people[idx].intent != "水飲み")
+                precondition(interruption.sips?.first?.after==prior)
+                print("cup interrupted",current,interruption.people[idx].intent)
+            }
             if let step=subject.atCup?.leaving {
                 release+=1
                 if step==0 {thirst=subject.thirst}
