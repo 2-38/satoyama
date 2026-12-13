@@ -2,6 +2,7 @@ import Foundation
 import simd
 
 extension Meeting {
+    var meetingPoint:P {plannedWalk==true ? P(site.x,2.12):site}
     static func label(_ tick:Int)->String {String(8+(tick%2400)/100)+"時"}
     var hourLabel:String {Self.label(rendezvous ?? 900)}
 }
@@ -110,10 +111,10 @@ extension World {
             }
             return
         }
-        let walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,m.site),approachTime(b,m.site)))
+        let p=m.meetingPoint
+        let walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,p),approachTime(b,p)))
         if job.phase==11 && (tick<target-walkIn || (bounded && rain)) {return}
         if job.phase==11 {job.phase=12;job.at=tick}
-        let p=m.site
         let side:Float=p.x>0 ? 1:-1
         if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 && (!bounded || (distance(a,b)>=0.50 && distance(a,b)<1.68)) {
             if bounded {job.progress=WalkLog(a,b)}
@@ -143,9 +144,18 @@ extension World {
         }
         let forwardLimit=bounded ? min(a.y,b.y)+0.84:8.43
         let z:Float=job.phase==13 ? min(forwardLimit,min(8.43,p.y+Float(tick-job.at)*(bounded ? 0.101:0.077))):p.y
+        // On a single-file path the first arrival should lead. Keep that
+        // order once both are moving instead of having them swap places.
+        var leader=i
+        if m.plannedWalk==true {
+            if let step=job.progress {
+                if step.startB.y>step.startA.y {leader=j}
+            } else if b.x*p.x>0 && abs(b.x)<4.65 && b.y>1.15 &&
+                      (a.x*p.x<0 || abs(a.x)>=4.65 || b.y>a.y) {leader=j}
+        }
         for k in [i,j] {
             people[k].next=tick+2
-            people[k].goal=P(side*(Walkway.bankX+(k==i ? 0.052:-0.05)),z+(k==i ? 0.43:-0.43))
+            people[k].goal=P(side*(Walkway.bankX+(k==leader ? 0.052:-0.05)),z+(k==leader ? 0.43:-0.43))
             people[k].intent=job.phase==13 ? "二人で散歩":"待ち合わせ"
         }
     }
@@ -156,5 +166,37 @@ extension Meeting {
         if phase==6 {return "前の散歩は中止。二人は歩いていない"}
         if phase==14 {return "以前も散歩した（"+hourLabel+"の約束）"}
         return (helper==listener ? "相手が招待者に":"招待者が相手に")+item+"の差し入れをした"
+    }
+}
+
+extension World {
+    // Visiting someone is optional. Do not set out across the river and
+    // immediately double back if there isn't time to visit and return.
+    func planVisit(_ a:inout Person) {
+        guard a.intent=="交流",a.species==0,let id=a.identity,
+              let c=council,c.phase==11,c.meeting.plannedWalk==true,
+              let time=c.meeting.rendezvous, c.meeting.helper==id || c.meeting.receiver==id,
+              a.p.x*c.meeting.site.x>0,a.p.x*a.goal.x<0,
+              a.flee<tick,!rain,!activeHazard,a.trip==nil,a.crossing==nil else {return}
+        func fits(_ p:P)->Bool {
+            approachTime(a.p,p)+approachTime(p,c.meeting.meetingPoint)<time-tick
+        }
+        guard !fits(a.goal) else {return}
+        var nearest:Float = .infinity
+        var stop:P?
+        for p in people where p.identity != nil && p.identity != id && p.trip==nil &&
+            p.crossing==nil && p.flee<tick && p.p.x*a.p.x>0 && abs(p.p.x)>5.8 &&
+            p.identity != c.meeting.helper && p.identity != c.meeting.receiver {
+            let q=p.p-P(copysign(0.84,p.p.x),0)
+            let d=distance_squared(a.p,q)
+            if d<nearest && fits(q) {
+                nearest=d;stop=q
+            }
+        }
+        if let stop {a.goal=stop}
+        else {
+            a.intent="ひと休み"
+            a.goal=P(copysign(max(6,abs(a.p.x)),a.p.x),Walkway.row(a.p)+(a.p.y<Walkway.row(a.p) ? -1.28:1.28))
+        }
     }
 }

@@ -242,6 +242,7 @@ struct World:Codable {
             a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
             a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
         }
+        if a.intent=="交流" {planVisit(&a)}
         if city {a.goal=sidewalk(a,j,a.goal)}
         a.goal=simd_clamp(a.goal,P(repeating:-30),P(repeating:30))
         if abs(a.goal.x)<4.15 { a.goal.x=a.goal.x<0 ? -4.15:4.15 }
@@ -340,6 +341,20 @@ struct World:Codable {
                abs(a.goal.x)>4.66 && Walkway.row(a.goal)==Walkway.row(a.p) {
                 dest=P(lane,Walkway.row(a.p))
             }
+            if let job=council,job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
+               a.p.x*job.meeting.site.x>0, abs(a.p.x)<=5.16,abs(a.p.y)<=Walkway.crossLimit,
+               a.identity==job.meeting.receiver || a.identity==job.meeting.helper {
+                // Use the outside of the little plaza to get around the tap
+                // at the bridge entrance, then turn onto the narrower bank.
+                if a.p.y<0.81 && (abs(a.p.x)>4.55 || people.indices.contains(where:{ k in
+                    let p=people[k].p
+                    return k != j && p.x*a.p.x>0 && abs(p.x)<4.54 && p.y>a.p.y && p.y<1.10
+                })) {
+                    dest=P(copysign(5.04,a.p.x),min(1.12,a.p.y+0.43))
+                } else if abs(a.p.x)>Walkway.bankMax {
+                    dest=P(copysign(Walkway.bankMin-0.18,a.p.x),1.18)
+                }
+            }
             var d=dest-a.p
             if length(d)>(gifts.isEmpty ? 0.18:0.29) {
                 var motion=normalize(d)
@@ -389,6 +404,7 @@ struct World:Codable {
                 a.p.y=row+(abs(row)==30 ? (row>0 ? -1:1):(a.p.y<row ? -1:1))*max(1.275,abs(a.p.y-row))
             }
             a.p=Walkway.project(a.p,passing ? 3:era)
+            if council?.meeting.plannedWalk==true {a.p=joinPromenade(j,a.p)}
             avoidRims(&a)
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
