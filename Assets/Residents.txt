@@ -2,8 +2,10 @@ Satoyama resident dialogue / 住民の会話
 Weights downloaded separately. Text generation only. Unmodified GGUF.
 Google Gemma 4 E4B IT QAT (Google, Apache-2.0)
 https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/tree/4b4a2c1d584be7264f87aac328a1bc739ce81b6c
-Qwen3-VL-8B-Instruct (Qwen Team, Apache-2.0)
-https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct
+Qwen3-VL 8B (Qwen Team, Apache-2.0), Ollama qwen3-vl:8b text Q4_K_M, 5028391424 bytes
+https://registry.ollama.ai/v2/library/qwen3-vl/manifests/8b
+License layer reproduced in Qwen-registry-license.txt
+https://registry.ollama.ai/v2/library/qwen3-vl/blobs/sha256:7339fa418c9ad3e8e12e74ad0fd26a9cc4be8703f9c110728a992b193be85cb2
 https://registry.ollama.ai/v2/library/qwen3-vl/blobs/sha256:9c3e4853af40205c11b5d1000dfcf08e96454adfd872e48b934cd67d59ec3097
 See Apache-2.0.txt in this directory.
 llama.cpp b13171 (MIT) https://github.com/ggml-org/llama.cpp/releases/tag/b13171

@@ -5,7 +5,7 @@
 ## 条件
 
 * M4 Max 128 GiB。比較用の実行ファイルは [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) の arm64 macOS 配布物（MIT）。tar.gz の SHA-256 は `2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b`。各モデルを別プロセスで1本ずつ起動。オフライン、ループバックのみ、実験ごとのランダムなポートと認証キー、Web UI 無効。試験後に停止する。製品の実装方式は未定。
-* 対照は実機の Ollama が既に保持する qwen3-vl:8b のテキスト重みだけを読み取り専用で開く。Ollama のタグは Q4_K_M、親の表記が Thinking 系で公式 Instruct 配布物とはハッシュが異なる。現行の ChatML と同じ assistant 開始までを渡す。標準テンプレートでの予備試験は reasoning off でも10件とも出力上限までに本文が得られなかった。他の候補は各 GGUF のテンプレート、共通指示と入力文を一つに連結し、思考を無効化。画像の投影器は使わない。
+* 対照は実機の Ollama が既に保持する qwen3-vl:8b のテキスト重みだけを読み取り専用で開く。[配布マニフェスト](qwen3-vl-8b-manifest.json)の Q4_K_M テキスト層は 5,028,391,424 バイト。設定には Thinking 系の表記があるが、公式 GGUF との同一性は仮定しない。現行の ChatML と同じ assistant 開始までを渡す。標準テンプレートでの予備試験は reasoning off でも10件とも出力上限までに本文が得られなかった。他の候補は各 GGUF のテンプレート、共通指示と入力文を一つに連結し、思考を無効化。画像の投影器は使わない。
 * [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf) と [12B](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf) は Google の公式 QAT。[Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) は [Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF)、[llm-jp-4-8b-instruct](https://huggingface.co/llm-jp/llm-jp-4-8b-instruct) は [mmnga-o](https://huggingface.co/mmnga-o/llm-jp-4-8b-instruct-gguf) による第三者の Q4_K_M。各モデルカードのライセンス表示は Apache-2.0。取得対象の版、容量とハッシュは candidates.json に固定。
 * コンテキスト2048、出力上限110、バッチとマイクロバッチ32、乱数種731、判断の温度0.25、発話0.67。JSON Schema で判断、時刻、台詞を別々に制約。ゲームの表現検査、再試行、断り、行動の実行と履歴照合を共通化。台詞の採用率だけでは自然な日本語や正しい記憶を保証できない。
 
