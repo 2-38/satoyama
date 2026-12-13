@@ -11,7 +11,7 @@ final class Game:MTKView,MTKViewDelegate {
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
     var modelReady=false,nextProbe=0.0,probeTask:URLSessionTask?
-    var useTalk=false,showTalk=false,watchTalk=false
+    var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guide=false
     var genealogy:Selection?, watchBird=false
@@ -280,7 +280,7 @@ final class Game:MTKView,MTKViewDelegate {
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
-        if watchTalk,let c=observeDelivery(w) {renderer.camera=c}
+        if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
         if watchBird {renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1)}
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             if a.species == .butterfly {renderer.camera.center=a.focus(w.seconds+(t-1)*0.1)}

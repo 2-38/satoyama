@@ -47,9 +47,13 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
                 if ["社交","招待","散歩","予定","時に","誘う"].contains(where:first.contains) {end(nil);return}
                 let line=connect(first,ask ? "夕方、川沿いを散歩しない？":"散歩はまた今度にするね。")
                 if !ask {end(Answer(ask:false,agree:false,request:line,reply:"また今度ね。"));return}
-                speak("相手が「"+line+"」と誘った。あなたは返答する人。自分の予定、性格と二人の思い出に基づき、会えるならchoice=true、先約があればfalse。reasonは自分の予定についての短い一言。"){ ok,answer in
+                speak("相手が「"+line+"」と誘った。あなたは返答する人。自分の予定、性格と二人の思い出に基づき、会えるならchoice=true、先約があればfalse。reasonは自分の予定についての短い一言。「夕方」「散歩」「今日」「会おう」を繰り返さない。"){ ok,answer in
                     if ok && ["無理","忙し","先約","断る"].contains(where:answer.contains) {end(nil);return}
-                    end(Answer(ask:true,agree:ok,request:line,reply:connect(answer,ok ? "17時に橋のそばで会おう。":"今日はやめておくね。")))
+                    let reason=answer.components(separatedBy:"、").last ?? answer
+                    let response=reason.replacingOccurrences(of:"夕方は",with:"").replacingOccurrences(of:"夕方",with:"")
+                    let ending=ok ? "17時に橋のそばで会おう。":"また誘ってね。"
+                    let repeatEnd=["会おう","また","散歩","17時"].contains(where:response.contains)
+                    end(Answer(ask:true,agree:ok,request:line,reply:repeatEnd || response.count<2 ? ending:connect(response,ending)))
                 }
             }
             return handle
@@ -159,7 +163,7 @@ extension Game {
 // CLI test harness, independent of the resident's live world. Only this test waits.
 func consultation(_ r:Renderer,_ mode:String)throws {
     _=NSApplication.shared
-    let g=Game(r,true);g.isPaused=true;g.showTalk=true
+    let g=Game(r,true);g.isPaused=true;g.showTalk=true;g.scriptedConsultation=true
     var a=Archive(seed:mode=="stroll" ? 13:81)
     let walk=mode=="stroll" || mode=="postpone"
     var attempts=0
@@ -184,7 +188,7 @@ func consultation(_ r:Renderer,_ mode:String)throws {
         let start=a.world.tick
         var previous=a.world
         let jump=max(0,(m.rendezvous ?? start)-start-125)
-        let frames=walk && answer.agree ? 1095:723
+        let frames=walk && answer.agree ? 1095:mode=="meal" ? 900:560
         try movie(r,mode,frames){i in
             if walk && answer.agree && i>=150 && i<270 {
                 let goal=start+50+jump*(i-149)/120
@@ -197,11 +201,8 @@ func consultation(_ r:Renderer,_ mode:String)throws {
             let t=Float(i%3)/3
             r.fraction=t
             let w=a.world.interpolated(from:previous,t)
-            if let c=g.observeDelivery(w) {
-                let f:Float=i==0 ? 1:0.18
-                r.camera.center+=(c.center-r.camera.center)*f;r.camera.radius+=(c.radius-r.camera.radius)*f
-                r.camera.pitch+=(c.pitch-r.camera.pitch)*f;r.camera.yaw+=atan2(sin(c.yaw-r.camera.yaw),cos(c.yaw-r.camera.yaw))*f
-            }
+            if i==0 {r.camera=Camera()}
+            r.camera=g.followConversation(w,r.camera,1.0/30)
             if i%5==0 {g.archive=a;g.snapshotHUD()}
             return w
         }
