@@ -51,6 +51,7 @@ final class Preferences:NSObject {
     let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:536),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     let conversation=NSButton(),mute=NSButton(),motion=NSButton(),feed=NSButton(),notifications=NSButton()
     let access=NSPopUpButton(),models=NSPopUpButton()
+    let progress=NSProgressIndicator()
     let action=NSButton(),remove=NSButton(),detail=NSTextField(labelWithString:""),status=NSTextField(labelWithString:"")
     init(_ game:Game){
         self.game=game
@@ -86,8 +87,11 @@ final class Preferences:NSObject {
             field.font = .systemFont(ofSize:13)
             view.addSubview(field)
         }
-        button(action,"再試行",0,21,217,124,false)
-        button(remove,"削除して切る",0,154,217,164,false)
+        progress.isIndeterminate=false;progress.minValue=0;progress.maxValue=1
+        progress.style = .bar;progress.frame=NSRect(x:26,y:246,width:432,height:14)
+        progress.setAccessibilityLabel("会話モデルの準備");view.addSubview(progress)
+        button(action,"再試行",0,21,211,124,false)
+        button(remove,"削除して切る",0,154,211,164,false)
         label("取得中やオフの間も、住民は日課を続けます。",184)
         label("外部AI連携",141,true)
         access.frame=NSRect(x:21,y:99,width:210,height:32)
@@ -115,11 +119,24 @@ final class Preferences:NSObject {
         let choice=game.residentChoice
         models.selectItem(at:choice.rawValue);models.isEnabled=conversation.isEnabled
         let busy=game.probeTask != nil
-        detail.stringValue="初回に "+choice.source+" から自動取得 · "+choice.size
-        status.stringValue=game.replay != nil ? "過去再生中は停止":game.talkTask != nil ? "端末内で相談中":game.modelStatus.isEmpty ? (game.useTalk ? "準備中":"会話は切です"):game.modelStatus
-        action.title=busy ? "中止して切る":game.useTalk ? "再試行":"会話を入れる"
+        let partial=game.partialBytes
+        let installed=FileManager.default.fileExists(atPath:choice.file(game.modelFolder).path)
+        let remaining=String(format:"%.2f GB",Double(max(0,choice.bytes-Int64(partial)))/1e9)
+        progress.isHidden = !busy
+        progress.doubleValue=game.modelFraction
+        detail.stringValue=game.modelReady ? "このMacだけで推論します。会話を切ってもモデルは残ります。":
+            installed ? "保存済み · "+choice.source:partial>0 ? choice.source+" · 残り "+remaining:
+            "初回に "+choice.source+" から自動取得"
+        if game.replay != nil {status.stringValue="過去再生中は停止"}
+        else if busy {
+            status.stringValue=game.modelStatus+String(format:"   %.2f / %@",game.modelFraction*Double(choice.bytes)/1e9,choice.size)
+        } else if game.talkTask != nil {status.stringValue="端末内で相談中"}
+        else if !game.modelStatus.isEmpty {status.stringValue=game.modelStatus}
+        else if partial>0 {status.stringValue="取得を中断しました。次回は続きから取得します。"}
+        else {status.stringValue=game.useTalk ? "準備中":"会話は切です"}
+        action.title=busy ? "中止して切る":game.modelReady ? "使用可能":game.useTalk ? "再試行":partial>0 ? "取得を再開":"会話を入れる"
         action.isEnabled=conversation.isEnabled && !game.modelReady
-        remove.isEnabled=conversation.isEnabled && !busy && [true,false].contains{FileManager.default.fileExists(atPath:choice.file(game.modelFolder,$0).path)}
+        remove.isEnabled=conversation.isEnabled && !busy && (installed || partial>0)
         remove.title=game.useTalk ? "削除して切る":"モデルを削除"
         mute.state=game.sound.muted ? .on:.off
         motion.state=game.reduceMotion ? .on:.off

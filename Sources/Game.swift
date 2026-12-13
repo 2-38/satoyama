@@ -18,7 +18,7 @@ final class Game:MTKView,MTKViewDelegate {
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
     var modelReady=false,nextProbe=0.0,probeTask:Task<Void,Never>?
     var residentChoice:ResidentModel = .gemma
-    var modelStatus=""
+    var modelStatus="",modelFraction=0.0,verifying=false,resuming=false
     var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guidePage=0
