@@ -25,6 +25,7 @@ final class Game:MTKView,MTKViewDelegate {
     var archive:Archive
     var replay:Playback?
     var world:World { replay?.world ?? archive.world }
+    private var followLift:Float=0
     var speed=0,frozen=false,hudHidden=false,tool=0,follow:Int?
     let rates:[Double]=[1,4,16,48,120]
     var previous=World()
@@ -407,7 +408,34 @@ final class Game:MTKView,MTKViewDelegate {
         guard let drawable=currentDrawable else { return }
         gate.wait()
         let orbit=renderer.camera
-        if follow != nil {renderer.camera=orbit.unobstructed(w)}
+        if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0 {
+            // Look ahead along a neighbour's gait so we can rise gently
+            // before they cross between the camera and the tracked animal.
+            var observed=orbit
+            let a=w.people[j]
+            var lift:Float=0
+            if orbit.radius<7 && !watchTalk {
+                let low=pos(a.p)+up*(a.species==0 && a.atCup==nil ? 1.1:0.22)
+                let eye=orbit.eye,axis=eye-low
+                let ray=P(axis.x,axis.z)
+                for k in w.people.indices where k != j {
+                    let b=w.people[k]
+                    for dt:Float in [0,0.24] {
+                        let p=b.p+P(sin(b.heading),cos(b.heading))*b.pace*dt
+                        let along=dot(p-a.p,ray)/max(0.0001,length_squared(ray))
+                        if along<0.08 || along>1.14 {continue}
+                        let gap=distance(p,a.p+ray*along)
+                        let high=floorY(p)+(b.species==0 ? 1.87:0.65)
+                        if high>low.y+axis.y*along {
+                            lift=max(lift,(1-smooth(0.23,0.65,gap))*max(0,1.04-orbit.pitch))
+                        }
+                    }
+                }
+            }
+            followLift+=(lift-followLift)*min(1,Float(dt)*(lift>followLift ? 7:2))
+            observed.pitch=min(1.46,orbit.pitch+followLift)
+            renderer.camera=observed.unobstructed(w)
+        } else {followLift=0}
         let cmd=renderer.draw(w,drawable.texture)
         renderer.camera=orbit
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }
