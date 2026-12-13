@@ -12,7 +12,7 @@ struct Archive:Codable {
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
     var region:Region?
     var origin:UInt64=81
-    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=2;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
+    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=3;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
@@ -21,8 +21,8 @@ struct Archive:Codable {
         history.append(News(number:serial,tick:world.tick,category:type,title:title))
         if history.count>200 { history.removeFirst() }
     }
-    mutating func rename(_ name:String){
-        let e=Event(tick:world.tick,kind:9,p:.zero,name:name)
+    mutating func rename(_ name:String,_ id:Int?=nil){
+        let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
     }
     mutating func inject(_ kind:Int,_ p:P) {
@@ -41,7 +41,7 @@ struct Archive:Codable {
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
         if let c=world.council,c.at==world.tick,c.complete {record(8,c.meeting.item+"の相談　"+c.description)}
-        if let b=world.ecology.divergence?.branch,b.born==world.tick {record(7,"架空種「"+b.name+"」が西岸で分岐")}
+        if world.tick%1200==0 {for b in world.ecology.lineages where b.born==world.tick {record(7,"架空種「"+b.name+"」が"+b.region+"で分岐")}}
         if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
         for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }
         if era != world.era { record(1,"「"+eras[world.era]+"」の時代へ") }
@@ -89,11 +89,11 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=2 else { throw StoreError.version }
-        if a.dynamics==nil {
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=3 else { throw StoreError.version }
+        if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
-            a.dynamics=2
+            a.dynamics=3
         }
         return a
     }

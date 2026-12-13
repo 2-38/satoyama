@@ -48,3 +48,23 @@ func splitRecovery()throws {
     precondition(p.world.ecology.divergence?.branch?.name=="水辺のチョウ" && a.past(47999).world.ecology.divergence?.branch==nil)
     print("branch replay OK",id)
 }
+
+// Isolated aquatic reaches without predators versus two western meadow fragments.
+func lineageTrial()throws {
+    for seed:UInt64 in [3,7,11,15,19,23,27,31] {
+        var e=Ecology(seed:seed,predators:false)
+        e.animals.removeAll{$0.species != .fish}
+        for tick in 1...167000 {
+            e.step(tick,Float(tick%2400)*0.01,(tick/4800+4)%12,false,30,0.86,0,[],false,[],18)
+            if tick==96000 {e=try PropertyListDecoder().decode(Ecology.self,from:PropertyListEncoder().encode(e))}
+        }
+        let c=e.channel!
+        print("fish",seed,c.observedGeneration,c.streak,c.branch?.born ?? -1,c.branch?.population ?? 0,c.ratio,c.last)
+        fflush(stdout)
+    }
+    for seed:UInt64 in [1,17,33] {
+        var w=World(seed:seed)
+        for _ in 0..<167000 {w.step()}
+        print("meadow",seed,w.ecology.lineages.map{$0.id},w.ecology.meadow?.observedGeneration ?? 0,w.ecology.meadow?.ratio ?? 1)
+    }
+}

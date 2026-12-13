@@ -18,7 +18,7 @@ struct Critter:Codable {
     var energy:Float=0.79, heading:Float=0,pace:Float=0,phase:Float=0
     var state="探索"
     var target=0
-    var bankID:Int?,branch:Int?
+    var bankID:Int?,branch:Int?,patch:Int?
     var genes:Inheritance?,memory:V?
     var personality:Float=0.5
     func size(_ tick:Int)->Float { 0.38+0.62*smooth(0,Float(species.maturity),Float(tick-born)) }
@@ -32,10 +32,11 @@ struct Ecology:Codable {
     var lastKill:P?, killTick=0, lastBirth=0
     var stock:Stock?
     var substrate:Float?
-    var divergence:Divergence?
+    var divergence:Divergence?,channel:Divergence?,meadow:Divergence?
     var trends=[[Int]]()
     init(seed:UInt64=81,predators:Bool=true) {
         divergence=Divergence(crossingAt:seed%4==0 ? 0:seed%4==2 ? 8100:Int.max)
+        if seed%4==3 {channel=Divergence(kind:.fish)}
         rng.seed=seed &+ 459;stock=Stock(seed)
         for s in Species.allCases {
             if s.prey != nil && !predators { continue }
@@ -43,6 +44,7 @@ struct Ecology:Codable {
                 let p=location(s)
                 serial+=1
                 animals.append(Critter(id:serial,species:s,female:j%2==0,p:p,goal:p,born: -s.maturity-Int(rng.r(1,Float(s.lifespan-s.maturity)*0.32)),personality:rng.r()))
+                if s == .fish && channel != nil {animals[animals.count-1].patch=p.y<13 ? 0:1}
                 if s == .butterfly {
                     animals[animals.count-1].bankID=j/6
                     let q=P((j>=6 ? -1:1)*3.04,3+p.y*2)
@@ -93,15 +95,17 @@ struct Ecology:Codable {
             let breeding=month < 10 && month>=1 && temperature>2
             if a.due>0 && tick>=a.due {
                 let litter=s == .hare ? (rng.r()<0.58 ? 1:rng.r()<0.75 ? 2:rng.r()<0.75 ? 3:4):s == .fish ? 4:2
-                let local=s == .butterfly && isolated
-                let existing=animals.filter{$0.species==s && (!local || $0.bankID==a.bankID)}.count+newborns.filter{$0.species==s && (!local || $0.bankID==a.bankID)}.count
-                for _ in 0..<min(litter,max(0,(local ? 13:s.capacity)-existing)) where a.energy>0.21 && water>0 {
+                let subdivided=a.patch != nil
+                let local=s == .butterfly && isolated || subdivided
+                let existing=animals.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count+newborns.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count
+                for _ in 0..<min(litter,max(0,(subdivided ? (s == .fish ? 19:7):local ? 13:s.capacity)-existing)) where a.energy>0.21 && water>0 {
                     serial+=1
                     let p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
                     newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
                     newborns[newborns.count-1].genes=stock?.birth(serial,s.rawValue,tick,a.id,a.mate)
                     newborns[newborns.count-1].bankID=a.bankID
                     newborns[newborns.count-1].branch=a.branch
+                    newborns[newborns.count-1].patch=a.patch
                     count.births+=1;lastBirth=tick
                     if a.mother>0 { count.grandchildren+=1 }
                     if age<s.maturity { count.youngParents+=1 }
@@ -113,12 +117,12 @@ struct Ecology:Codable {
                 if a.state=="採食" {
                     a.memory=(a.memory ?? .zero)*0.988
                     if s == .hare && grass>=0.1 {grass-=0.1;a.energy+=0.012}
-                    else if s == .fish && plankton>=0.079 {plankton-=0.079;a.energy+=0.011}
+                    else if s == .fish && plankton>=0.079 {plankton-=0.079;a.energy+=0.011;if a.branch != nil {channel?.branch?.nectar+=0.079}}
                     else if s == .butterfly {
                         let k=a.p.x<0 ? 1:0
                         if divergence!.nectar[k]>=0.012 {
                             divergence!.nectar[k]-=0.012;a.energy+=0.012
-                            if a.branch != nil {divergence!.branch?.nectar+=0.012}
+                            if let id=a.branch {if id==meadow?.branch?.id {meadow?.branch?.nectar+=0.012} else {divergence!.branch?.nectar+=0.012}}
                         }
                     }
                     else if s.prey==nil && s != .fish && s != .hare {a.energy+=0.013*max(0.21,habitat)}
@@ -145,9 +149,9 @@ struct Ecology:Codable {
                 } else if age<s.maturity/3,let mom=animals.first(where:{$0.id==a.mother}) {
                     a.goal=mom.p+P(0.31,0.12);a.state="親を追う"
                 } else if a.female && age>=s.maturity && tick>a.ready && a.due==0 && breeding && water>4 && a.energy>0.52 && rng.r()<0.3+0.45*habitat,
-                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && (s != .butterfly || ((!isolated || $0.bankID==a.bankID) && $0.branch==a.branch))}) {
+                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && $0.branch==a.branch && $0.patch==a.patch && (s != .butterfly || !isolated || $0.bankID==a.bankID)}) {
                     a.goal=mate.p;a.state="求愛"
-                    if distance(a.p,mate.p)<1.35 && (s != .butterfly || rng.r()<Divergence.compatibility(a,mate)) {
+                    if distance(a.p,mate.p)<1.35 && ((s != .butterfly && a.patch==nil) || rng.r()<Divergence.compatibility(a,mate)) {
                         a.mate=mate.id;a.due=tick+s.gestation
                     }
                 } else if action==0 || a.energy<0.55+0.14*a.temper.x {
@@ -178,6 +182,10 @@ struct Ecology:Codable {
                     a.target=0;a.next=tick+36;a.goal=a.p
                 }
             }
+            if let patch=a.patch {
+                let divide:Float=s == .fish ? 13:10.5
+                a.goal.y=patch==0 ? min(divide-0.65,a.goal.y):max(divide+0.65,a.goal.y)
+            }
             let d=a.goal-a.p
             if length(d)>0.14 {
                 let target=atan2(d.x,d.y)
@@ -197,7 +205,7 @@ struct Ecology:Codable {
         if !deaths.isEmpty { animals.removeAll{deaths.contains($0.id)} }
         animals+=newborns
         if tick%1200==0 {
-            divergence?.survey(&animals,tick,stock)
+            surveyHabitats(tick)
             trends.append([tick,count.births,count.caught,count.starved,count.aged]+Species.allCases.map{ species in animals.filter{$0.species==species}.count })
             if trends.count>20 {trends.removeFirst()}
         }

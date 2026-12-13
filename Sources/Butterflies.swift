@@ -18,7 +18,7 @@ extension Critter {
 extension Mesh {
     func butterfly(_ a:Critter,_ size:Float,_ phase:Float,_ near:Bool){
         let d=Divergence.traits(a)
-        let amber=rgb(0xffbd4e)*(1-d.x)+rgb(0xe0ecff)*d.x
+        let amber=rgb(0xc55d0e)*(1-d.x)+rgb(0xd6e9ff)*d.x
         let edge=rgb(0x392727)
         let flap=a.state=="休息" ? 1.23:0.38+0.91*sin(phase*13)
         if near {oval(.zero,V(0.002,0.002,0.014)*size,edge,9,8)}
@@ -37,7 +37,7 @@ extension Mesh {
                 }
                 for k in 0..<(near ? 22:7) {
                     let l=ray(k),r=ray(k+1)
-                    let band=0.68+0.26*d.y
+                    let band=0.52+0.42*d.y
                     quad(.zero,l*band,r*band,.zero,amber,9,n)
                     quad(l*band,l,r,r*band,edge,9,n)
                     if near && k%3==0 {
@@ -51,8 +51,12 @@ extension Mesh {
     }
 }
 extension Game {
+    func selectedBranch(_ w:World)->Branch? {
+        let entries=w.ecology.lineages
+        return entries.isEmpty ? nil:entries[guidePage%entries.count]
+    }
     func registerName() {
-        guard replay==nil,!testing,let b=world.ecology.divergence?.branch else {return}
+        guard replay==nil,!testing,let b=selectedBranch(world) else {return}
         let alert=NSAlert()
         alert.messageText="架空種 #\(b.id) に名前をつける"
         let field=NSTextField(string:b.name)
@@ -61,7 +65,7 @@ extension Game {
         alert.addButton(withTitle:"決定");alert.addButton(withTitle:"取消")
         if alert.runModal() == .alertFirstButtonReturn {
             let name=String(field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).prefix(12))
-            if !name.isEmpty {archive.rename(name);refresh();save()}
+            if !name.isEmpty {archive.rename(name,b.id);refresh();save()}
         }
     }
     func fieldGuide(_ w:World)->String {
@@ -69,14 +73,20 @@ extension Game {
         let n=w.ecology.animals.filter{$0.species == .butterfly && $0.branch==nil}.count
         let status=w.tick<d.crossingAt ? "川で隔離":"両岸を往来"
         var title="\n蝶の系統樹　　"+status+"\n\n共通祖先　里の蝶　現在 "+String(n)+" 匹\n│\n"
-        guard let b=d.branch else {
+        guard let b=selectedBranch(w) else {
             return title+"東岸と西岸の花畑\n\n両岸の成体 第\(d.observedGeneration)世代\n複数形質の差が続いた世代　\(d.streak)\n\nY 閉じる"
         }
-        title+="└ \(b.name)　ゲーム内架空種\n#\(b.id)　西岸　\((b.born+800)/2400+1)日目　 第\(b.generation)世代\n"
+        let kind=b.kind ?? .butterfly
+        let entries=w.ecology.lineages
+        let count=w.ecology.animals.filter{$0.species==kind && $0.branch==nil}.count
+        title="\n系統樹　"+String(guidePage%entries.count+1)+" / "+String(entries.count)+"　 Q 次の系統\n\n共通祖先　"+kind.name+"　現存 "+String(count)+" 匹\n"
+        if let parent=entries.first(where:{$0.id==b.ancestor}) {title+="└ "+parent.name+"　#"+String(parent.id)+"\n　"}
+        title+="└ \(b.name)　ゲーム内架空種\n#\(b.id)　\(b.region)　\((b.born+800)/2400+1)日目　 第\(b.generation)世代\n"
         title+=b.extinct.map{"\(($0+800)/2400+1)日目に絶滅"} ?? "現在 \(w.ecology.animals.filter{$0.branch==b.id}.count) 匹"
         let d0=b.differences
-        title+="\n\n分岐時の平均との差　西 − 東\n色素　　斑紋　　探索\n"+String(format:"%+.2f　%+.2f　%+.2f",d0.x,d0.y,d0.z)
-        title+="\n求愛受容率の比　\(Int(b.acceptance*100))%\n花蜜の消費累計　\(Int(b.nectar))\n\nY 閉じる　Enter 命名　D 追跡"
+        title+="\n\n分岐時の形質差　新系統 − 祖先群\n色素　　斑紋　　探索\n"+String(format:"%+.2f　%+.2f　%+.2f",d0.x,d0.y,d0.z)
+        title+="\n求愛受容率の比　\(Int(b.acceptance*100))%\n"+(kind == .fish ? "水中餌":"花蜜")+"の消費累計　\(Int(b.nectar))\nY 閉じる　Enter 命名　D 追跡"
+        if kind == .butterfly {title+="\nX 左 祖先群　右 新系統　同寸比較"}
         return title
     }
 }
@@ -84,7 +94,7 @@ func branchFilm(_ r:Renderer)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.guide=true
     var w=World(seed:17)
-    r.camera=Camera(center:V(0,0.62,9),yaw:0.12,pitch:0.86,radius:14)
+    r.camera=Camera(center:V(0,1.05,8.3),yaw:0,pitch:0.54,radius:10.7)
     try movie(r,"divergence",300){i in
         for _ in 0..<161 {w.step()}
         if i%5==0 {g.archive.world=w;g.snapshotHUD()}
@@ -92,6 +102,13 @@ func branchFilm(_ r:Renderer)throws {
     }
     for _ in 0..<7200 {
         if w.hour>8 && w.hour<16 && !w.rain {break};w.step()
+    }
+    if let id=w.ecology.divergence?.branch?.id {
+        g.archive.world=w
+        g.snapshotHUD()
+        r.compareLineage=id
+        try capture(r,w,"matched.png")
+        r.compareLineage=nil
     }
     for west in [false,true] {
         guard let a=w.ecology.animals.first(where:{$0.species == .butterfly && ($0.branch != nil)==west && $0.size(w.tick)>0.96}) else {print("missing",west);continue}
@@ -109,5 +126,28 @@ func branchFilm(_ r:Renderer)throws {
             if i%8==0 {g.archive.world=w;g.snapshotHUD()}
             return w
         }
+    }
+}
+
+// Compare the nearest adult to each population mean on the same plane.
+extension Mesh {
+    func specimens(_ w:World,_ id:Int)->Bool {
+        guard let b=w.ecology.lineages.first(where:{$0.id==id}),b.kind != .fish else {return false}
+        func representative(_ branch:Int?)->Critter? {
+            let group=w.ecology.animals.filter{$0.species == .butterfly && $0.branch==branch && $0.size(w.tick)>0.99}
+            guard !group.isEmpty else {return nil}
+            let mean=group.reduce(V.zero){$0+Divergence.traits($1)}/Float(group.count)
+            return group.min{distance(Divergence.traits($0),mean)<distance(Divergence.traits($1),mean)}
+        }
+        guard var first=representative(b.ancestor),var second=representative(id) else {return false}
+        first.state="比較";second.state="比較"
+        pose()
+        box(V(0,0.96,0),V(1,0.015,1),rgb(0x898575),9)
+        for (a,x) in [(first,Float(-0.083)),(second,Float(0.017))] {
+            pose(V(x,1,0),Float.pi)
+            butterfly(a,1,-0.033,true)
+        }
+        pose()
+        return true
     }
 }
