@@ -1,0 +1,133 @@
+{
+  "system": "日本の里山に暮らす住民として、相手に伝える一言を自然な日本語で書く。lineは口に出す台詞だけ。35文字以内。人名、説明、引用符、絵文字は書かない。誰が誰に何を頼んだかを守り、知らない出来事や約束を足さない。",
+  "cases": [
+    {
+      "case": "water-request",
+      "text": "昼下がり、あなたは長く歩いて喉がとても渇いた。手の空いているきょうだいに水を一杯だけ汲んでほしい。あなたは水を頼む側。いつものくだけた調子で一度だけ尋ねる。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "water-accept",
+      "text": "あなたは休憩中。きょうだいに水を一杯汲んでくれないかと頼まれた。承諾したのでこれから汲みに行く。自分から汲みに行くと、短く気さくに返す。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "food-request",
+      "text": "昼食の時間。あなたはお腹が空いた住民。親しい隣人が台所へ向かっている。自分の分の食事も一人分、取ってきてほしい。気軽にお願いする。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "food-decline",
+      "text": "台所から食事を一人分持ってきてほしいと隣人に頼まれた。あなたは橋の修理を手伝っていて今は離れられない。気遣いながら断る。後で届ける約束はしていない。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "old-invite",
+      "text": "以前、向こうからあなたに水を差し入れてくれた。今日はその人と久しぶりに会った。水のお礼を言い、今日の夕方に二人で散歩しないか誘う。待ち合わせの時刻はまだ決めていない。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "time-change",
+      "text": "あなたは散歩に誘われた人。今日は17時まで仕事で、そのあと少し休む。橋で待ち合わせられるのは18時だけ。誘いを受けて、時刻と場所を相手に伝える。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "remember-rain",
+      "text": "この前は散歩の約束が急に取りやめになり、二人でまだ一度も歩いていない。前回中止になったことに触れて、改めて今日の夕方に散歩しないか誘う。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "case": "new-neighbor",
+      "text": "今日初めて会った、近所に越してきた人。あなたは慎重な性格で、相手の都合を気にかけている。今日の夕方、一緒に散歩できないか控えめに尋ねる。",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}
