@@ -121,6 +121,14 @@ extension Game {
             return
         }
         if CommandLine.arguments.contains("--resident") {residentStudy();return}
+        if testing && CommandLine.arguments.contains("--cedars") {
+            for _ in 0..<488 {archive.forward()}
+            previous=world
+            renderer.camera=Camera(center:pos(P(32.42,1.04))+up*3.75,yaw:-1.49,pitch:0.12,radius:11)
+            after(1.5){measure("cedar-4k",8)}
+            after(10){NSApp.terminate(nil)}
+            return
+        }
         if CommandLine.arguments.contains("--cloth") {
             frozen=true
             for _ in 0..<488 {archive.forward()}

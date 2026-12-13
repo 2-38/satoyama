@@ -2,8 +2,43 @@ import Foundation
 import simd
 
 let coastalView=Camera(center:V(0,-4,-23),yaw:-0.23,pitch:0.65,radius:156)
+// Preserve the saved 16 × 8 km selection. The display mesh alone adds
+// surroundings to carry the islands south to the fictional harbour.
+struct BayRelief {
+    let columns:Int,rows:Int
+    let elevation:[Float]
+    let centerZ,span:Float
+    init(_ region:Region) {
+        if region.name=="広島湾",abs(region.lat-34.261)+abs(region.lon-132.409)<0.00001,
+           region.width==16,let file=satoyamaBundle.url(forResource:"hiroshima",withExtension:"coast",subdirectory:"Assets"),
+           let data=try? Data(contentsOf:file),data.count==1152*864*4 {
+            columns=648;rows=324;centerZ = -76;span=32
+            // 36 × 18 km. The selected area occupies [180,468) × [0,144).
+            var values=[Float]();values.reserveCapacity(648*324)
+            func sample(_ x:Int,_ y:Int)->Float {
+                let i=((396+y)*1152+414+x)*4
+                let water=Float(data[i+2])/255
+                let h=max(0,Float(Int16(bitPattern:UInt16(data[i]) | UInt16(data[i+1])<<8)))
+                return water>=0.5 ? -1:max(0,h)
+            }
+            for y in 0..<324 {
+                for x in 0..<648 {
+                    if (180..<468).contains(x) && y<144 {
+                        values.append(Float(region.heights[y*288+x-180]))
+                    } else {
+                        values.append(sample(x/2,y/2))
+                    }
+                }
+            }
+            elevation=values
+        } else {
+            columns=288;rows=144;centerZ = -66;span=72
+            elevation=region.heights.map(Float.init)
+        }
+    }
+}
 extension Mesh {
-    func coastline(_ region:Region,_ seed:UInt64){
+    func coastline(_ region:BayRelief,_ seed:UInt64){
         var rng=RNG(seed:seed)
         box(V(0,-2.25,-60),V(72.72,2.76,48),rgb(0xae7849),2)
         box(V(0,-0.81,-60),V(72,0.24,48),rgb(0xc1a064),3)
@@ -12,40 +47,44 @@ extension Mesh {
             box(V(s*36.39,-1.12,-60),V(0.12,0.075,48),rgb(0xd4aa68),2)
         }
         box(V(0,-0.93,-84),V(72.85,0.24,0.84),timber,2)
-        let peak=max(230,region.heights.max() ?? 1)
-        func point(_ x:Int,_ y:Int)->V{
-            let index=max(0,min(y,143))*288+max(0,min(x,287))
-            let h=region.heights[index]
-            let edge=smooth(0,12,Float(min(min(x,288-x),min(y,144-y))))
-            return V(Float(x)*0.25-36,h<0 ? -0.45:0.23+Float(h)*8/Float(peak)*edge,Float(y)*0.25-84)
+        let nx=region.columns,ny=region.rows
+        let peak=max(230,region.elevation.max() ?? 1)
+        let relief:Float=region.span==72 ? 8:4.8
+        func point(_ x:Int,_ y:Int)->V {
+            let i=max(0,min(x,nx-1)),j=max(0,min(y,ny-1))
+            let h=region.elevation[j*nx+i]
+            let edge=smooth(0,Float(nx)/24,Float(min(min(x,nx-x),min(y,ny-y))))
+            let z = -84+36*Float(y)/Float(ny)
+            let side = -36+72*Float(x)/Float(nx)
+            let height=h<0 ? -0.45:0.23+h*relief/peak*edge
+            return V(side,height,z)
         }
-        let first=start
-        for y in 0...144 {
-            for x in 0...288 {
+        let stride=UInt32(nx+1)
+        for y in 0...ny {
+            for x in 0...nx {
                 let p=point(x,y)
                 let n=normalize(cross(point(x,y+1)-point(x,y-1),point(x+1,y)-point(x-1,y)))
                 let c=p.y<0.4 ? rgb(0xdac794):rgb(0x73944c)*rng.r(0.84,1.1)
                 let k=start
                 add(p,n,c,3)
-                if y>0 && x>0 {face(k-290,k-289,k,k-1)}
+                if y>0 && x>0 {face(k-stride-1,k-stride,k,k-1)}
             }
         }
-        assert(start-first==289*145)
-        for j in 0..<288 {
-            for y in [0,144] {
-                let a=point(j,y), b=point(j+1,y)
+        for j in 0..<nx {
+            for y in [0,ny] {
+                let a=point(j,y),b=point(j+1,y)
                 quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,south)
             }
         }
-        for j in 0..<144 {
-            for x in [0,288] {
+        for j in 0..<ny {
+            for x in [0,nx] {
                 let a=point(x,j),b=point(x,j+1)
                 quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,east)
             }
         }
         for _ in 0..<370 {
-            let p=point(Int(rng.r(1,287)),Int(rng.r(1,143)))
-            if p.y>0.5 { cedar(p,rng.r(0.37,1.01),&rng,true) }
+            let p=point(Int(rng.r(1,Float(nx-1))),Int(rng.r(1,Float(ny-1))))
+            if p.y>0.5 { cedar(p,rng.r(0.37,1.01)*region.span/72,&rng,true) }
         }
         pier(false)
     }

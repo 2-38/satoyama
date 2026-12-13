@@ -56,6 +56,14 @@ func report(_ renderer:Renderer,_ mode:String) throws {
         let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
         for g in [Globe(),Globe(lat:41.775,lon:140.681),Globe(lat:-36,lon:179.99),Globe(width:32)] {
             let r=g.terrain(atlas.data)
+            let relief=BayRelief(r)
+            let wide=r.name=="広島湾"
+            precondition(relief.span==(wide ? 32:72))
+            for y in 0..<144 {
+                for x in 0..<288 {
+                    precondition(relief.elevation[y*relief.columns+x+(wide ? 180:0)]==Float(r.heights[y*288+x]))
+                }
+            }
             let outside=g.preset==nil
             precondition((atlas.surroundings(g,renderer.device)==nil)==outside)
             var first:Data?
@@ -65,8 +73,14 @@ func report(_ renderer:Renderer,_ mode:String) throws {
                 if flow==0 {renderer.descend(g,10);game.finishCreation()}
                 if flow==1 {game.planetKey(" ")}
                 precondition(game.creation==nil && renderer.globe==nil)
+                let landing=game.defaultCamera
+                precondition(renderer.camera.center==landing.center && renderer.camera.radius==landing.radius)
+                game.command(2)
+                precondition(game.tool==2)
+                game.command(0)
                 let current=try encoder.encode(game.world)
                 if let first {precondition(first==current)} else {first=current}
+                game.archive.inject(1,P(7,0))
                 for _ in 0..<240 {game.archive.forward()}
                 let restored=try encoder.encode(game.archive.past(game.world.tick).world)
                 let live=try encoder.encode(game.world)
@@ -78,6 +92,25 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     }
     if mode=="matched-talk" {try restartConversations(renderer,matched:true);return}
     if mode=="restart-talk" {try restartConversations(renderer);return}
+    if mode=="cedars" {
+        var a=Archive()
+        for _ in 0..<488 {a.forward()}
+        let crown=pos(P(32.42,1.04))+up*3.75
+        for (name,r) in [("shoot",Float(2.82)),("trees",11),("forest",29)] {
+            renderer.camera=Camera(center:crown,yaw:-1.49,pitch:0.12,radius:r)
+            try capture(renderer,a.world,name+".png",3840,2160)
+        }
+        renderer.camera=Camera(center:pos(P(30,1)),yaw:-1.74,pitch:0.95,radius:9.5)
+        try capture(renderer,a.world,"shadows.png",3840,2160)
+        try movie(renderer,"cedars",180){i in
+            let u=Float(i)/180
+            renderer.camera=Camera(center:crown,yaw:-1.83+0.74*u,pitch:0.18-0.22*u,radius:2.82+9*(1-smooth(0,1,u)))
+            if i%3==0 {a.forward()}
+            renderer.fraction=Float(i%3)/3
+            return a.world
+        }
+        return
+    }
     if mode=="paths" {
         var a=Archive()
         for _ in 0..<488 {a.forward()}
