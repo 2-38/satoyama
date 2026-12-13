@@ -6,6 +6,10 @@ final class LocalTalk:@unchecked Sendable {
     日本の里山で暮らす住民ひとりを演じる。choiceは判断だけ。lineは実際に話す日本語の台詞全文のみ、35文字以内。人名、説明、引用符、絵文字、朝夕の景色、天候、距離、架空の思い出や仕事は禁止。相手と自分を取り違えない。20字程度で、普段の会話として自然な助詞を使う。話し相手への呼び掛けや代名詞は省く。隣人同士で穏やかな現代の会話。親しい相手に武士や店員のような言葉は使わない。
     別の場面での口調の例。普段なら「ちょっと庭を見ていかない？」「うん、見てみたいな。」。断るなら「ごめんね、今日はやめておくよ。」。庭の話はしない。
     """
+    static func prefix(_ model:ResidentModel)->String {
+        model == .gemma ? "<|turn>user\n"+rules+"\n":
+            "<|im_start|>system\n"+rules+"<|im_end|>\n<|im_start|>user\n"
+    }
     func request(_ m:Meeting,_ finish:@escaping (Answer?,Double)->Void)->TalkHandle {
         let start=Date(),handle=TalkHandle(),model=ResidentEngine.shared.model
         guard !m.text.contains("<|"),!m.text.contains("|>"),m.text.count<1200 else {finish(nil,0);return handle}
@@ -14,9 +18,8 @@ final class LocalTalk:@unchecked Sendable {
         func end(_ answer:Answer?){var saved=answer;saved?.engine=model.title;finish(saved,Date().timeIntervalSince(start))}
         func infer(_ prompt:String,_ decision:Bool,_ hours:[Int]?=nil,_ done:@escaping (NSDictionary)->Void){
             let mask=hours?.reduce(0){$0 | (1<<($1-16))} ?? (decision ? 8:0)
-            let full=model == .gemma ?
-                "<|turn>user\n"+Self.rules+"\n"+m.text+"\n"+prompt+"<turn|>\n<|turn>model\n":
-                "<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
+            let suffix=model == .gemma ? "<turn|>\n<|turn>model\n":"<|im_end|>\n<|im_start|>assistant\n"
+            let full=Self.prefix(model)+m.text+"\n"+prompt+suffix
             ResidentEngine.shared.run(full,mask,handle){line in
                 guard let line else {end(nil);return}
                 if CommandLine.arguments.contains("--report") {print("raw",line["line"] ?? line["choice"] ?? "?")}
@@ -102,14 +105,32 @@ final class TalkHandle:@unchecked Sendable {
 }
 extension Game {
     func stopTalk(){
-        ResidentEngine.shared.stop();modelReady=false;nextProbe=0;modelStatus=""
+        ResidentEngine.shared.stop();prefixReady=false;modelReady=false;nextProbe=0;modelStatus=""
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
         lookForModel(now)
         guard useTalk,modelReady,creation==nil,replay==nil,!frozen,speed<=1,now>=nextTalk,talkTask==nil,!readonly else {return}
+        // No meeting, deadline or world state is captured during cold startup.
+        // Ask for a fresh candidate only after the common prefix is resident.
+        if !prefixReady {
+            let token=UUID(),handle=TalkHandle()
+            talkID=token;talkTask=handle
+            ResidentEngine.shared.run(LocalTalk.prefix(residentChoice),9,handle){[weak self] value in
+                let ready=value?["primed"] as? Bool == true
+                DispatchQueue.main.async {
+                    guard let self,self.talkID==token else {return}
+                    self.talkTask=nil
+                    self.prefixReady=ready
+                    self.nextTalk=ready ? 0:CACurrentMediaTime()+65
+                    if self.testing {print("prefix",ready,CACurrentMediaTime()-now,self.world.tick);fflush(stdout)}
+                }
+            }
+            return
+        }
         nextTalk=now+2
         guard let m=world.invitation() ?? world.meeting(),world.tick-(world.council?.at ?? -1000)>340 else {return}
+        if testing {print("candidate",world.tick,speed);fflush(stdout)}
         let token=UUID(),identity=archive.id
         talkID=token
         talkTask=LocalTalk.shared.request(m){[weak self] answer,elapsed in
@@ -118,6 +139,7 @@ extension Game {
                 self.talkTask=nil
                 if self.preferences.window.isVisible {self.preferences.sync()}
                 guard self.useTalk,self.replay==nil,self.creation==nil,!self.frozen,self.speed<=1,!self.readonly else {return}
+                if answer==nil {self.prefixReady=false}
                 self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
                 if let answer,self.archive.resolve(m,answer) {
                     self.say(String(format:"端末内の相談　%.2f秒",elapsed))

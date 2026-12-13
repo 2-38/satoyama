@@ -111,6 +111,21 @@ extension Game {
         if CommandLine.arguments.contains("--interface") {interfaceStudy();return}
         if CommandLine.arguments.contains("--glass") {glassStudy();return}
         if CommandLine.arguments.contains("--latency") {latencyStudy();return}
+        if testing && CommandLine.arguments.contains("--first-four") {
+            archive=Archive(seed:13);previous=world
+            speed=1;useTalk=true;frozen=false
+            measure("launch-4x",15)
+            after(56){measure("village-4x",20)}
+            after(78){[self] in
+                let saved=archive.past(world.tick).world
+                let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
+                let same=(try? codec.encode(saved)) == (try? codec.encode(world))
+                print("4x",world.tick,world.era,archive.commands.filter{$0.kind==10}.map{$0.tick},same)
+                stopTalk();useTalk=false
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--talk") {
             for _ in 0..<2724 {archive.forward()}
             previous=archive.world
