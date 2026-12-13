@@ -1,7 +1,7 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil) {
         let first=v.count
         let skin=rgb(0xd69b74)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
@@ -31,25 +31,35 @@ extension Mesh {
                    (ankle,0.055,0.054)],pants,9,16,0.005)
             oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
-            let shoulder=V(s*0.173+shift,y+0.493,-swing*0.032)
-            let elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
+            let breath:Float=(a.intent=="返事" || a.intent=="頼む") ? 0.014*sin(5*t+identity):0.003*cos(3*t+identity)
+            let shoulder=V(s*0.173+shift,y+0.493+breath,-swing*0.032+breath*s)
+            var elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
             var wrist=elbow+V(-s*0.019,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
             }
             if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け"].contains(a.intent) {
                 wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)
+                if let handoff {
+                    let local=(handoff-base)/(member?.stature(tick) ?? 1)
+                    let goal=V(dot(local,right),local.y,dot(local,forward))
+                    let axis=normalize(goal-shoulder)
+                    let middle=(goal+shoulder)*0.5
+                    elbow=middle+normalize(V(0.18,-0.36,-0.14)-axis*dot(V(0.18,-0.36,-0.14),axis))*sqrt(max(0.0002,0.29*0.29-length_squared(goal-shoulder)*0.205))
+                    wrist=goal-normalize(goal-elbow)*0.084
+                }
                 if a.intent=="取り分け" {
                     wrist=shoulder+V(-0.13,-0.45+0.144*sin(t*5),0.36)
                 } else if a.intent.hasPrefix("食事") {
-                    let dish=wrist+V(-0.061,-0.021,0.037)
+                    let dish=wrist+normalize(wrist-elbow)*0.084+up*0.013
                     rod(dish,dish+up*0.069,0.056,0.129,rgb(0xae3a22),7,18)
                     oval(dish+up*0.068,V(0.117,0.042,0.118),rgb(0xfff7df),9,15)
                     for j in 0...3 {oval(dish+up*0.106+dir(Float(j)*1.57)*0.041,V(0.034,0.025,0.024),j%2==0 ? rgb(0xf19c43):rgb(0x628437),4)}
                 } else if a.intent != "受け取る" {
-                    let bucket=wrist+V(0,-0.093,0.057)
+                    let bucket=wrist+normalize(wrist-elbow)*0.084-up*0.079
                     rod(bucket,bucket+up*0.16,0.081,0.095,rgb(0x995e33),2,22)
                     rod(bucket+up*0.154,bucket+up*0.158,0.087,0.087,rgb(0x319fbb),7,20)
+                    rod(bucket+up*0.073,bucket+up*0.11,0.098,0.098,rgb(0xd5bf8a),7,22)
                     for h:Float in [0.033,0.126] {rod(bucket+up*h,bucket+up*(h+0.012),0.096,0.096,bark,7,18)}
                 }
             }
@@ -141,10 +151,18 @@ extension Mesh {
         let time=world.seconds+(fraction-1)*0.1
         fauna(world,eye,time)
         regional(world,time)
+        var exchange:V?
+        if let job=world.council,job.phase==3,
+           let from=world.people.first(where:{$0.identity==job.meeting.helper}),
+           let to=world.people.first(where:{$0.identity==job.meeting.receiver}) {
+            let u=smooth(0,21,Float(world.tick-job.at)+fraction)
+            let x=pos(from.p),y=pos(to.p)
+            exchange=(x+y)*0.5+up*(1.008+0.042*sin(u*3.14))+(y-x)*(u-0.5)*0.09
+        }
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
-            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick) }
+            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す")) ? exchange:nil) }
             else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
         }
         pose()

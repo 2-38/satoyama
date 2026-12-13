@@ -1,0 +1,23 @@
+walk 5 450 900 6 [6, 10, 11]
+walk 5 2530 3300 6 [6, 10, 11]
+walk 5 4900 5700 6 [6, 10, 11, 12]
+walk 5 7300 8100 14 [10, 11, 12, 13, 14]
+walk 13 430 900 6 [6, 10, 11]
+walk 13 2530 3300 14 [10, 11, 12, 13, 14]
+walk 81 400 900 6 [6, 10, 11]
+walk 81 2550 3300 6 [6, 10, 11]
+walk 81 4900 5700 6 [6, 10, 11, 12]
+walk 81 7300 8100 14 [10, 11, 12, 13, 14]
+elapsed 0.8146730661392212 response Optional(Satoyama.Answer(ask: true, agree: true, request: "夕焼けが好きだ。夕方、川沿いを散歩しない？", reply: "夕方散歩、いいよ。17時に橋のそばで会おう。"))
+elapsed 0.6620368957519531 response Optional(Satoyama.Answer(ask: true, agree: true, request: "夕焼けが好き。夕方、川沿いを散歩しない？", reply: "夕方空いてるから、17時に橋のそばで会おう。"))
+stage 2578 約束　別行動中 17時　橋のたもと
+stage 3226 待ち合わせ 17時　橋のたもと
+stage 3300 散歩中 再会　川沿いを二人で散歩
+stage 3388 散歩を終えました 再会　二人の散歩 1 回
+verified true phase 14
+elapsed 0.5770339965820312 response nil
+elapsed 0.5154891014099121 response nil
+elapsed 0.5456399917602539 response Optional(Satoyama.Answer(ask: false, agree: false, request: "夕方の空が心地よい。散歩はまた今度にするね。", reply: "また今度ね。"))
+elapsed 0.9799660444259644 response Optional(Satoyama.Answer(ask: true, agree: false, request: "晴れだね。夕方、川沿いを散歩しない？", reply: "夕方作業が終わらない。今日はやめておくね。"))
+stage 7431 見送り 今日は見送り
+verified true phase 15

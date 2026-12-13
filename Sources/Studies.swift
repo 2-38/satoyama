@@ -1,6 +1,6 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
-    if ["council","meal","decline","natural"].contains(mode) {try consultation(r,mode);return true}
+    if ["council","meal","decline","natural","stroll","postpone"].contains(mode) {try consultation(r,mode);return true}
     if mode=="speciation" {try branchFilm(r);return true}
     if mode=="relatives" {try familyReport(r);return true}
     if mode=="record" || mode=="relaunch" {try memoryStudy(r,mode=="record");return true}

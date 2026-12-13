@@ -53,3 +53,46 @@ func councilTests()throws {
     print("meal replay OK",lunch.world.council!.receipt)
     print("Council accepted, duplicate, cancellation, stale, absent, refusal, mid-delivery save and replay OK")
 }
+
+func strollTests()throws {
+    var successes=0
+    let yes=Answer(ask:true,agree:true,request:"晴れたね。散歩しない？",reply:"17時に橋のそばで会おう。")
+    let no=Answer(ask:true,agree:false,request:yes.request,reply:"先約があるから、今日はやめておくね。")
+    for seed:UInt64 in [5,13,81] {
+        var a=Archive(seed:seed)
+        for _ in 0..<4 {
+            while a.world.invitation()==nil && a.world.tick<19000 {a.forward()}
+            guard let m=a.world.invitation() else {break}
+            var b=a
+            precondition(b.resolve(m,no))
+            for _ in 0..<52 {b.forward()}
+            precondition(b.world.council!.phase==15 && b.world.invitation()==nil)
+            precondition(a.resolve(m,yes) && !a.resolve(m,yes))
+            let t=m.rendezvous!
+            b=a
+            b.world.hazards.append(Hazard(tick:b.world.tick,kind:6,p:.zero,intensity:0.7,depth:3,wind:1))
+            b.forward()
+            precondition(b.world.council!.phase==6)
+            var phases=Set<Int>()
+            for _ in 0..<2200 where !a.world.council!.complete {
+                a.forward();phases.insert(a.world.council!.phase)
+                if a.world.tick==t-60 {
+                    a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
+                }
+            }
+            var p=a.past(m.started)
+            p.seek(a.world.tick,a.commands)
+            try Test.same(p.world,a.world)
+            let job=a.world.council!
+            print("walk",seed,m.started,t,job.phase,phases.sorted())
+            if job.phase==14 {
+                successes+=1
+                precondition([11,12,13,14].allSatisfy{phases.contains($0)})
+                precondition(a.world.memory!.filter{$0.meeting.rendezvous==t}.count==1)
+                break
+            }
+        }
+        fflush(stdout)
+    }
+    precondition(successes>0)
+}

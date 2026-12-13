@@ -92,6 +92,7 @@ extension World {
         guard let route=a.assignment else {return false}
         if districts==nil {districts=Array(repeating:District(),count:Trail.lengths.count)}
         let start=Trail.path(route,29.8)
+        if let job=council,!job.complete,(a.identity==job.meeting.helper || a.identity==job.meeting.receiver) {return false}
         if a.trip==nil && a.crossing==nil && tick>180+route*175 && tick%400==181 && !activeHazard && !rain && food>9 && water>9 {
             a.trip=1;a.goal=start;a.intent="荷運び";a.travel=29
         }
