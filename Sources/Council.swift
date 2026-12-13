@@ -248,7 +248,7 @@ extension Meeting {
         let gratitude=has(["ありがと","感謝"])
         if gratitude && !((previous == .received && first) || (previous == .delivered && !first)) {return false}
         if previous != .walked && has(["歩いた","歩けた","楽しかった","散歩した","会えた","会った","前も","前の散歩","また一緒"]) {return false}
-        if previous == .cancelled && has(["また","前","先日","あの時","今度も","こないだ"]) {return false}
+        if previous == .cancelled && has(["また歩","また散歩","前","先日","あの時","今度も","こないだ"]) {return false}
         if (previous == .delivered || previous == .received) && has(["前","先日","あの時","こないだ"]) && !gratitude {return false}
         return true
     }
