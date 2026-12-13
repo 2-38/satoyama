@@ -12,8 +12,11 @@ extension Mesh {
         let amp=sat(a.pace*1.25), g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
         let work=a.intent=="普請" && a.pace<0.1
-        let y=0.913+bob, shift=sin(g)*0.03*amp
+        let hold=Float(a.atCup?.hold ?? 0)
+        let crouch=smooth(0,6,hold)*(1-smooth(9,17,hold))
+        let y=0.913+bob-0.52*crouch, shift=sin(g)*0.03*amp
         let body=V(shift+0.013*sin(identity+t*1.3)*(1-amp),y,0)
+        let lean=simd_float3x3(simd_quatf(angle:0.94*crouch,axis:east))
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
@@ -32,7 +35,7 @@ extension Mesh {
             oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
             let breath:Float=(a.intent=="返事" || a.intent=="頼む") ? 0.014*sin(5*t+identity):0.003*cos(3*t+identity)
-            let shoulder=V(s*0.173+shift,y+0.493+breath,-swing*0.032+breath*s)
+            let shoulder=body+lean*V(s*0.173,0.493+breath,-swing*0.032+breath*s)
             var elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
             var wrist=elbow+V(-s*0.019,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
             if turn.engaged && s>0 {
@@ -45,6 +48,14 @@ extension Mesh {
                     let sip=0.5+0.5*sin(3*t)
                     wrist=shoulder+V(-0.09,-0.14+0.19*sip,0.26-0.10*sip)
                     elbow=shoulder+V(0.037,-0.218+0.053*sip,0.152)
+                    if let station=a.atCup {
+                        let scale=member?.stature(tick) ?? 1
+                        let take=V(0.075,station.height/scale+0.045,0.46/scale)
+                        wrist=wrist*(1-crouch)+take*crouch
+                        let axis=normalize(wrist-shoulder)
+                        let d=V(0.12,-0.22,-0.16)
+                        elbow=(wrist+shoulder)*0.5+normalize(d-axis*dot(axis,d))*sqrt(max(0.0003,0.30*0.30-length_squared(wrist-shoulder)*0.25))
+                    }
                     let cup=wrist+V(-0.068,0.033,0.018)
                     let axis=normalize(V(0,1,-0.58*sip))
                     rod(cup-axis*0.05,cup+axis*0.04,0.035,0.05,rgb(0xeeebda),7,18)
@@ -87,7 +98,7 @@ extension Mesh {
             if detail { asset((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
-        let old=base
+        let old=base,torso=v.count
         base+=rotate(body)
         loft([(-0.105,0.234,0.148,0),(0.14,0.178,0.119,0),(0.34,0.193,0.134,0),(0.49,0.225,0.116,0),(0.55,0.191,0.107,0),(0.59,0.083,0.082,0)],shirt,9,24,0.007)
         loft([(0.078,0.203,0.14,0),(0.18,0.192,0.134,0)],modern ? hair:rgb(0xb99863),9,20)
@@ -183,6 +194,13 @@ extension Mesh {
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
         }
+        if crouch>0 {
+            for k in torso..<v.count {
+                let d=v[k].p.xyz-base,n=v[k].n.xyz
+                v[k].p=F(base+rotate(lean*V(dot(d,right),d.y,dot(d,forward))),v[k].p.w)
+                v[k].n=F(rotate(lean*V(dot(n,right),n.y,dot(n,forward))),v[k].n.w)
+            }
+        }
         base=old
         if youth>0 {
             for k in first..<v.count {
@@ -217,7 +235,13 @@ extension Mesh {
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
             if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction)) }
-            else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
+            else {
+                let begin=v.count
+                let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0
+                mammal(a.species==1 ? "dog":"cat",a.animalScale(world.tick),a.gait,a.pace,
+                       a.atCup==nil ? eating:a.dip,time,close,a.atCup?.height)
+                markings(begin,a.pet?.genes,true)
+            }
         }
         pose()
         for sx:Float in [-1,1] {
@@ -233,6 +257,16 @@ extension Mesh {
         }
         for g in world.gifts {
             let o=pos(g.p)
+            if g.rim==true {
+                rod(o,o+up*0.013,0.122,0.125,bark,2,28)
+                rod(o+up*0.011,o+up*0.075,0.123,0.173,rgb(0x947453),2,32)
+                rod(o+up*0.071,o+up*0.075,0.158,0.158,rgb(0x62858b),7,32)
+                for j in 0..<28 {
+                    let h=o+up*0.079
+                    rod(h+dir(Float(j)*tau/28)*0.168,h+dir(Float(j+1)*tau/28)*0.168,0.008,0.008,rgb(0xc29c71),2,6)
+                }
+                continue
+            }
             rod(o,o+up*0.093,0.21,0.26,bark,2,20)
             rod(o+up*0.093,o+up*0.1,0.217,0.217,g.kind==1 ? rgb(0xf8d988):rgb(0x46b6ed),0,20)
             if g.kind==1 { for i in 0..<9 { oval(o+up*0.124+dir(Float(i)*2.4)*0.12,V(0.057,0.053,0.057),rgb(0xf6bd67)) } }

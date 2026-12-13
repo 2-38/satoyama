@@ -157,7 +157,7 @@ extension Game {
         if showTalk && log.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
-            archive.inject(tool,p)
+            if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
             if tool>=3 { tool=0;renderer.preview = .zero }
             refresh()
         } else {

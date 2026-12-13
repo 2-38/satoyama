@@ -114,9 +114,9 @@ extension Game {
             }
             guard max(abs(p.x),abs(p.y))<(kind==4 ? 30:31) else {return failure("bounds")}
             guard kind<3 || flag("confirm")==true else {return failure("confirm")}
-            archive.inject(kind,p,request:key,recipient:target)
+            guard let placed=archive.inject(kind,p,request:key,recipient:target) else {return failure("no safe placement")}
             if let target {result["target"]=target}
-            result["x"]=p.x;result["z"]=p.y
+            result["x"]=placed.x;result["z"]=placed.y
             say("外部AI　"+actions[kind])
             if visitor && kind==2 {captureOwnWindow("visitor-"+key,movie:true)}
             if testing && agentMode==2 && kind==2 && frozen {
