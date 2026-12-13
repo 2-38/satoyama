@@ -33,7 +33,9 @@ extension Mesh {
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
-        asset(name+lod,origin,nod);asset(name+"Hair"+lod,origin,nod)
+        if close {express(name,origin,nod,turn,t)}
+        else {asset(name+lod,origin,nod)}
+        asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
             let gaze=turn.engaged ? turn.gaze:P(0.00064*sin(t*1.43),0.00058*sin(t*2.25))

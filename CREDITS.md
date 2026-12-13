@@ -10,3 +10,11 @@
 - [TerraClimate v1.1](https://www.climatologylab.org/terraclimate.html) Abatzoglou et al. (2018), Scientific Data, [doi:10.1038/sdata.2017.191](https://doi.org/10.1038/sdata.2017.191)。1991–2020年の各年から月平均を再計算。任意地点で取得できた場合は2019年の単年値。
 - [GBIF](https://www.gbif.org/)、[OBIS](https://obis.org/) の CC0 の出現記録と [Catalogue of Life 2026-12 Base](https://doi.org/10.48580/dgzzv) の受容学名およびIDのみを集計。出現地点・写真・原資料の文章は含めない。地域と方法は Research 内に記録。
 - Poly Haven [Mossy Rock](https://polyhaven.com/a/mossy_rock)、[Bark Brown 02](https://polyhaven.com/a/bark_brown_02)、[Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) の 1K diffuse・OpenGL normal・ARM。[CC0](https://polyhaven.com/license)。
+
+### 近景用の表情
+
+[MakeHuman 公式パック一覧](https://static.makehumancommunity.org/assets/assetpacks.html) の各 CC0 区分から、以下のみを頭部用に加工。配布ファイルにはパック本体、写真原版、外部コードを含めない。
+
+- Mika Suominen の [Faceunits 01](https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html) と [Visemes 02](https://static.makehumancommunity.org/assets/assetpacks/visemes02.html) は目、眉、頬、口元、母音の一部を既存頭部に適用し、位置・法線の差分を再計算して量子化。
+- Mindfront の [Eyebrows 01](https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html) と [Eyelashes 01](https://static.makehumancommunity.org/assets/assetpacks/eyelashes01.html) の各 mindfront_*_01。個別の mhclo にも CC0 の表記あり。三頂点の対応から毛の位置を再構成し、独立した毛束を間引いた。
+- Toigo の [Skins 01](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) および [Skins 02](https://static.makehumancommunity.org/assets/assetpacks/skins02.html) の各 CC0 アーカイブ内の light skin female bronze、light skin male bronze。頭部の UV に対応する色だけを抽出し、額の中央値で正規化して自作の頂点色と合成。

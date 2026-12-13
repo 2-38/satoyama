@@ -131,15 +131,20 @@ extension Mesh {
                 let y=p.y
                 let s:Float=p.x>0 ? 1:-1
                 p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
-                p.y+=(brow+turn.brow)*eyes*(1-smooth(0,0.015,abs(y-0.019)))
+                p.y+=(brow+(detail ? 0:turn.brow))*eyes*(1-smooth(0,0.015,abs(y-0.019)))
                 p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
                 p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
-                p.y*=1+0.16*youth*lids-0.91*blink*lids
-                p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
-                p.y-=speech*smooth(0.06,0.077,-y)*front
-                p.x*=1-turn.jaw*0.08*front*(1-smooth(0.016,0.045,a))*(1-smooth(0.006,0.021,abs(y+0.067)))
-                p.y+=speech*eyes*smooth(0,0.021,y)*0.37
+                p.y*=1+0.16*youth*lids
+                if detail {
+                    if v[k].n.w==30 {p.y*=1-0.98*blink}
+                } else {
+                    p.y*=1-0.91*blink*lids
+                    p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
+                    p.y-=speech*smooth(0.06,0.077,-y)*front
+                    p.x*=1-turn.jaw*0.08*front*(1-smooth(0.016,0.045,a))*(1-smooth(0.006,0.021,abs(y+0.067)))
+                    p.y+=speech*eyes*smooth(0,0.021,y)*0.37
+                }
                 p.y-=nod*(p.z+0.074)
                 if y<0 {p.y*=1-0.23*youth}
                 if y < -0.094 && p.z < -0.032 {

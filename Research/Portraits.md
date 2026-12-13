@@ -5,3 +5,9 @@
 第4段階では、眼球を一枚の曲面とし、屈折した視線で虹彩を引く。光源と環境による反射、眼瞼下の減光、顔の位置に応じた粗さと間接光、髪の方向と生え際の密度を変更した。参考は [Epic の目と肌](https://dev.epicgames.com/documentation/en-us/unreal-engine/digital-humans?application_version=4.27)、[ETH の眼の測定](https://cgl.ethz.ch/publications/papers/paperPas14a.php)、[Separable SSS](https://www.iryoku.com/separable-sss/)。計測データや実装の移植はせず、肌は二つの幅の拡散項で近似しており画面空間の散乱処理はない。
 
 M4 Max 3840×2160 の --benchmark --talk で実推論 2.945 秒、859 フレーム完了、59.79 fps、完了間隔 p50/95/99 は 16.70/19.81/24.36 ms、GPU 10.72/15.31/44.96 ms、RSS 332 MB。表示時刻を取得できず完了時刻ベース。前回の 60.03 fps と比べ外れ値が増えており、推論を伴う単発試行で描画単独の差を分離できない。まぶたと口元が柔らかすぎ、毛束と顎に硬さが残る。
+
+## 変形と頂点色
+
+Art/human.py の引数のフォルダに、従来の base.obj と asian-*-young.target.gz、skins01.zip、skins02.zip（各 CC0 版）を置き、faceunits01、visemes02、eyebrows01、eyelashes01 の各サブフォルダに同名の公式 zip を展開。NumPy、SciPy、Pillow、trimesh、fast-simplification を使う。Art/expression.py が中立形と同じ細分・平滑化で位置と法線の差分を焼き、眉は 1/3、まつ毛は 1/4 の毛束を残す。公式 Visemes 01 も対象番号を確認し、今回は母音を少ないチャンネルで扱える 02 の aa、O、I を採用。既存の遺伝による変形と年齢による補正は表情の後に掛ける。
+
+口の開きは文中の間、かなに近い口形は文字位置からの推定。音声の同期や漢字の読み推定は未実装。口腔の奥は頂点の減光で近似し、歯列や舌の個別運動はない。表情は近景のみ。毛の太さは会話の距離では画素を下回るため、毛根の密度で眉の地肌を減光する。
