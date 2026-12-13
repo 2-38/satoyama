@@ -41,5 +41,28 @@ import Foundation
         try mac.save(&a)
         do {try mac.save(&stale); fatalError()} catch StoreError.conflict {}
         print("OK",try Data(contentsOf:mac.url).count)
+        var seeds=Set<UInt64>()
+        for seed:UInt64 in [1,2,5,7,13,29,79,101,321,887] {
+            var trial=Archive(seed:seed)
+            for _ in 0..<10000 { trial.forward() }
+            print("seed",seed,"era",trial.world.era,"population",trial.world.population,"towers",trial.world.lots.filter{$0.use == .tower}.count)
+            precondition(trial.world.era==4)
+            seeds.insert(trial.world.rng.seed)
+            try same(trial.past(10000).world,trial.world)
+        }
+        precondition(seeds.count==10)
+        var stress=Archive(seed:61)
+        for _ in 0..<10 { stress.inject(4,lotCenter(0)) }
+        for _ in 0..<800 { stress.forward() }
+        precondition(stress.history.contains{$0.category==3})
+        precondition(stress.drain([0]).allSatisfy{$0.category==0})
+        let serial=stress.lastRead
+        var playback=stress.past(0)
+        playback.seek(stress.world.tick,stress.commands)
+        try same(playback.world,stress.world)
+        precondition(stress.lastRead==serial && stress.drain([3]).isEmpty)
+        for _ in 0..<12000 { stress.forward() }
+        precondition(stress.world.era==4)
+        print("Stress, replay and notification filters OK")
     }
 }

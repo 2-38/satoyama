@@ -48,7 +48,8 @@ struct World:Codable {
     var day:Int { (tick+800)/2400+1 }
     var seconds:Float { Float(tick)*0.1 }
     var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
-    init(){
+    init(seed:UInt64=81){
+        rng.seed=seed
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
     }

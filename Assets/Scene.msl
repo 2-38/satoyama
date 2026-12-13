@@ -27,8 +27,10 @@ struct Mask { float4 p [[position]]; float2 uv; };
 vertex Mask depthVS(uint j [[vertex_id]],device V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
     return {u.light*float4(sway(v[j].p,u),1),float2((v[j].n.w-14.)*2.5,v[j].c.w)};
 }
-fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(14)]]){
-    if(in.uv.x>=0. && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
+fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(14)]],texture2d<float> cedar [[texture(15)]]){
+    if(in.uv.x>=10.0) {
+        if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<.32) discard_fragment();
+    } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
 }
 vertex Out sceneVS(uint j [[vertex_id]],device V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
     V a=v[j]; float3 p=sway(a.p,u);
@@ -67,7 +69,7 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]]){
 }
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,12> maps [[texture(1)]],
-  texture2d<float> reflection [[texture(13)]],texture2d<float> leaf [[texture(14)]]) {
+  texture2d<float> reflection [[texture(13)]],texture2d<float> leaf [[texture(14)]],texture2d<float> cedar [[texture(15)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(u.eye.w<0. && p.y<0.) discard_fragment();
     float3 base=in.c.xyz;
@@ -93,6 +95,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 tangent=normalize(cross(n,abs(n.x)>.8 ? float3(0,0,1):float3(1,0,0)));
         n=normalize(n+(tangent*bump.y+cross(n,tangent)*bump.x)*.65);
         ao*=arm.x; rough=clamp(arm.y,.32,1.);
+    }
+    if(m==18){
+        float4 tex=cedar.sample(repeatS,float2((in.m-18.)*2.5,in.c.w));
+        if(tex.a<.32) discard_fragment();
+        base*=tex.r/tex.a*1.38;
+        ao=1.;m=4;
     }
     if(m==14){
         float4 tex=leaf.sample(repeatS,float2((in.m-14.)*2.5,in.c.w));
@@ -158,8 +166,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float d=distance(p.xz,u.preview.xz);
         color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
-    float fog=1.-exp(-pow(dist*(.0058+rain*.007),1.68));
-    float3 air=mix(float3(.018,.037,.072),float3(.74,.89,1.02),day);
+    float fog=1.-exp(-pow(dist*(.0032+rain*.0045),1.68));
+    float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
     return float4(mix(color,air,fog),1);
 }
 fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]]){

@@ -8,6 +8,8 @@ struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     var format=1, policy=Policy.shared.version
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
+    var origin:UInt64=81
+    init(seed:UInt64=81){ origin=seed;world=World(seed:seed) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
@@ -47,7 +49,7 @@ struct Archive:Codable {
     }
     func past(_ target:Int)->Playback {
         let point=snapshots.last(where:{$0.world.tick<=target})
-        var player=Playback(world:point?.world ?? World(),index:point?.count ?? 0)
+        var player=Playback(world:point?.world ?? World(seed:origin),index:point?.count ?? 0)
         player.seek(target,commands)
         return player
     }

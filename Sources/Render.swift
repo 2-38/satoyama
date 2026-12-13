@@ -32,7 +32,7 @@ struct Batch {
 }
 class Renderer {
     let device:MTLDevice, queue:MTLCommandQueue
-    let leaves:MTLTexture
+    let leaves,needles:MTLTexture
     let scene,shadow,sky,post:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
@@ -63,7 +63,7 @@ class Renderer {
         state.depthCompareFunction = .less; state.isDepthWriteEnabled=true
         less=d.makeDepthStencilState(descriptor:state)!
         let load=MTKTextureLoader(device:d)
-        leaves=try leafTexture(load)
+        leaves=try leafTexture(load);needles=try cedarTexture(load)
         for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2"] {
             for type in ["diff","nor_gl","arm"] {
                 let path=url.appendingPathComponent(name+"_"+type+"_1k.jpg")
@@ -132,7 +132,7 @@ class Renderer {
         }
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
-        s.setFragmentTexture(leaves,index:14)
+        s.setFragmentTexture(leaves,index:14);s.setFragmentTexture(needles,index:15)
         s.setDepthBias(0.00001,slopeScale:1.5,clamp:0.001)
         for batch in batches { batch.draw(s) }
         s.endEncoding()
@@ -142,7 +142,7 @@ class Renderer {
             e.setRenderPipelineState(sky)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
-            e.setFragmentTexture(leaves,index:14)
+            e.setFragmentTexture(leaves,index:14);e.setFragmentTexture(needles,index:15)
             e.setFragmentTexture(shade,index:0)
             e.setFragmentTextures(maps,range:1..<13)
             e.setFragmentTexture(main ? ref:maps[0],index:13)
