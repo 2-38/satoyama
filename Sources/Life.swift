@@ -6,11 +6,14 @@ extension Mesh {
         let skin=rgb(0xd69b74)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
         let pants=rgb(0x283041), linen=rgb(0xebe2c8)
-        let amp=sat(a.pace), g=a.gait
+        let age=member?.age(tick) ?? 30
+        let youth=1-smooth(0,16,Float(age))
+        let identity=Float(j)*4.71
+        let amp=sat(a.pace*1.25), g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
         let work=a.intent=="普請" && a.pace<0.1
         let y=0.913+bob, shift=sin(g)*0.03*amp
-        let body=V(shift,y,0)
+        let body=V(shift+0.013*sin(identity+t*1.3)*(1-amp),y,0)
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
@@ -29,7 +32,7 @@ extension Mesh {
             oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
             let shoulder=V(s*0.173+shift,y+0.493,-swing*0.032)
-            let elbow=shoulder+V(s*0.055,-0.28,-swing*0.14)
+            let elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
             var wrist=elbow+V(-s*0.019,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
@@ -61,18 +64,18 @@ extension Mesh {
         loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
         let facial=v.count
         let female=member?.female ?? (j%3==1)
-        let age=member?.age(tick) ?? 30
-        portrait(female,detail,t,!modern && !female && age>20)
+        portrait(female,detail,t+identity,!modern && !female && age>20,youth)
         if let member {
             let genes=member.inherited
-            let youth=1-smooth(0,16,Float(age))
             let grey=smooth(48,87,Float(age))
             let lens=V(0,0.72,0.087)
-            let gap=(genes[0]-0.5)*0.013
-            let brow=(genes[1]-0.5)*0.012
-            let nose=(genes[2]-0.5)*0.023
-            let cheek=(genes[3]-0.5)*0.23+0.08*youth
-            let jaw=(genes[4]-0.5)*0.33
+            let gap=(genes[0]-0.5)*0.019
+            let brow=(genes[1]-0.5)*0.018
+            let nose=(genes[2]-0.5)*0.030-0.012*youth
+            let cheek=(genes[3]-0.5)*0.14+0.049*youth
+            let jaw=(genes[4]-0.5)*0.25+(female ? -0.045:0.045)
+            let blink=1-smooth(0.008,0.093,abs(sin(t*0.83+identity)))
+            let smile=0.5+0.5*sin(identity+t*1.33)
             for k in facial..<v.count {
                 let q=v[k].p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
@@ -83,13 +86,32 @@ extension Mesh {
                 p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
                 p.y+=brow*eyes*(1-smooth(0,0.015,abs(y-0.019)))
                 p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
-                p.x*=1+front*cheek*(1-smooth(0.004,0.047,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
-                p*=1+0.39*youth
+                p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
+                let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
+                p.y*=1+0.16*youth*lids-0.91*blink*lids
+                p.y+=front*smooth(0.005,0.021,a)*(1-smooth(0.022,0.034,a))*(1-smooth(0.004,0.018,abs(y+0.061)))*smile*0.005
+                if y<0 {p.y*=1-0.23*youth}
+                p.x*=1+(female ? -0.041:0.034)+youth*0.05
+                p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
+                if v[k].n.w==21 && y>0.028 {
+                    p.y-=smooth(0.028,0.055,y)*(0.013*youth+0.021*genes[1])*(1-smooth(0.059,0.12,y))
+                    p.x+=smooth(0.028,0.104,y)*(0.004*sin(t*2.2+identity)+0.021*(genes[2]-0.5))
+                }
+                p*=1+0.77*youth
                 if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
         }
         base=old
+        if youth>0 {
+            for k in first..<v.count {
+                var q=v[k].p.xyz-base
+                let h=q.y
+                q.x*=1+0.084*youth;q.z*=1+0.084*youth
+                q.y-=min(h,0.9)*youth*0.155
+                v[k].p=F(base+q,v[k].p.w)
+            }
+        }
         rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
     }
     func life(_ world:World,_ fraction:Float,_ eye:V) {

@@ -1,0 +1,58 @@
+hare 5 fox true background 0.16 alive 0 pigment 0.0 kills 14 mutations 4
+hare 5 fox true background 0.86 alive 0 pigment 0.0 kills 15 mutations 4
+hare 5 fox false background 0.16 alive 21 pigment 0.37788 kills 0 mutations 12
+hare 5 fox false background 0.86 alive 21 pigment 0.37788 kills 0 mutations 12
+hare 9 fox true background 0.16 alive 0 pigment 0.0 kills 11 mutations 3
+hare 9 fox true background 0.86 alive 0 pigment 0.0 kills 13 mutations 3
+hare 9 fox false background 0.16 alive 21 pigment 0.26603037 kills 0 mutations 21
+hare 9 fox false background 0.86 alive 21 pigment 0.26603037 kills 0 mutations 21
+hare 13 fox true background 0.16 alive 0 pigment 0.0 kills 11 mutations 2
+hare 13 fox true background 0.86 alive 0 pigment 0.0 kills 9 mutations 0
+hare 13 fox false background 0.16 alive 20 pigment 0.517541 kills 0 mutations 13
+hare 13 fox false background 0.86 alive 20 pigment 0.517541 kills 0 mutations 13
+hare 81 fox true background 0.16 alive 0 pigment 0.0 kills 15 mutations 1
+hare 81 fox true background 0.86 alive 0 pigment 0.0 kills 11 mutations 1
+hare 81 fox false background 0.16 alive 21 pigment 0.30984393 kills 0 mutations 10
+hare 81 fox false background 0.86 alive 21 pigment 0.30984393 kills 0 mutations 10
+branch replay OK 58000
+era 1 400 5
+era 2 1390 8
+era 3 3050 14
+era 4 4970 21
+time 0.26502299308776855 era 4 2016.4126 36 180.0 180.0
+OK 2136658
+seed 1 era 4 population 33 towers 14
+seed 2 era 4 population 35 towers 14
+seed 5 era 4 population 34 towers 15
+seed 7 era 4 population 36 towers 14
+seed 13 era 4 population 35 towers 14
+seed 29 era 4 population 32 towers 14
+seed 79 era 4 population 33 towers 14
+seed 101 era 4 population 36 towers 14
+seed 321 era 4 population 36 towers 14
+seed 887 era 4 population 36 towers 14
+Stress, replay and notification filters OK
+kin 5 members 67 generations 4 births 39 mean difference parents unrelated siblings 0.17476223 0.25171614 0.14169358
+kin 19 members 75 generations 5 births 50 mean difference parents unrelated siblings 0.16122666 0.25815037 0.18330662
+kin 81 members 74 generations 5 births 47 mean difference parents unrelated siblings 0.16726655 0.29068914 0.15437831
+cone 293.46838 25.130692 1.5550098 [SIMD2<Float>(76.44394, 24.48957), SIMD2<Float>(-261.1282, 177.22597), SIMD2<Float>(-145.70866, -82.12607), SIMD2<Float>(-274.90668, 100.722404), SIMD2<Float>(-309.56424, -140.03651)]
+vehicle clearance to centre 0.44499964 body overlap 0
+west -202.0 bridge peak 4 through 52 minimum centres 0.943063 under45cm 0
+district visits [27, 24, 19, 11, 9, 7, 5, 5] development [5, 5, 5, 5, 5, 5, 5, 5]
+pets 19 14 10 [8, 8] kingfisher Kingfisher(target: 0, start: 36702, point: SIMD2<Float>(2.1294382, 6.5167265), caught: 21, attempts: 36, escapes: 15, energy: 0.0, rng: test.RNG(seed: 7998901832341366208), lastMeal: 36713)
+catchment 5585 1583.8343498093984 1156.4887592534842 11.599999999999989 -3.552713678800501e-13
+geography 34.261 132.409 0.61241317
+geography -34.0 151.1 0.057291668
+geography 82.0 179.99 1.0
+geography -78.5 -179.99 0.0
+geography 90.0 12.0 1.0
+rain 0.0 lag 16 balance 3.552713678800501e-15 discharge 5.104065484861934
+rain 3.95 lag 2 balance -3.552713678800501e-15 discharge 9.010220419796559
+hazard run 11 4 29 115 3379
+hazard run 29 4 27 116 2689
+hazard run 74 4 26 116 2619
+natural quake wave eruption [31, 9, 20]
+ecology false false mean hares 4.912962962962963 births 963 kills 0 hunger 446 descendants 448
+ecology false true mean hares 17.352777777777778 births 1182 kills 0 hunger 521 descendants 508
+ecology true false mean hares 1.3925925925925926 births 685 kills 68 hunger 260 descendants 347
+ecology true true mean hares 2.363888888888889 births 975 kills 192 hunger 397 descendants 415

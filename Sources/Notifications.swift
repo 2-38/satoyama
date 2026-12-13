@@ -2,7 +2,7 @@ import AppKit
 import UserNotifications
 
 final class Notices:NSObject, UNUserNotificationCenterDelegate {
-    let names=["人口の節目","時代の変化","災害・解体","水不足","復興","結婚","誕生"]
+    let names=["人口の節目","時代の変化","災害・解体","水不足","復興","結婚","誕生","種分化"]
     let defaults=UserDefaults.standard
     var enabled:Bool {
         get { defaults.bool(forKey:"local-notifications") }

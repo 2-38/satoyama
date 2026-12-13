@@ -48,7 +48,7 @@ func researchTests() throws {
         }
         if t==10000 { pets=try PropertyListDecoder().decode(World.self,from:PropertyListEncoder().encode(pets)) }
     }
-    print("pets",pets.kennel!,peaks,"kingfisher",pets.fisher!)
+    print("pets",pets.kennel!.births,pets.kennel!.aged,pets.kennel!.grandchildren,peaks,"kingfisher",pets.fisher!)
     precondition(peaks.max()!<=8)
     precondition(pets.ecology.serial==pets.ecology.animals.count+pets.ecology.count.starved+pets.ecology.count.aged+pets.ecology.count.caught)
     var cycle=Atmosphere(), bed=Reservoir(), storms=0

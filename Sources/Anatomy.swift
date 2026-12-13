@@ -28,7 +28,7 @@ extension Mesh {
         for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
         for index in surface.indices { i.append(index+k) }
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool){
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float=0){
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:0.106*sin(t*1.4),axis:up))
@@ -37,14 +37,15 @@ extension Mesh {
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0304:0.0311)*s,-0.0008,0.003)
             oval(p,V(0.0146,0.0144,0.0144),rgb(0xe0d4c7),22,18)
-            oval(p+nod*south*0.0134,V(0.006,0.006,0.0014),rgb(0x42271b),22,14)
-            oval(p+nod*south*0.0144,V(0.0035,0.0035,0.0008),rgb(0x150f0c),22,10)
+            let gaze=nod*V(0.0022*sin(t*1.43),0.0012*sin(t*2.25),0)
+            oval(p+gaze+nod*south*0.0134,V(0.006,0.006,0.0014),rgb(0x42271b),22,14)
+            oval(p+gaze+nod*south*0.0144,V(0.0035,0.0035,0.0008),rgb(0x150f0c),22,10)
             if close {
                 oval(p+nod*V(-0.0018,0.0021,0.0151),V(repeating:0.00073),rgb(0xddddcc),6,8)
                 for k in 0...17 {
                     let x=Float(k)*0.002-0.017
                     let a=origin+nod*V(s*(0.033+x),0.018-15*x*x,0.021-0.35*x)
-                    rod(a,a+nod*V(s*0.006,0.003,-0.0018),0.0011,0.0004,rgb(0x281d14),21,4)
+                    rod(a,a+nod*V(s*0.006,0.003,-0.0018),0.00067-youth*0.00038,0.00019,rgb(0x402919),21,4)
                 }
             }
         }

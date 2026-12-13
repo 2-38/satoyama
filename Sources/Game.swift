@@ -9,6 +9,7 @@ final class Game:MTKView,MTKViewDelegate {
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var guide=false
     var genealogy:Selection?, watchBird=false
     var wildlifeID:Int?,census=false
     var archive:Archive
@@ -22,6 +23,7 @@ final class Game:MTKView,MTKViewDelegate {
     var frames=0, dragged=false
     var cursor=NSPoint.zero
     var readonly=false, testing=false
+    let chart=FamilyChart()
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
     let log=NSTextField(wrappingLabelWithString:""), controls=NSStackView(), top=NSStackView()
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
@@ -75,6 +77,9 @@ final class Game:MTKView,MTKViewDelegate {
             }
         }
         hud.frame=bounds
+        let k=max(0.5,min(1.24,(bounds.height-220)/470))
+        chart.frame=NSRect(x:bounds.width-420*k-18,y:bounds.height-470*k-92,width:420*k,height:470*k)
+        chart.bounds=NSRect(x:0,y:0,width:420,height:470)
         info.frame=NSRect(x:20,y:bounds.height-20-44*guiScale,width:450*guiScale,height:44*guiScale)
         top.frame=NSRect(x:bounds.width-top.fittingSize.width-18,y:bounds.height-20-44*guiScale,width:top.fittingSize.width,height:44*guiScale)
         let w=controls.fittingSize.width
@@ -90,6 +95,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func buildHUD(){
         addSubview(hud)
+        chart.game=self;panel(chart);chart.isHidden=true
         for label in [info,note,log] {
             panel(label);label.font=NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium)
             label.textColor = .white;label.alignment = .center
@@ -114,7 +120,7 @@ final class Game:MTKView,MTKViewDelegate {
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
         if j==9 || j==10 {renderer.underground.mode=0}
-        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;watchBird=false}
+        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;guide=false;watchBird=false}
         switch j {
         case 0...4:
             if replay==nil { tool=j;follow=nil;renderer.preview = .zero }
@@ -159,6 +165,7 @@ final class Game:MTKView,MTKViewDelegate {
     func refresh(){
         if hudHidden { return }
         let w=world
+        chart.isHidden=creation != nil || genealogy?.group != 0;chart.needsDisplay=true
         top.isHidden=creation != nil;controls.isHidden=creation != nil
         if let g=creation {
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
@@ -187,15 +194,18 @@ final class Game:MTKView,MTKViewDelegate {
                 s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
             }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
         }
-        if let s=genealogy {log.isHidden=false;log.stringValue="\n"+s.text(w)}
+        if let s=genealogy {log.isHidden=s.group==0;log.stringValue="\n"+s.text(w)}
+        if guide {log.isHidden=false;log.stringValue=fieldGuide(w)}
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]
-            msg="\(["住人","犬","猫"][a.species]) \(j+1)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%"
+            let who=w.resident(a).map{"\($0.name) #\($0.id+1)"} ?? ((a.species==1 ? "犬":"猫")+" #"+String(a.pet?.id ?? 0))
+            msg="追跡　\(who)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%"
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　親 \(a.mother)・\(a.father)"
         }
+        if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
         if watchBird {msg=Watch.title(w)}
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
@@ -247,7 +257,8 @@ final class Game:MTKView,MTKViewDelegate {
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
         if watchBird {renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1)}
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
-            renderer.camera.center+=(pos(a.p)+up*0.35-renderer.camera.center)*min(1,Float(dt)*8)
+            if a.species == .butterfly {renderer.camera.center=a.focus(w.seconds+(t-1)*0.1)}
+            renderer.camera.center+=(a.focus(w.seconds+(t-1)*0.1)-renderer.camera.center)*min(1,Float(dt)*8)
         }
         if let j=follow,j<w.people.count {
             let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.tick) ?? 0.39)
@@ -256,7 +267,10 @@ final class Game:MTKView,MTKViewDelegate {
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
         guard let drawable=currentDrawable else { return }
         gate.wait()
+        let orbit=renderer.camera
+        if follow != nil {renderer.camera=orbit.unobstructed(w)}
         let cmd=renderer.draw(w,drawable.texture)
+        renderer.camera=orbit
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }
         measurements?.sample(cmd,drawable)
         cmd.present(drawable);cmd.commit();frames+=1

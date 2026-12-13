@@ -6,6 +6,8 @@ import Foundation
         precondition(left==right)
     }
     static func main() throws {
+        if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
+        predatorTrial();try splitRecovery()
         let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }
         let mac=Store(url:path.appendingPathComponent("mac")), other=Store(url:path.appendingPathComponent("other"))
