@@ -3,7 +3,16 @@ import simd
 final class Overlay:NSView {
     override func hitTest(_ point:NSPoint)->NSView? {
         let v=super.hitTest(point)
-        return v is NSControl && !(v is NSTextField) ? v:nil
+        guard bounds.contains(point) else {return nil}
+        if v is NSButton || v is NSSlider || v is FamilyChart {return v}
+        return subviews.contains(where:{!$0.isHidden && $0.frame.contains(point)}) ? self:nil
+    }
+    override func mouseDown(with event:NSEvent) {}
+    override func mouseUp(with event:NSEvent) {}
+    override func mouseDragged(with event:NSEvent) {}
+    override func rightMouseDown(with event:NSEvent) {}
+    override func rightMouseDragged(with event:NSEvent) {}
+    override func scrollWheel(with event:NSEvent) {
     }
 }
 extension Game {
