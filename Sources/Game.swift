@@ -32,6 +32,7 @@ final class Game:MTKView,MTKViewDelegate {
     var status="",until=0.0, journal=false, stats=false, measured=0.0
     var frames=0, dragged=false
     var cursor=NSPoint.zero
+    let sceneryFeed=SceneryFeed()
     var readonly=false, testing=false
     var plates=[(NSView,NSGlassEffectView)]()
     let chart=FamilyChart()
@@ -61,6 +62,7 @@ final class Game:MTKView,MTKViewDelegate {
         buildHUD()
         renderer.region(archive.region,archive.origin);renderer.camera=defaultCamera
         if !test {
+            if !readonly {sceneryFeed.publish(archive)}
             sound.start()
             if readonly { say("保存を読み込めません。上書きを停止しました",60) }
             else if archive.generation>0 {
@@ -213,9 +215,10 @@ final class Game:MTKView,MTKViewDelegate {
         case 23: showTalk=false;guide=false;familyToggle()
         case 24:
             let menu=NSMenu()
-            for (id,title) in [(35,"小窓に切替　⌘⇧P"),(25,"地球儀で新規作成　N"),(26,"相談を表示　A"),(17,"地下断面　U"),(18,"洞窟　I"),(19,"生態　B"),(20,"動物を追跡　V"),(27,"視差を軽減"),(37,"この景色をスクリーンセーバーに渡す"),(38,"スクリーンセーバーを初期の景色に戻す")] {
+            for (id,title) in [(35,"小窓に切替　⌘⇧P"),(25,"地球儀で新規作成　N"),(26,"相談を表示　A"),(17,"地下断面　U"),(18,"洞窟　I"),(19,"生態　B"),(20,"動物を追跡　V"),(27,"視差を軽減"),(37,"スクリーンセーバーに自動反映"),(38,"自動反映を止めて内蔵の景色に戻す")] {
                 let item=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.target=self;item.tag=id
+                if id==37 || id==38 {item.state=(id==37)==sceneryFeed.enabled ? .on:.off;item.isEnabled = !testing && !readonly && replay==nil}
                 if id==27 {item.state=reduceMotion ? .on:.off}
             }
             menu.popUp(positioning:nil,at:.zero,in:buttons[24])
@@ -237,8 +240,9 @@ final class Game:MTKView,MTKViewDelegate {
             say("起動コマンドをコピーしました")
         case 37,38:
             guard !testing,replay==nil else {return}
-            if Scenery.share(j==37 ? Scenery(world):nil) {
-                say(j==37 ? "区画と時刻、住民の位置を記録しました":"初期の景色に戻しました")
+            guard !readonly else {return}
+            if sceneryFeed.set(j==37,archive) {
+                say(j==37 ? "この世界の景色を自動反映します":"自動反映を止めて内蔵の景色に戻しました")
             } else {say("景色を共有できませんでした")}
         case 35:togglePanel()
         case 30...33:localAccess(j-30)
@@ -341,7 +345,7 @@ final class Game:MTKView,MTKViewDelegate {
     func save(_ explicit:Bool=false) {
         finishCheckpoint(true)
         guard !testing,!readonly,replay==nil else { return }
-        do { try store.save(&archive); if explicit { say("保存しました") } }
+        do { try store.save(&archive); sceneryFeed.publish(archive,flush:true); if explicit { say("保存しました") } }
         catch { readonly=true; refresh() }
     }
     func advance(_ dt:Double){
@@ -369,6 +373,7 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if creation==nil {advance(dt);consider(now)}
         if replay==nil && !testing && creation==nil {
+            if !readonly {sceneryFeed.publish(archive)}
             if now-drainedAt>6 {
                 let news=archive.drain(notices.categories)
                 if let e=news.last { say((news.count>1 ? "\(news.count)件　":"")+e.title) }

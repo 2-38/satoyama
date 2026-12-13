@@ -2,7 +2,7 @@
 using namespace metal;
 struct U {
     float4x4 vp,light,mirror,inv;
-    float4 eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air;
+    float4 eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -76,6 +76,10 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]]){
     if(u.stage.y>0.)outside=max(abs(point)-1520.,0.)*.028;
     float shadow=1.-.58*exp(-length(outside)*.24)-.12*exp(-length(outside)*.065);
     float3 bg=mix(float3(.019,.028,.043),float3(.165,.188,.17),u.sun.w);
+    if(u.saver.x>0.) {
+        float a=sin(4.*in.uv.x+3.*in.uv.y+u.saver.y*.37);
+        bg=float3(.013,.023,.031)*(.91+.49*a);
+    }
     return float4(bg*shadow*(1.15-.56*length(in.uv-.5)),1);
 }
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
@@ -355,7 +359,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
     return float4(mix(color,air,fog),1);
 }
-fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]],texture2d<float> labels [[texture(2)]]){
+fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]],texture2d<float> labels [[texture(2)]],texture2d<float> previous [[texture(3)]]){
     float2 uv=in.uv, size=u.screen.xy;
     float3 c=img.sample(linearS,uv).rgb;
     float d=max(.075,u.screen.z*.001)/max(.000001,1.+max(.075,u.screen.z*.001)/13000.-depth.sample(linearS,uv));
@@ -369,6 +373,11 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
         glow+=max(img.sample(linearS,uv+offset*(float(j)+1.)*2.).rgb-.89,0.);
     }
     c=c*(1.-ao*.052)+glow*.009;
+    if(u.saver.x>0. && u.saver.z<1.) {
+        // Drift the outgoing plate during the dissolve, without a camera flight.
+        float2 q=(uv-.5)*(1.-.018*u.saver.z)+.5;
+        c=mix(previous.sample(linearS,q).rgb,c,u.saver.z);
+    }
     float lum=dot(c,float3(.21,.71,.08));
     c=mix(float3(lum),c,.83);
     c=max(0.,c*.93+.0025);
@@ -378,6 +387,10 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
     if((u.cave.x==1. && u.cave.w>0.) || u.cave.w>1.){
         float4 mark=labels.sample(linearS,uv);
         c=c*(1.-mark.a)+mark.rgb;
+    }
+    if(u.saver.x>0.) {
+        float phase=dot(uv,float2(3.1,3.6))+u.saver.y*.41;
+        c*=u.saver.x*(.95+.05*sin(phase));
     }
     return float4(c,1.);
 }

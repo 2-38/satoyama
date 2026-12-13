@@ -18,10 +18,14 @@ import AVFoundation
     func applicationDidFinishLaunching(_ notification:Notification){
         let bundle=Bundle(path:CommandLine.arguments[1])!
         let klass=bundle.principalClass as! ScreenSaverView.Type
+        let long=CommandLine.arguments.contains("--long")
+        let live=CommandLine.arguments.contains("--live")
+        let quick=CommandLine.arguments.count>2 && !long && !live
+        let duration=long ? 231:live ? 55:quick ? 5:46
         let rect=NSRect(x:90,y:90,width:960,height:540)
-        w=NSWindow(contentRect:rect,styleMask:[.titled],backing:.buffered,defer:false)
+        w=NSWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
         let primary=klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false)!
-        let miniature=klass.init(frame:NSRect(x:0,y:0,width:280,height:160),isPreview:true)!
+        let miniature=klass.init(frame:NSRect(x:0,y:0,width:long ? 490:280,height:long ? 320:160),isPreview:!long)!
         let preview=NSWindow(contentRect:miniature.frame,styleMask:[.borderless],backing:.buffered,defer:false)
         preview.contentView=miniature;preview.makeKeyAndOrderFront(nil)
         w.contentView=primary;w.title="里山";w.makeKeyAndOrderFront(nil)
@@ -29,10 +33,21 @@ import AVFoundation
         for v in views {v.startAnimation();precondition(v.isAnimating)}
         print("started",bundle.bundleIdentifier!,primary.animationTimeInterval,miniature.animationTimeInterval)
         fflush(stdout)
-        DispatchQueue.main.asyncAfter(deadline:.now()+4) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+(long ? 230:4)) {
             miniature.stopAnimation();preview.orderOut(nil);precondition(miniature.subviews.isEmpty)
         }
-        let quick=CommandLine.arguments.count>2
+        if long {
+            for t in stride(from:5,through:226,by:20) {
+                DispatchQueue.main.asyncAfter(deadline:.now()+Double(t)){
+                    var info=mach_task_basic_info()
+                    var n=mach_msg_type_number_t(MemoryLayout.size(ofValue:info)/4)
+                    _=withUnsafeMutablePointer(to:&info){ptr in
+                        ptr.withMemoryRebound(to:integer_t.self,capacity:Int(n)){task_info(mach_task_self_,task_flavor_t(MACH_TASK_BASIC_INFO),$0,&n)}
+                    }
+                    print("elapsed",t,"RSS MiB",info.resident_size/1048576);fflush(stdout)
+                }
+            }
+        }
         Task {@MainActor in
             do {
                 try await Task.sleep(for:.seconds(1))
@@ -40,22 +55,23 @@ import AVFoundation
                 guard let own=available.windows.first(where:{Int($0.windowID)==w.windowNumber && $0.owningApplication?.processID==getpid()}) else {print("missing host window");fflush(stdout);return}
                 print("recording own view",own.frame);fflush(stdout)
                 let c=SCStreamConfiguration()
-                c.width=Int(own.frame.width)*2;c.height=Int(own.frame.height)*2
+                c.width=long ? 640:Int(own.frame.width)*2;c.height=long ? 360:Int(own.frame.height)*2
                 c.capturesAudio=false;c.captureMicrophone=false;c.showsCursor=false;c.ignoreShadowsSingleWindow=true
-                c.minimumFrameInterval=CMTime(value:1,timescale:30)
+                c.minimumFrameInterval=CMTime(value:1,timescale:long ? 8:30)
                 let options=SCRecordingOutputConfiguration()
                 options.outputURL=URL(fileURLWithPath:"saver.mp4")
                 options.outputFileType = .mp4;options.videoCodecType = .h264
                 let stream=SCStream(filter:SCContentFilter(desktopIndependentWindow:own),configuration:c,delegate:nil)
                 let output=SCRecordingOutput(configuration:options,delegate:self)
                 try stream.addRecordingOutput(output)
+                print("captureStart",CACurrentMediaTime());fflush(stdout)
                 try await stream.startCapture()
-                try await Task.sleep(for:.seconds(quick ? 5:46))
+                try await Task.sleep(for:.seconds(duration))
                 try await stream.stopCapture()
                 print("movie",output.recordedFileSize)
             } catch {print(error)}
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+(quick ? 8:49)){
+        DispatchQueue.main.asyncAfter(deadline:.now()+Double(duration+3)){
             primary.stopAnimation()
             precondition(!primary.isAnimating && primary.subviews.isEmpty)
             for i in 1...(quick ? 5:1) {

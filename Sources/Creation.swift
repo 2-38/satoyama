@@ -54,6 +54,7 @@ extension Game {
         renderer.underground=Subsurface();genealogy=nil;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
+        if !testing && !readonly {sceneryFeed.publish(archive,flush:true)}
     }
     func beginWorld(){
         guard let g=creation,let r=regionPreview else{return}

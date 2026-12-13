@@ -42,11 +42,39 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
 }
 if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
    let id=UUID(uuidString:CommandLine.arguments[2]) {
-    var w=World()
-    for _ in 0..<2400 {w.step()}
-    let fixture=CommandLine.arguments[3]=="write" ? Scenery(w):nil
-    precondition(Scenery.share(fixture,test:id))
-    print("fixture",fixture?.era ?? -1,fixture?.uses.count ?? 0)
+    let action=CommandLine.arguments[3]
+    var setting=Setting()
+    let coast=action=="shore"
+    if coast {setting.coastline=true;setting.terrain=1}
+    var a=Archive(seed:81,setting:setting,region:coast ? Region.japan(false):nil)
+    let feed=SceneryFeed(test:id)
+    if action=="clear" {
+        precondition(feed.set(false,a))
+        let restarted=SceneryFeed(test:id)
+        precondition(!restarted.enabled)
+        restarted.publish(a,flush:true)
+        precondition(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
+    } else {
+        for _ in 0..<(action=="city" ? 9600:coast ? 1180:2400) {a.forward()}
+        if action=="damage" {
+            a.inject(1,P(3.9,0),request:"private-test-token")
+            a.inject(3,lotCenter(0))
+        }
+        if !feed.enabled {precondition(feed.set(true,a))}
+        feed.publish(a,flush:true)
+        let data=Scenery.preferences(id)!.data(forKey:Scenery.key)!
+        precondition(data.range(of:Data("private-test-token".utf8))==nil)
+        let picture=try! PropertyListDecoder().decode(Scenery.self,from:data)
+        let restored=picture.scene()!
+        precondition(restored.people.map{$0.p}==a.world.people.map{$0.p})
+        precondition(restored.ecology.animals.map{$0.p}==a.world.ecology.animals.map{$0.p})
+        precondition(picture.region?.heights==a.region?.heights && restored.tick==a.world.tick)
+        precondition(restored.lots.map{$0.key}==a.world.lots.map{$0.key})
+        print("fixture",restored.era,restored.tick,restored.gifts.count,data.count)
+    }
+    if action=="clear" {
+        UserDefaults.standard.removePersistentDomain(forName:Scenery.suite+".control."+id.uuidString)
+    }
 } else if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
     do { try report(Renderer(MTLCreateSystemDefaultDevice()!),CommandLine.arguments[i+1]) }
     catch { print(error);exit(1) }
