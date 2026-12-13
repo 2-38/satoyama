@@ -1,0 +1,77 @@
+import Foundation
+import simd
+struct Vertex {
+    var p,n,c:F
+}
+class Mesh {
+    var v = [Vertex](), i = [UInt32]()
+    var base = V.zero, right = east, forward = south
+    func pose(_ p:V = .zero,_ a:Float = 0) { base=p; forward=dir(a); right=cross(up,forward) }
+    func rotate(_ p:V)->V { right*p.x+up*p.y+forward*p.z }
+    var start:UInt32 { UInt32(v.count) }
+    func add(_ p:V,_ n:V,_ c:V,_ m:Float,_ wind:Float = 0,_ ao:Float = 1) {
+        v.append(Vertex(p:F(base+rotate(p),wind),n:F(rotate(n),m),c:F(c,ao)))
+    }
+    func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) { i += [a,b,c,a,c,d] }
+    func quad(_ a:V,_ b:V,_ c:V,_ d:V,_ color:V,_ m:Float = 0,_ norm:V? = nil) {
+        let n = norm ?? normalize(cross(b-a,d-a)), k=start
+        for p in [a,b,c,d] { add(p,n,color,m) }
+        face(k,k+1,k+2,k+3)
+    }
+    func block(_ p:V,_ x:V,_ y:V,_ z:V,_ col:V,_ m:Float = 0) {
+        for (a,b,c) in [(x,y,z),(y,z,x),(z,x,y)] {
+            for s:Float in [-1,1] {
+                let o=p+a*s
+                quad(o-b-c,o+b-c,o+b+c,o-b+c,col,m,normalize(a)*s)
+            }
+        }
+    }
+    func box(_ p:V,_ size:V,_ col:V,_ m:Float = 0) {
+        block(p,east*size.x*0.5,up*size.y*0.5,south*size.z*0.5,col,m)
+    }
+    func rod(_ a:V,_ b:V,_ r:Float,_ t:Float,_ col:V,_ m:Float = 0,_ count:Int = 8) {
+        let axis=normalize(b-a), x=normalize(cross(axis,abs(axis.y)>0.95 ? east:up)), z=cross(axis,x)
+        let k=start
+        for j in 0..<count {
+            let f=Float(j)*tau/Float(count), n=x*cos(f)+z*sin(f)
+            add(a+n*r,n,col,m); add(b+n*t,n,col,m)
+            let l=k+UInt32(j*2), h=k+UInt32((j+1)%count*2)
+            face(l,h,h+1,l+1)
+            if j>0 && j<count-1 { i += [k,h,l,k+1,l+1,h+1] }
+        }
+    }
+    // Horizontal elliptical sections, in ascending order. z offsets shape the spine.
+    func loft(_ sections:[(Float,Float,Float,Float)],_ col:V,_ m:Float = 0,_ count:Int = 14,_ crease:Float = 0) {
+        let k=start
+        for (j,s) in sections.enumerated() {
+            let lo=sections[max(j-1,0)], hi=sections[min(j+1,sections.count-1)]
+            for l in 0..<count {
+                let a=Float(l)*tau/Float(count), d=dir(a)
+                let p=V(s.1*d.x,s.0,s.3+s.2*d.z)
+                let delta=V((hi.1-lo.1)*d.x,hi.0-lo.0,hi.3-lo.3+(hi.2-lo.2)*d.z)
+                let n=normalize(cross(V(s.1*d.z,0,-s.2*d.x),delta))
+                let pleat=crease*cos(7*a+s.0*2)
+                add(p+d*pleat,n,col*(1+pleat*5),m)
+                if j>0 {
+                    let a=k+UInt32((j-1)*count+l), b=k+UInt32((j-1)*count+(l+1)%count)
+                    face(a,b,b+UInt32(count),a+UInt32(count))
+                }
+            }
+        }
+    }
+    func oval(_ p:V,_ size:V,_ col:V,_ m:Float = 0,_ count:Int = 10,_ rough:Float = 0) {
+        let k=start, rings=count/2
+        for j in 0...rings {
+            let f=Float(j)*Float.pi/Float(rings), h = -cos(f), w=sin(f)
+            for l in 0..<count {
+                let d=dir(Float(l)*tau/Float(count))*w+up*h
+                let q=1+rough*sin(dot(p+d,V(5,3,7)))*cos(d.x*7+d.y*2)
+                add(p+d*size*q,normalize(d/size),col,m,0,0.83+0.17*h)
+                if j>0 {
+                    let a=k+UInt32((j-1)*count+l), b=k+UInt32((j-1)*count+(l+1)%count)
+                    face(a,b,b+UInt32(count),a+UInt32(count))
+                }
+            }
+        }
+    }
+}

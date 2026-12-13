@@ -1,0 +1,12 @@
+trip 53 uniform mean return -0.0496 eat/farm with high vs low deficit 0.201 0.206
+trip 53 learned mean return 0.6293 eat/farm with high vs low deficit 0.649 0.069
+trip 291 uniform mean return -0.0431 eat/farm with high vs low deficit 0.201 0.194
+trip 291 learned mean return 0.6311 eat/farm with high vs low deficit 0.695 0.066
+trip 769 uniform mean return -0.041 eat/farm with high vs low deficit 0.201 0.208
+trip 769 learned mean return 0.627 eat/farm with high vs low deficit 0.667 0.067
+village 53 uniform mean return 0.1145 eat/farm with high vs low deficit 0.198 0.206
+village 53 learned mean return 0.4116 eat/farm with high vs low deficit 0.469 0.061
+village 291 uniform mean return 0.1258 eat/farm with high vs low deficit 0.199 0.195
+village 291 learned mean return 0.4173 eat/farm with high vs low deficit 0.474 0.066
+village 769 uniform mean return 0.1333 eat/farm with high vs low deficit 0.196 0.205
+village 769 learned mean return 0.4078 eat/farm with high vs low deficit 0.473 0.064
