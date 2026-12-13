@@ -49,6 +49,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode=="restart-talk" {try restartConversations(renderer);return}
     if mode=="cloth" || mode=="hands" {
         // Comparison rig: preserve an adult's actual animation, appearance,
         // clock and light. Move the subject to the open bridge for each take.

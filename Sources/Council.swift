@@ -84,17 +84,37 @@ extension World {
         }
         return nil
     }
-    func permits(_ m:Meeting)->Bool {
-        guard era>=1,!activeHazard,(m.meal==true ? food:water)>=2,tick>=m.started,tick-m.started<=160,(council?.meeting.started ?? -1)<m.started,council?.complete != false,
-            let a=people.first(where:{$0.identity==m.helper}),let b=people.first(where:{$0.identity==m.receiver}),a.identity != b.identity,available(a),available(b) else {return false}
+    func permits(_ m:Meeting)->Bool { refusal(m)==nil }
+    // These are stale-world checks, separate from either resident's choice.
+    func refusal(_ m:Meeting)->String? {
+        if era<1 {return "era"}
+        if activeHazard {return "hazard"}
+        if (m.meal==true ? food:water)<2 {return "stock"}
+        if tick<m.started || tick-m.started>160 {return "expired"}
+        if (council?.meeting.started ?? -1)>=m.started {return "duplicate"}
+        if council?.complete==false {return "prior-task"}
+        guard let a=people.first(where:{$0.identity==m.helper}),
+              let b=people.first(where:{$0.identity==m.receiver}),a.identity != b.identity else {return "missing"}
+        if !available(a) {return "helper-left"}
+        if !available(b) {return "requester-left"}
         if let target=m.rendezvous {
+            if rain {return "rain"}
+            if tick+100>=target {return "late"}
             if m.slots != nil {
-                guard walkTimes(a,b,m.site).contains(target),a.p.x*b.p.x>0,b.p.x*m.site.x>0 else {return false}
+                if !walkTimes(a,b,m.site).contains(target) {
+                    let hour=8+(target%2400)/100
+                    if hour>Int(floor(12+daylight/2-0.35)) {return "sunset"}
+                    return hour<max(freeFrom(a),freeFrom(b)) ? "schedule":"travel"
+                }
+                if !(a.p.x*b.p.x>0 && b.p.x*m.site.x>0) {return "bank"}
             }
-            return !rain && tick+100<target && distance(a.p,b.p)<5 && food>18 && water>18
+            if !(distance(a.p,b.p)<5) {return "apart"}
+            return food>18 && water>18 ? nil:"reserves"
         }
-        if m.meal==true && lots[b.p.x>0 ? 0:1].use != .home {return false}
-        return (m.meal==true ? b.hunger:b.thirst)>0.18 && distance(a.p,b.p)<5 && a.p.x*m.site.x>0 && b.p.x*m.site.x>0
+        if m.meal==true && lots[b.p.x>0 ? 0:1].use != .home {return "kitchen"}
+        if !((m.meal==true ? b.hunger:b.thirst)>0.18) {return "need-met"}
+        if !(distance(a.p,b.p)<5) {return "apart"}
+        return a.p.x*m.site.x>0 && b.p.x*m.site.x>0 ? nil:"bank"
     }
     mutating func assignmentStep(){
         guard var job=council,!job.complete else {return}
