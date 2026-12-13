@@ -26,8 +26,8 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
     }
-    mutating func inject(_ kind:Int,_ p:P,request:String?=nil) {
-        let e=Event(tick:world.tick,kind:kind,p:p,name:request)
+    mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil) {
+        let e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
         commands.append(e); world.act(e)
         if kind==3 { record(2,"解体が行われました") }
         detect()

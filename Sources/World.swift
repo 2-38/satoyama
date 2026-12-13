@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P

@@ -7,7 +7,7 @@ extension Game {
         command(10)
         frozen=true
         if care {
-            let start=CommandLine.arguments.contains("--later") ? 570:363
+            let start=CommandLine.arguments.contains("--dawn") ? 2250:CommandLine.arguments.contains("--later") ? 570:363
             for _ in 0..<start {archive.forward()}
             previous=world
         }
@@ -16,6 +16,13 @@ extension Game {
         let q:Object=["op":"water","request":"guard","world":archive.id.uuidString,"x":0,"z":0]
         precondition(agentRequest(q)["error"] as? String=="permission")
         localAccess(care ? 2:3)
+        // Simulate the next occupant taking the departed resident's slot.
+        let original=archive
+        let id=world.people[0].actorKey!
+        archive.world.people.removeFirst()
+        let stale:Object=["op":"water","request":"stale","world":archive.id.uuidString,"target":id]
+        precondition(agentRequest(stale)["error"] as? String=="target")
+        archive=original
         command(8)
         precondition(agentRequest(q)["error"] as? String=="inactive")
         command(8);frozen=true
