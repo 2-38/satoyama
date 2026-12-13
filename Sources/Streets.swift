@@ -81,10 +81,13 @@ struct WalkLog:Codable {
 extension World {
     // Keep the towpath flowing towards the next intersection as a pair approaches.
     func clearPromenade(_ a:inout Person) {
-        guard city,let job=council,job.phase==12 || job.phase==13,
+        guard let job=council,city || job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
               a.flee<tick,a.crossing==nil,a.trip==nil,
               a.identity != job.meeting.receiver,a.identity != job.meeting.helper,
               a.p.x*job.meeting.site.x>0,abs(a.p.x)<4.6,a.p.y>1.15,a.p.y<9.15 else {return}
+        if job.meeting.plannedWalk==true {
+            guard a.p.y>1.30 || abs(a.p.x)<=Walkway.bankMax else {return}
+        }
         a.goal=P(copysign(Walkway.bankX,a.p.x),9.6)
         a.next=tick+3
         a.intent="道を譲る"

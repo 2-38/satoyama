@@ -46,7 +46,7 @@ struct Archive:Codable {
     }
     mutating func upgradeSparrows() {
         guard world.setting.sparrowVersion == nil else { return }
-        dynamics=4
+        dynamics=max(dynamics ?? 1,4)
         let e = Event(tick: world.tick, kind: 12, p: .zero)
         commands.append(e)
         world.act(e)
@@ -116,7 +116,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=4 else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=5 else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)

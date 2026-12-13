@@ -13,6 +13,14 @@ import Foundation
         if CommandLine.arguments.contains("--glance") {try glanceTrials();return}
         if CommandLine.arguments.contains("--rim") {try rimTrials();return}
         if CommandLine.arguments.contains("--water") {try waterTrials();return}
+        if let i=CommandLine.arguments.firstIndex(of:"--promenade") {
+            let args=CommandLine.arguments
+            guard i+2<args.count,let first=Int(args[i+1]), let total=Int(args[i+2]) else {
+                preconditionFailure("usage: --promenade firstSeed count")
+            }
+            compareWalks(first,total);return
+        }
+        if CommandLine.arguments.contains("--return-trip") {try returnTripTests();return}
         if CommandLine.arguments.contains("--streets") {try streetTests();return}
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}
@@ -23,6 +31,7 @@ import Foundation
         try talkRecoveryTests()
         try councilTests()
         try strollTests()
+        try returnTripTests()
         predatorTrial();try splitRecovery()
         let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }

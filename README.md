@@ -55,6 +55,8 @@ S または通常プレイ中の約20秒ごとと終了時に、~/Library/Applic
 
 旧版のセーブを開くと、過去のスズメは当時の飛び方で動きます。通常プレイを再開した時点から新しい飛び方に切り替わります。その後に保存した世界は旧版で開けません。
 
+これまでの散歩は当時の記録どおりに再生できます。新版で新しく散歩の約束をして保存すると、ビルド88以前のアプリではその世界を開けなくなります。[待ち合わせの検証結果](Research/Presence.md#橋のたもとでの待ち合わせ)
+
 ## 検証と制約
 
 * [設計の前提と一次資料](Research/Model.md)、[素材と利用条件](CREDITS.md)、[縮尺](Research/Scale.md)、[学習結果](Training/results.txt)、[実機試験](Research/kin-isolation-tests.txt)、[隔離と再交流](Research/isolation.txt)。
