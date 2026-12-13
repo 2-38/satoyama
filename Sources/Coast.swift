@@ -2,6 +2,11 @@ import Foundation
 import simd
 
 let coastalView=Camera(center:V(0,-4,-23),yaw:-0.23,pitch:0.65,radius:156)
+extension Region {
+    var hasHiroshimaHinterland:Bool {
+        name=="広島湾" && width==16 && abs(lat-34.261)+abs(lon-132.409)<0.00001
+    }
+}
 // Preserve the saved 16 × 8 km selection. The display mesh alone adds
 // surroundings to carry the islands south to the fictional harbour.
 struct BayRelief {
@@ -9,8 +14,8 @@ struct BayRelief {
     let elevation:[Float]
     let centerZ,span:Float
     init(_ region:Region) {
-        if region.name=="広島湾",abs(region.lat-34.261)+abs(region.lon-132.409)<0.00001,
-           region.width==16,let file=satoyamaBundle.url(forResource:"hiroshima",withExtension:"coast",subdirectory:"Assets"),
+        if region.hasHiroshimaHinterland,
+           let file=satoyamaBundle.url(forResource:"hiroshima",withExtension:"coast",subdirectory:"Assets"),
            let data=try? Data(contentsOf:file),data.count==1152*864*4 {
             columns=648;rows=324;centerZ = -76;span=32
             // 36 × 18 km. The selected area occupies [180,468) × [0,144).

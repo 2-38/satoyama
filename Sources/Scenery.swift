@@ -12,17 +12,37 @@ struct Scenery:Codable {
         let time:Double
         let tick:Int
         let values:Data
+        // Sparse, numeric action samples use the same key and clock as the
+        // interpolated positions. No request IDs, speech or agreements.
+        struct Action:Codable {
+            let actor:UInt64,pose:Int
+            var cup:BowlVisit?,face:ConversationPose?
+            init?(_ w:World,_ a:Person,_ id:Int) {
+                let pose=Figure.poses.firstIndex(of:a.intent) ?? 0
+                if pose==0 && a.atCup==nil && w.council==nil {return nil}
+                if a.species==0 && w.council != nil {
+                    let f=ConversationPose(w,a,1)
+                    if f.engaged {face=f}
+                }
+                guard pose != 0 || a.atCup != nil || face != nil else {return nil}
+                actor=Motion.key(a.species,id)
+                self.pose=pose;cup=a.atCup;cup?.key=""
+            }
+        }
+        var actions:[Action]?,passing:V?
         init(_ w:World,_ now:Double){
             time=now;tick=w.tick
-            var floats=[Float]()
+            var floats=[Float](),gestures=[Action]()
             floats.reserveCapacity(7*(w.people.count+w.ecology.animals.count))
             for a in w.people {
                 guard let id=a.identity ?? a.pet?.id else {continue}
+                if let item=Action(w,a,id) {gestures.append(item)}
                 floats += [Float(a.species),Float(bitPattern:UInt32(truncatingIfNeeded:id)),a.p.x,a.p.y,a.heading,a.gait,a.pace]
             }
             for a in w.ecology.animals {
                 floats += [3,Float(bitPattern:UInt32(truncatingIfNeeded:a.id)),a.p.x,a.p.y,a.heading,a.phase,a.pace]
             }
+            actions=gestures;passing=Mesh.passing(w,1)
             values=floats.withUnsafeBytes{Data($0)}
         }
         struct Pose {
@@ -46,19 +66,24 @@ struct Scenery:Codable {
     }
     var motion:[Motion]?
     struct Playback {
-        var samples=[(Double,[UInt64:Motion.Pose])]()
+        var samples=[(Double,[UInt64:Motion.Pose],Motion)]()
         var keys=[UInt64?]()
         init(_ scene:Scenery){
             keys=(scene.figures ?? []).map{a in a.serial.map{Motion.key(a.species,$0)}}
-            for item in (scene.motion ?? []).suffix(36) {samples.append((item.time,item.decode()))}
+            for item in (scene.motion ?? []).suffix(36) {samples.append((item.time,item.decode(),item))}
         }
-        func apply(_ w:inout World,_ now:Double) {
+        func apply(_ w:inout World,_ picture:inout Scenery?,_ now:Double) {
             guard let start=samples.first?.0,now>=start else {return}
             let cursor=max(start+0.000001,now-2.65)
             guard let j=samples.firstIndex(where:{$0.0>=cursor}),j>0 else {return}
-            let (t0,a)=samples[j-1],(t1,b)=samples[j]
+            let (t0,a,first)=samples[j-1],(t1,b,second)=samples[j]
             guard t1>t0,t1-t0<0.45 else {return}
             let u=Float((cursor-t0)/(t1-t0))
+            let sample=u<0.5 ? first:second
+            if sample.actions != nil {
+                if let x=first.passing,let y=second.passing {picture?.passing=x+(y-x)*u}
+                else {picture?.passing=sample.passing}
+            }
             func pose(_ id:UInt64)->Motion.Pose? {
                 guard let x=a[id],let y=b[id],distance(x.p,y.p)<0.7 else {return nil}
                 let d=y.heading-x.heading
@@ -68,6 +93,15 @@ struct Scenery:Codable {
             for i in w.people.indices where i<keys.count {
                 guard let key=keys[i],let p=pose(key) else {continue}
                 w.people[i].p=p.p;w.people[i].heading=p.heading;w.people[i].gait=p.gait;w.people[i].pace=p.pace
+                if let actions=sample.actions {
+                    let action=actions.first{$0.actor==key}
+                    let k=action?.pose ?? 0
+                    w.people[i].intent=Figure.poses.indices.contains(k) ? Figure.poses[k]:"散歩"
+                    w.people[i].atCup=action?.cup
+                    if picture?.figures?[i].expression != nil || action?.face != nil {
+                        picture?.figures?[i].expression=action?.face
+                    }
+                }
             }
             for i in w.ecology.animals.indices {
                 guard let p=pose(Motion.key(3,w.ecology.animals[i].id)) else {continue}
@@ -85,6 +119,10 @@ struct Scenery:Codable {
         var born:Int
         var shape:Inheritance?
         var cup:BowlVisit?
+        // Only hard-coded gestures are exported. Never copy free-form text.
+        static let poses=["散歩","普請","ごはん","水飲み","水を運ぶ","食事を運ぶ","取り分け",
+                          "頼む","返事","聞く","水を渡す","食事を渡す","受け取る","食事を味わう","水を飲む"]
+        var pose:Int?,pace:Float?,working:Bool?,expression:ConversationPose?
         init(_ a:Person,_ w:World){
             serial=a.identity ?? a.pet?.id
             position=a.p;species=a.species;heading=a.heading;gait=a.gait
@@ -93,8 +131,35 @@ struct Scenery:Codable {
             born=r?.born ?? a.pet?.born ?? -20000
             shape=r?.inherited ?? a.pet?.genes
             cup=a.atCup;cup?.key=""
+            pace=a.pace;pose=Self.poses.firstIndex(of:a.intent)
+            if a.species==0 {
+                working=a.assignment != nil
+                if w.council != nil {
+                    let face=ConversationPose(w,a,1)
+                    if face.engaged {expression=face}
+                }
+            }
         }
     }
+    // The compact lineage uses dense indices, but clothing, hair, and
+    // idle animation are keyed by the original person's serial number.
+    func figure(_ index:Int)->Figure? {
+        guard let figures,figures.indices.contains(index) else {return nil}
+        return figures[index]
+    }
+    struct Diver:Codable {
+        var point:P
+        var diving:Bool
+        var start,lastMeal:Int
+        init(_ f:Kingfisher) {
+            point=f.point;diving=f.target != 0;start=f.start;lastMeal=f.lastMeal
+        }
+        var renderBird:Kingfisher {
+            Kingfisher(target:diving ? 1:0,start:start,point:point,lastMeal:lastMeal)
+        }
+    }
+    var diver:Diver?,abundance:[Float]?,groundWater:Reservoir?
+    var sunlight:Float?,extendedCoast:Bool?,passing:V?
     let seed:UInt64
     let time,era,terrain:Int
     let rain,coast,mountain:Bool
@@ -109,10 +174,22 @@ struct Scenery:Codable {
         rain=w.rain;coast=w.setting.coastline;mountain=w.setting.volcano
         uses=w.lots.map{$0.use};residents=[]
         moment=w.tick;plots=w.lots;districts=w.districts;hazards=w.hazards
-        setting=w.setting;setting?.latitude=34.26
+        setting=w.setting;setting?.latitude=34.26;setting?.climate=nil
+        // Preserve the light, not the selected globe coordinates or monthly record.
+        sunlight=terrain==0 ? (w.daylight*4).rounded()/4:w.daylight
+        extendedCoast=region?.hasHiroshimaHinterland
+        passing=Mesh.passing(w,1)
+        diver=w.fisher.map(Diver.init)
+        abundance=w.community.values;groundWater=w.reservoir
         ferry=w.ferry;weather=w.atmosphere
         figures=w.people.map{Figure($0,w)}
-        wild=w.ecology.animals.map{var c=$0;c.state=["休息","採食","捕食"].contains(c.state) ? c.state:"";c.memory=nil;return c}
+        wild=w.ecology.animals.map{ a in
+            // No parents, mates, destinations, memory, or future decisions.
+            var c=Critter(id:a.id,species:a.species,female:a.female,p:a.p,goal:a.p,born:a.born)
+            c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes
+            c.state=["休息","採食","捕食","追跡"].contains(a.state) ? a.state:""
+            return c
+        }
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
@@ -121,13 +198,21 @@ struct Scenery:Codable {
         guard coast else {return nil}
         guard let heights,heights.count==288*144*2 else {return Region.japan(terrain==2)}
         let map=heights.withUnsafeBytes{raw in (0..<288*144).map{Int(raw.loadUnaligned(fromByteOffset:$0*2,as:Int16.self))}}
+        if extendedCoast==true {
+            var preset=Region.japan(false)
+            preset.heights=map
+            return preset
+        }
         return Region(lat:0,lon:0,width:1,heights:map)
     }
     func scene()->World? {
         guard (0...4).contains(era),(0..<2400).contains(time),uses.count==36,residents.count<=36,
               residents.allSatisfy({abs($0.x)<32 && abs($0.y)<32}) else {return nil}
+        guard (0...2).contains(terrain),(0...24).contains(sunlight ?? 12) else {return nil}
+        if let passing,!(length(passing)<4000) {return nil}
         var config=setting ?? Setting()
         config.coastline=coast;config.volcano=mountain
+        config.climate=nil;config.latitude=34.26
         config.terrain=terrain
         var w=World(seed:seed,setting:config)
         w.tick=moment ?? time;w.rain=rain;w.era=era
@@ -137,18 +222,38 @@ struct Scenery:Codable {
                   wild.allSatisfy({($0.genes?.genes.count ?? 16)==16}) else {return nil}
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()
             w.atmosphere=weather;w.gifts=gifts ?? [];w.effects=effects ?? []
+            if let abundance {
+                guard abundance.count==w.community.values.count,
+                      abundance.allSatisfy({(0...1).contains($0)}) else {return nil}
+                w.community.values=abundance
+            }
+            if let groundWater {
+                guard [groundWater.wetTop,groundWater.wetMid,groundWater.wetDeep,groundWater.drops].allSatisfy({$0.isFinite}),
+                      [groundWater.flux,groundWater.fast,groundWater.slow].allSatisfy({Float($0).isFinite}) else {return nil}
+                w.reservoir=groundWater
+            }
+            if let diver {
+                guard abs(diver.point.x)<100,abs(diver.point.y)<100,
+                      (0...w.tick).contains(diver.start),(-100...w.tick).contains(diver.lastMeal) else {return nil}
+                w.fisher=diver.renderBird
+            }
             w.ecology.animals=wild;w.people=[]
             var line=Lineage()
             for f in figures {
                 guard (0...2).contains(f.species),abs(f.position.x)<1700,abs(f.position.y)<1700,
-                      (f.shape?.genes.count ?? 16)==16 else {return nil}
+                      (0...Int.max/32).contains(f.serial ?? 0),(-1_000_000...w.tick).contains(f.born),
+                      (f.shape?.genes.count ?? 16)==16,f.heading.isFinite,f.gait.isFinite,
+                      (f.pace ?? 0).isFinite else {return nil}
                 var a=Person(species:f.species,p:f.position,goal:f.position,heading:f.heading,gait:f.gait)
-                a.atCup=f.cup;if a.atCup != nil {a.intent="水飲み"}
+                a.pace=f.pace ?? 0
+                a.atCup=f.cup
+                if let pose=f.pose,Figure.poses.indices.contains(pose) {a.intent=Figure.poses[pose]}
+                else if a.atCup != nil {a.intent="水飲み"}
                 if f.species==0 {
                     a.identity=line.members.count
                     let dna=f.shape ?? Inheritance(&line.rng)
                     line.members.append(Resident(id:line.members.count,name:"",female:f.female,born:f.born,origin:"",home:0,household:0,inherited:dna))
-                } else {a.pet=Companion(id:w.people.count,born:f.born,female:f.female,genes:f.shape)}
+                } else {a.pet=Companion(id:f.serial ?? w.people.count,born:f.born,female:f.female,genes:f.shape)}
                 w.people.append(a)
             }
             w.lineage=line;w.population=line.members.count
@@ -167,10 +272,22 @@ struct Scenery:Codable {
         let module=test.map{suite+".test."+$0.uuidString} ?? suite
         return ScreenSaverDefaults(forModuleWithName:module)
     }
+    func encoded()->Data? {
+        // Never leave an old village on screen just because the 36 motion
+        // samples for a large population no longer fit the preferences budget.
+        var picture=self
+        if let path=motion {picture.motion=Array(path.suffix(36))}
+        let encoder=PropertyListEncoder()
+        guard let data=try? encoder.encode(picture) else {return nil}
+        if data.count<524288 {return data}
+        picture.motion=nil
+        guard let smaller=try? encoder.encode(picture),smaller.count<524288 else {return nil}
+        return smaller
+    }
     static func share(_ value:Scenery?,test:UUID?=nil)->Bool {
         guard let prefs=preferences(test) else {return false}
         if let value {
-            guard let data=try? PropertyListEncoder().encode(value),data.count<524288 else {return false}
+            guard let data=value.encoded() else {return false}
             prefs.set(data,forKey:key)
         } else {prefs.removeObject(forKey:key)}
         return prefs.synchronize()

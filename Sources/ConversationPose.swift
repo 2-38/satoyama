@@ -3,7 +3,7 @@ import Foundation
 
 // Both partners derive their timing from the saved event, never wall time.
 // One turn takes 24 ticks. Give the listener a beat to react at the boundary.
-struct ConversationPose {
+struct ConversationPose:Codable {
     var jaw:Float=0, brow:Float=0, pitch:Float=0, yaw:Float=0
     var gaze=P.zero,gesture:Float=0
     var warmth:Float=0, concern:Float=0, round:Float=0, wide:Float=0

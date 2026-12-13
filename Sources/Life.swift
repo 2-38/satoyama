@@ -1,13 +1,13 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
         let linen=rgb(0xebe2c8)
         let age=member?.age(tick) ?? 30
-        let clothes=Outfit(j,age,modern,a.assignment != nil)
+        let clothes=Outfit(j,age,modern,working ?? (a.assignment != nil))
         let youth=1-smooth(0,16,Float(age))
         let identity=Float(j)*4.71
         let amp=sat(a.pace*1.25), g=a.gait
@@ -240,10 +240,7 @@ extension Mesh {
         }
         rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
     }
-    func life(_ world:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil) {
-        let time=world.seconds+(fraction-1)*0.1
-        fauna(world,eye,time)
-        regional(world,time)
+    static func passing(_ world:World,_ fraction:Float)->V? {
         var exchange:V?
         if let job=world.council,(job.phase==3 || job.phase==4 && world.tick-job.at<24),
            let from=world.people.first(where:{$0.identity==job.meeting.helper}),
@@ -258,6 +255,13 @@ extension Mesh {
                 exchange=exchange!+(lip-exchange!)*raise
             }
         }
+        return exchange
+    }
+    func life(_ world:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil,_ picture:Scenery?=nil) {
+        let time=world.seconds+(fraction-1)*0.1
+        fauna(world,eye,time)
+        regional(world,time)
+        let exchange=picture?.passing ?? Self.passing(world,fraction)
         var occupied=Set<Int>()
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
@@ -269,7 +273,12 @@ extension Mesh {
                     dock=pos(world.gifts[index].p)+up*0.097
                     occupied.insert(index)
                 }
-                human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction,glance),fraction,dock) }
+                let figure=picture?.figure(j)
+                let turn=figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                let receive=a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む"
+                human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,
+                      receive ? exchange:nil,turn,figure==nil ? fraction:1,dock,figure?.working)
+            }
             else {
                 let begin=v.count
                 let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0

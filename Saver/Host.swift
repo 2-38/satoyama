@@ -8,6 +8,7 @@ import AVFoundation
 @main final class Host:NSObject,NSApplicationDelegate,SCRecordingOutputDelegate {
     var w:NSWindow!
     var views=[ScreenSaverView]()
+    var signal:SignalProbe?
     static func main(){
         setenv("SATO_SAVER_TEST",CommandLine.arguments.count>2 ? CommandLine.arguments[2]:"1",1)
         let app=NSApplication.shared
@@ -19,20 +20,25 @@ import AVFoundation
         let bundle=Bundle(path:CommandLine.arguments[1])!
         let klass=bundle.principalClass as! ScreenSaverView.Type
         let long=CommandLine.arguments.contains("--long")
+        let tour=CommandLine.arguments.contains("--tour")
+        if tour {setenv("SATO_TEST_TOUR","1",1)}
         let portrait=CommandLine.arguments.contains("--portrait")
         let large=CommandLine.arguments.contains("--5k")
         let live=CommandLine.arguments.contains("--live") || portrait || large
         let quick=CommandLine.arguments.count>2 && !long && !live
-        let duration=long ? 231:live ? 55:quick ? 5:46
+        let duration=long ? 231:tour ? 30:live ? 55:quick ? 5:46
         if portrait {setenv("SATO_TEST_SLOW","1",1)}
         let rect=NSRect(x:90,y:90,width:large ? 2560:portrait ? 540:960,height:large ? 1440:portrait ? 960:540)
         w=NSWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
+        let direct=CommandLine.arguments.contains("--signal")
+        if direct {setenv("SATO_TEST_SIGNAL","1",1)}
         let primary=klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false)!
         let miniature=klass.init(frame:NSRect(x:0,y:0,width:long ? 490:280,height:long ? 320:160),isPreview:!long)!
         let preview=NSWindow(contentRect:miniature.frame,styleMask:[.borderless],backing:.buffered,defer:false)
         preview.contentView=miniature;preview.makeKeyAndOrderFront(nil)
         w.contentView=primary;w.title="里山";w.makeKeyAndOrderFront(nil)
         views=[primary,miniature]
+        if direct {signal=try! SignalProbe(primary)}
         for v in views {v.startAnimation();precondition(v.isAnimating)}
         print("backing",primary.convertToBacking(primary.bounds).size)
         print("started",bundle.bundleIdentifier!,primary.animationTimeInterval,miniature.animationTimeInterval)
@@ -53,6 +59,7 @@ import AVFoundation
             }
         }
         Task {@MainActor in
+            if direct {return}
             do {
                 try await Task.sleep(for:.seconds(1))
                 let available=try await SCShareableContent.currentProcess
@@ -77,6 +84,7 @@ import AVFoundation
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+Double(duration+3)){
             primary.stopAnimation()
+            try! self.signal?.finish();self.signal=nil
             precondition(!primary.isAnimating && primary.subviews.isEmpty)
             for i in 1...(quick ? 5:1) {
                 autoreleasepool {

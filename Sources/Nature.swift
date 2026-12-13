@@ -150,6 +150,7 @@ extension Mesh {
             blade(o,o+(up*rng.r(0.4,1)+d*rng.r(0.05,0.55))*h,cross(up,d)*rng.r(0.009,0.022),color,0.05*h)
         }
     }
+    static let riverMaples=[(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.19,18),0x93a533)]
     func nature(_ coastal:Bool=false,_ basin:Bool=false){
         var rng=RNG()
         diorama(coastal,basin)
@@ -171,7 +172,7 @@ extension Mesh {
             grasses(p,rng.r(0.15,0.64),&rng)
             if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
         }
-        for (p,c) in [(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.19,18),0x93a533)] {
+        for (p,c) in Self.riverMaples {
             maple(pos(p),rng.r(0.82,1.26),rgb(c),&rng)
         }
         for j in 0..<43 {
