@@ -216,7 +216,7 @@ func dialogueStudy()throws {
 
 // Unattended restart trials. Each pair opens the very same archive, while
 // model verification, startup and inference run against a moving clock.
-func restartConversations(_ renderer:Renderer)throws {
+func restartConversations(_ renderer:Renderer,matched:Bool=false)throws {
     _=NSApplication.shared
     let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
     let g=Game(renderer,true);g.isPaused=true
@@ -227,18 +227,19 @@ func restartConversations(_ renderer:Renderer)throws {
         }
         let store=Store(url:URL(fileURLWithPath:"source-\(seed).plist"))
         try store.save(&base)
-        for rate in [0,1] {
+        for rate in (CommandLine.arguments.contains("--projected") ? [1]:[0,1]) {
             g.stopTalk()
             g.archive=try store.load();g.previous=g.world;g.carry=0
             g.speed=rate;g.useTalk=true;g.frozen=false
             print("restart",seed,g.world.tick,g.rates[rate]);fflush(stdout)
-            let start=CACurrentMediaTime()
+            let start=CACurrentMediaTime(),endTick=base.world.tick+320
             var last=start
-            while last-start<13 {
+            while matched ? g.world.tick<endTick || g.talkTask != nil:last-start<13 {
                 RunLoop.current.run(until:Date().addingTimeInterval(0.012))
                 let now=CACurrentMediaTime()
                 g.advance(now-last);last=now
-                g.consider(now)
+                if !matched || g.world.tick<endTick {g.consider(now)}
+                else if g.world.activeHazard {g.stopTalk()}
             }
             g.toggleTalk()
             g.consider(last+90)
@@ -258,5 +259,35 @@ func restartConversations(_ renderer:Renderer)throws {
             precondition(live==disk)
             print("verified",seed,rate,g.world.tick,g.archive.commands.filter{$0.kind==10}.map{$0.tick},g.world.council?.description ?? "-")
         }
+    }
+}
+
+// Isolated forecast trial. Only project the two known walking segments until
+// the next decision. No environment, policy, RNG or calendar updates.
+extension World {
+    func likelyToLeave(_ m:Meeting)->Bool {
+        guard var x=people.first(where:{$0.identity==m.helper}),
+              var y=people.first(where:{$0.identity==m.receiver}) else {return true}
+        func move(_ p:inout Person,_ k:Int) {
+            if p.next<=tick+k || p.pace<0.08 {return}
+            let bank=p.p.x<0 ? -Walkway.bankX:Walkway.bankX
+            let opposite=p.p.x*p.goal.x<0
+            var end=p.goal
+            if opposite || abs(end.y-p.p.y)>2.8 {
+                if abs(bank-p.p.x)>0.105 {end=P(bank,0)}
+                else if opposite {p.crossing=p.goal.x>0 ? 1:-1;return}
+                else {end=P(bank,end.y)}
+            }
+            let d=end-p.p
+            if length(d)>0.18 {
+                p.p=Walkway.project(p.p+normalize(d)*min(1.08,p.pace)*0.1,era)
+            }
+        }
+        for step in 0..<56 {
+            move(&x,step);move(&y,step)
+            if x.crossing != nil || y.crossing != nil || abs(x.p.y)>1.58 || abs(y.p.y)>1.58 ||
+                abs(x.p.x)>=13 || abs(y.p.x)>=13 || distance(x.p,y.p)>=5 {return true}
+        }
+        return false
     }
 }
