@@ -69,23 +69,78 @@ extension Mesh {
         }
     }
     func cedar(_ p:V,_ h:Float,_ rng:inout RNG,_ far:Bool){
+        // Keep the original random stream (tint + three draws per shoot)
+        // so the vegetation, stones and paths after this tree stay put.
+        var tree=rng
         let col=rgb(0x3f633b)*rng.r(0.62,1.28)
-        rod(p-up*1,p+up*h,0.027*h,0.04,bark,23,6)
+
+        let startHeight=tree.r(0.16,0.36)
+        let width=tree.r(0.84,1.18)
+        let twist=tree.r(-0.62,0.62),orientation=tree.r(0,tau)
+        let bend=dir(orientation)*tree.r(0.006,0.046)*h
+        let crown=tree.r(0.62,1.01)
         let count=far ? 61:102
+        let top=p+up*h+bend
+        let fork=p+(top-p)*0.62
+        rod(p-up*min(1,h*0.14),fork,h*0.018,h*0.005,bark,23,6)
+        rod(fork,top,h*0.005,h*0.00055,bark,23,5)
+        func shoot(_ branch:Sugi,_ root:V,_ d:V,_ pitch:Float,_ roll:Float,_ r:Float,_ color:V,_ anchor:Float=0){
+            let z=d*cos(pitch)+up*sin(pitch)
+            let x=normalize(cross(up,z))*cos(roll)+cross(z,cross(up,d))*sin(roll)
+            let y=cross(z,x)
+            let base=start
+            for a in branch.vertices {
+                let point=root+r*(x*(a[0]*1.23)+y*a[1]+z*a[2])
+                let n=normalize(x*(a[3]/1.23)+y*a[4]+z*a[5])
+                add(point,n,color*(0.73+a[2]*0.37),18+a[6]*0.4,anchor+min(r*0.053,0.067)*a[8],a[7])
+            }
+            for index in branch.indices {i.append(base+index)}
+            // A tapered woody rib remains visible when the foliage is edge on.
+            if !far {
+                let span=min(0.014,r*0.024)
+                for axis in [x,y] {
+                    let k=start
+                    let b=branch.vertices[4]
+                    let reach:Float=b[2]==1 ? 0.48:1
+                    let tip=root+(z*b[2]+y*b[1])*r*reach
+                    let wind=anchor+min(r*0.053,0.067)*b[8]*reach
+                    let n=cross(z,axis)
+                    add(root-axis*span,n,bark,23,anchor)
+                    add(root+axis*span,n,bark,23,anchor)
+                    add(tip+axis*span*0.36,n,bark,23,wind)
+                    add(tip-axis*span*0.36,n,bark,23,wind)
+                    face(k,k+1,k+2,k+3)
+                }
+            }
+        }
         for j in 0..<count {
-            let t=Float(j)/Float(count), r=h*(1-t)*rng.r(0.16,0.29)+0.08
-            let d=dir(Float(j)*2.4), root=p+up*(h*(0.23+0.77*t))
-            let tip=root+d*r-up*r*rng.r(0.05,0.46)
-            let w=cross(d,up)*r
-            let c=col*rng.r(0.68,1.18)*(0.78+0.38*t)
-            let n=normalize(d+up)
-            let k=start
-            let side=w*0.52
-            add(root-side,n,c*0.72,18,0,1)
-            add(root+side,n,c*0.72,18.4,0,1)
-            add(tip+side,n,c,18.4,0.065,0)
-            add(tip-side,n,c,18,0.065,0)
-            face(k,k+1,k+2,k+3)
+            let t=(Float(j)+tree.r(0,0.88))/Float(count)
+            let level=startHeight+(1-startHeight)*t
+            let r=h*width*pow(1-t,crown)*rng.r(0.167,0.307)+h*0.018
+            let branch=far || t>0.65 || j%4 != 0 ? Sugi.distant:Sugi.near
+            let pitch=rng.r(-0.55,0.19)+0.29*t*t
+            let d=dir(orientation+Float(j)*2.4+tree.r(-0.31,0.31))
+            let root=p+(top-p)*level
+            let roll=tree.r(-0.41,0.41)+twist*(1-t)
+            let color=col*rng.r(0.81,1.16)*(0.77+0.36*t)
+            shoot(branch,root,d,pitch,roll,r,color)
+            if !far && t>0.46 && tree.r()<0.49 {
+                let z=d*cos(pitch)+up*sin(pitch)
+                let axis=cross(up,d)
+                let y=cross(z,axis*cos(roll)+cross(z,axis)*sin(roll))
+                let mid=branch.vertices[4]
+                let u=tree.r(0.13,0.33)/mid[2]
+                let offshoot=root+(z*mid[2]+y*mid[1])*r*u
+                let side=normalize(d+cross(up,d)*tree.r(-1.4,1.4))
+                shoot(Sugi.distant,offshoot,side,tree.r(0.34,1.17),-roll,r*tree.r(0.43,0.74),color*1.12,min(r*0.053,0.067)*mid[8]*u)
+            }
+        }
+        if !far {
+            for j in 0..<12 {
+                let t=Float(j)/12
+                let root=p+(top-p)*(0.84+0.15*t)
+                shoot(Sugi.distant,root,dir(Float(j)*2.4+orientation),tree.r(0.43,1.36),tree.r(-0.6,0.6),h*(0.09-0.07*t)*tree.r(0.74,1.13),col*1.18)
+            }
         }
     }
     func grasses(_ p:P,_ h:Float,_ rng:inout RNG){

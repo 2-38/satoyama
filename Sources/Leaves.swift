@@ -47,27 +47,22 @@ func leafTexture(_ loader:MTKTextureLoader) throws ->MTLTexture {
     return try loader.newTexture(cgImage:ctx.makeImage()!,options:[.SRGB:false,.generateMipmaps:true])
 }
 
-// A compact spray of drooping needles, shared by the cedar canopy and its shadow.
+struct Sugi:Decodable {
+    let vertices:[[Float]]
+    let indices:[UInt32]
+    static let near:Sugi=assetJSON("sugi")
+    static let distant:Sugi=assetJSON("sugiFar")
+}
+
+// Convert the grey/alpha source to linear premultiplied RGBA before filtering.
 func cedarTexture(_ loader:MTKTextureLoader) throws ->MTLTexture {
-    let ctx=CGContext(data:nil,width:256,height:256,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-    var rng=RNG(seed:407)
-    func line(_ p:P,_ q:P,_ w:CGFloat,_ lum:CGFloat){
-        ctx.setStrokeColor(red:lum,green:0.45,blue:0,alpha:1)
-        ctx.setLineWidth(w);ctx.move(to:CGPoint(x:CGFloat(p.x),y:CGFloat(p.y)))
-        ctx.addLine(to:CGPoint(x:CGFloat(q.x),y:CGFloat(q.y)));ctx.strokePath()
-    }
-    ctx.setLineCap(.round)
-    line(P(128,0),P(128,250),6,0.46)
-    for j in 0..<46 {
-        let t=Float(j)/46, s:Float=j%2==0 ? 1:-1
-        let root=P(128,t*235)
-        let branch=P(s*rng.r(72,119),rng.r(54,84))*(1-t*0.84)
-        line(root,root+branch,4.5,0.62)
-        for l in 0..<24 {
-            let p=root+branch*Float(l)/24
-            let offset=P(rng.r(-8,16)*s,rng.r(1,24))
-            line(p,p+offset,4,CGFloat(rng.r(0.52,1)))
-        }
-    }
-    return try loader.newTexture(cgImage:ctx.makeImage()!,options:[.SRGB:false,.generateMipmaps:true])
+    guard let url=satoyamaBundle.url(forResource:"sugi",withExtension:"png",subdirectory:"Assets"),
+          let provider=CGDataProvider(url:url as CFURL),
+          let image=CGImage(pngDataProviderSource:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent),
+          let ctx=CGContext(data:nil,width:512,height:512,bitsPerComponent:8,bytesPerRow:0,
+                            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+    else {throw CocoaError(.fileReadCorruptFile)}
+    ctx.draw(image,in:CGRect(x:0,y:0,width:512,height:512))
+    guard let rgba=ctx.makeImage() else {throw CocoaError(.fileReadCorruptFile)}
+    return try loader.newTexture(cgImage:rgba,options:[.SRGB:false,.generateMipmaps:true])
 }
