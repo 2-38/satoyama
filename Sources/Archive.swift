@@ -13,7 +13,7 @@ struct Archive:Codable {
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
     var region:Region?
     var origin:UInt64=81
-    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=3;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
+    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=setting.sparrowVersion == nil ? 3 : 4;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
@@ -43,6 +43,13 @@ struct Archive:Codable {
         if damaged && !world.lots.contains(where:{$0.damage>0 || $0.work>0}) {
             damaged=false; record(4,"復興が完了しました")
         }
+    }
+    mutating func upgradeSparrows() {
+        guard world.setting.sparrowVersion == nil else { return }
+        dynamics=4
+        let e = Event(tick: world.tick, kind: 12, p: .zero)
+        commands.append(e)
+        world.act(e)
     }
     mutating func upgradeStreets(){
         guard world.setting.streetVersion==nil else {return}
@@ -84,6 +91,7 @@ struct Archive:Codable {
         }
         let point=snapshots.last(where:{$0.world.tick<=target && $0.world.tick >= (migration?.world.tick ?? 0)}) ?? migration
         var initial=world.setting
+        if point==nil && commands.contains(where:{$0.kind==12}) {initial.sparrowVersion=nil}
         if point==nil && commands.contains(where:{$0.kind==11}) {initial.streetVersion=nil}
         var player=Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
         player.seek(target,commands)
@@ -108,7 +116,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=3 else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=4 else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)

@@ -30,6 +30,7 @@ struct Scenery:Codable {
             }
         }
         var actions:[Action]?,passing:V?
+        var flights: [Int: SparrowFlight]?
         init(_ w:World,_ now:Double){
             time=now;tick=w.tick
             var floats=[Float](),gestures=[Action]()
@@ -42,6 +43,10 @@ struct Scenery:Codable {
             for a in w.ecology.animals {
                 floats += [3,Float(bitPattern:UInt32(truncatingIfNeeded:a.id)),a.p.x,a.p.y,a.heading,a.phase,a.pace]
             }
+            let birds = w.ecology.animals.compactMap { a in a.flight.map { (a.id, $0) } }
+            // Use the same last-sample convention as the position table,
+            // including in dense test scenes which reuse actor IDs.
+            if !birds.isEmpty { flights = Dictionary(birds, uniquingKeysWith: { _, last in last }) }
             actions=gestures;passing=Mesh.passing(w,1)
             values=floats.withUnsafeBytes{Data($0)}
         }
@@ -107,6 +112,10 @@ struct Scenery:Codable {
                 guard let p=pose(Motion.key(3,w.ecology.animals[i].id)) else {continue}
                 w.ecology.animals[i].p=p.p;w.ecology.animals[i].heading=p.heading
                 w.ecology.animals[i].phase=p.gait;w.ecology.animals[i].pace=p.pace
+                let id = w.ecology.animals[i].id
+                if let a = first.flights?[id], let b = second.flights?[id], a.validPose, b.validPose {
+                    w.ecology.animals[i].flight = a.between(b, u)
+                }
             }
         }
     }
@@ -186,7 +195,7 @@ struct Scenery:Codable {
         wild=w.ecology.animals.map{ a in
             // No parents, mates, destinations, memory, or future decisions.
             var c=Critter(id:a.id,species:a.species,female:a.female,p:a.p,goal:a.p,born:a.born)
-            c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes
+            c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes;c.flight=a.flight
             c.state=["休息","採食","捕食","追跡"].contains(a.state) ? a.state:""
             return c
         }
@@ -219,7 +228,7 @@ struct Scenery:Codable {
         if let figures,let plots,let wild {
             guard plots.count==36,figures.count<=128,wild.count<=256,(0...Int.max/2).contains(w.tick),
                   districts==nil || districts?.count==Trail.hubs.count,
-                  wild.allSatisfy({($0.genes?.genes.count ?? 16)==16}) else {return nil}
+                  wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true)}) else {return nil}
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()
             w.atmosphere=weather;w.gifts=gifts ?? [];w.effects=effects ?? []
             if let abundance {

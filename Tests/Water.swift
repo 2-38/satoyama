@@ -44,7 +44,10 @@ func waterTrials() throws {
 func visitorReplay()throws {
     let raw=try Data(contentsOf:URL(fileURLWithPath:"Tests/Fixtures/visit1.json"))
     let observed=try JSONSerialization.jsonObject(with:raw) as! [String:Any]
-    var a=Archive()
+    // Reconstruct the exact simulation revision that produced visit1.json.
+    var legacy=Setting()
+    legacy.sparrowVersion=nil
+    var a=Archive(setting:legacy)
     a.id=UUID(uuidString:observed["world"] as! String)!
     for _ in 0..<488 {a.forward()}
     let key="kan-pet-drink1",target="pet:4"

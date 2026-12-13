@@ -173,7 +173,21 @@ extension Mesh {
             if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
         }
         for (p,c) in Self.riverMaples {
-            maple(pos(p),rng.r(0.82,1.26),rgb(c),&rng)
+            let scale = rng.r(0.82,1.26)
+            maple(pos(p),scale,rgb(c),&rng)
+            if let tree = SparrowFlight.maples.firstIndex(of: p) {
+                let fork = pos(p)+V(0.22,1.32,0.12)*scale
+                let start = SparrowFlight.roost(tree*4) - up*0.018
+                let end = SparrowFlight.roost(tree*4+3) - up*0.018
+                let middle = fork+(start-fork)*0.56 - up*0.082
+                let tip = end + V(p.x<0 ? 0.107:-0.126,0.11,p.y<0 ? 0.23:-0.23)
+                rod(fork,middle,0.075,0.042,bark,23,8)
+                rod(middle,start,0.048,0.018,bark,23,8)
+                rod(start,end,0.018,0.018,bark,23,8)
+                rod(end,tip,0.018,0.005,bark,23,6)
+                rod(tip,tip+V(0.045,0.108,0.065),0.006,0.001,bark,23,5)
+                rod(middle,middle+V(0.05,0.21,-0.23),0.021,0.004,bark,23,6)
+            }
         }
         for j in 0..<43 {
             let x=Float(j-21)*0.156

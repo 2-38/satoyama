@@ -18,6 +18,8 @@ struct Critter:Codable {
     var energy:Float=0.79, heading:Float=0,pace:Float=0,phase:Float=0
     var state="探索"
     var target=0
+    var flight:SparrowFlight?
+    var perch:Int?
     var bankID:Int?,branch:Int?,patch:Int?
     var genes:Inheritance?,memory:V?
     var personality:Float=0.5
@@ -103,6 +105,10 @@ struct Ecology:Codable {
                     let p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
                     newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
                     newborns[newborns.count-1].genes=stock?.birth(serial,s.rawValue,tick,a.id,a.mate)
+                    if a.flight != nil {
+                        let others = animals + newborns.dropLast()
+                        newborns[newborns.count-1].hatch(by:a, around:others)
+                    }
                     newborns[newborns.count-1].bankID=a.bankID
                     newborns[newborns.count-1].branch=a.branch
                     newborns[newborns.count-1].patch=a.patch
@@ -186,8 +192,22 @@ struct Ecology:Codable {
                 let divide:Float=s == .fish ? 13:10.5
                 a.goal.y=patch==0 ? min(divide-0.65,a.goal.y):max(divide+0.65,a.goal.y)
             }
-            let d=a.goal-a.p
-            if length(d)>0.14 {
+            let startPoint = a.p
+            let priorHeading = a.heading
+            var seat: Float?
+            var obstacle: Float = 0
+            if a.flight != nil {
+                a.goal = SparrowFlight.landing(a.goal)
+                if a.perch == nil && a.state == "休息" && !newborns.isEmpty {
+                    seat = a.choosePerch(animals + newborns)
+                } else {
+                    seat = a.choosePerch(animals)
+                }
+                obstacle = a.allowSpace(people, animals, seat != nil)
+            }
+            let targetPoint = a.flight == nil ? a.goal : SparrowFlight.guide(a.p, a.goal)
+            let d=targetPoint-a.p
+            if length(d) > (targetPoint == a.goal && seat == nil ? 0.14 : 0.001) {
                 let target=atan2(d.x,d.y)
                 a.heading+=atan2(sin(target-a.heading),cos(target-a.heading))*0.46
                 a.pace=s.speed*(a.state=="逃走" || a.state=="追跡" ? 1.6:1)
@@ -198,6 +218,11 @@ struct Ecology:Codable {
                 a.p.y=max(2.3,min(28,a.p.y))
                 let edge:Float=s == .fish ? 1.16:1.62
                 a.p.x=max(stream(a.p.y)-edge,min(stream(a.p.y)+edge,a.p.x))
+            }
+            if a.flight != nil {
+                let remaining = distance(a.p, targetPoint) + distance(targetPoint, a.goal)
+                a.flight?.rise(a.pace > 0, remaining, a.heading - priorHeading, Float(tick) * 0.1, a.id, obstacle, seat)
+                a.steer(from:startPoint,people:people,flock:animals)
             }
             a.p=simd_clamp(a.p,P(repeating:-34),P(repeating:34))
             animals[j]=a

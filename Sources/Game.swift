@@ -415,6 +415,7 @@ final class Game:MTKView,MTKViewDelegate {
                 if let g=glance, !g.clear(world) || !useTalk || speed>1 ||
                     talkTask==nil || (archive.commands.last?.tick ?? -1)>=g.start {glance=nil}
                 archive.forward()
+                if archive.world.setting.sparrowVersion == nil { archive.upgradeSparrows() }
             }
             if let j=follow,previous.people.indices.contains(j),let key=previous.people[j].actorKey {
                 follow=world.people.firstIndex{$0.actorKey==key}
@@ -455,13 +456,15 @@ final class Game:MTKView,MTKViewDelegate {
         if watchBird {
             let individual=observedSparrow.flatMap{id in w.ecology.animals.first{$0.id==id && $0.species == .sparrow}}
             if Watch.slots(w).contains(birdSlot) && (birdSlot != 4 || individual != nil) {
-                renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1,birdSlot,individual)
+                renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1,birdSlot,individual,
+                                           after:renderer.camera,elapsed:Float(dt),reduced:reduceMotion)
             }
             else {watchBird=false;say("野鳥が視界から離れました")}
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
-            if a.species == .butterfly {renderer.camera.center=a.focus(w.seconds+(t-1)*0.1)}
-            renderer.camera.center+=(a.focus(w.seconds+(t-1)*0.1)-renderer.camera.center)*min(1,Float(dt)*8)
+            let location = a.focus(w.seconds+(t-1)*0.1, in:w)
+            if a.species == .butterfly || a.species == .sparrow {renderer.camera.center=location}
+            else { renderer.camera.center+=(location-renderer.camera.center)*min(1,Float(dt)*8) }
         }
         if let j=follow,j<w.people.count {
             let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.tick) ?? 0.39)

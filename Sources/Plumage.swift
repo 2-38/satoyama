@@ -47,7 +47,8 @@ enum FieldBird:Int,CaseIterable {
                 feet.y=max(feet.y,0.628+0.056*(1-smooth(0.096,0.3,distance)))
             }
         }
-        return feet+up*(sparrow.height*size+(flying ? 1.6+sin(2*t+Float(a.id)):0))
+        let z = a.flight?.height ?? (flying ? 1.6 + sin(2*t+Float(a.id)) : 0)
+        return feet + up * (sparrow.height * size + z)
     }
     func location(_ w:World,_ t:Float)->(V,Float) {
         switch self {
@@ -70,7 +71,59 @@ enum FieldBird:Int,CaseIterable {
             return (V(p.x,0.19+height,p.y),-1.12+0.28*sin(1.4*t))
         }
     }
-    func camera(_ w:World,_ t:Float,_ individual:Critter?=nil)->Camera {
+    func camera(_ w:World,_ t:Float,_ individual:Critter?=nil,
+                after previous:Camera?=nil, elapsed:Float=0, reduced:Bool=false)->Camera {
+        if self == .sparrow, let bird = individual ?? Self.observed(w), let flight = bird.flight {
+            let center = Self.sparrowCenter(w,bird,t,bird.size(w.tick))
+            let air = smooth(0,0.24,flight.height) * flight.spread
+            let resting = flight.height > 1.9 && flight.spread < 0.02
+            let r: Float = 0.395 + 0.143*air + (resting ? 0.063:0)
+            let pitch: Float = resting ? 0.15 : 0.235 + 0.149*air
+            var angle = bird.heading + 1.12
+            let prior = previous.flatMap { distance($0.center,center) < 0.84 && $0.radius < 0.75 ? $0 : nil }
+            var best = Float.infinity
+            let profile: Float = resting ? 0.83 : 1.12
+            for side: Float in [profile,-profile,0.57,-0.57] {
+                let yaw = bird.heading + side
+                let direction = P(sin(yaw),cos(yaw))
+                let aim = bird.p + direction*r
+                var cost = abs(abs(side)-profile)
+                if flight.height > 1.95 {
+                    for other in w.ecology.animals where other.species == .sparrow && other.id != bird.id {
+                        let v = other.p-bird.p
+                        if length_squared(v)>0.46 { continue }
+                        let separation = length(v-direction*min(r,max(0,dot(v,direction))))
+                        cost += 12*max(0,0.13-separation)
+                    }
+                    for trunk in SparrowFlight.maples {
+                        if distance_squared(aim,trunk) < 0.29 {cost += 2}
+                    }
+                }
+                if let prior { cost += 1 - cos(prior.yaw-yaw) }
+                if abs(aim.y)>1.34 && SparrowFlight.passage(aim.x)==0 {cost += 3}
+                for walker in w.people where distance_squared(bird.p,walker.p)<1 && walker.travel == nil {
+                    let h: Float = walker.species==0 ? 1.97 : 0.68
+                    if flight.height > h {continue}
+                    let v = walker.p - bird.p
+                    let d = length(v-direction*min(r,max(0,dot(v,direction))))
+                    if d<0.34 {cost += 6*(0.34-d)}
+                }
+                if cost < best { best=cost; angle=yaw }
+            }
+            var next = Camera(center:center,yaw:angle,pitch:pitch,radius:r)
+            if let prior {
+                // Keep the body centred. Limit the orbit even if the bird
+                // redirects its flight by half a turn in a single step.
+                let seconds = min(0.06,max(0,elapsed))
+                let limit = seconds * (reduced ? 0.18 : 0.78)
+                let delta = angle - prior.yaw
+                let ease = 1-exp(-seconds*5.2)
+                next.yaw = prior.yaw + min(limit,max(-limit,atan2(sin(delta),cos(delta))*ease))
+                next.pitch = prior.pitch + (pitch-prior.pitch)*ease
+                next.radius = prior.radius + (r-prior.radius)*ease
+            }
+            return next
+        }
         let p=individual.map{Self.sparrowCenter(w,$0,t,$0.size(w.tick))} ?? location(w,t).0
         let r:Float=self == .duck ? 1.32:self == .swallow ? 0.57:0.41
         let yaw:Float=wagtail ? -2.62:self == .swallow ? 1.4:self == .duck ? 1.14:self == .whiteEye ? 0.92:1.32
@@ -122,7 +175,7 @@ extension Mesh {
     }
 
     // The bill tip, tail tips and primary tips are independent landmarks.
-    func plumage(_ b:FieldBird,_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool=false) {
+    func plumage(_ b:FieldBird,_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool=false,_ flight:SparrowFlight?=nil) {
         let f=b.form
         let length=f.lengthMM*0.001,tail=f.tailMM*0.001
         let bill=((f.naresMM ?? 0)*0.58+f.culmenMM*0.42)*0.001
@@ -131,7 +184,9 @@ extension Mesh {
         let white=rgb(0xefede1),black=rgb(0x1d2022),tan=rgb(0xc0a27a)
         let back=rgb(duck ? 0x634936:tit ? 0x515863:eyeRing ? 0x818c28:swift ? 0x192d43:b == .whiteWagtail ? 0x60656b:b == .blackWagtail ? 0x222325:0x795032)
         let cap=eyeRing || swift ? back:b == .sparrow ? rgb(0x823e21):duck ? rgb(0x614531):black
-        let belly=duck || b == .sparrow ? tan:white
+        let belly=b == .sparrow ? rgb(0xcfc0ac) : duck ? tan:white
+        let open = flight?.spread ?? (flying ? 1 : 0)
+        let tuck = flight.map { smooth(0.01,0.27,$0.height) * smooth(0.25,1,$0.spread) } ?? open
         let h=trunk*(duck ? 0.22:b.wagtail ? 0.175:0.239)
         let head=trunk*(duck ? 0.145:0.226)
         let baseZ = -0.38*trunk
@@ -139,6 +194,12 @@ extension Mesh {
         let dip:Float=peck ? pow(max(0,sin(13*t)),3):0
         let nod=duck ? 0.07*sin(t*3):0
         let center=V(0,trunk*((duck ? 0.32:0.19)+nod)-h*2.35*dip,face-head*0.92)
+        if b == .sparrow {
+            let collar = rgb(0xead9c5)
+            let throat = center + V(0,-0.51,-0.37) * head
+            oval(throat,V(0.99,0.75,0.83)*head,collar,15,12)
+            oval((throat+south*trunk*0.14)*0.5,V(0.91,0.95,0.95)*head,belly,15,13)
+        }
         oval(.zero,V(h,h,trunk*0.39),belly,15,14)
         oval(up*h*0.42,V(h*0.94,h*0.74,trunk*0.389),back,15,12)
         if duck {
@@ -202,7 +263,8 @@ extension Mesh {
             patch(duck ? 1.09:1.01,0.09,0.23,V(0.12,0.172,0.172),black)
             patch(duck ? 1.20:1.12,0.144,0.28,V(repeating:0.036),white)
             let root=V(s*h*0.25,0.016*trunk,baseZ)
-            let end=root+V(s*(swift ? 0.014:0.003),tail*sin(bob),-tail*cos(bob))
+            let fan: Float = b == .sparrow ? 0.008 * open : 0
+            let end=root+V(s*((swift ? 0.014:0.003)+fan),tail*sin(bob),-tail*cos(bob))
             for j in 0..<4 {
                 let u=Float(j)/3
                 let a=root+side*(u-0.6)*h*0.46
@@ -210,14 +272,23 @@ extension Mesh {
                 let width=side*h*0.098
                 quad(a-width,a+width,q+width*0.76,q-width*0.76,back*(0.58+0.12*Float(j)),15,up)
             }
-            if !duck && !flying {
-                let foot=V(s*h*0.45,-b.height,0)
-                rod(foot,foot+up*(f.tarsusMM*0.001),0.001,0.0014,black)
-                rod(foot+up*(f.tarsusMM*0.001),side*h*0.39,0.0015,0.002,black)
-                for j in -1...1 {rod(foot,foot+V(Float(j)*0.005,0,0.011),0.00085,0.00038,black)}
+            if !duck && tuck < 0.995 {
+                let skin = b == .sparrow ? rgb(0x51362b) : black
+                let length = f.tarsusMM * 0.001
+                let heel = V(s*h*0.45,-b.height+length+0.011*tuck,-0.005-0.005*tuck)
+                let foot = V(s*h*0.45,-b.height + tuck*0.66*b.height,-tuck*0.024)
+                rod(foot,heel,0.001,0.0014,skin)
+                rod(heel,side*h*0.39,0.0015,0.002,skin)
+                for j in -1...1 {
+                    let end = foot + V(Float(j)*0.005,0,0.011-0.015*tuck)
+                    rod(foot,end,0.00085,0.00038,skin)
+                }
+                if b == .sparrow { rod(foot,foot-south*0.006,0.00075,0.00037,skin) }
             }
             let shoulder=side*h*0.68+up*h*0.46+south*trunk*0.21
-            if flying,let span=f.spanMM {
+            if b == .sparrow, let span=f.spanMM {
+                sparrowWing(shoulder,side,h,trunk,span*0.0005,open,lift,back)
+            } else if flying,let span=f.spanMM {
                 let n=up*cos(lift)-side*sin(lift)
                 let reach=span*0.0005
                 let elbow=(side*cos(lift)+up*sin(lift))*reach*0.53
@@ -241,6 +312,117 @@ extension Mesh {
                     }
                 }
             }
+        }
+    }
+}
+
+// Axes are local to the bird. The wrist sweeps back as the hand folds,
+// and the primaries follow the wrist rather than rotating a rigid plate.
+extension Mesh {
+    func sparrowWing(_ shoulder: V, _ side: V, _ h: Float, _ trunk: Float,
+                     _ span: Float, _ open: Float, _ lift: Float, _ back: V) {
+        let edge = rgb(0xbe976d), dark = rgb(0x392a23)
+        let fold = 1 - open
+        if fold > 0.015 {
+            let wing = side * h * 0.82
+            oval(wing, V(0.26*h, 0.75*h, trunk*0.347) * (0.38+fold*0.62),back,15,12)
+            for j in 0..<8 {
+                let u = Float(j)/7
+                let a = side*h*1.02 + up*h*(0.66-u*1.10) + south*0.003
+                let q = side*h*0.57 - south*trunk*(0.66-0.31*u) + up*(0.004-0.009*u)
+                let z = a+(q-a)*fold
+                let ink = j % 3 == 0 ? dark : back*0.76
+                rod(a,z,h*0.164*fold,h*0.040,ink,15,6)
+                let seam = side*h*0.085 + up*h*0.10
+                rod(a+seam,z+seam*0.52,h*0.031*fold,h*0.015,edge,15,5)
+            }
+            for row in 0...1 {
+                for j in 0..<6 {
+                    let u = Float(j)/5
+                    let a = side*h*(1.078-0.053*abs(u-0.5)) + up*h*(0.62-u*0.9)
+                    let end = a - south*trunk*(0.038+Float(row)*0.104-0.075*u)*fold
+                    oval(end,V(0.0012,0.0026,0.0015)*fold,edge,15,5)
+                }
+            }
+        }
+        if open <= 0.004 { return }
+        let arm = side*cos(lift*0.82) + up*sin(lift*0.82)
+        let hand = side*cos(lift*1.18) + up*sin(lift*1.18)
+        let normal = up*cos(lift) - side*sin(lift)
+        let elbow = arm*(span*0.34) + up*(0.008+lift*0.009) - south*0.004
+        let wrist = arm*(span*0.57) + up*0.006 + south*0.007
+        let folded = side*h*0.83 - south*trunk*0.54
+        let a = shoulder
+        let b = mixPoint(side*h-south*trunk*0.11,elbow,open)
+        let c = mixPoint(folded,wrist,open)
+        // Segmented airfoil with a raised leading edge and overlapping vanes.
+        let root = side*h*0.67-south*trunk*0.34
+        let trailer = b - south*(0.010+0.033*open)
+        let baseTip = c - south*(0.006+0.037*open)
+        quad(a,b,trailer,root,dark,15,normal)
+        quad(b,c,baseTip,trailer,back*0.67,15,normal)
+        func feather(_ start: V, _ end: V, _ across: V, _ shade: V, _ rim: V) {
+            let d = end - start
+            let mid = start + d*0.67 + normal*(0.0021*open)
+            let ridge = normal*(0.00085*open)
+            for sign: Float in [-1,1] {
+                let wing = across * sign
+                let n = normalize(normal + wing * 26)
+                let tone = sign > 0 ? shade : shade*0.82
+                quad(start, start+wing*0.43, mid+wing, mid+ridge,tone,15,n)
+                quad(mid+ridge, mid+wing, end+wing*0.28, end, tone*0.92,15,n)
+                if sign > 0 {
+                    let z = mid+wing
+                    let t = end+wing*0.28
+                    quad(z-wing*0.19+ridge,z+ridge,t+ridge,t-wing*0.08+ridge,rim,15,n)
+                }
+            }
+        }
+        for j in 0..<8 {
+            let u = Float(j)/7
+            let start = mixPoint(a,c,u*0.95) + normal*(0.0012+u*0.0016)
+            let end = mixPoint(root,baseTip,u) - south*open*(0.009+0.005*sin(u*3))
+            feather(start,end,arm*(open*0.0056),back*(0.64+0.10*Float(j%3)),edge*0.7)
+        }
+        for j in 0..<9 {
+            let u = Float(j)/8
+            let start = c - south*(0.005+u*0.011)*open - normal*0.0005
+            let wingLength = (span*0.43-0.0003)*(1-0.92*u*u)
+            let blade = hand*wingLength - south*(0.019+0.041*sin(u*1.65))
+            let end = c + blade*open - south*fold*0.006
+            let across = (hand*u - south*(1-u))*0.0064*open
+            feather(start,end,across,dark*(1+0.09*Float(j%3)),edge*0.67)
+        }
+        // Shorter coverts hide the quill bases and form the two wing bars.
+        for j in 0..<9 {
+            let u = Float(j)/8
+            let start = mixPoint(a,c,u) + normal*0.0047
+            let end = start - south*open*(0.019-0.005*u) + arm*open*0.005
+            feather(start,end,arm*open*0.0052,back,edge)
+            let width = arm*0.0034*open
+            let bar = end + normal*0.001
+            let band = south*open*0.0042
+            quad(bar-width,bar+width,bar+width+band,bar-width+band,edge*1.3,15,normal)
+        }
+    }
+
+    private func mixPoint(_ a: V, _ b: V, _ t: Float) -> V { a + (b-a)*t }
+
+    func sparrowPose(_ start: Int, _ size: Float, _ flight: SparrowFlight?) {
+        guard let flight, flight.spread > 0 else {
+            rescale(start, V(repeating: size))
+            return
+        }
+        let angle = smooth(0.01,0.19,flight.height)*(0.052+abs(flight.vertical)*0.115)
+        let axis = forward*cos(angle)+up*sin(angle)
+        let top = up*cos(angle)-forward*sin(angle)
+        let wing = right*cos(flight.bank)-top*sin(flight.bank)
+        let normal = top*cos(flight.bank)+right*sin(flight.bank)
+        func turn(_ a: V) -> V { wing*dot(a,right)+normal*a.y+axis*dot(a,forward) }
+        for j in start..<v.count {
+            let pt = v[j].p, n = v[j].n
+            v[j].p = F(base + turn(pt.xyz-base)*size,pt.w)
+            v[j].n = F(turn(n.xyz),n.w)
         }
     }
 }
