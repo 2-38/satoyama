@@ -18,3 +18,7 @@
 - Mika Suominen の [Faceunits 01](https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html) と [Visemes 02](https://static.makehumancommunity.org/assets/assetpacks/visemes02.html) は目、眉、頬、口元、母音の一部を既存頭部に適用し、位置・法線の差分を再計算して量子化。
 - Mindfront の [Eyebrows 01](https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html) と [Eyelashes 01](https://static.makehumancommunity.org/assets/assetpacks/eyelashes01.html) の各 mindfront_*_01。個別の mhclo にも CC0 の表記あり。三頂点の対応から毛の位置を再構成し、独立した毛束を間引いた。
 - Toigo の [Skins 01](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) および [Skins 02](https://static.makehumancommunity.org/assets/assetpacks/skins02.html) の各 CC0 アーカイブ内の light skin female bronze、light skin male bronze。頭部の UV に対応する色だけを抽出し、額の中央値で正規化して自作の頂点色と合成。
+
+## 住民の仕事着
+
+[広島県の中世衣装資料](https://www.pref.hiroshima.lg.jp/uploaded/attachment/492128.pdf) の筒袖・括袴と、[岩手県立博物館の野良着](https://jmapps.ne.jp/iwtkhk/det.html?data_id=12729) の布と袖の構成を形状設計の参考にしました。地域や時代を正確に復元した衣装ではありません。資料画像や型紙の複製はありません。襟、帯、袖口、膝・肘の屈曲時の折れ、布地の反射を自作の頂点とシェーダーで表現します。布の物理シミュレーションは行わず、体型や強い動作によっては腕・掌と袖が干渉します。

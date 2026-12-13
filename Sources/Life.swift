@@ -4,9 +4,10 @@ extension Mesh {
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose()) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
-        let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
-        let pants=rgb(0x283041), linen=rgb(0xebe2c8)
+
+        let linen=rgb(0xebe2c8)
         let age=member?.age(tick) ?? 30
+        let clothes=Outfit(j,age,modern,a.assignment != nil)
         let youth=1-smooth(0,16,Float(age))
         let identity=Float(j)*4.71
         let amp=sat(a.pace*1.25), g=a.gait
@@ -15,7 +16,8 @@ extension Mesh {
         let hold=Float(a.atCup?.hold ?? 0)
         let crouch=smooth(0,6,hold)*(1-smooth(9,17,hold))
         let y=0.913+bob-0.52*crouch, shift=sin(g)*0.03*amp
-        let body=V(shift+0.013*sin(identity+t*1.3)*(1-amp),y,0)
+        let rest=(1-amp)*(1-crouch)
+        let body=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
         let lean=simd_float3x3(simd_quatf(angle:0.94*crouch,axis:east))
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
@@ -27,17 +29,18 @@ extension Mesh {
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
             let knee=(ankle+hip)*0.5+normalize(cross(east,axis))*bend
-            sweep([(hip+up*0.06,0.099,0.116),(hip,0.102,0.118),
-                   (hip*0.56+knee*0.44,0.092,0.104),(knee+up*0.055,0.079,0.085),
-                   (knee,0.084,0.09),(knee-up*0.05,0.076,0.081),
-                   (knee*0.62+ankle*0.38,0.079,0.087),(ankle+up*0.066,0.054,0.058),
-                   (ankle,0.055,0.054)],pants,9,16,0.005)
+            sleeve(hip,knee,ankle,clothes,detail,true,s)
             oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
             let breath:Float=(a.intent=="返事" || a.intent=="頼む") ? 0.014*sin(5*t+identity):0.003*cos(3*t+identity)
-            let shoulder=body+lean*V(s*0.173,0.493+breath,-swing*0.032+breath*s)
-            var elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
-            var wrist=elbow+V(-s*0.019,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
+            let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.032+breath*s)
+            var elbow=shoulder+V(s*(0.072+youth*0.075),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
+            var wrist=elbow+V(s*0.007,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
+            if !turn.engaged && a.atCup==nil {
+                let relax=rest*(0.49+0.43*sin(identity+0.79*t+2*s))
+                wrist+=V(-s*0.005,0.041,0.098)*relax
+                elbow.z-=relax*0.044
+            }
             if turn.engaged && s>0 {
                 elbow+=V(0.028,0.085,0.093)*turn.gesture
                 wrist+=V(-0.136,0.438,0.241)*turn.gesture
@@ -87,31 +90,18 @@ extension Mesh {
                     for h:Float in [0.033,0.126] {rod(bucket+up*h,bucket+up*(h+0.012),0.096,0.096,bark,7,18)}
                 }
             }
-            sweep([(shoulder+up*0.055-east*s*0.04,0.051,0.079),(shoulder,0.076,0.094),
-                   (shoulder*0.55+elbow*0.45,0.079,0.083),(elbow+up*0.045,0.083,0.089),
-                   (elbow,0.081,0.085),(elbow-up*0.042,0.086,0.088),
-                   (elbow*0.44+wrist*0.56,0.08,0.074),(wrist+up*0.034,0.063,0.062),
-                   (wrist,0.06,0.056)],shirt,9,16,0.006)
+            sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
             let side=normalize(cross(hand,east))
             let across=cross(side,hand)
-            if detail { asset((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
+            if detail && a.pace<0.08 && a.intent=="水飲み" && s>0 {
+                grip((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,0.5+0.5*sin(3*t))
+            } else if detail { asset((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
         let old=base,torso=v.count
         base+=rotate(body)
-        loft([(-0.105,0.234,0.148,0),(0.14,0.178,0.119,0),(0.34,0.193,0.134,0),(0.49,0.225,0.116,0),(0.55,0.191,0.107,0),(0.59,0.083,0.082,0)],shirt,9,24,0.007)
-        loft([(0.078,0.203,0.14,0),(0.18,0.192,0.134,0)],modern ? hair:rgb(0xb99863),9,20)
-        for s:Float in [-1,1] {
-            let v=V(s*0.067,0.595,0.078), b=V(-s*0.085,0.18,0.141)
-            let mid=V(s*0.019,0.438,0.145)
-            for (a,b) in [(v,mid),(mid,b)] {
-                let w=east*s*0.038
-                quad(a,a+w,b+w,b,linen,9,south)
-                rod(a+w,b+w,0.004,0.004,shirt*1.35,9,5)
-            }
-        }
-        loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
+        jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let neck=v.count
         loft([(0.525,0.071,0.068,0.007),(0.561,0.064,0.06,0.004),(0.586,0.057,0.052,-0.003),
               (0.61,0.051,0.043,-0.005),(0.65,0.042,0.036,-0.004)],V(0.82,0.602,0.474),20,36)
