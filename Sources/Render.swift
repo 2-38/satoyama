@@ -135,7 +135,7 @@ class Renderer {
         less=d.makeDepthStencilState(descriptor:state)!
         let load=MTKTextureLoader(device:d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
-        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks"] {
+        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path"] {
             for type in ["diff","nor_gl","arm"] {
                 let path=url.appendingPathComponent(name+"_"+type+"_1k.jpg")
                 maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
@@ -259,7 +259,8 @@ class Renderer {
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)
             e.setFragmentTexture(shade,index:0)
-            e.setFragmentTextures(maps,range:1..<22)
+            e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
+            e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(main ? ref:maps[0],index:22)
             for batch in batches { batch.draw(e) }
             if main {
