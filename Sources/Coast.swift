@@ -140,33 +140,75 @@ extension Mesh {
             oval(o+up*0.78,V(0.095,0.126,0.115),rgb(0xe2ae7a))
         }
         pose()
+        let slots=Watch.slots(w)
         for j in 0..<6 {
-            // The harbour flock is scenery. Orient each bird along its
-            // own continuous oval, banking through the ends of the turn.
-            let phase=t*0.27+Float(j)*1.03
-            let flap=sin(t*15.4+Float(j)*3.47)
-            let glide=smooth(0.1,0.88,sin(t*1.24+Float(j)*1.5))
-            let p=V(17*sin(phase),4.2+sin(t*0.64+Float(j))+0.04*flap*glide,-42+3.1*cos(phase))
-            pose(p,atan2(17*cos(phase),-3.1*sin(phase)))
-            oval(.zero,V(0.075,0.081,0.195),white)
-            oval(V(0,0.044,0.163),V(0.057,0.061,0.074),white)
-            rod(V(0,0.04,0.218),V(0,0.025,0.308),0.016,0.005,rgb(0xbb873b),0,5)
-            quad(V(-0.039,0.01,-0.13),V(0.039,0.01,-0.13),V(0.099,0.036,-0.287),V(-0.099,0.036,-0.287),white,0,up)
-            for s:Float in [-1,1] {
-                oval(V(0.053*s,0.051,0.183),V(repeating:0.008),rgb(0x241b14),0,5)
-                let bank=s*0.22*sin(phase)
-                let lift=0.17+flap*glide*0.51+bank
-                let bend=V(s*0.32*cos(lift),0.044+0.32*sin(lift),0.059)
-                let angle=lift-0.38-glide*cos(t*15.4+Float(j)*3.47)*0.35
-                let tip=bend+V(s*0.306*cos(angle),0.306*sin(angle),-0.182)
-                let elbow=bend-south*0.146
-                let inner=V(0.042*s,0.042,0.064)
-                let outer=bend+(tip-bend)*0.61
-                quad(inner,inner-south*0.19,elbow,bend,rgb(0x999e9e),0,up)
-                quad(bend,elbow,outer-south*0.092,outer,rgb(0x868e94),0,up)
-                quad(outer,outer-south*0.092,tip-south*0.009,tip,rgb(0x34393c),0,up)
-            }
+            let kind=w.community.values.isEmpty ? 0:(w.community.north ? 1+j%2:1)
+            if !slots.contains(kind) {continue}
+            let f=Watch.flight(t,j)
+            pose(f.point,f.heading)
+            gull(kind,f.bank,f.beat*f.glide,f.glide*cos(t*15.4+Float(j)*3.47))
         }
         pose()
+    }
+    func gull(_ kind:Int,_ bank:Float,_ beat:Float,_ delay:Float) {
+        let band=kind==1,large=kind==2
+        let length:Float=band ? 0.470:large ? 0.610:0.595
+        let half:Float=band ? 0.600:large ? 0.675:0.626
+        let start=v.count
+        let white=rgb(0xeeeade),dark=rgb(0x21232a)
+        let slate=rgb(band ? 0x494e5a:large ? 0x5e646f:0x999e9e)
+        let bill=rgb(0xd9a635),red=rgb(0xc43721)
+        oval(.zero,V(0.075,0.081,0.195),white)
+        oval(V(0,0.038,-0.033),V(0.077,0.057,0.164),slate)
+        oval(V(0,0.044,0.163),V(0.057,0.061,0.074),white)
+        let a=V(0,0.04,0.218),b=V(0,0.035,0.273),c=V(0,0.034,0.292)
+        rod(a,b,0.016,0.012,bill,0,8)
+        rod(b,c,0.012,0.011,band ? dark:bill,0,8)
+        rod(c,V(0,0.025,0.307),0.011,0.002,band ? red:bill,0,8)
+        if large {oval(V(0,0.026,0.286),V(0.011,0.006,0.008),red)}
+        for j in 0..<3 {
+            let z:[Float]=[-0.13,-0.232,-0.272,-0.287]
+            func tail(_ k:Int,_ side:Float)->V {
+                let u=(-z[k]-0.13)/0.157
+                return V(side*(0.039+0.06*u),0.01+0.026*u,z[k])
+            }
+            quad(tail(j,-1),tail(j,1),tail(j+1,1),tail(j+1,-1),band && j==1 ? dark:white,0,up)
+        }
+        for s:Float in [-1,1] {
+            oval(V(0.053*s,0.051,0.183),V(repeating:0.008),dark,0,6)
+            let leg=rgb(large ? 0xd5a09a:0xe1b53e)
+            rod(V(s*0.029,-0.042,-0.085),V(s*0.032,-0.053,-0.196),0.006,0.003,leg)
+            oval(V(s*0.032,-0.053,-0.197),V(0.011,0.004,0.022),leg)
+        }
+        rescale(start,V(repeating:length/0.595))
+        for s:Float in [-1,1] {
+            let lift=beat*0.51+s*bank
+            let angle=lift-delay*0.35
+            let bend=V(s*0.51*cos(lift),0.51*sin(lift),0)*half+V(0,0.042,0.059)
+            let tip=bend+V(s*0.49*cos(angle),0.49*sin(angle),-0.29)*half
+            let chord:Float=large ? 0.168:0.128
+            let elbow=bend-south*chord
+            let inner=V(0.038*s,0.042,0.064)
+            let outer=bend+(tip-bend)*(band ? 0.52:0.64)
+            let edge=outer-south*chord*0.65
+            let root=inner-south*chord*1.27
+            let normal=normalize(up*cos(lift)-east*s*sin(lift))
+            quad(inner,root,elbow,bend,slate,0,normal)
+            quad(bend,elbow,edge,outer,slate,0,normal)
+            quad(root,root-south*0.016,elbow-south*0.012,elbow,white,0,normal)
+            quad(elbow,elbow-south*0.012,edge-south*0.008,edge,white,0,normal)
+            for i in 0..<5 {
+                let u=Float(i)/5
+                let feather=tip+(edge-tip)*u*(0.21+0.41*u)-south*u*0.093
+                let base=outer+(edge-outer)*u
+                let step=(edge-outer)*0.22
+                let end=feather+step*0.60
+                let near=feather+(base-feather)*0.063
+                let mid=base+(near-base)*0.61
+                quad(base,base+step,mid+step*1.16,mid,dark,0,normal)
+                quad(mid,mid+step*1.16,near+step*0.71,near,dark,0,normal)
+                quad(near,near+step*0.71,end,feather,i<2 ? white:dark,0,normal)
+            }
+        }
     }
 }

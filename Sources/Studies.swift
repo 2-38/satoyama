@@ -22,6 +22,33 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="network" {try networkReport(r);return true}
     if mode=="small" || mode=="large" {try rangeReport(r,mode=="large");return true}
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
+    if mode=="gulls" {
+        precondition(Watch.slots(World(setting:Setting(coastline:true))) == [0])
+        for kind in 1...2 {
+            let m=Mesh()
+            m.gull(kind,0,0,0)
+            let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
+            let length=z.max()!-z.min()!,span=x.max()!-x.min()!
+            print("gull metres",kind,length,span)
+            precondition(abs(length-(kind==1 ? 0.47:0.61))<0.001)
+            precondition(abs(span-(kind==1 ? 1.20:1.35))<0.001)
+        }
+        for north in [false,true] {
+            let region=Region.japan(north)
+            var w=World(seed:81,setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1))
+            r.region(region,81)
+            precondition(Watch.slots(w) == (north ? [0,1,2]:[0,1]))
+            let slot=north ? 2:1
+            r.caption=Watch.title(w,slot)
+            try movie(r,north ? "slaty":"blacktail",210){i in
+                if i%3==0 {w.step()}
+                r.fraction=Float(i%3)/3
+                r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,slot)
+                return w
+            }
+        }
+        return true
+    }
     if mode=="watch" {
         var w=World()
         try movie(r,"watch",420){i in
