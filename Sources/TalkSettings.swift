@@ -213,3 +213,50 @@ func dialogueStudy()throws {
     }
     print("full dialogue lines",adopted,"complement",count-adopted,"reunion",reunion)
 }
+
+// Unattended restart trials. Each pair opens the very same archive, while
+// model verification, startup and inference run against a moving clock.
+func restartConversations(_ renderer:Renderer)throws {
+    _=NSApplication.shared
+    let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
+    let g=Game(renderer,true);g.isPaused=true
+    for seed:UInt64 in [13,81,37] {
+        var base=Archive(seed:seed)
+        while base.world.tick<2400 && base.world.invitation()==nil && base.world.meeting()==nil {
+            base.forward()
+        }
+        let store=Store(url:URL(fileURLWithPath:"source-\(seed).plist"))
+        try store.save(&base)
+        for rate in [0,1] {
+            g.stopTalk()
+            g.archive=try store.load();g.previous=g.world;g.carry=0
+            g.speed=rate;g.useTalk=true;g.frozen=false
+            print("restart",seed,g.world.tick,g.rates[rate]);fflush(stdout)
+            let start=CACurrentMediaTime()
+            var last=start
+            while last-start<13 {
+                RunLoop.current.run(until:Date().addingTimeInterval(0.012))
+                let now=CACurrentMediaTime()
+                g.advance(now-last);last=now
+                g.consider(now)
+            }
+            g.toggleTalk()
+            g.consider(last+90)
+            precondition(!g.useTalk && g.talkTask==nil && g.probeTask==nil)
+            let snapshot=try codec.encode(g.archive)
+            g.command(8);g.useTalk=true
+            g.advance(0.12);g.consider(last+120)
+            precondition(g.replay != nil && g.probeTask==nil && g.talkTask==nil)
+            g.command(8);g.useTalk=false
+            let live=try codec.encode(g.world)
+            let restored=try codec.encode(g.archive.past(g.world.tick).world)
+            let fresh=try codec.encode(g.archive)
+            precondition(snapshot==fresh && live==restored)
+            let log=Store(url:URL(fileURLWithPath:"run-\(seed)-\(rate).plist"))
+            try log.save(&g.archive)
+            let disk=try codec.encode(log.load().world)
+            precondition(live==disk)
+            print("verified",seed,rate,g.world.tick,g.archive.commands.filter{$0.kind==10}.map{$0.tick},g.world.council?.description ?? "-")
+        }
+    }
+}

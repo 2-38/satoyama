@@ -130,7 +130,7 @@ extension Game {
         }
         nextTalk=now+2
         guard let m=world.invitation() ?? world.meeting(),world.tick-(world.council?.at ?? -1000)>340 else {return}
-        if testing {print("candidate",world.tick,speed);fflush(stdout)}
+        if testing {print("candidate",world.tick,world.hour,rates[speed],m.item,m.receiver,m.helper);fflush(stdout)}
         let token=UUID(),identity=archive.id
         talkID=token
         talkTask=LocalTalk.shared.request(m){[weak self] answer,elapsed in
@@ -141,7 +141,16 @@ extension Game {
                 guard self.useTalk,self.replay==nil,self.creation==nil,!self.frozen,self.speed<=1,!self.readonly else {return}
                 if answer==nil {self.prefixReady=false}
                 self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
-                if let answer,self.archive.resolve(m,answer) {
+                let resolved=answer.map{self.archive.resolve(m,$0)} ?? false
+                if self.testing {
+                    var checked=m
+                    if let time=answer?.proposed {checked.rendezvous=time}
+                    let decision=answer.map{!$0.ask ? "silent":$0.agree ? "agree":$0.confirmed==false ? "counter-declined":"declined"} ?? "no-response"
+                    let outcome=resolved ? "recorded":answer==nil ? "engine-or-format":self.world.refusal(checked) ?? "invalid-output"
+                    print("result",m.started,self.world.tick,self.world.hour,elapsed,decision,outcome)
+                    fflush(stdout)
+                }
+                if resolved,let answer {
                     self.say(String(format:"端末内の相談　%.2f秒",elapsed))
                     if !self.hudHidden,self.genealogy==nil,!self.guide,!self.census,!self.journal,self.tool==0,self.renderer.underground.mode==0,self.follow==nil,self.wildlifeID==nil {self.showTalk=true}
                     if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree,"full",answer.fullLines ?? -1)}
