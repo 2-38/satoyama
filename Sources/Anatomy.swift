@@ -38,7 +38,7 @@ extension Mesh {
         asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
-            let gaze=turn.engaged ? turn.gaze:P(0.00064*sin(t*1.43),0.00058*sin(t*2.25))
+            let gaze=turn.engaged ? turn.gaze:P(0.0005*sin(t*1.43),0.00044*sin(t*2.25)-0.00043)
             let rings=close ? 12:6,segments=close ? 32:16
             let start=v.count
             for ring in 0...rings {
@@ -56,6 +56,17 @@ extension Mesh {
                         face(a,a+UInt32(segments),b+UInt32(segments),b)
                     }
                 }
+            }
+        }
+        if close {
+            // Behind the lip loop. The recessed arch holds its shape as the jaw opens.
+            let line:Float=female ? -0.069:-0.076
+            oval(origin+nod*V(0,line-0.003-turn.jaw*0.004,0.006),V(0.024,0.013,0.008),rgb(0x391318),0,18)
+            for tooth in -3...3 {
+                let u=Float(tooth)
+                let h=line+0.0045+abs(u)*0.0005
+                let z=Float(0.015)-u*u*0.00061
+                oval(origin+nod*V(u*0.0058,h,z),V(0.0034,0.0037,0.0016),rgb(0x958475),0,10)
             }
         }
         if close && !hat {
@@ -94,9 +105,9 @@ extension Mesh {
                 let col=rgb(0x392624)*(0.88+0.25*sin(x*374)+0.1*r)
                 let root=fringe(x,0.34+0.18*r)+south*0.0009
                 let mid=fringe(x,0.04)+south*(0.00051+0.00032*r)
-                let end=fringe(x-0.003+0.0028*r,-0.044-0.069*r)+south*0.00031
-                rod(root,mid,0.00023,0.00026,col,21,3)
-                rod(mid,end,0.00026,0.000041,col,21,3)
+                let end=fringe(x-0.003+0.0028*r,-0.013-0.046*r)+south*0.00031
+                rod(root,mid,0.00016,0.00017,col,21,3)
+                rod(mid,end,0.00017,0.000018,col,21,3)
             }
         }
         if female { oval(origin+V(0,0.048,-0.198),V(0.057,0.054,0.066),rgb(0x251b14),21,16) }

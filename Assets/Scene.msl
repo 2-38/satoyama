@@ -285,6 +285,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float nasolabial=exp(-dotSelf((abs(in.local)-float2(.014,.044))/float2(.007,.015)));
             float lowerLip=exp(-dotSelf((in.local-float2(0.,-.079))/float2(.016,.004)));
             float weight=smoothstep(-.021,.005,in.m-31.);
+            // Skylight enters the eye socket at a shallower angle in shade.
+            float3 skyDir=normalize(float3(-.28,.88,.42)+.44*l);
+            float skylight=dot(skyDir,n);
+            color+=day*albedo*(1.-sun)*ao*(skylight-n.y*.66)*.114;
             color*=1.-weight*(.18*noseShadow+.042*nasolabial+.135*lowerLip);
         }
         color+=float3(.084,.019,.009)*pow(1.-nv,3.)*day*ao*(1.-sun*.7);
@@ -293,10 +297,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 refl=reflect(-view,n);
         float env=smoothstep(.08,.46,refl.y);
         float catchLight=pow(saturate(dot(refl,l)),155.);
-        float3 windowDir=normalize(view*.52+float3(-.41,.58,.12)+l*.32);
+        float3 windowDir=normalize(view*.86+float3(-.29,.28,.14)+l*.19);
         float glint=pow(saturate(dot(refl,windowDir)),340.);
-        color+=float3(.86,.92,.99)*glint*ao*day;
-        color+=day*(env*float3(.036,.052,.067)*ao+light*catchLight*(.2+sun*1.32));
+        color+=float3(.76,.87,.99)*glint*(.48+.52*ao)*day;
+        color+=day*(env*float3(.045,.061,.078)*ao+light*catchLight*(.2+sun*1.32));
     }
     if(m==32){
         float3 tangent=normalize(float3(.0001,1.,0.)-n*n.y);
