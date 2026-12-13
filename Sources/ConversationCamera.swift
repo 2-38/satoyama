@@ -15,6 +15,11 @@ extension Game {
         if !close && job.phase != 8 && job.phase != 11 {
             target=(x+y)*0.5+up*1.15
         }
+        let talk=job.phase==10 || job.phase==0
+        if talk {
+            let h1=w.resident(a)?.stature(w.tick) ?? 1,h2=w.resident(b)?.stature(w.tick) ?? 1
+            target=(x+y)*0.5+up*((h1+h2)*0.762)
+        }
         func blocked(_ p:V)->Bool {
             if abs(p.x)>3.85 && abs(p.z)>1.15 && abs(p.x)<31 {
                 let key=P(p.x,p.z)
@@ -24,7 +29,9 @@ extension Game {
                     switch w.lots[j].use {
                     case .tower: return p.y<39
                     case .flat: return p.y<16
-                    case .home,.shop,.mill: return p.y<7
+                    case .home,.shop,.mill:
+                        if p.y<2.55 && (q.y>3.36 || q.x>3.63) {continue}
+                        return p.y<7
                     default: continue
                     }
                 }
@@ -44,20 +51,29 @@ extension Game {
         if job.phase==11 {goal=V(0,9.8,0)}
         else {
             let dx=abs(x.x-y.x)
-            let spread=close ? desired.radius:min(10,max(2.58,2.23+distance(x,y)*0.78))
+            let spread=talk ? max(1.29,0.69+distance(x,y)*0.82):close ? desired.radius:min(10,max(2.58,2.23+distance(x,y)*0.78))
             let side:Float=target.z>0 ? .pi:0
             var best:Float=Float.infinity
-            for (index,yaw) in [desired.yaw,along,along-0.32,along+0.32,side,side+0.53,side-0.53].enumerated() {
-                for elevation:Float in [desired.pitch,0.79,1.08] {
+            let normal=atan2(x.x-y.x,x.z-y.z)+Float.pi/2
+            let near=normal+(dot(dir(normal),old.eye-target)>0 ? 0:Float.pi)
+            let views=talk ? [near,near+0.34,near-0.34,near+Float.pi,along,side]:[desired.yaw,along,along-0.32,along+0.32,side,side+0.53,side-0.53]
+            for (index,yaw) in views.enumerated() {
+                for elevation:Float in (talk ? [0.025,0.16,0.28]:[desired.pitch,0.79,1.08]) {
                     let v=target+(dir(yaw)*cos(elevation)+up*sin(elevation))*spread
-                    let cost=Float(index)*0.19+abs(elevation-desired.pitch)+0.1*distance(v,old.eye)
+                    let cost=Float(index)*0.19+abs(elevation-(talk ? 0.025:desired.pitch))+0.1*distance(v,old.eye)
                         + (dx>0.55 && abs(sin(yaw))>0.91 ? 1.1:0)
+                    if talk && w.people.contains(where:{ person in
+                        if person.identity==a.identity || person.identity==b.identity || person.species != 0 {return false}
+                        let p=pos(person.p)+up*1.48
+                        let u=dot(p-v,target-v)/length_squared(target-v)
+                        return u>0 && u<0.94 && distance(v+(target-v)*u,p)<0.43
+                    }) {continue}
                     if cost>=best || blocked(v) {continue}
                     guard clear(x+up*1.44,v),clear(y+up*1.44,v),clear(target,v) else {continue}
                     best=cost;goal=v
                 }
             }
-            if !best.isFinite {goal=V(target.x,3.6,0)}
+            if !best.isFinite {goal=talk ? V(target.x+sin(along)*spread,target.y+0.05,0):V(target.x,3.6,0)}
         }
         let origin=old.eye
         if !clear(origin,goal) {

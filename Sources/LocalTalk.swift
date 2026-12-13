@@ -122,6 +122,8 @@ extension Game {
             return "\n住民の相談　端末内のみ\n\n"+(useTalk ? "農村以降、日中のご近所で相談\n通常速または4倍速":"通常の行動モデル")+"\n\nC 端末モデルの入切　A 閉じる"
         }
         let x=family[c.meeting.helper],y=family[c.meeting.receiver]
+        let talking=c.phase==0 || c.phase==10
+        let active=talking ? (w.tick-c.at<24 ? "● "+y.name+" が話しています":"● "+x.name+" が答えています"):c.description
         return """
 
         \(c.meeting.item)の相談　　端末内 Qwen3-VL
@@ -131,7 +133,7 @@ extension Game {
         \(x.name)
         \((c.phase==0 || c.phase==10) && w.tick-c.at<24 ? "…":"「"+c.answer.reply+"」")
 
-        \(c.description)　\(c.meeting.rendezvous==nil ? "携行 "+String(Int(c.amount)):"")
+        \(active)　\(c.meeting.rendezvous==nil ? "携行 "+String(Int(c.amount)):"")
         \(c.receipt)
 
         A 閉じる　　D 追跡　　C 入切

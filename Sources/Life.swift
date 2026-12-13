@@ -1,7 +1,7 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose()) {
         let first=v.count
         let skin=rgb(0xd69b74)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
@@ -35,6 +35,10 @@ extension Mesh {
             let shoulder=V(s*0.173+shift,y+0.493+breath,-swing*0.032+breath*s)
             var elbow=shoulder+V(s*(0.055+youth*0.085),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
             var wrist=elbow+V(-s*0.019,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
+            if turn.engaged && s>0 {
+                elbow+=V(0.028,0.085,0.093)*turn.gesture
+                wrist+=V(-0.136,0.438,0.241)*turn.gesture
+            }
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
             }
@@ -91,7 +95,7 @@ extension Mesh {
         loft([(0.538,0.067,0.061,0.015),(0.566,0.064,0.058,0.015),(0.626,0.058,0.057,0.014),(0.67,0.061,0.058,0.013)],skin,20,32)
         let facial=v.count
         let female=member?.female ?? (j%3==1)
-        portrait(female,detail,t+identity,!modern && !female && age>20,youth)
+        portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn)
         if let member {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
@@ -104,8 +108,9 @@ extension Mesh {
             let blink=1-smooth(0.008,0.093,abs(sin(t*0.83+identity)))
             let smile=0.5+0.5*sin(identity+t*1.33)
             let speaks=a.intent=="頼む" || a.intent=="返事"
-            let speech:Float=speaks ? abs(sin(t*12))*0.007:0
-            let nod:Float=a.intent=="聞く" ? 0.11*sin(t*5.2):0
+            let speech:Float=turn.engaged ? turn.jaw*0.012:speaks ? abs(sin(t*12))*0.007:0
+            let nod:Float=turn.engaged ? 0:a.intent=="聞く" ? 0.11*sin(t*5.2):0
+            let rotation=simd_float3x3(simd_quatf(angle:turn.yaw,axis:up)*simd_quatf(angle:-turn.pitch,axis:east))
             for k in facial..<v.count {
                 let q=v[k].p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
@@ -114,13 +119,14 @@ extension Mesh {
                 let y=p.y
                 let s:Float=p.x>0 ? 1:-1
                 p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
-                p.y+=brow*eyes*(1-smooth(0,0.015,abs(y-0.019)))
+                p.y+=(brow+turn.brow)*eyes*(1-smooth(0,0.015,abs(y-0.019)))
                 p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
                 p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
                 p.y*=1+0.16*youth*lids-0.91*blink*lids
                 p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
-                p.y-=speech*smooth(0.065,0.079,-y)*front
+                p.y-=speech*smooth(0.06,0.077,-y)*front
+                p.x*=1-turn.jaw*0.08*front*(1-smooth(0.016,0.045,a))*(1-smooth(0.006,0.021,abs(y+0.067)))
                 p.y+=speech*eyes*smooth(0,0.021,y)*0.37
                 p.y-=nod*(p.z+0.074)
                 if y<0 {p.y*=1-0.23*youth}
@@ -132,6 +138,12 @@ extension Mesh {
                 }
                 p*=1+0.77*youth
                 if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
+                if turn.engaged {
+                    let pivot=V(0,-0.081,-0.066)
+                    p=rotation*(p-pivot)+pivot
+                    let n=v[k].n.xyz
+                    v[k].n=F(rotate(rotation*V(dot(n,right),n.y,dot(n,forward))),v[k].n.w)
+                }
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
         }
@@ -168,7 +180,7 @@ extension Mesh {
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
-            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil) }
+            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil,ConversationPose(world,a,fraction)) }
             else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
         }
         pose()
