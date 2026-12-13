@@ -56,6 +56,8 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         }
         try store.save(&g.archive);fflush(stdout)
     }
+    // Playback only. An AppKit redraw must not warm or poll the live model.
+    g.stillUI=true
     let saved=try store.load()
     g.archive=saved;g.modelReady=true
     guard let event=saved.commands.last(where:{$0.kind==10}),let job=event.agreement else {return}
@@ -97,7 +99,12 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     let frames=short ? 240+(job.talkTicks-48)*3:(filmEnd-start+14-skip)*3+waitFrames
     var before=player.world
     r.camera=Camera();g.speed=0
-    try movie(r,mode,frames){i in
+    let probe = CommandLine.arguments.contains("--lens-only")
+    if probe {
+        if CommandLine.arguments.contains("--portrait-shot") {g.setFrameSize(NSSize(width:900,height:1200))}
+        if CommandLine.arguments.contains("--quiet-orbit") {g.reduceMotion=true}
+    }
+    func advanceFrame(_ i:Int) -> World {
         let frame=i-(24+after)*3
         g.speed=0
         var at=start+i/3
@@ -117,13 +124,28 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         if mode=="turns",let c=w.council,[0,10,12,13].contains(c.phase),
            let a=w.people.first(where:{$0.identity==c.meeting.helper}),
            let b=w.people.first(where:{$0.identity==c.meeting.receiver}) {
-            let count=ConversationView(w,a,b).coverage(r.camera.eye,0)
+            let lens=ConversationView(w,a,b,sub)
+            let count=lens.coverage(r.camera.eye,0)
             print("coverage",i,w.tick,c.phase,count,(count & 9).nonzeroBitCount,count.nonzeroBitCount)
+            if probe {
+                let eye=r.camera.eye
+                let vp=r.camera.vp(Float(g.bounds.width/g.bounds.height))*look(eye,r.camera.center)
+                let p=vp*F(lens.markers[0],1),q=vp*F(lens.markers[3],1)
+                let x=P(p.x,p.y)/max(0.01,p.w),y=P(q.x,q.y)/max(0.01,q.w)
+                let car=lens.trafficMask(eye,0)
+                let gap=lens.backdrop(eye,0)
+                let edge=max(abs(x.x),abs(y.x),abs(x.y),abs(y.y))
+                print("lens",i,w.tick,c.phase,count,car,gap,r.camera.yaw,r.camera.pitch,r.camera.radius,edge,abs(x.x-y.x))
+            }
         }
+        if probe { return w }
         if i%4==0 {g.snapshotHUD()}
         if [116,180,246].contains(i) || (!short && w.tick==time && i%3==0) {try! capture(r,w,mode+String(i)+".png")}
         return w
     }
+    if probe {
+        for frame in 0..<frames { _=advanceFrame(frame) }
+    } else { try movie(r,mode,frames,advanceFrame) }
 }
 
 func laterInvitation(_ r:Renderer)throws {
