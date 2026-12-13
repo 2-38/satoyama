@@ -25,4 +25,4 @@
 
 ## 住民の端末内会話
 
-[モデルの出典](Assets/Residents.txt)と[Apache 2.0 全文](Assets/Apache-2.0.txt)を同梱。テキスト用 GGUF 本体は初回取得後にアプリ外で保持します。Google の公式 QAT 版と Qwen Team の Instruct 版のうち選択中の一つを取得します。後者の配布元は Ollama のレジストリです。[llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) は MIT。公式 macOS arm64 アーカイブの共有ライブラリを署名し、元の LICENSE を Resources/llama-license.txt に収録します。アーカイブとヘッダーは [ビルド手順](Bridge/Inference/build) で SHA-256 を照合します。
+[モデルの出典](Assets/Residents.txt)と[Apache 2.0 全文](Assets/Apache-2.0.txt)を同梱。テキスト用 GGUF 本体は初回取得後にアプリ外で保持します。Google の公式 QAT 版と Qwen3-VL 8B（Ollama qwen3-vl:8b 配布のテキスト用 Q4_K_M）のうち選択中の一つを取得します。後者は [配布時のマニフェスト](Research/Residents/qwen3-vl-8b-manifest.json) の model 層と同一の SHA-256 を使用し、[対応する license 層](Assets/Qwen-registry-license.txt) も同梱します。[llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) は MIT。公式 macOS arm64 アーカイブの共有ライブラリを署名し、元の LICENSE を Resources/llama-license.txt に収録します。アーカイブとヘッダーは [ビルド手順](Bridge/Inference/build) で SHA-256 を照合します。
