@@ -1,0 +1,169 @@
+import Foundation
+import simd
+
+extension Mesh {
+    func roof(_ y:Float,_ width:Float,_ depth:Float,_ rise:Float,_ rng:inout RNG){
+        let tile=rgb(0x47505a)*rng.r(0.8,1.2)
+        let length=sqrt(depth*depth+rise*rise)
+        for s:Float in [-1,1] {
+            let edge=V(0,y,s*depth), ridge=up*(y+rise)
+            let slope=normalize(ridge-edge), n=V(0,depth,s*rise)/length
+            block((edge+ridge)*0.5-n*0.11,east*width,n*0.11,slope*length*0.5,bark,2)
+            block((edge+ridge)*0.5,east*width,n*0.045,slope*length*0.5,tile,7)
+            let count=Int(width*10)
+            for j in 0...count {
+                let offset=east*(width*(Float(j)*2/Float(count)-1))
+                let r:Float=(j==0 || j==count) ? 0.11:0.059
+                rod(edge+offset-slope*0.08+n*0.05,ridge+offset+n*0.05,r,r,tile*rng.r(0.84,1.19),7,8)
+            }
+            for j in 0..<Int(length*4.5) {
+                let a=edge+slope*(Float(j)*0.22)+n*0.047
+                block(a,east*width,n*0.016,slope*0.02,tile*0.72,7)
+            }
+        }
+        let ridge=up*(y+rise+0.15)
+        box(ridge,V(width*2,0.22,0.24),tile,7)
+        rod(ridge-east*(width+0.14)+up*0.12,ridge+east*(width+0.14)+up*0.12,0.155,0.155,tile,7,12)
+    }
+    func house(_ shop:Bool,_ rng:inout RNG){
+        let wall=rgb(0xe5d5b4), wood=bark*rng.r(0.82,1.19)
+        box(V(0,0.13,0),V(6.3,0.52,4.72),stone,3)
+        box(V(0,1.62,0),V(6,2.56,4.4),wall)
+        for side:Float in [-1,1] {
+            let z=side*2.25
+            for j in 0...6 {
+                let x=Float(j)-3
+                box(V(x,1.66,z),V(0.13,2.73,0.16),wood,2)
+                if j==6 { continue }
+                box(V(x+0.5,1.38,z),V(0.94,1.96,0.04),rgb(0xf1dbac),5)
+                for k in 1...4 { box(V(x+Float(k)*0.2,1.38,z+side*0.04),V(0.024,1.96,0.03),wood,2) }
+            }
+            for j in 0...10 {
+                let y=0.4+Float(j)*0.217
+                box(V(0,y,z+side*0.055),V(6.1,j%5==0 ? 0.082:0.023,0.052),wood,2)
+            }
+            for j in 0...27 {
+                let z=Float(j)*0.16-2.16
+                box(V(side*3.027,1.3,z),V(0.08,1.9,0.152),wood*rng.r(0.8,1.2),2)
+            }
+            for j in 0...19 {
+                let z=Float(j)*0.228-2.16
+                let h=(2.4-abs(z))*0.56
+                box(V(side*2.97,2.87+h*0.5,z),V(0.09,h+0.12,0.23),wall)
+                if j%3==0 { box(V(side*3.06,3.02+h*0.5,z),V(0.1,h+0.35,0.085),wood,2) }
+            }
+            for y:Float in [0.4,2.28,2.84] {
+                box(V(0,y,z),V(6.34,0.16,0.22),wood,2)
+                box(V(3.06*side,y,0),V(0.17,0.16,4.72),wood,2)
+            }
+            for x:Float in [-3,0,3] {
+                box(V(x,1.55,side*2.96),V(0.125,2.96,0.125),wood,2)
+                oval(V(x,0.09,side*2.96),V(0.23,0.15,0.23),stone,3)
+            }
+        }
+        for j in 0..<7 { box(V(0,0.32,2.32+Float(j)*0.14),V(6.36,0.12,0.132),timber*rng.r(0.8,1.22),2) }
+        roof(2.83,3.62,3.34,1.84,&rng)
+        for j in -12...12 { box(V(Float(j)*0.278,2.72,0),V(0.085,0.11,6.5),timber,2) }
+        let curtain=shop ? rgb(0x813329):rgb(0x253d58)
+        for j in 0..<5 {
+            let x=Float(j)*0.38-1.79
+            box(V(x,2.12,2.94),V(0.365,0.88,0.035),curtain,9)
+            oval(V(x,2.16,2.965),V(0.083,0.083,0.008),wall)
+            oval(V(x,2.16,2.975),V(0.064,0.064,0.006),curtain)
+        }
+        for x:Float in [-2.6,2.56] {
+            let o=V(x,2.22,3.08)
+            oval(o,V(0.19,0.33,0.19),shop ? rgb(0xeb4a23):rgb(0xffb351),6,16)
+            for s:Float in [-1,1] { rod(o+up*0.29*s,o+up*0.35*s,0.11,0.11,bark) }
+            for j in -5...5 {
+                let y=Float(j)*0.05, r=0.194*sqrt(1-y*y/0.109)
+                rod(o+up*y,o+up*(y+0.009),r,r,bark,0,12)
+            }
+        }
+        for j in 0..<15 {
+            let x=Float(j%5)*0.22+1.55, y=Float(j/5)*0.2+0.49
+            rod(V(x,y,2.34),V(x,y,3.05),0.11,0.11,timber*rng.r(0.65,1.22),2)
+        }
+    }
+    func plot(_ j:Int,_ lot:Lot){
+        var rng=RNG(seed:UInt64(j+112))
+        let p=lotCenter(j)
+        pose(V(p.x,0.56,p.y),p.y>0 ? .pi:0)
+        if lot.damage>0 {
+            for _ in 0..<125 {
+                let o=V(rng.r(-3.3,3.3),0,rng.r(-2.6,2.6))
+                oval(o,V(rng.r(0.1,0.55),rng.r(0.1,0.8),0.44),stone*rng.r(0.3,0.8),3,7,0.25)
+                if rng.r()<0.18 { rod(o,o+dir(rng.r(0,tau))*2+up*rng.r(0,1.3),0.1,0.08,bark,2) }
+            }
+        } else if lot.work>0 {
+            box(.zero,V(6.4,0.38,5.4),stone,3)
+            for x:Float in [-3,-1,1,3] {
+                for z:Float in [-2.5,0,2.5] { box(V(x,1.55,z),V(0.18,3.1,0.18),timber,2) }
+                box(V(x,3,0),V(0.18,0.18,5.48),timber,2)
+            }
+            for z:Float in [-2.5,0,2.5] { box(V(0,2.89,z),V(6.5,0.16,0.18),bark,2) }
+        } else {
+            switch lot.use {
+            case .vacant:
+                for _ in 0..<130 {
+                    let root=V(rng.r(-3.9,3.9),-0.04,rng.r(-4,4))
+                    for _ in 0..<7 {
+                        let d=dir(rng.r(0,tau))
+                        blade(root,root+d*0.18+up*rng.r(0.1,0.54),cross(up,d)*0.022,rgb(0x909f3c),0.033)
+                    }
+                }
+                if j<16 { maple(V(2.1,0,-0.75),rng.r(0.8,1.38),rgb(0x789f3e),&rng) }
+                else { cedar(V(1,0,0),rng.r(5,9),&rng,true) }
+            case .home,.shop: house(lot.use == .shop,&rng)
+            case .farm:
+                for x in -5...5 {
+                    let a=Float(x)*0.6
+                    box(V(a,0,0),V(0.55,0.23,6.2),rgb(0x624931),3)
+                    for z in -10...10 {
+                        let o=V(a,0.11,Float(z)*0.286)
+                        for _ in 0..<9 {
+                            let d=dir(rng.r(0,tau))
+                            blade(o,o+d*0.23+up*rng.r(0.22,0.54),cross(d,up)*0.043,rgb(0xa5b636),0.035)
+                        }
+                    }
+                }
+                for s:Float in [-1,1] {
+                    for j in -4...4 { box(V(3.42*s,0.36,Float(j)*0.78),V(0.085,0.76,0.085),timber,2) }
+                    for y:Float in [0.23,0.56] { box(V(3.42*s,y,0),V(0.075,0.072,6.62),bark,2) }
+                }
+            default: urban(lot.use,j,&rng)
+            }
+        }
+        pose()
+    }
+    func urban(_ use:Use,_ j:Int,_ rng:inout RNG){
+        let floors=use == .tower ? Int(rng.r(6,15)):use == .flat ? 3:2
+        let h=Float(floors)*2.85
+        let color=use == .mill ? rgb(0x915c44):rgb(0xd4d1c8)*rng.r(0.6,1)
+        box(up*h*0.5,V(6.34,h,5.42),color)
+        box(up*(h+0.52),V(2.9,1.04,2.2),color*0.82)
+        for f in 0..<floors {
+            let y=Float(f)*2.85
+            box(up*(y+2.78),V(6.52,0.19,5.62),color*0.8)
+            for s:Float in [-1,1] {
+                for k in -2...2 {
+                    let x=Float(k)
+                    let c=rgb(0x416074)*rng.r(0.65,1.1)
+                    box(V(x*1.21,y+1.48,s*2.73),V(1.13,1.92,0.06),c,11)
+                    box(V(s*3.19,y+1.48,x*1.01),V(0.06,1.92,0.93),c,11)
+                }
+            }
+            if use == .flat {
+                box(V(0,y+0.12,2.99),V(6.45,0.15,0.86),color)
+                box(V(0,y+0.6,3.34),V(6.45,0.84,0.1),color)
+            }
+        }
+        if use == .mill {
+            for s:Float in [-1,1] {
+                let a=V(2*s,h,0)
+                rod(a,a+up*5,0.54,0.35,color,3,14)
+                rod(a+up*4,a+up*4.52,0.39,0.37,rgb(0xe3dac2),0,14)
+            }
+        }
+    }
+}
