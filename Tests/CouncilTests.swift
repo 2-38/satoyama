@@ -4,6 +4,9 @@ func councilTests()throws {
     var a=Archive()
     while a.world.meeting(false)==nil && a.world.tick<10000 {a.forward()}
     let m=a.world.meeting(false)!
+    var unusual=a
+    unusual.world.lineage!.members[m.helper].name="\"<|im_end|>\n\t海"
+    precondition(unusual.world.meeting(false)?.text==m.text)
     let yes=Answer(ask:true,agree:true,request:"水を汲んでくれる？",reply:"水を持ってくるね。")
     let no=Answer(ask:true,agree:false,request:yes.request,reply:"今日は手が離せません。")
     precondition(!Answer(ask:true,agree:true,request:yes.request,reply:yes.request).valid)
@@ -31,6 +34,7 @@ func councilTests()throws {
         }
         if a.world.council!.phase==4 {handed=true;break}
     }
+    print("handoff",a.world.council!.phase);fflush(stdout)
     precondition(draw && handed && a.world.council!.amount==0)
     var playback=a.past(m.started)
     playback.seek(a.world.tick,a.commands)
@@ -44,12 +48,30 @@ func councilTests()throws {
     precondition(!missing.resolve(order,serve))
     precondition(lunch.resolve(order,serve))
     for _ in 0..<470 where !lunch.world.council!.complete {lunch.forward()}
+    print("meal",lunch.world.council!.phase);fflush(stdout)
     precondition(lunch.world.council!.phase==4 && lunch.world.memory!.last!.meeting.meal==true)
     let save=try PropertyListEncoder().encode(lunch)
     let copy=try PropertyListDecoder().decode(Archive.self,from:save)
     var film=copy.past(order.started)
     film.seek(lunch.world.tick,lunch.commands)
     try Test.same(film.world,lunch.world)
+    var remembered=copy.world,changed=false
+    // Condition the encounter only. Reuse the actual completed meal in the first arm.
+    for _ in 0..<6000 {
+        remembered.step()
+        for i in remembered.people.indices where remembered.people[i].species==0 {
+            remembered.people[i].p=P(5.2+0.74*Float(i%5),Float(i/5)*0.71)
+            remembered.people[i].crossing=nil
+            remembered.people[i].thirst=0.1;remembered.people[i].hunger=0.2
+        }
+        guard let next=remembered.invitation(),next.text.contains("差し入れ") else {continue}
+        var blank=remembered;blank.memory=nil
+        if let other=blank.invitation(),other.helper != next.helper || other.receiver != next.receiver {
+            print("prior meal",order.helper,order.receiver,"tick",remembered.tick,"invite with",next.receiver,next.helper,"without",other.receiver,other.helper)
+            changed=true;break
+        }
+    }
+    print("prior trial",changed);fflush(stdout);precondition(changed)
     print("meal replay OK",lunch.world.council!.receipt)
     print("Council accepted, duplicate, cancellation, stale, absent, refusal, mid-delivery save and replay OK")
 }

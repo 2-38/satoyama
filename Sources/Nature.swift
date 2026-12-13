@@ -106,7 +106,8 @@ extension Mesh {
             if coastal && z < -29 {continue}
             if abs(z)<1.45 { continue }
             let r=rng.r(0.06,0.36)
-            oval(pos(p),V(r*1.26,r*rng.r(0.54,1.23),r),stone*rng.r(0.52,1.08),3,8,0.25)
+            let safe=P(min(3.22,max(-3.22,p.x)),z)
+            oval(pos(safe),V(r*1.26,r*rng.r(0.54,1.23),r),stone*rng.r(0.52,1.08),3,8,0.25)
         }
         for _ in 0..<4600 {
             let z=rng.r(-30,30), s:Float=rng.r()<0.5 ? -1:1
@@ -115,7 +116,7 @@ extension Mesh {
             grasses(p,rng.r(0.15,0.64),&rng)
             if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
         }
-        for (p,c) in [(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.5,18),0x93a533)] {
+        for (p,c) in [(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.19,18),0x93a533)] {
             maple(pos(p),rng.r(0.82,1.26),rgb(c),&rng)
         }
         for j in 0..<43 {

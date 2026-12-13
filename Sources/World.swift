@@ -71,7 +71,7 @@ struct World:Codable {
     }
     mutating func spawn(_ species:Int) {
         let p=P(rng.r(3.5,11),rng.r(-1.45,1.45))*(people.count%3==2 ? -1:1)
-        people.append(Person(species:species,p:p,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
+        people.append(Person(species:species,p:Walkway.project(p,era),goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
         if e.kind==10 {council=e.agreement;return}
@@ -231,6 +231,13 @@ struct World:Codable {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
             let strideScale=resident(a)?.stature(tick) ?? 1
+            // Keep both feet planted while the other pedestrians walk around the pair.
+            if let job=council,(job.phase==3 || (job.phase==4 && tick-job.at<24)),
+               a.identity==job.meeting.helper || a.identity==job.meeting.receiver,
+               !activeHazard,a.flee<tick {
+                a.pace=0;a.goal=a.p;a.next=tick+1
+                people[j]=a;continue
+            }
             if commute(&a,j) {people[j]=a;continue}
             if let sign=a.crossing {
                 let line=0.51*sign
@@ -248,7 +255,7 @@ struct World:Codable {
                 continue
             }
             if (tick>=a.next || a.flee==tick) && a.trip==nil {decide(&a,j)}
-            let lane:Float=a.p.x>0 ? 4.15:-4.15
+            let lane:Float=a.p.x>0 ? Walkway.bankX:-Walkway.bankX
             var dest=a.goal
             let heading:Float=a.goal.x>0 ? 1:-1
             let track=heading*0.51
@@ -259,7 +266,7 @@ struct World:Codable {
                     let occupied=people.contains{ $0.crossing==heading && ($0.p.x-a.p.x)*heading<0.9 }
                     if !occupied {a.crossing=heading}
                     dest=a.p
-                } else if abs(a.p.x-lane)>0.37 && abs(a.p.y-row)<1.57 {
+                } else if abs(a.p.x-lane)>0.105 && abs(a.p.y-row)<1.40 {
                     dest=P(lane,opposite && row==0 ? track:row)
                 } else { dest=P(lane,opposite ? track:a.goal.y) }
             }
@@ -295,7 +302,7 @@ struct World:Codable {
                 let row=round(a.p.y/10)*10
                 a.p.y=row+(abs(row)==30 ? (row>0 ? -1:1):(a.p.y<row ? -1:1))*max(1.275,abs(a.p.y-row))
             }
-            if abs(a.p.x)<3.82 { a.p.x=a.p.x>0 ? 3.82:-3.82 }
+            a.p=Walkway.project(a.p,era)
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
         }
@@ -308,9 +315,9 @@ extension World {
         var copy=self
         for j in people.indices where j<previous.people.count {
             let a=previous.people[j], b=people[j]
-            if a.species != b.species { continue }
+            if a.species != b.species || a.identity != b.identity || a.pet?.id != b.pet?.id {continue}
             copy.people[j].p=a.p+(b.p-a.p)*t
-            copy.people[j].heading=a.heading+(b.heading-a.heading)*t
+            copy.people[j].heading=a.heading+atan2(sin(b.heading-a.heading),cos(b.heading-a.heading))*t
             copy.people[j].gait=a.gait+(b.gait-a.gait)*t
             copy.people[j].pace=a.pace+(b.pace-a.pace)*t
         }

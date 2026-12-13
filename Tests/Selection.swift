@@ -37,9 +37,9 @@ func predatorTrial(){
     }
 }
 func splitRecovery()throws {
-    var a=Archive(seed:5)
+    var a=Archive(seed:17)
     while a.world.tick<48000 {a.forward()}
-    guard let id=a.world.ecology.divergence?.branch?.id else {preconditionFailure("seed 5 did not diverge")}
+    guard let id=a.world.ecology.divergence?.branch?.id else {preconditionFailure("seed 17 did not diverge")}
     a.rename("水辺のチョウ")
     a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
     for _ in 0..<2800 {a.forward()}

@@ -7,12 +7,15 @@ import Foundation
     }
     static func main() throws {
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
+        if CommandLine.arguments.contains("--paths") {pathTests();return}
         try councilTests()
         try strollTests()
         predatorTrial();try splitRecovery()
         let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }
         let mac=Store(url:path.appendingPathComponent("mac")), other=Store(url:path.appendingPathComponent("other"))
+        try olderArchive(path.appendingPathComponent("autosave"))
+        pathTests()
         var a=Archive()
         let start=Date()
         for _ in 0..<18000 {

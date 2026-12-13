@@ -6,11 +6,13 @@ struct News:Codable {
 }
 struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
+    var dynamics:Int?
+    var migration:Snapshot?
     var format=1, policy=Policy.shared.version
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
     var region:Region?
     var origin:UInt64=81
-    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
+    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=2;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
@@ -57,7 +59,13 @@ struct Archive:Codable {
         return history.filter{$0.number>lastRead && enabled.contains($0.category)}
     }
     func past(_ target:Int)->Playback {
-        let point=snapshots.last(where:{$0.world.tick<=target})
+        if let migration,target<migration.world.tick {
+            // Older simulators had different random draws and movement. Retain
+            // recorded states without re-running those ticks in a newer model.
+            let snap=snapshots.last(where:{$0.world.tick<=target}) ?? snapshots.first ?? migration
+            return Playback(world:snap.world,index:snap.count)
+        }
+        let point=snapshots.last(where:{$0.world.tick<=target && $0.world.tick >= (migration?.world.tick ?? 0)}) ?? migration
         var player=Playback(world:point?.world ?? World(seed:origin,setting:world.setting),index:point?.count ?? 0)
         player.seek(target,commands)
         return player
@@ -80,8 +88,13 @@ enum StoreError:Error { case conflict,version }
 struct Store {
     let url:URL
     func load() throws ->Archive {
-        let a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version else { throw StoreError.version }
+        var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=2 else { throw StoreError.version }
+        if a.dynamics==nil {
+            if a.world.lineage==nil {a.world.familyLife()}
+            a.migration=Snapshot(world:a.world,count:a.commands.count)
+            a.dynamics=2
+        }
         return a
     }
     func save(_ a:inout Archive) throws {
@@ -100,5 +113,29 @@ struct Store {
         result.generation+=1; result.revision=UUID(); result.saved=Date()
         try PropertyListEncoder().encode(result).write(to:url,options:.atomic)
         a=result
+    }
+}
+
+// The on-disk commit runs off the drawing thread. Only the durable head is
+// copied back. All ticks and commands since submission remain in live memory.
+final class Checkpoint:@unchecked Sendable {
+    private let gate=DispatchGroup()
+    private var saved:Archive?
+    let worldID:UUID
+    let base:UUID
+    init(_ archive:Archive,_ store:Store) {
+        worldID=archive.id;base=archive.revision
+        gate.enter()
+        DispatchQueue.global(qos:.utility).async { [self] in
+            defer {gate.leave()}
+            var copy=archive
+            do {try store.save(&copy);saved=copy} catch {saved=nil}
+        }
+    }
+    func finish(_ archive:inout Archive,_ wait:Bool)throws->Bool {
+        if gate.wait(timeout:wait ? .distantFuture:.now()) != .success {return false}
+        guard let saved,archive.id==worldID,archive.revision==base else {throw StoreError.conflict}
+        archive.revision=saved.revision;archive.generation=saved.generation;archive.saved=saved.saved
+        return true
     }
 }

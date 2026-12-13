@@ -6,9 +6,11 @@ let panorama=overview
 final class Game:MTKView,MTKViewDelegate {
     let renderer:Renderer
     let notices=Notices(), sound=Soundscape()
+    var pending:Checkpoint?
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var modelReady=false,nextProbe=0.0,probeTask:URLSessionTask?
     var useTalk=false,showTalk=false,watchTalk=false
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guide=false
@@ -35,6 +37,7 @@ final class Game:MTKView,MTKViewDelegate {
     let gate=DispatchSemaphore(value:3)
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
+        useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Satoyama")
         store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))
         archive=Archive()
@@ -74,7 +77,7 @@ final class Game:MTKView,MTKViewDelegate {
             for label in [info,note] { label.font=font }
             for (j,b) in buttons {
                 b.font=NSFont.systemFont(ofSize:13*guiScale,weight:.medium)
-                widths[j]?.constant=(j==6 || j==8 || j==10 ? 78:56)*guiScale
+                widths[j]?.constant=(j==21 ? 94:j==6 || j==8 || j==10 ? 78:56)*guiScale
                 heights[j]?.constant=32*guiScale
             }
         }
@@ -114,6 +117,13 @@ final class Game:MTKView,MTKViewDelegate {
             heights[j]=b.heightAnchor.constraint(equalToConstant:32);heights[j]?.isActive=true
             (j<11 ? controls:top).addArrangedSubview(b)
         }
+        let toggle=NSButton(title:talkTitle,target:self,action:#selector(choose(_:)))
+        toggle.tag=21;toggle.isBordered=false;toggle.contentTintColor = .white
+        toggle.toolTip="端末内限定　C 入切　A 会話　D 追跡　農村から相談を始めます"
+        buttons[21]=toggle
+        widths[21]=toggle.widthAnchor.constraint(equalToConstant:94);widths[21]?.isActive=true
+        heights[21]=toggle.heightAnchor.constraint(equalToConstant:32);heights[21]?.isActive=true
+        top.addArrangedSubview(toggle)
         scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
         hud.addSubview(scrub)
         guiScale=0;refresh();resize()
@@ -133,7 +143,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 8:
             stopTalk()
             if replay==nil {
-                save();replay=archive.past(max(0,archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick); speed=2; follow=nil;tool=0;renderer.preview = .zero
+                save();replay=archive.past(archive.migration?.world.tick ?? ((archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick)); speed=2; follow=nil;tool=0;renderer.preview = .zero
                 say("過去を再生中　現在の世界は停止しています")
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world;resize()
@@ -143,6 +153,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 12: if !testing { notices.settings(buttons[12]!) }
         case 13: sound.muted.toggle()
         case 14: if replay==nil { save(true) } else { say("過去再生中は保存しません") }
+        case 21:toggleTalk()
         case 16:slots(buttons[16]!)
         case 17,18:
             tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero
@@ -178,13 +189,14 @@ final class Game:MTKView,MTKViewDelegate {
         }
         let stamp=String(format:"%02d:%02d",Int(w.hour),Int(w.hour*60)%60)
         info.stringValue="\(replay==nil ? "現在":"過去")　時代 〈\(eras[w.era])〉　\(w.day)日目 \(stamp)　\(w.rain ? "雨":"晴")\n人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
+        buttons[21]?.title=talkTitle;buttons[21]?.isEnabled=replay==nil
         buttons[6]?.title=frozen ? "再開":"一時停止"
         buttons[7]?.title="×\(Int(rates[speed]))"
         buttons[8]?.title=replay==nil ? "過去再生":"現在へ"
         buttons[13]?.title=sound.muted ? "消音":"音あり"
         for j in 0...4 { buttons[j]?.contentTintColor=j==tool ? .systemYellow:.white }
         scrub.isHidden=replay==nil
-        scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(w.tick)
+        scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(w.tick)
         log.isHidden = !journal
         log.stringValue="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
             "\((e.tick+800)/2400+1)日目　"+e.title
@@ -216,7 +228,13 @@ final class Game:MTKView,MTKViewDelegate {
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         note.stringValue=msg;note.isHidden=msg.isEmpty
     }
+    func finishCheckpoint(_ wait:Bool){
+        guard let pending else {return}
+        do { if try pending.finish(&archive,wait) {self.pending=nil} }
+        catch {self.pending=nil;readonly=true;say("他の保存があるため上書きを停止しました",20)}
+    }
     func save(_ explicit:Bool=false) {
+        finishCheckpoint(true)
         guard !testing,!readonly,replay==nil else { return }
         do { try store.save(&archive); if explicit { say("保存しました") } }
         catch { readonly=true; refresh() }
@@ -248,7 +266,10 @@ final class Game:MTKView,MTKViewDelegate {
                 if let e=news.last { say((news.count>1 ? "\(news.count)件　":"")+e.title) }
                 notices.send(news,archive.id);drainedAt=now
             }
-            if now-savedAt>20 { save();savedAt=now }
+            finishCheckpoint(false)
+            if now-savedAt>20 && pending==nil && !readonly {
+                pending=Checkpoint(archive,store);savedAt=now
+            }
         }
         if now-hudAt>0.15 {
             refresh();hudAt=now

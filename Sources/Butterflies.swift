@@ -83,7 +83,7 @@ extension Game {
 func branchFilm(_ r:Renderer)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.guide=true
-    var w=World(seed:5)
+    var w=World(seed:17)
     r.camera=Camera(center:V(0,0.62,9),yaw:0.12,pitch:0.86,radius:14)
     try movie(r,"divergence",300){i in
         for _ in 0..<161 {w.step()}

@@ -14,6 +14,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void){ completionHandler(nil) }
     func request(_ m:Meeting,_ finish:@escaping (Answer?,Double)->Void)->TalkHandle {
         let start=Date(),handle=TalkHandle()
+        guard !m.text.contains("<|"),!m.text.contains("|>"),m.text.count<1200 else {finish(nil,0);return handle}
         let walk=m.rendezvous != nil
         let item=m.item,need=m.meal==true ? "空腹":"渇き"
         func end(_ answer:Answer?){finish(answer,Date().timeIntervalSince(start))}
@@ -82,10 +83,11 @@ final class TalkHandle:@unchecked Sendable {
 }
 extension Game {
     func stopTalk(){
-        talkID=UUID();talkTask?.cancel();talkTask=nil;nextTalk=0
+        talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
-        guard useTalk,creation==nil,replay==nil,!frozen,speed<=1,now>=nextTalk,talkTask==nil,!readonly else {return}
+        lookForModel(now)
+        guard useTalk,modelReady,creation==nil,replay==nil,!frozen,speed<=1,now>=nextTalk,talkTask==nil,!readonly else {return}
         nextTalk=now+2
         guard let m=world.invitation() ?? world.meeting(),world.tick-(world.council?.at ?? -1000)>340 else {return}
         let token=UUID(),identity=archive.id
@@ -98,7 +100,7 @@ extension Game {
                 self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
                 if let answer,self.archive.resolve(m,answer) {
                     self.say(String(format:"端末内の相談　%.2f秒",elapsed))
-                    if !self.hudHidden {self.showTalk=true;self.genealogy=nil;self.guide=false;self.census=false;self.journal=false}
+                    if !self.hudHidden,self.genealogy==nil,!self.guide,!self.census,!self.journal,self.tool==0,self.renderer.underground.mode==0,self.follow==nil,self.wildlifeID==nil {self.showTalk=true}
                     if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree)}
                 } else {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
             }
@@ -131,12 +133,26 @@ extension Game {
             let d=min(13,distance(a.p,b.p))
             let p=pos(a.p)*0.5+pos(b.p)*0.5
             let yaw:Float=c.phase==13 ? (p.x>0 ? -0.81:0.81):0
+            if c.phase==10 || c.phase==15 {
+                let side:Float=p.x>0 ? -1.58:1.58
+                let facing:Float=p.z<0 ? 0:.pi
+                let along=abs(a.p.x-b.p.x)>abs(a.p.y-b.p.y)
+                return Camera(center:p+up,yaw:along ? facing:side,pitch:0.49,radius:2.9+d*0.72)
+            }
             return Camera(center:p+up,yaw:yaw,pitch:0.24+min(0.43,d*0.043),radius:2.86+d*0.91)
         }
         let span=distance(a.p,b.p)
         let p=c.selfService ? pos(b.p):c.phase==8 ? pos(a.p):pos(a.p)*0.58+pos(b.p)*0.42
-        let direction:Float=c.meeting.site.y<0 ? 0:Float.pi
-        return Camera(center:p+up*0.96,yaw:direction,pitch:c.phase==3 || c.phase==8 ? 0.64:0.41,radius:c.selfService || c.phase==8 ? 3.23:2.95+0.69*span)
+        let direction:Float=p.z<0 ? 0:Float.pi
+        if c.phase==3 || c.phase==4 {
+            let tangent=atan2(b.p.x-a.p.x,b.p.y-a.p.y)
+            let side=tangent+Float.pi*0.5
+            let yaw=side+(cos(side)*p.z>0 ? Float.pi:0)
+            return Camera(center:p+up*1.04,yaw:yaw,pitch:0.315,radius:c.phase==3 ? 1.46:1.89)
+        }
+        let along:Float=p.x>0 ? -1.57:1.57
+        let close=c.selfService || c.phase==8
+        return Camera(center:p+up*0.96,yaw:close ? direction:along,pitch:close ? 0.60:0.62,radius:close ? 2.45:2.86+0.75*span)
     }
 }
 
@@ -168,7 +184,7 @@ func consultation(_ r:Renderer,_ mode:String)throws {
         let start=a.world.tick
         var previous=a.world
         let jump=max(0,(m.rendezvous ?? start)-start-125)
-        let frames=walk && answer.agree ? 1095:540
+        let frames=walk && answer.agree ? 1095:723
         try movie(r,mode,frames){i in
             if walk && answer.agree && i>=150 && i<270 {
                 let goal=start+50+jump*(i-149)/120
@@ -184,7 +200,7 @@ func consultation(_ r:Renderer,_ mode:String)throws {
             if let c=g.observeDelivery(w) {
                 let f:Float=i==0 ? 1:0.18
                 r.camera.center+=(c.center-r.camera.center)*f;r.camera.radius+=(c.radius-r.camera.radius)*f
-                r.camera.pitch+=(c.pitch-r.camera.pitch)*f;r.camera.yaw+=(c.yaw-r.camera.yaw)*f
+                r.camera.pitch+=(c.pitch-r.camera.pitch)*f;r.camera.yaw+=atan2(sin(c.yaw-r.camera.yaw),cos(c.yaw-r.camera.yaw))*f
             }
             if i%5==0 {g.archive=a;g.snapshotHUD()}
             return w
