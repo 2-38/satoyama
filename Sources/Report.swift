@@ -92,6 +92,40 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     }
     if mode=="matched-talk" {try restartConversations(renderer,matched:true);return}
     if mode=="restart-talk" {try restartConversations(renderer);return}
+    if mode=="daylight" {
+        var a=Archive()
+        for _ in 0..<488 {a.forward()}
+        let street=Camera(center:pos(P(3.6,0))+up*1.67,yaw:-1.34,pitch:0.018,radius:5.9)
+        let forest=Camera(center:pos(P(32.42,1.04))+up*3.75,yaw:-1.49,pitch:0.12,radius:11)
+        let r=Region.japan(false)
+        for coast in [false,true] {
+            if coast {
+                renderer.region(r,81)
+                a=Archive(setting:Setting(coastline:true,latitude:r.lat,climate:r.climate,terrain:1),region:r)
+            }
+            for (letter,t) in [("day",Float(12)),("evening",18.5),("rain",14),("night",23)] {
+                renderer.studySunHour=t
+                a.world.rain=letter=="rain"
+                let views=coast ? [("sea",Camera(center:V(-1,1.46,-42),yaw:0.1,pitch:0.016,radius:10))]:[("bridge",street),("forest",forest),("table",overview)]
+                for (name,camera) in views {
+                    renderer.camera=camera
+                    try capture(renderer,a.world,name+"-"+letter+".png")
+                }
+            }
+            if !coast {
+                renderer.studySunHour=14
+                try movie(renderer,"approach",210){i in
+                    let u=smooth(0,1,Float(i)/209)
+                    renderer.camera=Camera(center:overview.center*(1-u)+forest.center*u,yaw:overview.yaw*(1-u)+forest.yaw*u,pitch:overview.pitch*(1-u)+forest.pitch*u,radius:overview.radius*pow(forest.radius/overview.radius,u))
+                    if i%3==0 {a.forward()}
+                    renderer.fraction=Float(i%3)/3
+                    return a.world
+                }
+            }
+        }
+        renderer.studySunHour=nil
+        return
+    }
     if mode=="cedars" {
         var a=Archive()
         for _ in 0..<488 {a.forward()}

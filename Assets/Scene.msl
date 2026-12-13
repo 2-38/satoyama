@@ -29,9 +29,16 @@ struct Mask { float4 p [[position]]; float2 uv; };
 vertex Mask depthVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
     return {u.light*float4((v[j].n.w>=29.5 ? v[j].p.xyz:sway(v[j].p,u)),1),float2((v[j].n.w-14.)*2.5,v[j].c.w)};
 }
+// The same opacity test for colour, reflection and directional shadow.
+// Compensate for coverage spreading across neighbouring mip texels.
+float cedarThreshold(float2 uv){
+    float2 dx=dfdx(uv)*512.,dy=dfdy(uv)*512.;
+    float lod=.5*log2(max(1.,min(dot(dx,dx),dot(dy,dy))));
+    return .32+.18*smoothstep(.4,3.,lod);
+}
 fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]]){
     if(in.uv.x>=10.0 && in.uv.x<11.1) {
-        if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<.32) discard_fragment();
+        if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<cedarThreshold(in.uv)) discard_fragment();
     } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
 }
 vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
@@ -157,7 +164,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==18){
         float4 tex=cedar.sample(repeatS,float2((in.m-18.)*2.5,in.c.w));
-        if(tex.a<.32) discard_fragment();
+        if(tex.a<cedarThreshold(float2((in.m-18.)*2.5,in.c.w))) discard_fragment();
         base*=tex.r/tex.a*1.38;
         ao=1.;m=4;
     }
