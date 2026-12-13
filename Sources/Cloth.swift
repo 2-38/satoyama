@@ -204,9 +204,9 @@ extension Mesh {
 extension Mesh {
     // Bend the existing hand along the cup wall. The thumb stays on the
     // near side of the rim, opposite the remaining fingers.
-    func grip(_ name:String,_ wrist:V,_ sip:Float){
+    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float){
         let source=Surface.get(name),k=start
-        let axis=normalize(V(0,1,-0.58*sip))
+        let axis=normalize(V(0,1,-0.70*sip))
         let along=cross(east,axis)
         let cup=wrist+V(-0.068,0.033,0.018)
         for vertex in source.vertices {
@@ -216,15 +216,90 @@ extension Mesh {
             let angle = -0.55+progress*(14.6-17.2*thumb)
             let outward=east*cos(angle)+along*sin(angle)
             let tangent=along*cos(angle)-east*sin(angle)
-            let wrap=smooth(0,0.043,progress)
+            let wrap=smooth(0,0.043,progress)*closed
             let level = -q.z*0.74-0.02*(1-wrap)
             let thickness:Float=0.061-min(q.x,0.016)*0.75-0.004*smooth(0.06,0.14,progress)
             let curled=cup+outward*thickness+axis*level
-            let start=wrist+V(-q.x,-q.z,-q.y)
+            let start=wrist+V(-q.x,q.y,-q.z)
             let n=vertex.n.xyz
-            let normal=normalize(-n.x*outward-n.y*tangent-n.z*axis)
+            let normal=normalize((-n.x*outward-n.y*tangent-n.z*axis)*closed+V(-n.x,n.y,-n.z)*(1-closed))
             add(start*(1-wrap)+curled*wrap,normal,vertex.c.xyz,vertex.n.w)
         }
         for i in source.indices {self.i.append(k+i)}
+    }
+}
+
+// Local hand assets use -Y along the fingers, +X towards the palm and
+// -Z on the thumb side. Rotate distal joints first about the crease lines.
+// Flexion and reach are artistic parameters, independent of simulation state.
+extension Mesh {
+    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool){
+        let mesh=Surface.get(name),begin=start
+        let tangent=normalize(cross(forearm,east))
+        let across=cross(tangent,forearm)
+        let palm=supporting ? tangent:-across*sign
+        let lateral=supporting ? across*sign:-tangent
+        let basis=simd_float3x3(columns:(palm,-forearm,lateral))
+        for vertex in mesh.vertices {
+            var p=vertex.p.xyz*0.88,n=vertex.n.xyz
+            let d = -p.y
+            let little=smooth(-0.032,0.036,p.z)
+            let thumb=smooth(0.008,0.030,p.x)*(1-smooth(-0.050,-0.018,p.z))
+            let scale=(0.76+0.55*little)*bend*(1-thumb)
+            func curl(_ pivot:Float,_ flex:Float){
+                let weight=smooth(pivot-0.012,pivot+0.012,d)
+                guard weight>0 else {return}
+                let a=flex*weight,cs=cos(a),sn=sin(a)
+                let x=p.x+0.008,y=p.y+pivot
+                p.x=x*cs-y*sn-0.008;p.y=x*sn+y*cs-pivot
+                let nx=n.x
+                n.x=nx*cs-n.y*sn;n.y=nx*sn+n.y*cs
+            }
+            curl(0.151-little*0.022,0.20*scale)
+            curl(0.129-little*0.018,0.53*scale)
+            curl(0.088-little*0.009,0.33*scale)
+            p.z+=thumb*0.018*smooth(0.02,0.10,d)
+            p.x-=thumb*0.009
+            add(wrist+basis*p,basis*n,vertex.c.xyz,vertex.n.w)
+        }
+        for index in mesh.indices {i.append(begin+index)}
+    }
+
+    func teaCup(_ center:V,_ sip:Float,_ fill:Float){
+        let axis=normalize(V(0,1,-0.70*sip))
+        let glaze=rgb(0xf1f1dc)
+        let tangent=cross(east,axis)
+        let rings:[(Float,Float)]=[(-0.045,0),(-0.045,0.034),(0.030,0.048),(0.036,0.049),(0.044,0.051),(0.045,0.046),(-0.039,0.031),(-0.039,0)]
+        for j in 1..<rings.count {
+            let l=rings[j-1],h=rings[j]
+            for k in 0..<32 {
+                let x=Float(k)*tau/32,z=Float(k+1)*tau/32
+                let p=east*cos(x)+tangent*sin(x),q=east*cos(z)+tangent*sin(z)
+                let low=center+axis*l.0,high=center+axis*h.0
+                quad(low+p*l.1,low+q*l.1,high+q*h.1,high+p*h.1,j==3 ? rgb(0x345676):glaze,7)
+            }
+        }
+        // Open top. The water surface remains horizontal within the angled rim.
+        let h=0.039-(1-fill)*0.017-0.03*sip
+        let water=center+axis*h
+        if fill>0.01 {rod(water,water+up*0.002,0.043,0.043,rgb(0x76b7bf),7,32)}
+    }
+}
+
+extension Mesh {
+    // Two-link IK. The elbow pole points down and out, and the wrist stops
+    // within arm reach even when a target moves between ticks.
+    func armPose(_ shoulder:V,_ target:V,_ sign:Float)->(elbow:V,wrist:V) {
+        let span=target-shoulder
+        let radius=length(span)
+        let direction=radius>0.0001 ? span/radius:-up
+        let d=max(0.052,min(radius,0.558))
+        let pole=V(0.14*sign,-0.28,-0.19)
+        let perp=pole-direction*dot(pole,direction)
+        let bend=length_squared(perp)>0.0001 ? normalize(perp):normalize(cross(direction,east))
+        let upper:Float=0.296,lower:Float=0.268
+        let along=(upper*upper-lower*lower+d*d)/(2*d)
+        let away=sqrt(max(0,upper*upper-along*along))
+        return (shoulder+direction*along+bend*away,shoulder+direction*d)
     }
 }

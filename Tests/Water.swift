@@ -90,6 +90,7 @@ func visitorReplay()throws {
 }
 
 func rimTrials()throws {
+    try cupTiming()
     try visitorReplay()
     var baseline=Archive()
     for _ in 0..<488 {baseline.forward()}
@@ -122,6 +123,42 @@ func rimTrials()throws {
         }
         print("min",minDistance,minOther,"sips",(a.world.sips ?? []).map{($0.actor,$0.tick,$0.before,$0.after)})
         precondition(a.world.sips?.first?.actor==target && minOther>=0.36)
+        try Test.same(a.world,a.past(a.world.tick).world)
+    }
+}
+
+// Current commands allow a deliberate cup return. Old records carry no flag.
+func cupTiming()throws {
+    var base=Archive()
+    for _ in 0..<488 {base.forward()}
+    let actor=base.world.people.first{$0.identity==2}!
+    for current in [false,true] {
+        var a=base
+        _=a.inject(2,actor.p,request:"timing",recipient:"person:2")
+        if !current {
+            a.commands[a.commands.count-1].cupReturn=nil
+            a.world.gifts[a.world.gifts.count-1].cupReturn=nil
+            a.world.effects[a.world.effects.count-1].cupReturn=nil
+        }
+        var release=0
+        var thirst:Float?
+        for _ in 1...112 {
+            a.forward()
+            let subject=a.world.people.first{$0.identity==2}!
+            if let step=subject.atCup?.leaving {
+                release+=1
+                if step==0 {thirst=subject.thirst}
+                precondition(abs(subject.thirst-(thirst!+Float(step)*0.00082))<0.00001)
+                if step==3 {
+                    let copy=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
+                    try Test.same(copy.past(copy.world.tick).world,a.world)
+                    a=copy
+                }
+            }
+        }
+        print("cup return ticks",current,release)
+        precondition(release==(current ? 23:6))
+        precondition(a.world.sips?.filter{$0.actor=="person:2" && $0.request=="timing"}.count==1)
         try Test.same(a.world,a.past(a.world.tick).world)
     }
 }

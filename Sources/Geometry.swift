@@ -4,6 +4,7 @@ struct Vertex {
     var p,n,c:F
 }
 class Mesh {
+    var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()
     var base = V.zero, right = east, forward = south
     func pose(_ p:V = .zero,_ a:Float = 0) { base=p; forward=dir(a); right=cross(up,forward) }
