@@ -15,11 +15,11 @@ extension Game:SCRecordingOutputDelegate {
             for v in [self.top,self.controls,self.info] {
                 precondition(self.bounds.contains(v.frame))
             }
-            for b in self.buttons.values {
+            for b in self.buttons.values where !b.isHiddenOrHasHiddenAncestor {
                 let p=self.hud.convert(NSPoint(x:b.bounds.midX,y:b.bounds.midY),from:b)
                 if self.hud.hitTest(p) !== b {print("miss",b.tag,p);fflush(stdout);fatalError()}
             }
-            precondition(self.hud.hitTest(NSPoint(x:40,y:self.info.frame.midY)) != nil)
+            precondition(self.hud.hitTest(NSPoint(x:40,y:self.info.frame.midY)) == nil)
             precondition(self.hud.hitTest(NSPoint(x:340,y:250)) == nil)
             self.buttons[6]?.performClick(nil);precondition(self.frozen)
             self.buttons[6]?.performClick(nil);precondition(!self.frozen)
@@ -50,14 +50,14 @@ extension Game:SCRecordingOutputDelegate {
             previous=world;captureOwnWindow("panels",movie:true)
         }
         for (time,id) in [(14,23),(16,23),(17,22),(18,6),(19,6),(20,22),(21,9)] {
-            DispatchQueue.main.asyncAfter(deadline:.now()+Double(time)){[self] in buttons[id]?.performClick(nil)}
+            DispatchQueue.main.asyncAfter(deadline:.now()+Double(time)){[self] in command(id)}
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+26){NSApp.terminate(nil)
         }
     }
 
-    func captureOwnWindow(_ name:String,movie:Bool=false){
-        guard testing,let number=window?.windowNumber else {return}
+    func captureOwnWindow(_ name:String,movie:Bool=false,subject:NSWindow?=nil){
+        guard testing,let number=(subject ?? window)?.windowNumber else {return}
         Task { @MainActor in
             do {
                 let available=try await SCShareableContent.currentProcess
@@ -105,7 +105,12 @@ extension Game {
         func picture(_ t:Double,_ name:String,_ prepare:@escaping ()->Void){
             at(t){[self] in
                 prepare();layoutSubtreeIfNeeded();refresh()
-                print(name,world.tick,bounds,renderer.camera);fflush(stdout)
+                print(name,world.tick,bounds,renderer.camera)
+                for b in buttons.values where !b.isHiddenOrHasHiddenAncestor {
+                    let p=hud.convert(NSPoint(x:b.bounds.midX,y:b.bounds.midY),from:b)
+                    print("button",b.tag,b.title,b.frame,b.font!.pointSize,hud.hitTest(p) === b)
+                }
+                fflush(stdout)
             }
             at(t+0.45){[self] in captureOwnWindow(name)}
         }
@@ -128,6 +133,45 @@ extension Game {
         for (delay,id) in [(17,2),(18,0),(19,7),(20,6),(21,22),(23,22),(24,8),(25,8)] {
             at(Double(delay)){[self] in command(id)}
         }
-        at(29){NSApp.terminate(nil)}
+        at(27){[self] in command(24)}
+        at(28){[self] in captureOwnWindow("12-settings",subject:preferences.window)}
+        picture(29,"13-compact-clean"){[self] in
+            preferences.window.close();stillUI=true;archive=snapshot;previous=world
+            command(9);command(15)
+        }
+        picture(30.5,"14-watch-clean"){[self] in window?.setContentSize(NSSize(width:1920,height:1080))}
+        picture(32,"15-statistics"){[self] in command(15);until=0;command(40)}
+        picture(33.5,"16-family-compact"){[self] in
+            window?.setContentSize(NSSize(width:900,height:560))
+            for n in 0..<150000 {
+                archive.world.step()
+                if n%120==0,let members=world.lineage?.members,
+                   members.contains(where:{$0.generation>=4}) {break}
+            }
+            previous=world
+            if let m=world.lineage?.members.last(where:{!$0.parents.isEmpty && !$0.children.isEmpty}){
+                summaryOpen=false;selectFamily(Selection(group:0,id:m.id));follow=nil;renderer.camera=defaultCamera
+            }
+        }
+        at(36){[self] in
+            print("generation",genealogy?.id ?? -1,world.tick)
+            command(41);archive=snapshot;previous=world;command(9);until=0
+            command(2);command(22);precondition(tool==0 && guide)
+            back();precondition(!guide && replay==nil)
+            command(8);command(4);precondition(tool==0 && buttons[1]!.isHidden)
+            back();precondition(replay==nil)
+            command(4);back();precondition(tool==0)
+            applyMaterial(solidTest:true,contrastTest:true);command(22)
+        }
+        at(37){[self] in captureOwnWindow("17-solid")}
+        at(38){[self] in
+            command(41);updateMaterial();command(10)
+            preferences.window.appearance=NSAppearance(named:.darkAqua)
+            command(24)
+        }
+        at(39){[self] in captureOwnWindow("18-dark",subject:preferences.window)}
+        at(40){[self] in preferences.window.close();command(22)}
+        at(41){[self] in captureOwnWindow("19-bridge")}
+        at(43){NSApp.terminate(nil)}
     }
 }

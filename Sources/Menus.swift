@@ -1,0 +1,105 @@
+import AppKit
+
+extension Game:NSMenuItemValidation {
+    func installMenus(){
+        guard let bar=NSApp.mainMenu,let app=bar.items.first?.submenu else{return}
+        func populate(_ menu:NSMenu,_ entries:[(Int,String,String)]) {
+            for (id,label,key) in entries {
+                if id<0 {menu.addItem(.separator());continue}
+                let item=menu.addItem(withTitle:label,action:#selector(menuCommand(_:)),keyEquivalent:key)
+                item.target=self;item.tag=id
+                if id==35 {item.keyEquivalentModifierMask=[.command,.shift]}
+            }
+        }
+        app.removeAllItems()
+        populate(app,[(24,"設定…",","),(-1,"","")])
+        app.addItem(withTitle:"里山を隠す",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(withTitle:"里山を終了",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        func group(_ name:String,_ entries:[(Int,String,String)]) -> NSMenu {
+            let m=NSMenu(title:name)
+            bar.addItem(withTitle:name,action:nil,keyEquivalent:"").submenu=m
+            populate(m,entries);return m
+        }
+        _=group("世界",[(25,"地球儀から新規作成…","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"集落の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
+        _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+rates.enumerated().map{(60+$0.offset,"\(Int($0.element)) 倍","")}+[(-1,"",""),(8,"過去を再生　T","")])
+        let care=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5",""),(-1,"","")])
+        let danger=NSMenu(title:"破壊")
+        care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
+        populate(danger,[(3,"解体する場所を選ぶ　3",""),(4,"隕石の落下地点を選ぶ　4","")])
+        _=group("観察",[(9,"全景　G",""),(10,"橋のそば　R",""),(42,"住民を追う　L",""),(20,"野生動物を追う　V",""),(43,"野鳥を追う　O",""),(-1,"",""),(23,"家系図　K",""),(22,"図鑑　Y",""),(19,"生態系　B",""),(-1,"",""),(17,"地下断面　U",""),(18,"洞窟　I",""),(44,"水の経路　W","")])
+        let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
+        win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+    }
+    func validateMenuItem(_ item:NSMenuItem)->Bool {
+        let id=item.tag
+        if id==24 {return true}
+        if id==30 {return agentMode != 0}
+        if id==35 {item.title=watchPanel==nil ? "小窓に切り替える":"通常の表示に戻る";return creation==nil}
+        if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
+        if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
+        if id==15 {item.title=hudHidden ? "操作を表示　H":"操作を隠す　H"}
+        let checked=[11:journal,13:sound.muted,19:census,22:guide,23:genealogy != nil,26:showTalk,40:summaryOpen,44:renderer.showWater,45:stats]
+        item.state=(checked[id] ?? (id==tool || id==60+speed)) ? .on:.off
+        if creation != nil || watchPanel != nil || preferences.window.isKeyWindow {return false}
+        if replay != nil && [0,1,2,3,4,5,14,16,25].contains(id) {return false}
+        return !(renderer.underground.mode != 0 && (1...4).contains(id))
+    }
+}
+
+final class Preferences:NSObject {
+    unowned let game:Game
+    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:432),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    let conversation=NSButton(),mute=NSButton(),motion=NSButton(),feed=NSButton(),notifications=NSButton()
+    let access=NSPopUpButton()
+    init(_ game:Game){
+        self.game=game
+        super.init()
+        window.title="里山の設定";window.isReleasedWhenClosed=false;window.center()
+        let view=window.contentView!
+        func label(_ text:String,_ y:CGFloat,_ bold:Bool=false){
+            let field=NSTextField(labelWithString:text)
+            field.font = .systemFont(ofSize:bold ? 14:13,weight:bold ? .semibold:.regular)
+            field.textColor = .labelColor
+            field.frame=NSRect(x:26,y:y,width:442,height:22)
+            view.addSubview(field)
+        }
+        func button(_ b:NSButton,_ name:String,_ id:Int,_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ check:Bool=true){
+            if check {b.setButtonType(.switch)} else {b.bezelStyle = .rounded}
+            b.title=name;b.tag=id;b.target=self;b.action=#selector(apply(_:))
+            b.frame=NSRect(x:x,y:y,width:w,height:32);b.setAccessibilityLabel(name)
+            view.addSubview(b)
+        }
+        label("音と表示",390,true)
+        button(mute,"消音",13,26,352,96)
+        button(motion,"視差を軽減",27,162,352,132)
+        button(notifications,"通知の種類…",12,310,352,154,false)
+        button(feed,"スクリーンセーバーに景色を自動反映",37,26,317,425)
+        label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",294)
+        label("住民の会話",248,true)
+        button(conversation,"端末内の Ollama で住民同士が相談",21,26,211,438)
+        label("農村以降に qwen3-vl:8b を使います。モデルの取得は行いません。",187)
+        label("外部AI連携",141,true)
+        access.frame=NSRect(x:21,y:99,width:210,height:32)
+        access.addItems(withTitles:game.agentModes);access.setAccessibilityLabel("外部AIの操作権限")
+        access.target=self;access.action=#selector(apply(_:));view.addSubview(access)
+        button(NSButton(),"MCP 起動コマンドをコピー",29,235,99,234,false)
+        label("このMacの CLI と MCP に許可する操作です。起動時は常に切です。",68)
+        label("「全操作」では建物の解体や隕石の落下も許可します。",43)
+    }
+    @objc func apply(_ sender:NSControl){
+        if sender===access {game.command(30+access.indexOfSelectedItem)}
+        else if sender===feed {game.command(feed.state == .on ? 37:38)}
+        else {game.command(sender.tag)}
+        sync()
+    }
+    func sync(){
+        conversation.state=game.useTalk ? .on:.off
+        conversation.isEnabled=game.replay==nil && game.creation==nil
+        mute.state=game.sound.muted ? .on:.off
+        motion.state=game.reduceMotion ? .on:.off
+        feed.state=game.sceneryFeed.enabled ? .on:.off
+        feed.isEnabled=game.replay==nil && !game.readonly && game.creation==nil
+        access.selectItem(at:game.agentMode)
+    }
+    func show(){sync();window.makeKeyAndOrderFront(nil)}
+}

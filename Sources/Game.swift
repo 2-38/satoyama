@@ -39,9 +39,10 @@ final class Game:MTKView,MTKViewDelegate {
     var plates=[(NSView,NSGlassEffectView)]()
     let chart=FamilyChart()
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
-    let log=NSTextField(wrappingLabelWithString:""), controls=NSStackView(), top=NSStackView()
+    let log=NSTextField(wrappingLabelWithString:""), controls=NSView(), top=NSView()
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
-    var buttons=[Int:NSButton](), widths=[Int:NSLayoutConstraint](), heights=[Int:NSLayoutConstraint]()
+    var buttons=[Int:NSButton](), summaryOpen=false
+    lazy var preferences=Preferences(self)
     var guiScale:CGFloat=0
     var measurements:Measurements?
     let gate=DispatchSemaphore(value:3)
@@ -81,54 +82,71 @@ final class Game:MTKView,MTKViewDelegate {
         let scale=window?.backingScaleFactor ?? 2
         let ratio=min(scale,watchPanel==nil ? 2:960/max(1,bounds.width),3840/max(bounds.width,1),2160/max(bounds.height,1))
         drawableSize=CGSize(width:Int(bounds.width*ratio),height:Int(bounds.height*ratio))
-        let scaleUI=max(1,min(1.42,(bounds.width/1240*10).rounded()/10))
-        if guiScale != scaleUI || (bounds.width<1020) != (info.font?.pointSize==11) {
-            guiScale=scaleUI
-            let font=NSFont.monospacedDigitSystemFont(ofSize:13*guiScale,weight:.medium)
-            info.font=NSFont.monospacedDigitSystemFont(ofSize:bounds.width<1020 ? 11:13*guiScale,weight:.medium)
-            note.font=font
-            for (j,b) in buttons {
-                b.font=NSFont.systemFont(ofSize:13*guiScale,weight:.medium)
-                widths[j]?.constant=(j==28 ? 102:j==21 ? 104:j>10 ? 32:j==8 ? 80:j==6 ? 48:57)*guiScale
-                heights[j]?.constant=32*guiScale
-            }
-        }
+        guiScale=max(1,min(1.32,(bounds.width/1240*10).rounded()/10))
         hud.frame=bounds
-        let k=max(0.5,min(1.24,(bounds.height-220)/470))
-        chart.frame=NSRect(x:bounds.width-420*k-18,y:bounds.height-470*k-92,width:420*k,height:470*k)
-        chart.bounds=NSRect(x:0,y:0,width:420,height:470)
-        info.frame=NSRect(x:20,y:bounds.height-20-44*guiScale,width:min(450*guiScale,bounds.width-top.fittingSize.width-52),height:44*guiScale)
-        top.frame=NSRect(x:bounds.width-top.fittingSize.width-18,y:bounds.height-20-44*guiScale,width:top.fittingSize.width,height:44*guiScale)
-        let w=controls.fittingSize.width
-        controls.frame=NSRect(x:(bounds.width-w)*0.5,y:18,width:w,height:42*guiScale)
-        note.frame=NSRect(x:(bounds.width-630*guiScale)*0.5,y:(replay==nil ? 70:110)*guiScale,width:630*guiScale,height:26*guiScale)
-        scrub.frame=NSRect(x:bounds.width*0.2,y:70*guiScale,width:bounds.width*0.6,height:27*guiScale)
-        log.frame=NSRect(x:bounds.width-372,y:bounds.height-425,width:350,height:330)
         alignGlass()
     }
     func alignGlass(){
+        let k=guiScale, past=replay != nil
+        let size=13*k
+        let font=NSFont.monospacedDigitSystemFont(ofSize:size,weight:.medium)
+        info.font=font;note.font=font
+        var x:CGFloat=9*k
+        func place(_ id:Int,_ width:CGFloat,_ gap:CGFloat=2) {
+            guard let b=buttons[id] else{return}
+            b.isHidden=false;b.font=font
+            b.frame=NSRect(x:x,y:6*k,width:width*k,height:34*k)
+            x+=(width+gap)*k
+        }
+        for id in [1,2,0,8] { buttons[id]?.isHidden=true }
+        place(40,past ? 161:152,8);place(6,38);place(7,55,10)
+        if past {
+            scrub.frame=NSRect(x:x,y:9*k,width:190*k,height:28*k);x+=200*k
+            place(8,90)
+        } else if tool>=3 {place(0,142)}
+        else if renderer.underground.mode==0 {place(1,79);place(2,64)}
+        else {place(0,104)}
+        x+=7*k
+        controls.frame=NSRect(x:(bounds.width-x)/2,y:16,width:x,height:46*k)
+        top.frame=NSRect(x:18,y:bounds.height-18-40*k,width:185*k,height:40*k)
+        buttons[28]?.frame=top.bounds;buttons[28]?.font=font
+        info.frame=NSRect(x:18,y:top.isHidden ? bounds.height-18-56*k:top.frame.minY-66*k,width:425*k,height:56*k)
+        let nWidth=min(bounds.width-36,max(180*k,note.intrinsicContentSize.width+36*k))
+        note.frame=NSRect(x:(bounds.width-nWidth)/2,y:controls.frame.maxY+9,width:nWidth,height:29*k)
+        let barHeight=note.isHidden ? controls.frame.maxY:note.frame.maxY
+        let ch=chart.contentHeight
+        let scale=min(k,(bounds.height-barHeight-34)/ch)
+        chart.frame=NSRect(x:bounds.width-420*scale-18,y:bounds.height-ch*scale-18,width:420*scale,height:ch*scale)
+        chart.bounds=NSRect(x:0,y:0,width:420,height:ch)
+        if !log.isHidden {
+            let w:CGFloat=368
+            let height=min(bounds.height-barHeight-34,max(90,log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:w,height:2000)).height+24))
+            log.frame=NSRect(x:bounds.width-w-18,y:bounds.height-18-height,width:w,height:height)
+        }
+        let detail=chart.isHidden ? log.frame:chart.frame
+        buttons[41]?.isHidden=chart.isHidden && log.isHidden
+        buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
         for (view,plate) in plates {
-            if view===log && !log.isHidden {
-                let height=min(bounds.height-200,max(72,log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:350,height:2000)).height+18))
-                let frame=NSRect(x:bounds.width-372,y:bounds.height-95-height,width:350,height:height)
-                if log.frame != frame {log.frame=frame}
-            }
             plate.isHidden=view.isHidden
             if plate.frame != view.frame {plate.frame=view.frame}
         }
     }
+    @objc func updateMaterial(){applyMaterial()}
+    func applyMaterial(solidTest:Bool=false,contrastTest:Bool=false){
+        let ws=NSWorkspace.shared
+        let solid=solidTest || ws.accessibilityDisplayShouldReduceTransparency
+        let contrast=contrastTest || ws.accessibilityDisplayShouldIncreaseContrast
+        for (_,plate) in plates {
+            plate.tintColor=NSColor.black.withAlphaComponent(contrast ? 0.78:0.41)
+            plate.contentView?.layer?.backgroundColor=(solid ? NSColor(white:0.12,alpha:1):NSColor.black.withAlphaComponent(contrast ? 0.66:0.40)).cgColor
+            plate.contentView?.layer?.cornerRadius=plate.cornerRadius
+        }
+    }
     func panel(_ view:NSView) {
         let plate=NSGlassEffectView()
-        plate.appearance=NSAppearance(named:.darkAqua)
-        plate.cornerRadius=view===note ? 13:20
-        plate.tintColor=NSColor.black.withAlphaComponent(view===log || view===chart ? 0.62:0.43)
-        let shade=NSView()
-        shade.wantsLayer=true
-        shade.layer?.backgroundColor=NSColor.black.withAlphaComponent(view===log ? 0.38:0.23).cgColor
-        shade.layer?.cornerRadius=plate.cornerRadius
-        plate.contentView=shade
-        hud.addSubview(plate)
-        hud.addSubview(view)
+        plate.cornerRadius=view===note ? 14:21
+        let fill=NSView();fill.wantsLayer=true;plate.contentView=fill
+        hud.addSubview(plate);hud.addSubview(view)
         plates.append((view,plate))
     }
     func buildHUD(){
@@ -137,64 +155,67 @@ final class Game:MTKView,MTKViewDelegate {
         hud.appearance=NSAppearance(named:.darkAqua)
         chart.game=self;panel(chart);chart.isHidden=true
         for label in [info,note,log] {
-            panel(label);label.font=NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium)
+            panel(label);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
             label.textColor = .labelColor;label.alignment = .center
         }
-        for bar in [controls,top] {
-            panel(bar);bar.orientation = .horizontal;bar.alignment = .centerY;bar.spacing=2
-            bar.edgeInsets=NSEdgeInsets(top:4,left:9,bottom:4,right:9)
-        }
-        for (j,title) in ["鑑賞","ごはん","水","解体","隕石","天候","一時停止","×1","過去再生","全景","橋のそば","履歴","通知","音","保存","隠す H","世界"].enumerated(){
+        panel(top);panel(controls)
+        func add(_ id:Int,_ label:String,_ icon:String="",_ title:String=""){
             let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
-            b.isBordered=false;b.font=NSFont.systemFont(ofSize:13,weight:.medium); b.contentTintColor = .white
-            b.tag=j;b.toolTip=title;buttons[j]=b
-            widths[j]=b.widthAnchor.constraint(equalToConstant:56);widths[j]?.isActive=true
-            heights[j]=b.heightAnchor.constraint(equalToConstant:32);heights[j]?.isActive=true
-            (j<11 ? controls:top).addArrangedSubview(b)
-        }
-        for j in [4,5,8] {controls.setCustomSpacing(13,after:buttons[j]!)}
-        let toggle=NSButton(title:talkTitle,target:self,action:#selector(choose(_:)))
-        toggle.tag=21;toggle.isBordered=false;toggle.contentTintColor = .white
-        toggle.toolTip="端末内限定　C 入切　A 会話　D 追跡　農村から相談を始めます"
-        buttons[21]=toggle
-        widths[21]=toggle.widthAnchor.constraint(equalToConstant:94);widths[21]?.isActive=true
-        heights[21]=toggle.heightAnchor.constraint(equalToConstant:32);heights[21]?.isActive=true
-        top.addArrangedSubview(toggle)
-        for (id,icon) in [6:"pause.fill",9:"mountain.2",10:"camera.macro",11:"clock.arrow.circlepath",12:"bell",13:"speaker.wave.2",14:"square.and.arrow.down",15:"eye.slash",16:"globe.asia.australia"] {
-            buttons[id]?.imagePosition = .imageOnly
-            buttons[id]?.image=NSImage(systemSymbolName:icon,accessibilityDescription:buttons[id]?.title)
-            buttons[id]?.toolTip=buttons[id]?.title
-            buttons[id]?.title=""
-            buttons[id]?.imagePosition = .imageOnly
-        }
-        for (id,icon,title) in [(22,"book","生き物図鑑 Y"),(23,"person.2","家系 K"),(24,"slider.horizontal.3","操作と設定")] {
-            let b=NSButton(image:NSImage(systemSymbolName:icon,accessibilityDescription:title)!,target:self,action:#selector(choose(_:)))
-            b.tag=id;b.toolTip=title;b.isBordered=false;b.contentTintColor = .white
+            b.isBordered=false;b.tag=id;b.toolTip=label;b.setAccessibilityLabel(label)
+            b.contentTintColor = .white
+            if !icon.isEmpty {
+                b.image=NSImage(systemSymbolName:icon,accessibilityDescription:label)
+                b.imagePosition=title.isEmpty ? .imageOnly:.imageLeading
+            }
+            (id==41 ? hud:id==28 ? top:controls).addSubview(b)
             buttons[id]=b
-            widths[id]=b.widthAnchor.constraint(equalToConstant:34);widths[id]?.isActive=true
-            heights[id]=b.heightAnchor.constraint(equalToConstant:32);heights[id]?.isActive=true
-            top.addArrangedSubview(b)
         }
-        let access=NSButton(title:"AI連携 切",target:self,action:#selector(choose(_:)))
-        access.tag=28;access.isBordered=false;access.contentTintColor = .white
-        access.toolTip="外部エージェントへの許可と停止　住民の会話とは別の設定"
-        buttons[28]=access
-        widths[28]=access.widthAnchor.constraint(equalToConstant:102);widths[28]?.isActive=true
-        heights[28]=access.heightAnchor.constraint(equalToConstant:32);heights[28]?.isActive=true
-        top.addArrangedSubview(access)
+        add(40,"集落の統計","chart.bar","時刻")
+        add(6,"一時停止","pause.fill");add(7,"進行速度","","×1")
+        add(1,"食べ物を置く","takeoutbag.and.cup.and.straw"," 食事")
+        add(2,"水を置く","drop"," 水")
+        add(0,"操作を解除","xmark"," 解除")
+        add(8,"現在へ戻る","forward.end"," 現在へ")
+        add(28,"外部AI連携を停止","stop.circle"," 外部AIを停止")
+        add(41,"詳細を閉じる","xmark.circle.fill")
         scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
-        panel(scrub)
-        guiScale=0;refresh();resize()
+        scrub.setAccessibilityLabel("過去の時点")
+        controls.addSubview(scrub)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        updateMaterial();refresh();resize()
+    }
+    func closeDetails(){
+        guide=false;journal=false;census=false;genealogy=nil;showTalk=false;watchTalk=false
+        renderer.compareLineage=nil
+    }
+    func back(){
+        if creation != nil {finishCreation()}
+        else if !log.isHidden || !chart.isHidden {closeDetails()}
+        else if summaryOpen {summaryOpen=false}
+        else if tool != 0 {command(0)}
+        else if renderer.underground.mode != 0 {command(9)}
+        else if follow != nil || wildlifeID != nil || watchBird {follow=nil;wildlifeID=nil;watchBird=false}
+        else if replay != nil {command(8)}
+        else if hudHidden {command(15)}
+        refresh()
     }
     @objc func menuCommand(_ sender:NSMenuItem){command(sender.tag)}
-    @objc func choose(_ sender:NSButton){ command(sender.tag);window?.makeFirstResponder(self) }
+    @objc func choose(_ sender:NSButton){ command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag);window?.makeFirstResponder(self) }
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
+        if hudHidden && [1,2,3,4,8,11,16,19,22,23,26,40].contains(j) {command(15)}
+        if [11,19,22,23,26].contains(j) {
+            let open=(j==11 && journal)||(j==19 && census)||(j==22 && guide)||(j==23 && genealogy != nil)||(j==26 && showTalk)
+            closeDetails();summaryOpen=false;tool=0;renderer.preview = .zero
+            if open {refresh();return}
+        }
+        if [0,1,2,3,4,8,9,10,17,18,20].contains(j) {closeDetails();summaryOpen=false}
+        if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
         if j==9 || j==10 {renderer.underground.mode=0}
         if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false}
         switch j {
         case 0...4:
-            if replay==nil { tool=j;follow=nil;renderer.preview = .zero }
+            if replay==nil { tool=tool==j ? 0:j;until=0;follow=nil;renderer.preview = .zero }
             if tool>0 { say(actions[tool]+"　場所をクリック　Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
         case 6: frozen.toggle()
@@ -203,37 +224,32 @@ final class Game:MTKView,MTKViewDelegate {
             stopTalk()
             if replay==nil {
                 save();replay=archive.past(archive.migration?.world.tick ?? ((archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick)); speed=2; follow=nil;tool=0;renderer.preview = .zero
-                say("過去を再生中　現在の世界は停止しています")
+                until=0
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world;resize()
         case 9: follow=nil; renderer.camera=defaultCamera
         case 10: follow=nil;renderer.camera=Camera()
         case 11: journal.toggle()
-        case 12: if !testing { notices.settings(buttons[12]!) }
+        case 12: if !testing { notices.settings(preferences.notifications) }
         case 13: sound.muted.toggle()
         case 14: if replay==nil { save(true) } else { say("過去再生中は保存しません") }
         case 21:toggleTalk()
         case 22: watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false
         case 23: showTalk=false;guide=false;familyToggle()
-        case 24:
-            let menu=NSMenu()
-            for (id,title) in [(35,"小窓に切替　⌘⇧P"),(25,"地球儀で新規作成　N"),(26,"相談を表示　A"),(17,"地下断面　U"),(18,"洞窟　I"),(19,"生態　B"),(20,"動物を追跡　V"),(27,"視差を軽減"),(37,"スクリーンセーバーに自動反映"),(38,"自動反映を止めて内蔵の景色に戻す")] {
-                let item=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
-                item.target=self;item.tag=id
-                if id==37 || id==38 {item.state=(id==37)==sceneryFeed.enabled ? .on:.off;item.isEnabled = !testing && !readonly && replay==nil}
-                if id==27 {item.state=reduceMotion ? .on:.off}
+        case 24:preferences.show()
+        case 28:localAccess(0)
+        case 40:summaryOpen.toggle();closeDetails()
+        case 41:closeDetails()
+        case 42:
+            command(10)
+            if let j=world.people.firstIndex(where:{$0.species==0}) {
+                follow=j
+                renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
             }
-            menu.popUp(positioning:nil,at:.zero,in:buttons[24])
-        case 28:
-            let menu=NSMenu()
-            for (index,label) in agentModes.enumerated() {
-                let item=menu.addItem(withTitle:"外部AI　"+label,action:#selector(menuCommand(_:)),keyEquivalent:"")
-                item.target=self;item.tag=30+index;item.state=index==agentMode ? .on:.off
-            }
-            menu.addItem(.separator())
-            let copy=menu.addItem(withTitle:"MCP 起動コマンドをコピー",action:#selector(menuCommand(_:)),keyEquivalent:"")
-            copy.tag=29;copy.target=self
-            menu.popUp(positioning:nil,at:.zero,in:buttons[28])
+        case 43:if !world.community.values.isEmpty {command(10);watchBird=true}
+        case 44:renderer.showWater.toggle()
+        case 45:stats.toggle()
+        case 60...64:speed=j-60
         case 29:
             let path=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/satoyama").path
             let escaped=path.replacingOccurrences(of:"'",with:"'\\''")
@@ -247,11 +263,11 @@ final class Game:MTKView,MTKViewDelegate {
                 say(j==37 ? "この世界の景色を自動反映します":"自動反映を止めて内蔵の景色に戻しました")
             } else {say("景色を共有できませんでした")}
         case 35:togglePanel()
-        case 30...33:localAccess(j-30)
+        case 30...33:localAccess(j-30);preferences.sync()
         case 25:presentAtlas()
         case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false
         case 27:reduceMotion.toggle()
-        case 16:slots(buttons[16]!)
+        case 16:slots(buttons[40]!)
         case 17,18:
             tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
@@ -278,7 +294,8 @@ final class Game:MTKView,MTKViewDelegate {
         defer {alignGlass()}
         let w=world
         chart.isHidden=creation != nil || genealogy?.group != 0;chart.needsDisplay=true
-        top.isHidden=creation != nil;controls.isHidden=creation != nil
+        top.isHidden=agentMode==0;controls.isHidden=creation != nil
+        info.isHidden=creation==nil && !summaryOpen
         if let g=creation {
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
@@ -287,7 +304,15 @@ final class Game:MTKView,MTKViewDelegate {
         }
         let stamp=String(format:"%02d:%02d",Int(w.hour),Int(w.hour*60)%60)
         info.stringValue="\(replay==nil ? "現在":"過去")　時代 〈\(eras[w.era])〉　\(w.day)日目 \(stamp)　\(w.rain ? "雨":"晴")\n人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
-        buttons[21]?.title=talkTitle;buttons[21]?.isEnabled=replay==nil
+        let when=" \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
+        buttons[40]?.title=when
+        buttons[40]?.setAccessibilityLabel("集落の統計"+when)
+        buttons[0]?.setAccessibilityLabel(tool>=3 ? actions[tool]+"を解除":"地上に戻る")
+        buttons[0]?.title=tool>=3 ? " "+actions[tool]+"を解除":" 地上に戻る"
+        buttons[28]?.title=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
+        buttons[6]?.setAccessibilityLabel(frozen ? "再開":"一時停止")
+        buttons[7]?.setAccessibilityValue("\(Int(rates[speed]))倍")
+        buttons[1]?.isEnabled=replay==nil;buttons[2]?.isEnabled=replay==nil
         buttons[7]?.title="×\(Int(rates[speed]))"
         buttons[8]?.title=replay==nil ? "過去再生":"現在へ"
         for (id,symbol,title) in [(6,frozen ? "play.fill":"pause.fill",frozen ? "再開":"一時停止"),(13,sound.muted ? "speaker.slash":"speaker.wave.2",sound.muted ? "消音":"音あり")] where buttons[id]?.toolTip != title {
@@ -299,6 +324,9 @@ final class Game:MTKView,MTKViewDelegate {
             guard let b=buttons[j] else {continue}
             b.wantsLayer=true;b.layer?.cornerRadius=13*guiScale
             b.layer?.backgroundColor=(j==tool ? NSColor.black.withAlphaComponent(0.65):NSColor.clear).cgColor
+            if j==1 || j==2 {
+                b.image=NSImage(systemSymbolName:j==tool ? "checkmark.circle.fill":j==1 ? "takeoutbag.and.cup.and.straw":"drop",accessibilityDescription:b.toolTip)
+            }
             b.contentTintColor = .white
             b.setAccessibilityValue(j==tool ? "選択中":"未選択")
         }
@@ -337,6 +365,8 @@ final class Game:MTKView,MTKViewDelegate {
            let e=w.sips?.last(where:{$0.actor==key && $0.selected==true && w.tick-$0.tick<72}) {
             msg+="　給水を飲んだ "+String(Int(e.before*100))+"→"+String(Int(e.after*100))+"%"
         }
+        if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　Esc で解除"}
+        if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         note.stringValue=msg;note.isHidden=msg.isEmpty
     }
     func finishCheckpoint(_ wait:Bool){
