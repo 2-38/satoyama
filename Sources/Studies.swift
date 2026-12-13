@@ -1,5 +1,6 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
+    if mode=="relatives" {try familyReport(r);return true}
     if mode=="record" || mode=="relaunch" {try memoryStudy(r,mode=="record");return true}
     if mode=="arrival" {try arrivals(r);return true}
     if mode=="network" {try networkReport(r);return true}

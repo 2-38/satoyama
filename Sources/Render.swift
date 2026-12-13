@@ -263,3 +263,25 @@ class Renderer {
         return cmd
     }
 }
+
+extension Camera {
+    // Shorten the actual boom without changing the user's zoom setting.
+    func unobstructed(_ w:World)->Camera {
+        guard radius<14, abs(center.x)<35,abs(center.z)<35 else {return self}
+        var out=self
+        let ray=(eye-center)/radius
+        for j in w.lots.indices where [.home,.shop,.mill,.flat,.tower].contains(w.lots[j].use) {
+            let q=lotCenter(j)
+            if length(P(center.x,center.z)-q)>radius+6 {continue}
+            var lo:Float=0, hi=out.radius
+            for (d,p) in [(ray.x,center.x-q.x),(ray.z,center.z-q.y)] {
+                let inv:Float=abs(d)<0.00001 ? 100000:1/d
+                let x=(-3.83-p)*inv,y=(3.83-p)*inv
+                lo=max(lo,min(x,y));hi=min(hi,max(x,y))
+            }
+            let roof:Float=w.lots[j].use == .tower ? 38:w.lots[j].use == .flat ? 15:6
+            if lo<hi && lo>0.20 && center.y+ray.y*lo<roof {out.radius=max(0.19,lo-0.14)}
+        }
+        return out
+    }
+}

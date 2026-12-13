@@ -143,3 +143,29 @@ extension Mesh {
         sweep(rings,hare ? rgb(0xe8e0ce):cat ? rgb(0x695a47):rgb(0xb46327),15,12,0.001)
     }
 }
+
+extension Mesh {
+    func markings(_ first:Int,_ genes:Inheritance?,_ fur:Bool,_ fox:Bool=false) {
+        guard let g=genes else {return}
+        let tone=0.65+0.61*g[0],spot=0.21+g[1]*0.47
+        let size=0.93+0.14*g[2],ear=(g[3]-0.5)*0.32
+        let scale=26+g[4]*27
+        for j in first..<v.count {
+            let d=v[j].p.xyz-base
+            var q=V(dot(d,right),d.y,dot(d,forward))
+            if fur && q.z>0.08 {
+                q.y+=ear*max(0,q.y-0.41)*smooth(0.09,0.24,q.z)
+            }
+            v[j].p=F(base+rotate(q*size),v[j].p.w)
+            if v[j].n.w==22 || v[j].n.w==12 {continue}
+            let patch=sin(q.z*scale+q.y*11)*cos(q.x*scale+q.y*19)
+            let factor=tone*(1-0.36*smooth(spot,spot+0.18,patch))
+            var c=v[j].c.xyz*factor
+            if fox {
+                let bib=(1-smooth(0.13,0.34,q.y))*smooth(0.1,0.28,q.z)
+                c=c*V(0.74,0.89,1.14)+V(repeating:0.105)*bib
+            }
+            v[j].c=F(c,v[j].c.w)
+        }
+    }
+}

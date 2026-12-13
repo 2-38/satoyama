@@ -1,9 +1,9 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0) {
         let first=v.count
-        let skin=rgb(0xd69b74)*(0.9+0.14*a.trait), hair=rgb(0x241b17)
+        let skin=rgb(0xd69b74)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
         let pants=rgb(0x283041), linen=rgb(0xebe2c8)
         let amp=sat(a.pace), g=a.gait
@@ -42,7 +42,7 @@ extension Mesh {
             let hand=normalize(wrist-elbow)
             let side=normalize(cross(hand,east))
             let across=cross(side,hand)
-            if detail { asset(j%3==1 ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
+            if detail { asset((member?.female ?? (j%3==1)) ? "femaleHand":"maleHand",wrist,simd_float3x3(columns:(side*s,-hand,across)),0.88) }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
         let old=base
@@ -59,9 +59,38 @@ extension Mesh {
             }
         }
         loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
-        portrait(j%3==1,detail,t,!modern && j%3 != 1)
+        let facial=v.count
+        let female=member?.female ?? (j%3==1)
+        let age=member?.age(tick) ?? 30
+        portrait(female,detail,t,!modern && !female && age>20)
+        if let member {
+            let genes=member.inherited
+            let youth=1-smooth(0,16,Float(age))
+            let grey=smooth(48,87,Float(age))
+            let lens=V(0,0.72,0.087)
+            let gap=(genes[0]-0.5)*0.013
+            let brow=(genes[1]-0.5)*0.012
+            let nose=(genes[2]-0.5)*0.023
+            let cheek=(genes[3]-0.5)*0.23+0.08*youth
+            let jaw=(genes[4]-0.5)*0.33
+            for k in facial..<v.count {
+                let q=v[k].p.xyz-base
+                var p=V(dot(q,right),q.y,dot(q,forward))-lens
+                let a=abs(p.x),front=smooth(-0.067,0,p.z)
+                let eyes=smooth(0.01,0.024,a)*(1-smooth(0.044,0.068,a))*front
+                let y=p.y
+                let s:Float=p.x>0 ? 1:-1
+                p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
+                p.y+=brow*eyes*(1-smooth(0,0.015,abs(y-0.019)))
+                p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
+                p.x*=1+front*cheek*(1-smooth(0.004,0.047,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
+                p*=1+0.39*youth
+                if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
+                v[k].p=F(base+rotate(p+lens),v[k].p.w)
+            }
+        }
         base=old
-        rescale(first,V(repeating:(j%3==1 ? 0.899:0.965)+0.041*(a.trait-0.5)))
+        rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
     }
     func life(_ world:World,_ fraction:Float,_ eye:V) {
         let time=world.seconds+(fraction-1)*0.1
@@ -70,8 +99,8 @@ extension Mesh {
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
-            if a.species==0 { human(a,j,world.era>=3,time,close) }
-            else { mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close) }
+            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick) }
+            else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
         }
         pose()
         for g in world.gifts {

@@ -9,6 +9,7 @@ final class Game:MTKView,MTKViewDelegate {
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var genealogy:Selection?, watchBird=false
     var wildlifeID:Int?,census=false
     var archive:Archive
     var replay:Playback?
@@ -113,7 +114,7 @@ final class Game:MTKView,MTKViewDelegate {
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
         if j==9 || j==10 {renderer.underground.mode=0}
-        if j<=4 || j==9 || j==10 {wildlifeID=nil}
+        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;watchBird=false}
         switch j {
         case 0...4:
             if replay==nil { tool=j;follow=nil;renderer.preview = .zero }
@@ -186,6 +187,7 @@ final class Game:MTKView,MTKViewDelegate {
                 s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
             }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
         }
+        if let s=genealogy {log.isHidden=false;log.stringValue="\n"+s.text(w)}
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]
@@ -195,6 +197,7 @@ final class Game:MTKView,MTKViewDelegate {
             msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　親 \(a.mother)・\(a.father)"
         }
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
+        if watchBird {msg=Watch.title(w)}
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         note.stringValue=msg;note.isHidden=msg.isEmpty
@@ -241,11 +244,13 @@ final class Game:MTKView,MTKViewDelegate {
         let t=Float(carry)
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
+        if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
+        if watchBird {renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1)}
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             renderer.camera.center+=(pos(a.p)+up*0.35-renderer.camera.center)*min(1,Float(dt)*8)
         }
         if let j=follow,j<w.people.count {
-            let target=pos(w.people[j].p)+up*(w.people[j].species==0 ? 0.95:0.39)
+            let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.tick) ?? 0.39)
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}

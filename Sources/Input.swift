@@ -8,11 +8,14 @@ final class Overlay:NSView {
 }
 extension Game {
     override func keyDown(with event:NSEvent){
-        if event.keyCode==53 { if creation != nil {finishCreation();return}; wildlifeID=nil; tool=0;follow=nil;renderer.preview = .zero;refresh();return }
+        if event.keyCode==53 { if creation != nil {finishCreation();return}; genealogy=nil;watchBird=false;wildlifeID=nil; tool=0;follow=nil;renderer.preview = .zero;refresh();return }
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
+        case "k":familyToggle()
+        case "\r":familyMenu()
+        case "o":if !world.community.values.isEmpty { command(10);watchBird=true }
         case "l":
             command(10)
             if let j=world.people.firstIndex(where:{$0.species==0}) {
@@ -138,7 +141,8 @@ extension Game {
                 let t=dot(q,d)
                 if t>0 && length(q-d*t)<max(0.49,t*0.014) && t<nearest { nearest=t;follow=j }
             }
-            if follow != nil { renderer.camera.radius=min(5,renderer.camera.radius) }
+            genealogy=nil;wildlifeID=nil;watchBird=false
+            if follow != nil {renderer.camera.radius=min(5,renderer.camera.radius);familyToggle()}
         }
     }
 }

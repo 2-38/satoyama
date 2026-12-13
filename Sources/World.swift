@@ -39,10 +39,12 @@ struct Person:Codable {
     var crossing:Float?
     var trip:Int?, travel:Float?
     var pet:Companion?
+    var identity:Int?, assignment:Int?
     var intent="散歩"
 }
 struct World:Codable {
     var districts:[District]?
+    var lineage:Lineage?
     var kennel:Kennel?, fisher:Kingfisher?
     var ecology=Ecology()
     var atmosphere:Atmosphere?=Atmosphere()
@@ -62,6 +64,7 @@ struct World:Codable {
         rng.seed=seed
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
+        familyLife()
     }
     mutating func spawn(_ species:Int) {
         let p=P(rng.r(3.5,11),rng.r(-1.45,1.45))*(people.count%3==2 ? -1:1)
@@ -115,12 +118,12 @@ struct World:Codable {
         let surplus=min(food,water)
         if surplus>6 { tech+=min(1.55,0.66+human*0.046)*labor }
         if era<4 && tech >= [38,125,260,440][era] && population >= [5,8,12,17][era] { era+=1 }
-        if tick%300==0 && population<min(32,housing) && surplus>15 {
+        if tick%300==0 && population<min(26,housing) && surplus>15 {
             population+=1; food-=3; water-=2; spawn(0)
         }
         if tick%500==0 && (surplus<1 || population>housing+4) && population>3 {
             population-=1
-            if let j=people.lastIndex(where:{$0.species==0}) { people.remove(at:j) }
+            if let j=people.lastIndex(where:{$0.species==0}) { if let id=people[j].identity {lineage?.leave(id,tick,false)};people.remove(at:j) }
         }
         for j in lots.indices {
             if lots[j].damage>0 { lots[j].damage=max(0,lots[j].damage-10); if lots[j].damage==0 { lots[j].work=170 }; continue }
@@ -155,17 +158,22 @@ struct World:Codable {
     }
     mutating func decide(_ a:inout Person,_ j:Int) {
         let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
-        let home=houses.isEmpty ? 0:houses[j%houses.count]
+        let human=resident(a)
+        let home=human?.home ?? (houses.isEmpty ? 0:houses[j%houses.count])
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
         let gift=gifts.last(where:{distance($0.p,a.p)<15})
         let building=lots.firstIndex(where:{$0.work>0 || $0.damage>0})
         let x:[Float]=[1,a.hunger,a.thirst,building==nil ? 0:1,a.experience,a.trait,a.species==0 ? 0:1,rain ? 1:0,gift?.kind==1 ? 1:0,gift?.kind==2 ? 1:0,a.flee>tick ? 1:0,(hour<5 || hour>21) ? 1:0]
         let policy=Policy.shared
-        let choice=policy.sample(policy.trip,x,&rng)
+        let nature=human?.personality ?? a.pet?.genes.map{simd_clamp($0.temperament+V(a.experience*0.1,0,0),.zero,V(repeating:1))}
+        let choice=policy.sample(policy.trip,x,&rng,nature)
         if a.flee>tick {
             let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
             a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
+        } else if let h=human,h.age(tick)<12 {
+            let parent=people.first{p in p.identity.map{h.parents.contains($0)} ?? false}
+            a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(tick)<4 ? "親と一緒":"遊び"
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
             a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
             let radius:Float=a.species==0 ? 1.74:0.69
@@ -211,6 +219,7 @@ struct World:Codable {
         effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
         gifts.removeAll{ tick-$0.tick>180 }
         if tick%10==0 { economy() }
+        if tick%50==0 || lineage==nil {familyLife()}
         if tick%120==0 {community.cycle(day,temperature,daylight,rain,setting.coastline,water,era,habitat,activeHazard,&ecology)}
         for j in people.indices {
             var a=people[j]
@@ -266,7 +275,7 @@ struct World:Codable {
                     let q=g.p-a.p
                     a.heading+=atan2(sin(atan2(q.x,q.y)-a.heading),cos(atan2(q.x,q.y)-a.heading))*0.32
                 }
-                if a.intent=="普請" { a.experience=sat(a.experience+0.003) }
+                if a.intent=="普請" || a.intent=="散歩" { a.experience=sat(a.experience+0.003) }
                 if (a.intent=="ごはん" || a.intent=="休息") && food>0.1 { a.hunger=max(0,a.hunger-0.04) }
                 if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 { a.thirst=max(0,a.thirst-0.04) }
             }

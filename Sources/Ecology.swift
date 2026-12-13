@@ -18,6 +18,7 @@ struct Critter:Codable {
     var energy:Float=0.79, heading:Float=0,pace:Float=0,phase:Float=0
     var state="探索"
     var target=0
+    var genes:Inheritance?,memory:V?
     var personality:Float=0.5
     func size(_ tick:Int)->Float { 0.38+0.62*smooth(0,Float(species.maturity),Float(tick-born)) }
 }
@@ -28,15 +29,19 @@ struct Ecology:Codable {
     var animals=[Critter](), rng=RNG(), serial=0, count=Census()
     var grass:Float=66, plankton:Float=80, subsidy:Float=0, fertility:Float=1
     var lastKill:P?, killTick=0, lastBirth=0
+    var stock:Stock?
+    var substrate:Float?
     var trends=[[Int]]()
     init(seed:UInt64=81,predators:Bool=true) {
-        rng.seed=seed &+ 459
+        rng.seed=seed &+ 459;stock=Stock(seed)
         for s in Species.allCases {
             if s.prey != nil && !predators { continue }
             for j in 0..<[9,2,17,2,6,6,7,5][s.rawValue] {
                 let p=location(s)
                 serial+=1
                 animals.append(Critter(id:serial,species:s,female:j%2==0,p:p,goal:p,born: -s.maturity-Int(rng.r(1,Float(s.lifespan-s.maturity)*0.32)),personality:rng.r()))
+                let birthday=animals.last!.born
+                animals[animals.count-1].genes=stock?.birth(serial,s.rawValue,birthday)
             }
         }
     }
@@ -53,6 +58,13 @@ struct Ecology:Codable {
         }
     }
     mutating func step(_ tick:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float) {
+        if stock==nil {
+            stock=Stock(rng.seed)
+            for j in animals.indices {
+                let a=animals[j]
+                animals[j].genes=stock?.birth(a.id,a.species.rawValue,a.born,a.mother,a.father)
+            }
+        }
         let night=day<5.7 || day>18.4
         let second=tick%10==0
         if second {
@@ -74,6 +86,7 @@ struct Ecology:Codable {
                     serial+=1
                     let p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
                     newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
+                    newborns[newborns.count-1].genes=stock?.birth(serial,s.rawValue,tick,a.id,a.mate)
                     count.births+=1;lastBirth=tick
                     if a.mother>0 { count.grandchildren+=1 }
                     if age<s.maturity { count.youngParents+=1 }
@@ -83,6 +96,7 @@ struct Ecology:Codable {
             if second {
                 a.energy-=(s.prey==nil ? 0.00178:0.00086)*(a.pace>0.5 ? 1.2:0.83)
                 if a.state=="採食" {
+                    a.memory=(a.memory ?? .zero)*0.988
                     if s == .hare && grass>=0.1 {grass-=0.1;a.energy+=0.012}
                     else if s == .fish && plankton>=0.079 {plankton-=0.079;a.energy+=0.011}
                     else if s.prey==nil && s != .fish && s != .hare {a.energy+=0.013*max(0.21,habitat)}
@@ -93,14 +107,14 @@ struct Ecology:Codable {
             if tick>=a.next {
                 a.next=tick+Int(rng.r(15,49))
                 let hidden=(s == .bat || s == .firefly) ? !night:night && s != .fox && s != .hare
-                let controls:[Float]=[1,1-a.energy,sat(1-water/20),1-habitat,Float(age)/Float(s.lifespan),a.personality,1,rain ? 1:0,gifts.isEmpty ? 0:1,0,danger ? 1:0,night ? 1:0]
-                let action=Policy.shared.sample(Policy.shared.trip,controls,&rng)
+                let controls:[Float]=[1,1-a.energy,sat(1-water/20),1-habitat,Float(age)/Float(s.lifespan),a.temper.y,1,rain ? 1:0,gifts.isEmpty ? 0:1,0,danger ? 1:0,night ? 1:0]
+                let action=Policy.shared.sample(Policy.shared.trip,controls,&rng,a.temper)
                 a.target=0;a.state="探索";a.goal=location(s)
                 if hidden || (rain && s == .butterfly) || (temperature<4 && s == .bat) {
                     a.state="休息";a.goal=s == .bat ? P(31,7):a.p
-                } else if let predator=s.predator, let hunter=animals.first(where:{$0.species==predator && distance(a.p,$0.p)<1.6}) {
-                    a.state="逃走";a.goal=a.p+normalize(a.p-hunter.p+P(0.001,0))*3
-                } else if danger || people.contains(where:{distance(a.p,$0.p)<1.45}) {
+                } else if let predator=s.predator, let hunter=animals.first(where:{$0.species==predator && distance(a.p,$0.p)<a.alertRadius}) {
+                    a.memory=simd_min(V(repeating:0.27),(a.memory ?? .zero)+V(0,0,0.05));a.state="逃走";a.goal=a.p+normalize(a.p-hunter.p+P(0.001,0))*3
+                } else if danger || people.contains(where:{distance(a.p,$0.p)<a.alertRadius}) {
                     a.state="警戒"
                 } else if let prey=s.prey,a.energy<0.62, let q=animals.filter({$0.species==prey}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
                     a.state="追跡";a.target=q.id;a.goal=q.p
@@ -114,9 +128,10 @@ struct Ecology:Codable {
                     if distance(a.p,mate.p)<1.35 {
                         a.mate=mate.id;a.due=tick+s.gestation
                     }
-                } else if action==0 || a.energy<0.63 {
+                } else if action==0 || a.energy<0.55+0.14*a.temper.x {
                     a.state="採食";a.goal=a.p
                 }
+                if a.state=="探索" && a.temper.y>0.68,let peer=animals.first(where:{$0.id != a.id && $0.species==s && distance($0.p,a.p)<5}) {a.goal=peer.p+P(0.38,0.31)}
                 if s == .sparrow && era>=3 && habitat<0.45 { a.goal=P(-3,rng.r(6,23)) }
             }
             if a.target>0,let prey=animals.first(where:{$0.id==a.target}),!deaths.contains(prey.id) {
@@ -124,7 +139,10 @@ struct Ecology:Codable {
                 if distance(a.p,prey.p)<(s == .heron ? 0.79:0.48) {
                     count.attacks+=1
                     let cover=prey.species == .hare ? (prey.p.x < -17 && prey.p.y>32) : prey.p.y>21
-                    if !cover && rng.r()<(s == .heron ? 0.24:0.31) {
+                    let background=substrate ?? (rain ? 0.29:0.51)
+                    let contrast=abs((prey.genes?[0] ?? 0.5)-background)
+                    let chance:Float=s == .heron ? 0.24:0.09+contrast*0.51
+                    if !cover && rng.r()<chance {
                         deaths.insert(prey.id);a.energy=min(1,a.energy+0.375);count.caught+=1
                         lastKill=prey.p;killTick=tick;a.state="捕食"
                     }

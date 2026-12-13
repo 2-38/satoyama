@@ -3,10 +3,12 @@ import simd
 
 struct Companion:Codable {
     var id:Int, born:Int, mother:Int=0,father:Int=0, female:Bool
+    var genes:Inheritance?
     var due=0,sire=0,ready=0
     func growth(_ t:Int)->Float {0.35+0.65*smooth(0,16000,Float(t-born))}
 }
 struct Kennel:Codable {
+    var stock:Stock?
     var serial=0,births=0,aged=0,grandchildren=0
     var rng=RNG(seed:1123)
 }
@@ -22,6 +24,12 @@ extension World {
             let born=tick-Int(record.rng.r(19300,57200))
             people[j].pet=Companion(id:record.serial,born:born,female:female)
         }
+        if record.stock==nil {record.stock=Stock(setting.seed &+ 997)}
+        for j in plan where people[j].pet?.genes==nil {
+            let p=people[j].pet!
+            let dna=record.stock?.birth(p.id,people[j].species,p.born,p.mother,p.father)
+            people[j].pet?.genes=dna
+        }
         for j in plan {
             let a=people[j],s=a.species
             var p=a.pet!
@@ -33,7 +41,8 @@ extension World {
                     for k in 0..<max(0,min(2,limit-n)) {
                         record.serial+=1
                         let o=a.p+P(k==0 ? -0.28:0.28,0.24)
-                        let child=Companion(id:record.serial,born:tick,mother:p.id,father:p.sire,female:k==0)
+                        var child=Companion(id:record.serial,born:tick,mother:p.id,father:p.sire,female:k==0)
+                        child.genes=record.stock?.birth(child.id,s,tick,p.id,p.sire)
                         let young=Person(species:s,p:o,goal:a.p,trait:record.rng.r(),pet:child)
                         offspring.append(young)
                         record.births+=1;food-=1;water-=0.5
