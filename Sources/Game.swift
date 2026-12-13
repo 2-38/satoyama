@@ -21,6 +21,7 @@ final class Game:MTKView,MTKViewDelegate {
     var residentChoice:ResidentModel = .gemma
     var modelStatus="",modelFraction=0.0,verifying=false,resuming=false
     var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
+    var glance:Glance?
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guidePage=0
     var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
@@ -393,7 +394,11 @@ final class Game:MTKView,MTKViewDelegate {
             if replay != nil {
                 if previous.tick>=archive.world.tick { frozen=true;break }
                 replay!.seek(previous.tick+1,archive.commands)
-            } else { archive.forward() }
+            } else {
+                if let g=glance, !g.clear(world) || !useTalk || speed>1 ||
+                    talkTask==nil || (archive.commands.last?.tick ?? -1)>=g.start {glance=nil}
+                archive.forward()
+            }
             if let j=follow,previous.people.indices.contains(j),let key=previous.people[j].actorKey {
                 follow=world.people.firstIndex{$0.actorKey==key}
             }
@@ -490,7 +495,9 @@ final class Game:MTKView,MTKViewDelegate {
             observed.pitch=min(1.46,orbit.pitch+followLift)
             renderer.camera=observed.unobstructed(w)
         } else {followLift=0;followAngle=0}
+        renderer.glance = replay==nil && !frozen && useTalk && speed<=1 ? glance:nil
         let cmd=renderer.draw(w,drawable.texture)
+        renderer.glance=nil
         renderer.camera=orbit
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }
         measurements?.sample(cmd,drawable)

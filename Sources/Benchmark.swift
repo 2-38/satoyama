@@ -64,6 +64,45 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if testing && CommandLine.arguments.contains("--days") {
+            let seed=UInt64(CommandLine.arguments.last!)!
+            archive=Archive(seed:seed);previous=world;speed=1;useTalk=true;frozen=false
+            print("days",seed,world.tick)
+            measure("day",110)
+            func check() {
+                if world.tick<4800 || talkTask != nil {after(0.1,check);return}
+                let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
+                var past=archive
+                past.snapshots=[]
+                let played=past.past(world.tick).world
+                precondition((try? codec.encode(played)) == (try? codec.encode(world)))
+                print("day-replay",world.tick,archive.commands.filter{$0.kind==10}.map{$0.tick},archive.history.filter{$0.category==8}.map{$0.title})
+                stopTalk();useTalk=false
+                NSApp.terminate(nil)
+            }
+            after(118,check)
+            return
+        }
+        if testing && CommandLine.arguments.contains("--glance") {
+            let fast=CommandLine.arguments.contains("--fast")
+            archive=Archive(seed:13)
+            for _ in 0..<(fast ? 325:406) {archive.forward()}
+            previous=world;speed=fast ? 1:0;useTalk=true;frozen=false
+            renderer.camera=Camera(center:pos(P(8,-1.24))+up*1.07,yaw:-0.12,pitch:0.16,radius:3.87)
+            after(0.65){[self] in
+                captureOwnWindow("street",movie:true)
+                measure("street-4k",10)
+            }
+            after(12){[self] in
+                let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
+                let played=archive.past(world.tick).world
+                precondition((try? codec.encode(played)) == (try? codec.encode(world)))
+                print("street replay",world.tick,archive.commands.filter{$0.kind==10}.map{$0.tick})
+                stopTalk();useTalk=false
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if testing && CommandLine.arguments.contains("--bay") {
             after(1){[self] in
                 presentAtlas()

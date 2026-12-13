@@ -35,3 +35,34 @@ func presenceTrials()throws {
         print(j,"tried",tried[j],"permitted",ok[j],"voices",shares.count,"largest",shares.max() ?? 0,"HHI",shares.map{$0*$0}.reduce(0,+))
     }
 }
+
+func glanceTrials() throws {
+    var a=Archive(seed:13)
+    for _ in 0..<530 {a.forward()}
+    let g=Glance(a.world.invitation(ahead:72)!,a.world.tick)
+    let original=a.world
+    precondition(g.clear(original))
+    for _ in 0..<80 {
+        _=g.clear(a.world)
+        a.forward()
+    }
+    precondition(!g.clear(a.world) && a.commands.isEmpty)
+    try Test.same(a.world,a.past(a.world.tick).world)
+    try Test.same(original,a.past(530).world)
+    var copy=original
+    copy.rain=true
+    precondition(!g.clear(copy))
+    copy=original
+    copy.people[0].goal.x = -10
+    precondition(!g.clear(copy))
+    copy=original
+    copy.people[0].thirst=0.91
+    precondition(!g.clear(copy))
+    copy=original
+    copy.people[1].p=copy.people[0].p
+    precondition(!g.clear(copy))
+    copy=original
+    copy.act(Event(tick:copy.tick,kind:4,p:P(8,-1)))
+    precondition(!g.clear(copy))
+    print("glance: pass")
+}

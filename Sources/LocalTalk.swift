@@ -10,7 +10,7 @@ final class LocalTalk:@unchecked Sendable {
         model == .gemma ? "<|turn>user\n"+rules+"\n":
             "<|im_start|>system\n"+rules+"<|im_end|>\n<|im_start|>user\n"
     }
-    func request(_ m:Meeting,_ finish:@escaping (Answer?,Double)->Void)->TalkHandle {
+    func request(_ m:Meeting,onAsk:(()->Void)?=nil,_ finish:@escaping (Answer?,Double)->Void)->TalkHandle {
         let start=Date(),handle=TalkHandle(),model=ResidentEngine.shared.model
         guard !m.text.contains("<|"),!m.text.contains("|>"),m.text.count<1200 else {finish(nil,0);return handle}
         let walk=m.rendezvous != nil
@@ -49,6 +49,7 @@ final class LocalTalk:@unchecked Sendable {
         infer(m.perspective(first:true)+opening+"誘う・頼むならchoice=true。",true){ decision in
             guard let ask=decision["choice"] as? Bool else {end(nil);return}
             if !ask {end(Answer(ask:false,agree:false,request:"",reply:"",fullLines:0,silent:true));return}
+            onAsk?()
             let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":m.previous == .cancelled ? "「今日こそ」で誘う。":""
             let voice=m.firstStyle ?? "穏やかな口調。"
             let tone=m.secondStyle ?? "穏やかな口調。"
@@ -105,6 +106,7 @@ final class TalkHandle:@unchecked Sendable {
 }
 extension Game {
     func stopTalk(){
+        glance=nil
         ResidentEngine.shared.stop();prefixReady=false;modelReady=false;nextProbe=0;modelStatus=""
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
@@ -147,10 +149,21 @@ extension Game {
         if testing {print("candidate",world.tick,world.hour,rates[speed],m.item,m.receiver,m.helper);fflush(stdout)}
         let token=UUID(),identity=archive.id
         talkID=token
-        talkTask=LocalTalk.shared.request(m){[weak self] answer,elapsed in
+        talkTask=LocalTalk.shared.request(m,onAsk:{[weak self] in
+            DispatchQueue.main.async {
+                guard let self,self.talkID==token,self.archive.id==identity,self.talkTask != nil,
+                    self.useTalk,self.replay==nil,!self.frozen,self.speed<=1,self.creation==nil,
+                    self.world.tick-m.started<58,self.world.permits(m),
+                    (self.archive.commands.last?.tick ?? -1)<m.started else {return}
+                let look=Glance(m,self.world.tick)
+                guard look.clear(self.world) else {return}
+                self.glance=look
+                if self.testing {print("glance",look.start,look.one,look.two)}
+            }
+        }){[weak self] answer,elapsed in
             DispatchQueue.main.async {
                 guard let self,token==self.talkID,identity==self.archive.id else {return}
-                self.talkTask=nil
+                self.talkTask=nil;self.glance=nil
                 if self.preferences.window.isVisible {self.preferences.sync()}
                 guard self.useTalk,self.replay==nil,self.creation==nil,!self.frozen,self.speed<=1,!self.readonly else {return}
                 if answer==nil {self.prefixReady=false}

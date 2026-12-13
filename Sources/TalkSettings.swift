@@ -220,14 +220,14 @@ func restartConversations(_ renderer:Renderer,matched:Bool=false)throws {
     _=NSApplication.shared
     let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
     let g=Game(renderer,true);g.isPaused=true
-    for seed:UInt64 in [13,81,37] {
+    for seed:UInt64 in (CommandLine.arguments.contains("--additional") ? [31,72,71]:[13,81,37]) {
         var base=Archive(seed:seed)
         while base.world.tick<2400 && base.world.invitation()==nil && base.world.meeting()==nil {
             base.forward()
         }
         let store=Store(url:URL(fileURLWithPath:"source-\(seed).plist"))
         try store.save(&base)
-        for rate in (CommandLine.arguments.contains("--projected") ? [1]:[0,1]) {
+        for rate in (CommandLine.arguments.contains("--projected") || CommandLine.arguments.contains("--fast-only") ? [1]:[0,1]) {
             g.stopTalk()
             g.archive=try store.load();g.previous=g.world;g.carry=0
             g.speed=rate;g.useTalk=true;g.frozen=false

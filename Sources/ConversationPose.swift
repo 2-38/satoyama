@@ -7,9 +7,20 @@ struct ConversationPose {
     var jaw:Float=0, brow:Float=0, pitch:Float=0, yaw:Float=0
     var gaze=P.zero,gesture:Float=0
     var warmth:Float=0, concern:Float=0, round:Float=0, wide:Float=0
-    var engaged=false
+    var engaged=false,looking=false
     init() {}
-    init(_ w:World,_ a:Person,_ sub:Float) {
+    init(_ w:World,_ a:Person,_ sub:Float,_ glance:Glance?=nil) {
+        if let g=glance,let id=g.other(a),let partner=w.people.first(where:{$0.identity==id}) {
+            let t=Float(w.tick-g.start)+sub-(id==g.one ? 2:0)
+            let ease=smooth(0,4,t)*(1-smooth(11,19,t))
+            let d=partner.p-a.p
+            let turn=atan2(d.x,d.y)-a.heading
+            yaw=min(0.85,max(-0.85,atan2(sin(turn),cos(turn))))*ease
+            gaze.x=yaw*0.002
+            pitch=0.035*ease
+            looking=ease>0
+            return
+        }
         guard let j=w.council,j.phase==0 || j.phase==10,let id=a.identity,
               id==j.meeting.receiver || id==j.meeting.helper else {return}
         let last=j.confirming(w.tick)
