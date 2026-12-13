@@ -1,5 +1,23 @@
 import MetalKit
 
+// A bad hash and a stalled connection call for different actions. Avoid
+// restarting a multi-GB transfer on every frame (or on every launch).
+struct ModelRecovery {
+    private(set) var attempts=0
+    private(set) var damaged=false
+    var repairing=false
+
+    mutating func delay(for error:Error)->Double? {
+        guard let issue=error as? WeightIssue else {return nil}
+        if issue == .corrupt {damaged=true}
+        guard issue == .network || issue == .busy else {return nil}
+        let seconds:[Double] = issue == .busy ? [2,5,15,30,60,90]:[10,30,90]
+        guard attempts<seconds.count else {return nil}
+        defer {attempts+=1}
+        return seconds[attempts]
+    }
+}
+
 extension Game {
     var talkTitle:String {
         if scriptedConsultation {return "条件試験"}
@@ -28,6 +46,13 @@ extension Game {
         if !testing {UserDefaults.standard.set(choice.rawValue,forKey:"resident-choice")}
         lookForModel(CACurrentMediaTime())
     }
+    func retryModel(){
+        guard useTalk,probeTask==nil,!modelReady,creation==nil,replay==nil,!readonly else {return}
+        let repair=modelRecovery.damaged || modelRecovery.repairing
+        stopTalk()
+        modelRecovery.repairing=repair
+        lookForModel(CACurrentMediaTime())
+    }
     func removeModel(){
         guard replay==nil,creation==nil,probeTask==nil else {return}
         if useTalk {toggleTalk()}
@@ -39,6 +64,7 @@ extension Game {
     func lookForModel(_ now:Double){
         guard useTalk,!modelReady,now>=nextProbe,probeTask==nil,replay==nil,creation==nil,!readonly else {return}
         let id=talkID,choice=residentChoice,transfer=WeightTransfer(choice,modelFolder)
+        let repair=modelRecovery.repairing
         if testing {transfer.studyFreeBytes=studyFreeBytes}
         let online = !testing || CommandLine.arguments.contains("--fetch-resident")
         nextProbe = .infinity
@@ -54,7 +80,7 @@ extension Game {
         }
         probeTask=Task.detached(priority:.utility){ [weak self] in
             let result:Result<URL,Error>
-            do {result = .success(try await transfer.prepare(network:online))}
+            do {result = .success(try await transfer.prepare(network:online,repair:repair))}
             catch {result = .failure(error)}
             guard let self else {return}
             await MainActor.run {
@@ -63,10 +89,17 @@ extension Game {
                 switch result {
                 case .success(let file):
                     ResidentEngine.shared.configure(choice,file)
-                    self.modelReady=true;self.modelStatus="使用可能"
+                    self.modelRecovery=ModelRecovery()
+                    self.modelReady=true;self.modelStatus="照合済み"
                 case .failure(let error):
-                    self.modelStatus=error.localizedDescription
-                    self.say("住民の会話を準備できません。設定で再試行できます")
+                    if let delay=self.modelRecovery.delay(for:error) {
+                        self.nextProbe=CACurrentMediaTime()+delay
+                        let why=(error as? WeightIssue) == .busy ? "別の里山が取得中です":"通信できません"
+                        self.modelStatus=why+"。"+String(Int(delay))+"秒後に再試行します"
+                    } else {
+                        self.modelStatus=(error as? WeightIssue)?.localizedDescription ?? "モデルのファイルを確認できません"
+                        self.say("住民の会話を準備できません。設定でもう一度お試しください")
+                    }
                 }
                 if self.testing {print("resident",choice.title,self.modelStatus,self.world.tick);fflush(stdout)}
                 self.preferences.sync()
