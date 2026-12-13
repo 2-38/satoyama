@@ -9,5 +9,6 @@ mkdir -p Satoyama.app/Contents/Helpers
 helper=Satoyama.app/Contents/Helpers/satoyama
 xcrun swiftc -O -target arm64-apple-macosx27.0 Bridge/*.swift -o "$helper"
 codesign --force --sign - "$helper"
+bash Bridge/Inference/build
 codesign --force --sign - Satoyama.app
 codesign --verify --deep --strict Satoyama.app

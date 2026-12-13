@@ -1,0 +1,31 @@
+#!/bin/bash
+set -eu
+root=$PWD
+target="$root/Satoyama.app/Contents"
+source="$root/Bridge/Inference"
+mkdir -p "$target/Frameworks" "$target/Helpers" "$root/.build/inference/headers"
+cd "$root/.build/inference"
+base="https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz"
+if [ ! -f llama.tgz ];then
+  if [ -f ../lab/llama.tgz ];then cp ../lab/llama.tgz .
+  else curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base" -o llama.part;mv llama.part llama.tgz;fi
+fi
+echo '2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b  llama.tgz'|shasum -a256 -c -
+tar xzf llama.tgz
+base="https://raw.githubusercontent.com/ggml-org/llama.cpp/b13171"
+cd headers
+while read -r hash name; do
+  folder=ggml/include
+  if [ "$name" = llama.h ];then folder=include;fi
+  if [ ! -f "$name" ];then curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base/$folder/$name" -o "$name.tmp"; mv "$name.tmp" "$name";fi
+done <"$source/headers.sha256"
+shasum -a 256 -c "$source/headers.sha256"
+cd ..
+for lib in llama ggml ggml-{base,metal,cpu,blas,rpc};do
+    file="lib$lib.1.dylib"
+    cp -L "llama-b13171/$file" "$target/Frameworks/$file"
+    codesign --force --sign - "$target/Frameworks/$file"
+done
+cp llama-b13171/LICENSE "$target/Resources/llama-license.txt"
+xcrun clang++ -std=c++17 -arch arm64 -mmacosx-version-min=27.0 -O2 -Iheaders "$source/engine.cpp" -Lllama-b13171 -lllama -Wl,-rpath,@executable_path/../Frameworks -o "$target/Helpers/Residents"
+codesign --force --sign - "$target/Helpers/Residents"
