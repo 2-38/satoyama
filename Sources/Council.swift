@@ -49,13 +49,31 @@ extension World {
         guard let m=resident(a),m.alive,m.age(tick)>=18,a.trip==nil,a.crossing==nil,a.flee<tick else {return false}
         return abs(a.p.x)>3.8 && abs(a.p.x)<13 && abs(a.p.y)<1.58
     }
-    func meeting(_ mealOnly:Bool?=nil)->Meeting? {
+    // Score only the current walking segment. Do not step the simulation or
+    // change an actor's goal to keep a conversation alive.
+    func presence(_ a:Person,_ b:Person,_ ahead:Int)->Float {
+        if ahead<=0 {return 0}
+        func estimate(_ p:Person)->(P,Float) {
+            let known=max(0,min(p.next-tick,600-tick%600))
+            let d=p.goal-p.p
+            let seconds=Float(min(known,ahead))*0.1
+            let end=p.p+d*min(1,max(0.08,p.pace)*seconds/max(0.05,length(d)))
+            let edge=max(3.8-abs(end.x),max(abs(end.x)-13,abs(end.y)-1.58))
+            let leaving=end.x*p.p.x<0 || edge>0.08
+            let confidence=min(1,Float(known)/Float(ahead))
+            return (end,leaving ? 0:confidence)
+        }
+        let (x,l)=estimate(a), (y,r)=estimate(b)
+        return min(l,r)*(1-smooth(3.45,5,distance(x,y)))
+    }
+    func meeting(_ mealOnly:Bool?=nil,ahead:Int=0)->Meeting? {
         guard era>=1,!activeHazard,council?.complete != false,hour>5,hour<20 else {return nil}
         let group=people.filter(available)
+        var best:Meeting?,rank:Float = -1
         for b in group.sorted(by:{max($0.thirst,$0.hunger)>max($1.thirst,$1.hunger)}) {
             let meal=mealOnly ?? (b.hunger>b.thirst && food>=2 || water<2)
             guard (meal ? b.hunger:b.thirst)>0.26,(meal ? food:water)>=2 else {continue}
-            guard let a=group.filter({$0.identity != b.identity && $0.p.x*b.p.x>0 && distance($0.p,b.p)<3.8 && $0.thirst<0.86}).min(by:{distance($0.p,b.p)<distance($1.p,b.p)}),
+            guard let a=group.filter({$0.identity != b.identity && $0.p.x*b.p.x>0 && distance($0.p,b.p)<3.8 && $0.thirst<0.86}).min(by:{distance($0.p,b.p)-presence($0,b,ahead)*3 < distance($1.p,b.p)-presence($1,b,ahead)*3}),
                 let x=resident(a),let y=resident(b) else {continue}
             func profile(_ m:Resident)->String {
                 let v=m.personality
@@ -80,9 +98,12 @@ extension World {
             依頼品は\(meal ? "食事":"水")一人分だけ。依頼者の空腹\(Int(b.hunger*100))％。相手の用事は\(a.intent)、\(busy ? "先約あり、今は忙しい":"手が空いている")。
             二人の知る備蓄は水\(Int(water))、食料\(Int(food))。最近の災害\(recent ? "あり":"なし")。前の約束と結果は\(prior)。
             """
-            return Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice)
+            let score=max(b.thirst,b.hunger)+0.44*presence(a,b,ahead)
+            if score<=rank {continue}
+            rank=score
+            best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice)
         }
-        return nil
+        return best
     }
     func permits(_ m:Meeting)->Bool { refusal(m)==nil }
     // These are stale-world checks, separate from either resident's choice.
