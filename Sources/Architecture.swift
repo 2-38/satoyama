@@ -137,9 +137,27 @@ extension Mesh {
         pose()
     }
     func urban(_ use:Use,_ j:Int,_ rng:inout RNG){
-        let floors=use == .tower ? Int(rng.r(6,15)):use == .flat ? 3:2
+        let floors=use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
         let h=Float(floors)*2.85
-        let color=use == .mill ? rgb(0x915c44):rgb(0xd4d1c8)*rng.r(0.6,1)
+        let color=use == .mill ? rgb(0x915c44):rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*rng.r(0.84,1)
+        for side:Float in [-1,1] {
+            box(V(side*3.16,h+0.17,0),V(0.11,0.36,5.46),color)
+            box(V(0,h+0.17,side*2.68),V(6.4,0.36,0.12),color)
+            for k in -2...2 {
+                let p=V(side*2.24,h+0.18,Float(k)*0.85)
+                box(p,V(0.79,0.39,0.72),stone)
+                rod(p+up*0.19,p+up*0.22,0.28,0.28,rgb(0x363739),7,10)
+            }
+        }
+        if j%3==1 {
+            rod(up*h,up*(h+4),0.066,0.037,stone,7)
+            oval(up*(h+4.05),V(repeating:0.075),rgb(0xfd3208),6)
+            for k in 0...5 {
+                let x=Float(k)*1.2-3
+                box(V(x,h*0.5,2.82),V(0.11,h,0.23),color)
+                box(V(x,h*0.5,-2.82),V(0.11,h,0.23),color)
+            }
+        }
         box(up*h*0.5,V(6.34,h,5.42),color)
         box(up*(h+0.52),V(2.9,1.04,2.2),color*0.82)
         for f in 0..<floors {
@@ -148,9 +166,9 @@ extension Mesh {
             for s:Float in [-1,1] {
                 for k in -2...2 {
                     let x=Float(k)
-                    let c=rgb(0x416074)*rng.r(0.65,1.1)
-                    box(V(x*1.21,y+1.48,s*2.73),V(1.13,1.92,0.06),c,11)
-                    box(V(s*3.19,y+1.48,x*1.01),V(0.06,1.92,0.93),c,11)
+                    let c=rgb([0x304859,0x445655,0x33455c][j%3])*rng.r(0.68,1.17)
+                    box(V(x*1.21,y+1.48,s*2.73),V(j%2==0 ? 1.13:0.81,j%3==0 ? 1.41:1.99,0.06),c,11)
+                    box(V(s*3.19,y+1.48,x*1.01),V(0.06,j%2==0 ? 1.51:2.08,0.93),c,11)
                 }
             }
             if use == .flat {

@@ -75,3 +75,28 @@ class Mesh {
         }
     }
 }
+
+extension Mesh {
+    // Sweep elliptical rings along joint centres. Blended tangents keep bends continuous.
+    func sweep(_ bones:[(V,Float,Float)],_ color:V,_ material:Float,_ count:Int=12,_ folds:Float=0) {
+        let first=start
+        for j in bones.indices {
+            let (center,w,h)=bones[j]
+            let previous=bones[max(j-1,0)].0, next=bones[min(j+1,bones.count-1)].0
+            let axis=normalize(next-previous)
+            let u=normalize(cross(axis,abs(axis.x)<0.95 ? east:south)), v=cross(u,axis)
+            let slope=(bones[max(0,j-1)].1-bones[min(j+1,bones.count-1)].1)/max(0.001,length(next-previous))
+            for l in 0..<count {
+                let theta=Float(l)*tau/Float(count)
+                let normal=v*cos(theta)+u*sin(theta)
+                let pleat=folds*cos(theta*5.0+Float(j)*0.93)
+                let p=center+v*(cos(theta)*w)+u*(sin(theta)*h)+normal*pleat
+                add(p,normalize(normal+axis*slope),color*(1+pleat*7),material)
+                if j>0 {
+                    let a=first+UInt32((j-1)*count+l), b=first+UInt32((j-1)*count+(l+1)%count)
+                    face(a,b,b+UInt32(count),a+UInt32(count))
+                }
+            }
+        }
+    }
+}

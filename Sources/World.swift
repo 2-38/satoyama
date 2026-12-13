@@ -142,7 +142,7 @@ struct World:Codable {
         let c=lotCenter(j)
         return c-P(0,c.y>0 ? 3.65:-3.65)
     }
-    mutating func decide(_ a:inout Person) {
+    mutating func decide(_ a:inout Person,_ j:Int) {
         let home=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }.min { distance(a.p,lotCenter($0))<distance(a.p,lotCenter($1)) } ?? 0
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
@@ -155,7 +155,10 @@ struct World:Codable {
             let source=effects.last(where:{$0.kind>=3})?.p ?? .zero
             a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
-            a.intent=g.kind==1 ? "ごはん":"水飲み"; a.goal=g.p
+            a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
+            let radius:Float=a.species==0 ? 1.74:0.69
+            a.goal=g.p+P(sin(angle),cos(angle))*radius
+            a.next=g.tick+180
         } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
             a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
         } else if choice==1 || a.thirst>0.95 {
@@ -190,7 +193,7 @@ struct World:Codable {
         for j in people.indices {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
-            if tick>=a.next || a.flee==tick { decide(&a) }
+            if tick>=a.next || a.flee==tick { decide(&a,j) }
             let lane:Float=a.p.x>0 ? 3.98:-3.98
             var dest=a.goal
             if a.p.x*a.goal.x<0 && abs(a.p.y)>0.68 {
@@ -201,7 +204,7 @@ struct World:Codable {
                 dest=P(lane,abs(a.p.x-lane)>0.23 ? round(a.p.y/10)*10:a.goal.y)
             }
             var d=dest-a.p
-            if length(d)>0.18 {
+            if length(d)>(gifts.isEmpty ? 0.18:0.29) {
                 var motion=normalize(d)
                 for k in people.indices where j != k {
                     let q=a.p-people[k].p, l=length(q)
@@ -215,11 +218,37 @@ struct World:Codable {
                 a.gait+=a.pace*(a.species==0 ? 0.53:0.94)
             } else {
                 a.pace=0
+                if let g=gifts.last, distance(g.p,a.p)<2.4 {
+                    let q=g.p-a.p
+                    a.heading+=atan2(sin(atan2(q.x,q.y)-a.heading),cos(atan2(q.x,q.y)-a.heading))*0.32
+                }
                 if a.intent=="普請" { a.experience=sat(a.experience+0.003) }
                 if (a.intent=="ごはん" || a.intent=="休息") && food>0.1 { a.hunger=max(0,a.hunger-0.04) }
                 if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 { a.thirst=max(0,a.thirst-0.04) }
             }
+            for k in people.indices where j != k {
+                let q=a.p-people[k].p, l=length(q)
+                let gap:Float=(a.species==0 && people[k].species==0) ? 0.68:0.62
+                if l<gap && l>0.00001 { a.p+=q/l*(gap-l)*0.56 }
+            }
+            if abs(a.p.x)<3.6 && abs(a.p.y)<2.2 { a.p.y=max(-0.92,min(0.92,a.p.y)) }
             people[j]=a
         }
+    }
+}
+
+extension World {
+    func interpolated(from previous:World,_ t:Float)->World {
+        guard previous.tick+1==tick else { return self }
+        var copy=self
+        for j in people.indices where j<previous.people.count {
+            let a=previous.people[j], b=people[j]
+            if a.species != b.species { continue }
+            copy.people[j].p=a.p+(b.p-a.p)*t
+            copy.people[j].heading=a.heading+(b.heading-a.heading)*t
+            copy.people[j].gait=a.gait+(b.gait-a.gait)*t
+            copy.people[j].pace=a.pace+(b.pace-a.pace)*t
+        }
+        return copy
     }
 }

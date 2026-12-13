@@ -36,32 +36,33 @@ extension Mesh {
             let o=p+(d*sqrt(1-y*y)+up*y)*size*rng.r(0.32,1)
             let a=dir(rng.r(0,tau)), n=normalize(d+up*(1.1+y))
             let c=color*rng.r(0.76,1.19)*(0.88+y*0.21)
-            let r=size.x*rng.r(0.14,0.35)
-            for j in 0..<7 {
-                let b=dir(Float(j)*0.898)+a*0.45+up*rng.r(-0.65,0.58)
-                let u=cross(b,up)*r*0.36
-                let mid=o+b*r*0.54+up*r*0.1
-                let k=start
-                add(o,n,c*0.74,4,0.025)
-                add(mid-u,n,c,4,0.037)
-                add(o+b*r,n,c*1.1,4,0.052)
-                add(mid+u,n,c,4,0.037)
-                face(k,k+1,k+2,k+3)
-            }
+            let r=size.x*rng.r(0.36,0.73)
+            let axis=normalize(o-p+up*0.17)
+            let tip=o+axis*r*0.57, stem=o-axis*r*0.5
+            let width=normalize(cross(axis,a+up*0.6))*r*0.47
+            let k=start
+            add(stem-width,n,c,14,0.023,1)
+            add(stem+width,n,c,14.4,0.023,1)
+            add(tip+width,n,c,14.4,0.064,0)
+            add(tip-width,n,c,14,0.064,0)
+            face(k,k+1,k+2,k+3)
+            if length(stem-p)>0.18 { rod(p,stem,0.005,0.002,bark,2,3) }
         }
     }
     func maple(_ p:V,_ scale:Float,_ col:V,_ rng:inout RNG){
-        let fork=p+V(0.22,1.66,0.12)*scale
+        let fork=p+V(0.22,1.32,0.12)*scale
         rod(p-up*0.3,fork,0.26*scale,0.135*scale,bark,2)
+        rod(fork,fork+up*2.45*scale,0.146*scale,0.053*scale,bark,2)
         for j in 0..<11 {
             let d=dir(Float(j)*2.4), reach=scale*rng.r(1.2,2.25)
-            let mid=fork+(up*rng.r(0.65,1.35)+d*0.62)*scale
+            let start=fork+up*scale*Float(j)*0.215
+            let mid=start+(up*rng.r(0.52,0.92)+d*0.62)*scale
             let end=fork+d*reach+up*scale*(1.25+Float(j)*0.22)
-            rod(fork,mid,scale*0.12,scale*0.075,bark,2)
-            rod(mid,end,scale*0.078,scale*0.025,bark,2)
+            rod(start,mid,scale*0.088,scale*0.056,bark,2)
+            rod(mid,end,scale*0.056,scale*0.021,bark,2)
             for _ in 0..<4 {
                 let tip=end+(dir(rng.r(0,tau))*0.8+up*rng.r(0,0.85))*scale
-                rod(end,tip,0.035*scale,0.008*scale,bark,2,5)
+                rod(end+(mid-end)*rng.r(0,0.5),tip,0.023*scale,0.006*scale,bark,2,5)
                 foliage(tip,V(0.98,0.62,0.98)*scale,col,27,&rng)
             }
         }
@@ -121,7 +122,7 @@ extension Mesh {
             grasses(p,rng.r(0.15,0.64),&rng)
             if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
         }
-        for (p,c) in [(P(-3.3,-4.5),0x91ad36),(P(3.4,5.4),0xa1ac31),(P(2.7,-12),0x72983e),(P(-2.9,10),0xbb5624),(P(-3,-20),0x669832),(P(3.5,18),0x93a533)] {
+        for (p,c) in [(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.5,18),0x93a533)] {
             maple(pos(p),rng.r(0.82,1.26),rgb(c),&rng)
         }
         for j in 0..<43 {
