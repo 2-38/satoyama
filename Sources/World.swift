@@ -13,7 +13,7 @@ func ground(_ p:P)->Float {
     return -0.42+w*(0.98+hill)+0.026*sin(p.x*2)*cos(p.y*1.1)
 }
 func bridge(_ p:P)->Bool { abs(p.y)<1.25 && abs(p.x)<3.4 }
-func floorY(_ p:P)->Float { bridge(p) ? 0.68-0.009*p.x*p.x : ground(p) }
+func floorY(_ p:P)->Float { max(abs(p.x),abs(p.y))>36 ? Cone.height(p)+0.16:bridge(p) ? 0.68-0.009*p.x*p.x : ground(p) }
 func pos(_ p:P)->V { V(p.x,floorY(p),p.y) }
 func lotCenter(_ j:Int)->P {
     // The first two blocks straddle the stream, subsequent lots grow outward.
@@ -36,10 +36,16 @@ struct Person:Codable {
     var heading:Float=0, gait:Float=0, pace:Float=0, hunger:Float=0.3, thirst:Float=0.2
     var trait:Float=0.5, experience:Float=0
     var next=0, flee=0
+    var crossing:Float?
+    var trip:Int?, travel:Float?
+    var pet:Companion?
     var intent="散歩"
 }
 struct World:Codable {
+    var districts:[District]?
+    var kennel:Kennel?, fisher:Kingfisher?
     var ecology=Ecology()
+    var atmosphere:Atmosphere?=Atmosphere()
     var community=Community()
     var setting=Setting(), reservoir=Reservoir(), ferry=Ferry(), earthRNG=RNG(), hazards=[Hazard]()
     var tick=0, rng=RNG(), lots=Array(repeating:Lot(),count:36)
@@ -62,10 +68,10 @@ struct World:Codable {
         people.append(Person(species:species,p:p,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
-        if e.kind==5 { rain.toggle(); return }
+        if e.kind==5 { rain.toggle();atmosphere?.override=rain ? 48:-48; return }
         effects.append(e)
         if e.kind<=2 {
-            if e.kind==1 { food+=14 } else { water+=17 }
+            if e.kind==1 { food+=14 } else { water+=17;reservoir.soil+=0.75;atmosphere?.external+=0.75 }
             gifts.append(e)
         }
         if e.kind==3 { impact(e) }
@@ -117,7 +123,7 @@ struct World:Codable {
             if let j=people.lastIndex(where:{$0.species==0}) { people.remove(at:j) }
         }
         for j in lots.indices {
-            if lots[j].damage>0 { lots[j].damage-=10; if lots[j].damage==0 { lots[j].work=170 }; continue }
+            if lots[j].damage>0 { lots[j].damage=max(0,lots[j].damage-10); if lots[j].damage==0 { lots[j].work=170 }; continue }
             if lots[j].work>0 && surplus>1 {
                 lots[j].work=max(0,lots[j].work-(priority==2 ? 20:10))
                 if lots[j].work==0 { lots[j].use=lots[j].plan; lots[j].plan = .vacant }
@@ -148,7 +154,8 @@ struct World:Codable {
         return c-P(0,c.y>0 ? 3.65:-3.65)
     }
     mutating func decide(_ a:inout Person,_ j:Int) {
-        let home=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }.min { distance(a.p,lotCenter($0))<distance(a.p,lotCenter($1)) } ?? 0
+        let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
+        let home=houses.isEmpty ? 0:houses[j%houses.count]
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
         let gift=gifts.last(where:{distance($0.p,a.p)<15})
@@ -167,7 +174,7 @@ struct World:Codable {
         } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
             a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
         } else if choice==1 || a.thirst>0.95 {
-            a.intent="水飲み"; a.goal=P(a.p.x>0 ? 3.6:-3.6,0)
+            a.intent="水飲み"; a.goal=P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
         } else if choice==0 || a.hunger>0.95 {
             a.intent="ごはん"; a.goal=refuge
         } else if a.species==0, let j=building, choice==2 {
@@ -186,12 +193,20 @@ struct World:Codable {
         if abs(a.goal.x)<4.15 { a.goal.x=a.goal.x<0 ? -4.15:4.15 }
         let row=round(a.goal.y/10)*10
         a.goal.y=row+max(-1.38,min(1.38,a.goal.y-row))
+        if era==4 && abs(a.goal.x)>5 {a.goal.y=row+(abs(row)==30 ? (row>0 ? -1.28:1.28):(a.goal.y<row ? -1.28:1.28))}
     }
     // Routes use the nearest lane and a continuous crossing at the bridge.
     mutating func step(){
         tick+=1;environment()
         ecology.step(tick,hour,month,rain,water,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature)
-        if tick%600==0 { rain=rng.r()<min(0.65,precipitation/520); for j in people.indices { people[j].next=tick } }
+        if tick%20==0 {pets()}
+        if setting.terrain==1 {
+            var bird=fisher ?? Kingfisher(rng:RNG(seed:setting.seed &+ 91))
+            let v=community.taxa.firstIndex{$0.name=="Alcedo atthis"}.map{community.values[$0]} ?? 0
+            bird.fish(&ecology,tick,hour>=5.8 && hour<=18 && v>0.09 && !activeHazard)
+            fisher=bird
+        }
+        if tick%600==0 { for j in people.indices { people[j].next=tick } }
         for e in effects where e.kind==4 && e.tick+19==tick { impact(e) }
         effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
         gifts.removeAll{ tick-$0.tick>180 }
@@ -200,15 +215,37 @@ struct World:Codable {
         for j in people.indices {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
-            if tick>=a.next || a.flee==tick { decide(&a,j) }
-            let lane:Float=a.p.x>0 ? 3.98:-3.98
+            if commute(&a,j) {people[j]=a;continue}
+            if let sign=a.crossing {
+                let line=0.51*sign
+                let available=people.indices.reduce(Float(5)){ gap,k in
+                    let dx=(people[k].p.x-a.p.x)*sign
+                    return k != j && dx>0 && people[k].crossing==sign ? min(gap,dx):gap
+                }
+                let speed=min(1.36,max(0,(available-0.83)*10))
+                a.p.x+=sign*speed*0.1
+                a.p.y+=min(0.12,max(-0.12,line-a.p.y))
+                a.heading=sign*Float.pi/2;a.pace=speed
+                a.gait+=speed*(a.species==0 ? 0.55:a.species==1 ? 1.32:1.70)
+                if a.p.x*sign>4.72 {a.crossing=nil}
+                people[j]=a
+                continue
+            }
+            if (tick>=a.next || a.flee==tick) && a.trip==nil {decide(&a,j)}
+            let lane:Float=a.p.x>0 ? 4.15:-4.15
             var dest=a.goal
-            if a.p.x*a.goal.x<0 && abs(a.p.y)>0.68 {
-                dest=P(lane,abs(a.p.x-lane)>0.23 ? round(a.p.y/10)*10:0)
-            } else if abs(a.p.x)<3.72 || a.p.x*a.goal.x<0 {
-                dest=P(a.goal.x>0 ? 4:-4,0)
-            } else if abs(a.p.y-a.goal.y)>2.8 || abs(a.p.y-round(a.p.y/10)*10)>1.55 {
-                dest=P(lane,abs(a.p.x-lane)>0.23 ? round(a.p.y/10)*10:a.goal.y)
+            let heading:Float=a.goal.x>0 ? 1:-1
+            let track=heading*0.51
+            if abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0 {
+                let opposite=a.p.x*a.goal.x<0
+                let row=round(a.p.y/10)*10
+                if opposite && abs(a.p.y-track)<0.44 && abs(a.p.x)<4.72 {
+                    let occupied=people.contains{ $0.crossing==heading && ($0.p.x-a.p.x)*heading<0.9 }
+                    if !occupied {a.crossing=heading}
+                    dest=a.p
+                } else if abs(a.p.x-lane)>0.37 && abs(a.p.y-row)<1.57 {
+                    dest=P(lane,opposite && row==0 ? track:row)
+                } else { dest=P(lane,opposite ? track:a.goal.y) }
             }
             var d=dest-a.p
             if length(d)>(gifts.isEmpty ? 0.18:0.29) {
@@ -238,7 +275,11 @@ struct World:Codable {
                 let gap:Float=(a.species==0 && people[k].species==0) ? 0.68:0.62
                 if l<gap && l>0.00001 { a.p+=q/l*(gap-l)*0.56 }
             }
-            if abs(a.p.x)<3.6 && abs(a.p.y)<2.2 { a.p.y=max(-0.92,min(0.92,a.p.y)) }
+            if era==4 && abs(a.p.x)>5.16 && abs(a.p.x)<28.3 {
+                let row=round(a.p.y/10)*10
+                a.p.y=row+(abs(row)==30 ? (row>0 ? -1:1):(a.p.y<row ? -1:1))*max(1.275,abs(a.p.y-row))
+            }
+            if abs(a.p.x)<3.82 { a.p.x=a.p.x>0 ? 3.82:-3.82 }
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
         }
@@ -256,6 +297,14 @@ extension World {
             copy.people[j].heading=a.heading+(b.heading-a.heading)*t
             copy.people[j].gait=a.gait+(b.gait-a.gait)*t
             copy.people[j].pace=a.pace+(b.pace-a.pace)*t
+        }
+        let prior=Dictionary(uniqueKeysWithValues:previous.ecology.animals.map{($0.id,$0)})
+        for (j,b) in ecology.animals.enumerated(){
+            guard let a=prior[b.id] else {continue}
+            copy.ecology.animals[j].p=a.p+(b.p-a.p)*t
+            let delta=b.heading-a.heading
+            copy.ecology.animals[j].heading=a.heading+atan2(sin(delta),cos(delta))*t
+            copy.ecology.animals[j].phase=a.phase+(b.phase-a.phase)*t
         }
         return copy
     }

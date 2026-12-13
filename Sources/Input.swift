@@ -13,6 +13,12 @@ extension Game {
         if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
+        case "l":
+            command(10)
+            if let j=world.people.firstIndex(where:{$0.species==0}) {
+                follow=j
+                renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
+            }
         case "w":renderer.showWater.toggle()
         case "u":command(17)
         case "i":command(18)
@@ -39,9 +45,9 @@ extension Game {
         if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
         if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
         if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
-        renderer.camera.radius=max(0.24,min(230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        renderer.camera.radius=max(0.24,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
     }
-    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(0.24,min(230,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(0.24,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.magnification)))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }
@@ -62,7 +68,11 @@ extension Game {
         let cam=renderer.camera
         let dx=Float(event.deltaX),dz=Float(event.deltaY)
         let change=(cross(up,dir(cam.yaw))*dx+dir(cam.yaw)*dz)*cam.radius/Float(bounds.height)
-        renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,-32),V(32,32,32))
+        if world.setting.volcano {
+            let q=cam.center-change
+            let p=simd_clamp(P(q.x,q.z),P(repeating:-1496),P(repeating:1496))
+            renderer.camera.center=Cone.point(p)+up*1.3
+        } else {renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,-32),V(32,32,32))}
     }
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)

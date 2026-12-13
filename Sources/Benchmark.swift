@@ -64,6 +64,29 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; after(0.18){ m.summarize(name) } }
         }
+        if CommandLine.arguments.contains("--range") {
+            let region=Region.japan(false)
+            let initial=Archive(seed:2,setting:Setting(coastline:true,volcano:true,terrain:1),region:region)
+            install(initial)
+            for _ in 0..<2970 {archive.forward()}
+            after(2){ measure("basin",6) }
+            after(8.5){ [self] in
+                renderer.camera=Camera(center:V(-560,203,-16),yaw:1.12,pitch:0.412,radius:1010)
+                measure("eruption",6)
+            }
+            after(15){ [self] in
+                for _ in 0..<4400 {archive.forward()}
+                renderer.camera=Camera(center:V(-80,17,5),yaw:1.54,pitch:0.18,radius:174)
+                measure("mountain-city",6)
+            }
+            after(22){ [self] in
+                command(9);speed=4
+                measure("range-120x",45)
+            }
+            for i in 1...4 {after(22+Double(i*10)){ [self] in print("long",world.tick,resident(),world.era,world.population);fflush(stdout)}}
+            after(68){NSApp.terminate(nil)}
+            return
+        }
         after(1.5){ [self] in still("hud"); measure("village",5) }
         after(7){ [self] in
             for _ in 0..<7600 { archive.forward() }

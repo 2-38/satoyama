@@ -2,6 +2,65 @@ import Foundation
 import simd
 
 func researchTests() throws {
+    let profile=(-500...500).map{Cone.height(Cone.vent+P(Float($0),0))}
+    print("cone",profile.max()!,profile.first!,profile.last!,Cone.paths.map{$0.last!})
+    var porters=World(seed:2,setting:Setting(coastline:true,volcano:true))
+    var west:Float=0,bridgePeak=0,crossings=0,spacing:Float=100, collisions=0
+    var origins=[Int:Float]()
+    var carGap:Float=10, overlap=0
+    for t in 1...18000 {
+        porters.step()
+        west=min(west,porters.people[0].p.x)
+        if t<9600 {continue}
+        for j in 0..<14 {
+            let car=Car(j,porters.seconds)
+            for a in porters.people {
+                let gap=abs(a.p-car.p)
+                if gap.x<1.72 {carGap=min(carGap,gap.y-0.83);if gap.y<1.14 {overlap+=1}}
+            }
+        }
+        let group=porters.people.indices.filter{bridge(porters.people[$0].p)}
+        bridgePeak=max(bridgePeak,group.count)
+        for j in group {
+            let p=porters.people[j].p
+            if origins[j]==nil {origins[j]=p.x}
+            for k in group where k>j {
+                let gap=distance(p,porters.people[k].p)
+                spacing=min(spacing,gap)
+                if gap<0.45 {collisions+=1}
+            }
+        }
+        for j in Array(origins.keys) where !group.contains(j) && j<porters.people.count {
+            if porters.people[j].p.x*origins[j]!<0 {crossings+=1}
+            origins[j]=nil
+        }
+    }
+    print("vehicle clearance to centre",carGap,"body overlap",overlap)
+    print("west",west,"bridge peak",bridgePeak,"through",crossings,"minimum centres",spacing,"under45cm",collisions)
+    for _ in 0..<86000 {porters.step()}
+    print("district visits",porters.districts!.map{$0.visits},"development",porters.districts!.map{$0.stage})
+    var pets=World(seed:81,setting:Setting(coastline:true,terrain:1))
+    var peaks=[0,0]
+    for t in 1...195000 {
+        pets.step()
+        if t%20==0 {
+            for k in 1...2 {peaks[k-1]=max(peaks[k-1],pets.people.filter{$0.species==k}.count)}
+        }
+        if t==10000 { pets=try PropertyListDecoder().decode(World.self,from:PropertyListEncoder().encode(pets)) }
+    }
+    print("pets",pets.kennel!,peaks,"kingfisher",pets.fisher!)
+    precondition(peaks.max()!<=8)
+    precondition(pets.ecology.serial==pets.ecology.animals.count+pets.ecology.count.starved+pets.ecology.count.aged+pets.ecology.count.caught)
+    var cycle=Atmosphere(), bed=Reservoir(), storms=0
+    let stock=cycle.balance(bed)
+    for t in 1...30000 {
+        if t==500 {cycle.override=40}
+        if cycle.step(&bed,Float((t+80)%240)*0.1,17,12,110,Float(t),0.72){storms+=1}
+        if t==82 {cycle=try JSONDecoder().decode(Atmosphere.self,from:JSONEncoder().encode(cycle))}
+        precondition(abs(cycle.balance(bed)-stock)<1e-7)
+    }
+    print("catchment",storms,cycle.returned,cycle.fromSea,cycle.external,cycle.balance(bed)-stock)
+    precondition(cycle.fromSea>10)
     for (lat,lon) in [(34.261,132.409),(-34.0,151.1),(82.0,179.99),(-78.5,-179.99),(90.0,12.0)] {
         let globe=Globe(lat:lat,lon:lon)
         let (a,b)=globe.coordinate(0,0)!

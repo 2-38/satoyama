@@ -1,0 +1,17 @@
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/kan/DEVELOP/kandotrun/satoyama/Satoyama.xcodeproj
+2026-12-13 23:17:28.856 xcodebuild[17094:5751356] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+basin (3840.0, 2160.0) 2 2989
+eruption (3840.0, 2160.0) 3 3053
+basin completed 383 fps 59.94 frame p50/95/99 16.65/20.99/22.74 gpu 12.02/15.13/16.48 rss MB 529
+mountain-city (3840.0, 2160.0) 4 7518
+eruption completed 380 fps 60.02 frame p50/95/99 16.75/21.60/23.45 gpu 10.55/15.31/16.89 rss MB 519
+mountain-city completed 385 fps 60.05 frame p50/95/99 16.74/19.87/22.33 gpu 12.53/14.81/15.72 rss MB 517
+range-120x (3840.0, 2160.0) 4 7593
+long 19053 526 4 32
+long 31414 392 4 32
+long 43535 384 4 32
+long 55595 393 4 32
+range-120x completed 2700 fps 59.99 frame p50/95/99 16.70/18.70/21.70 gpu 12.69/15.13/15.93 rss MB 385

@@ -1,54 +1,20 @@
 import Foundation
 import simd
 extension Mesh {
-    func mountain(){
-        box(V(-68,-2.25,-24),V(64.72,2.76,120.72),rgb(0xae7849),2)
-        for j in 0...480 {
-            for l in 0...256 {
-                let p=P(-100+Float(l)*0.25,-84+Float(j)*0.25)
-                let dx=Cone.height(p+P(0.16,0))-Cone.height(p-P(0.16,0))
-                let dz=Cone.height(p+P(0,0.16))-Cone.height(p-P(0,0.16))
-                let q=Cone.point(p),n=normalize(V(-dx,0.32,-dz))
-                let grass=rgb(0x657044),rock=rgb(0x66564d)
-                let f=smooth(2,15,q.y+3*sin(p.y*0.42)+5*(1-n.y))
-                let k=start
-                add(q,n,(grass+(rock-grass)*f)*(0.81+0.15*sin(p.x*3)*cos(p.y*4)),3)
-                if l>0 && j>0 { face(k-258,k-257,k,k-1) }
-                if j>0 && (l==0 || l==256) {
-                    let b=Cone.point(p-P(0,0.25))
-                    quad(q,b,V(b.x,-1,b.z),V(q.x,-1,q.z),timber,19,east)
-                }
-                if l>0 && (j==0 || j==480) {
-                    let b=Cone.point(p-P(0.25,0))
-                    quad(q,b,V(b.x,-1,b.z),V(q.x,-1,q.z),timber,19,south)
-                }
-            }
-        }
-        var rng=RNG(seed:4763)
-        for _ in 0..<850 {
-            let p=P(rng.r(-97,-38),rng.r(-81,33))
-            let q=Cone.point(p)
-            if q.y<rng.r(1,12) && !Cone.hits(p) {
-                cedar(q,rng.r(3.2,8.8)*(1-q.y*0.041),&rng,true)
-            } else {
-                oval(q,V(0.52,0.38,0.57)*rng.r(0.35,1.3),rgb(0x564940),3,7,0.24)
-            }
-        }
-    }
     func lava(_ age:Float) {
         for (j,path) in Cone.paths.enumerated(){
             let front=age*11-Cone.delays[j]
             if front<=0 {continue}
             for k in 1..<path.count where Float(k)<front {
                 let q=path[k],p=path[k-1]
-                let width:Float=(j==0 ? 1.38:0.61)*(0.8+0.21*sin(Float(k)*0.71))
+                let width:Float=(j==0 ? 12.8:5.61)*(0.8+0.21*sin(Float(k)*0.71))
                 let side=normalize(P(q.y-p.y,p.x-q.x))*width
                 let heat=sat(1-(front-Float(k))/335)
                 let k0=start
                 for a in [p,q] {
                     for i in -4...4 {
                         let f=Float(i)*0.25,b=a+side*f
-                        let v=Cone.point(b)+up*(0.034+(1-f*f)*(0.21+0.072*sin(b.y*7)*cos(b.x*9)))
+                        let v=Cone.point(b)+up*(0.36+(1-f*f)*(0.97+0.072*sin(b.y*7)*cos(b.x*9)))
                         add(v,up,V(heat,abs(f),0),25)
                     }
                 }
@@ -61,18 +27,18 @@ extension Mesh {
         for h in w.hazards {
             let age=max(0,t-Float(h.tick)*0.1)
             if h.kind==8 {
-                let root=Cone.point(Cone.vent)+up*3.2
+                let root=Cone.point(Cone.vent)+up*39
                 if age<33 {
-                    for j in 0..<48 {
-                        let u=(age*0.12+Float(j)/48).truncatingRemainder(dividingBy:1)
-                        let p=root+V(h.wind*u*u*min(5,age*0.5),u*31,u*2)+dir(rng.r(0,tau))*u*4
+                    for j in 0..<135 {
+                        let u=(age*0.12+Float(j)/135).truncatingRemainder(dividingBy:1)
+                        let p=root+V(h.wind*u*u*min(174,age*21),u*390,u*34)+dir(Float(j)*2.4)*u*u*95
                         if u*8>age {continue}
-                        oval(p,V(repeating:1.9+u*4.31),rgb(0x514941)*(0.68+u*0.85),17,9,0.26)
+                        oval(p,V(repeating:19+u*36+12*sin(u*13+Float(j))),rgb(0x514941)*(0.68+u*0.85),17,9,0.26)
                     }
                     for _ in 0..<490 {
                         let f=rng.r(0,1)
-                        let p=root+V(f*h.wind*min(94,age*5),rng.r(-19,11),f*7+rng.r(-3,4))
-                        if p.x > -99 && p.x<35 { oval(p,V(repeating:0.035),stone,3,5) }
+                        let p=root+V(f*h.wind*min(840,age*44),rng.r(-242,122),f*27+rng.r(-80,91))
+                        if abs(p.x)<1490 { oval(p,V(repeating:0.035),stone,3,5) }
                     }
                 }
                 lava(age)

@@ -37,26 +37,60 @@ extension Mesh {
     }
     func traffic(_ t:Float) {
         for j in 0..<14 {
-            let row=Float(j/2-3)*10, side:Float=j%2==0 ? -1:1
-            let f=(t*3.7+Float(j)*7.8).truncatingRemainder(dividingBy:49)
-            let d:Float=f<24.5 ? 1:-1
-            let x=5.05+min(f,49-f)
-            pose(V(x*side,0.61,row-0.63*side*d),side*d*Float.pi/2)
-            let begin=v.count
-            let c=rgb([0x953b2f,0xe0d9ce,0x3b505e,0x97928f][j%4])
-            box(V(0,0.39,0),V(1.01,0.42,2.27),c,7)
-            box(V(0,0.716,-0.13),V(0.92,0.39,1.31),rgb(0x33485c),7)
-            box(V(0,0.942,-0.13),V(0.976,0.069,1.4),c,7)
-            for s:Float in [-1,1] {
-                box(V(s*0.35,0.46,1.145),V(0.21,0.105,0.04),rgb(0xffe4b2),6)
-                box(V(s*0.35,0.46,-1.145),V(0.21,0.105,0.04),rgb(0xe82211),6)
-                for k:Float in [-1,1] {
-                    let p=V(0.48*s,0.195,k*0.733)
-                    rod(p-east*0.086,p+east*0.086,0.193,0.193,rgb(0x1d1e20),0,12)
-                    rod(p,p+east*s*0.09,0.111,0.111,stone,7)
+            let road=Car(j,t)
+            pose(V(road.p.x,0.599,road.p.y),road.yaw)
+            let c=rgb([0x99372f,0xe2dbcb,0x375269,0x97928f,0x406155,0xbdbcc4][j%6])
+            let rubber=rgb(0x211f20), glass=rgb(0x243547), silver=rgb(0xaba6a1)
+            oval(up*0.003,V(0.749,0.004,1.645),rgb(0x272626),0,24)
+            let belt:Float=0.88
+            let profiles:[(Float,Float,Float,Float)]=[
+                (0.19,0.64,1.51,-0.02),(0.27,0.714,1.656,0),(0.42,0.734,1.692,0),
+                (0.586,0.736,1.664,-0.01),(0.734,0.733,1.578,-0.06),(0.793,0.717,1.51,-0.093),
+                (belt,0.703,1.272,-0.307)]
+            func shell(_ rows:[(Float,Float,Float,Float)],_ color:V,_ material:Float){
+                for (y,width,depth,z) in rows {
+                    let startIndex=start
+                    for k in 0..<32 {
+                        let d=dir(Float(k)*tau/32)
+                        let a=V(copysign(pow(abs(d.x),0.279),d.x),0,copysign(pow(abs(d.z),0.279),d.z))
+                        let n=normalize(V(d.x*d.x*d.x,0.23,d.z*d.z*d.z))
+                        add(V(a.x*width,y,z+a.z*depth),n,color,material)
+                        if y>rows[0].0 {
+                            let i=startIndex+UInt32(k),next=startIndex+UInt32((k+1)%32)
+                            face(i-32,next-32,next,i)
+                        }
+                    }
                 }
             }
-            rescale(begin,V(1.456,1.56,1.30))
+            shell(profiles,c,7)
+            shell([(belt,0.704,1.272,-0.307),(1.36,0.645,0.966,-0.466),(1.437,0.61,0.902,-0.476)],glass,28)
+            shell([(1.437,0.61,0.902,-0.476),(1.49,0.524,0.832,-0.49),(1.519,0.001,0.001,-0.49)],c,7)
+            for s:Float in [-1,1] {
+                for z:Float in [-1.36,-0.38,0.89] {
+                    let top:Float=z>0 ? 0.389:z*0.93
+                    rod(V(s*0.674,belt,z),V(s*0.589,1.445,top),0.043,0.038,c,7,7)
+                    if z<0 {box(V(s*0.737,0.771,z+0.258),V(0.02,0.033,0.15),silver,7)}
+                }
+                rod(V(0.7*s,0.32,-1.23),V(0.7*s,0.32,1.24),0.041,0.041,rubber)
+                oval(V(0.743*s,0.929,0.69),V(0.084,0.058,0.119),c,7)
+                oval(V(s*0.479,0.63,1.535),V(0.137,0.073,0.089),rgb(0xffebc7),6)
+                oval(V(s*0.508,0.71,-1.524),V(0.09,0.148,0.103),rgb(0xb62217),7)
+                for z:Float in [-1.096,1.096] {
+                    let p=V(0.671*s,0.278,z)
+                    rod(p-east*s*0.13,p+east*s*0.089,0.277,0.277,rubber,0,24)
+                    let hub=p+east*s*0.091
+                    rod(hub,hub+east*s*0.005,0.172,0.172,silver,7,22)
+                    for n in 0..<7 {
+                        let a=Float(n)*tau/7+t*13.31
+                        let axis=V(0,cos(a),sin(a))
+                        rod(hub+east*s*0.009+axis*0.061,hub+east*s*0.009+axis*0.14,0.016,0.032,rubber,0,6)
+                    }
+                }
+            }
+            for s:Float in [-1,1] {
+                box(V(0,0.46,1.68*s),V(0.31,0.151,0.024),rgb(0xe9c76c),7)
+                for y:Float in [0.345,0.391,0.588] {box(V(0,y,1.68*s),V(0.7,0.029,0.012),rubber)}
+            }
         }
         pose()
     }
