@@ -18,5 +18,10 @@
     "url": "https://huggingface.co/mmnga-o/llm-jp-4-8b-instruct-gguf/resolve/7ae4da12cee2f109509cb8e1d01cf8a0f1a5fbc1/llm-jp-4-8b-instruct-Q4_K_M.gguf",
     "size": 5304881696,
     "sha256": "b6a61b9c8d4e7cb1ae543d8fcf472c9fb9abfc5d48af17f5017ce89c2dc0bd56"
+  },
+  "g26": {
+    "url": "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf",
+    "size": 14439363584,
+    "sha256": "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d"
   }
 }

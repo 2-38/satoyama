@@ -19,7 +19,10 @@ def inspect(f):
         kind=unpack('I')
         if name=='tokenizer.chat_template' and kind==8:
             form=string()
-            return (len(form),'enable_thinking' in form,form[-300:])
+            return form
         skip(kind)
-for item in sys.argv[1:]:
-    with Path(item).open('rb') as f:print(Path(item).name,inspect(f))
+if __name__=="__main__":
+    for item in sys.argv[1:]:
+        with Path(item).open('rb') as f:
+            form=inspect(f)
+            print(Path(item).name,(len(form),'enable_thinking' in form,form[-300:]) if form else None)
