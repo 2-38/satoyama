@@ -19,9 +19,10 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         let walk=m.rendezvous != nil
         let item=m.item,meal=m.meal==true
         func end(_ answer:Answer?){finish(answer,Date().timeIntervalSince(start))}
-        func infer(_ prompt:String,_ decision:Bool,_ done:@escaping (NSDictionary)->Void){
+        func infer(_ prompt:String,_ decision:Bool,_ hours:[Int]?=nil,_ done:@escaping (NSDictionary)->Void){
             let key=decision ? "choice":"line"
-            let property:[String:String]=decision ? ["type":"boolean"]:["type":"string"]
+            var property:[String:Any]=decision ? ["type":"boolean"]:["type":"string"]
+            if let hours {property=["type":"integer","enum":[0]+hours]}
             let schema:[String:Any]=["type":"object","properties":[key:property],"required":[key],"additionalProperties":false]
             let full="<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
             var options:[String:Any]=["temperature":decision ? 0.25:0.67,"num_predict":110,"num_ctx":2048]
@@ -42,19 +43,19 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             handle.run(task)
         }
         // A second wording attempt may change the sentence, never the decision.
-        func phrase(_ prompt:String,_ first:Bool,_ agree:Bool,_ done:@escaping (String,Bool)->Void) {
+        func phrase(_ prompt:String,_ first:Bool,_ agree:Bool,_ scene:Meeting=m,_ done:@escaping (String,Bool)->Void) {
             infer(prompt,false){ record in
                 guard let raw=record["line"] as? String else {end(nil);return}
-                if m.accepts(raw,first,agree) {done(raw,true);return}
-                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                if scene.accepts(raw,first,agree) {done(raw,true);return}
+                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? scene.hourLabel+"に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
                 infer(prompt+"短く20文字程度。"+correction,false){ revised in
                     guard let value=revised["line"] as? String else {end(nil);return}
-                    done(value,m.accepts(value,first,agree))
+                    done(value,scene.accepts(value,first,agree))
                 }
             }
         }
         let busy=m.text.contains("先約あり")
-        let opening=walk ? "あなたは招待者。相手を近くの川沿いの散歩に誘うか、自分の気質とこれまでの二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
+        let opening=walk ? "あなたは招待者。選べる時刻は二人とも都合がつく。近くの川沿いの散歩に誘うか、自分の気質と二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
         let subject=walk ? "「夕方に」「一緒に散歩」を自然につないで誘う。気質に合わせる。「散歩しない？」などの質問にする。":meal ? "おなかがすいた。「食事を分けてもらえる？」と頼む。":"喉が渇いたので水がほしい。「水を汲んで」を使い、頼む。"
         let old=m.text.contains("以前も散歩")
         let helped=m.text.contains("相手が招待者に")
@@ -63,7 +64,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         let fallback=walk ? (old ? "また夕方に二人で散歩しない？":past+proposals[(m.receiver+m.started/2400)%3]):meal ? "おなかがすいて。食事を分けてもらえる？":"のどが渇いたな。水を一杯もらえる？"
         infer(opening+"誘う・頼むならchoice=true。",true){ decision in
             guard let ask=decision["choice"] as? Bool else {end(nil);return}
-            if !ask {end(Answer(ask:false,agree:false,request:walk ? "散歩はまた今度にするね。":item+"は自分で用意するね。",reply:"うん、またね。",fullLines:0));return}
+            if !ask {end(Answer(ask:false,agree:false,request:"",reply:"",fullLines:0,silent:true));return}
             let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":""
             let voice=m.firstStyle ?? "穏やかな口調。"
             let tone=m.secondStyle ?? "穏やかな口調。"
@@ -71,16 +72,40 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
                 let line=genuine ? raw:fallback
                 let prior="相手から「"+line+"」と声を掛けられた。あなたは返答側。"
                 let choicePrompt=busy ? "あなたは先約があり手が離せない。今は頼みを断るならchoice=false。承諾ならtrue。":"相手への気持ち、記憶、予定と気質から引き受けるならchoice=true。断るならfalse。"
-                infer(prior+choicePrompt,true){ result in
-                    guard let choice=result["choice"] as? Bool else {end(nil);return}
-                    if CommandLine.arguments.last=="choices" {print("model agreed",choice,"schedule blocked",busy && choice)}
-                    let ok=choice && !busy
-                    let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「17時に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
-                    phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok){ text,accepted in
+                func respond(_ ok:Bool,_ time:Int?=nil,_ confirmation:Bool?=nil) {
+                    var scene=m
+                    if let time {scene.rendezvous=time}
+                    let hour=scene.hourLabel
+                    let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「"+hour+"に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「食事を分けてくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
+                    phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok,scene){ text,accepted in
                         let original=accepted && !text.contains(line)
-                        let reply=ok ? (walk ? "いいね。17時に橋で会おう。":meal ? "うん、食事を分けてくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
-                        let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:reply,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original)
+                        let reply=ok ? (walk ? "いいね。"+hour+"に橋で会おう。":meal ? "うん、食事を分けてくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
+                        let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:reply,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original,proposed:time,confirmed:confirmation)
                         end(answer.valid ? answer:nil)
+                    }
+                }
+                if let slots=m.slots {
+                    let hours=slots.map{8+($0%2400)/100}
+                    let options=slots.map(Meeting.label).joined(separator:"、")
+                    infer(prior+"会うなら都合のよい時刻を"+options+"から選びchoiceに数字で答える。慎重な人なら明るい早めの時刻を優先する。どれも断るなら0。先約の後に会うこともできる。",true,hours){ record in
+                        guard let hour=record["choice"] as? Int else {end(nil);return}
+                        if hour==0 {respond(false);return}
+                        guard let k=hours.firstIndex(of:hour) else {end(nil);return}
+                        let time=slots[k]
+                        let prompt="あなたは最初に誘った人。「"+line+"」と誘い、相手が"+Meeting.label(time)+"を提案した。自分の予定と気持ちから、この時刻で会うならchoice=true、見送るならfalse。"
+                        infer(prompt,true){ decision in
+                            guard let yes=decision["choice"] as? Bool else {end(nil);return}
+                            if !yes {
+                                let proposal=Meeting.label(time)+"に橋でどう？"
+                                end(Answer(ask:true,agree:false,request:line,reply:proposal,fullLines:genuine ? 1:0,firstGenerated:genuine,replyGenerated:false,proposed:time,confirmed:false))
+                            } else {respond(true,time,true)}
+                        }
+                    }
+                } else {
+                    infer(prior+choicePrompt,true){ result in
+                        guard let choice=result["choice"] as? Bool else {end(nil);return}
+                        if CommandLine.arguments.last=="choices" {print("model agreed",choice,"schedule blocked",busy && choice)}
+                        respond(choice && !busy)
                     }
                 }
             }
@@ -128,8 +153,9 @@ extension Game {
             return "\n住民の相談　端末内のみ\n\n"+(useTalk ? "農村以降、日中のご近所で相談\n通常速または4倍速":"通常の行動モデル")+"\n\nC 端末モデルの入切　A 閉じる"
         }
         let x=family[c.meeting.helper],y=family[c.meeting.receiver]
+        if c.answer.silent==true {return "\n"+y.name+" は声を掛けずに見送りました。\n\nA 閉じる　C 入切"}
         let talking=c.phase==0 || c.phase==10
-        let active=talking ? (w.tick-c.at<24 ? "● "+y.name+" が話しています":"● "+x.name+" が答えています"):c.description
+        let active=talking ? (c.confirming(w.tick) ? "● "+y.name+" が答えています":w.tick-c.at<24 ? "● "+y.name+" が話しています":"● "+x.name+" が答えています"):c.description
         return """
 
         \(c.meeting.item)の相談　　端末内 Qwen3-VL
@@ -139,6 +165,7 @@ extension Game {
         \(x.name)
         \((c.phase==0 || c.phase==10) && w.tick-c.at<24 ? "…":"「"+c.answer.reply+"」")
 
+        \(c.finalLine != nil && (c.phase != 10 || c.confirming(w.tick)) ? y.name+"「"+c.finalLine!+"」":"")
         \(active)　\(c.meeting.rendezvous==nil ? "携行 "+String(Int(c.amount)):"")
         \(c.receipt)
 
@@ -146,7 +173,7 @@ extension Game {
         """
     }
     func observeDelivery(_ w:World)->Camera? {
-        guard let c=w.council,let a=w.people.first(where:{$0.identity==c.meeting.helper}),let b=w.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}
+        guard let c=w.council,c.answer.silent != true,let a=w.people.first(where:{$0.identity==c.meeting.helper}),let b=w.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}
         if c.meeting.rendezvous != nil {
             if c.phase==11 {return Camera(center:pos(c.meeting.site)+up,yaw:-0.23,pitch:0.58,radius:17)}
             let d=min(13,distance(a.p,b.p))
@@ -195,14 +222,14 @@ func consultation(_ r:Renderer,_ mode:String)throws {
         guard sem.wait(timeout:.now()+30) == .success else {task.cancel();return}
         attempts+=1
         guard let answer=result,a.resolve(m,answer),answer.ask,(mode=="natural" || answer.agree==(mode != "decline" && mode != "postpone")) else {for _ in 0..<65 {a.forward()};continue}
-        if mode=="stroll",let t=m.rendezvous {
+        if mode=="stroll",let t=a.world.council?.meeting.rendezvous {
             var preview=a.world
             while preview.tick<t+350 && !preview.council!.complete {preview.step()}
             if preview.council!.phase != 14 {print("cancelled or delayed walk",preview.council!.phase);continue}
         }
         let start=a.world.tick
         var previous=a.world
-        let jump=max(0,(m.rendezvous ?? start)-start-125)
+        let jump=max(0,(a.world.council?.meeting.rendezvous ?? start)-start-125)
         let frames=walk && answer.agree ? 1095:mode=="meal" ? 900:560
         try movie(r,mode,frames){i in
             if walk && answer.agree && i>=150 && i<270 {

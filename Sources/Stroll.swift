@@ -1,11 +1,51 @@
 import Foundation
 import simd
 
+extension Meeting {
+    static func label(_ tick:Int)->String {String(8+(tick%2400)/100)+"時"}
+    var hourLabel:String {Self.label(rendezvous ?? 900)}
+}
+
+extension Agreement {
+    var finalLine:String? {
+        guard let consent=answer.confirmed else {return nil}
+        return consent ? "うん、"+meeting.hourLabel+"だね。":"その時間は難しいな。また今度ね。"
+    }
+    var talkTicks:Int {finalLine==nil ? 48:72}
+    func confirming(_ tick:Int)->Bool {phase==10 && finalLine != nil && tick-at>=48}
+}
+
 extension World {
+    // One tick represents 36 seconds on the village clock. Walking still
+    // advances in decimetres per tick, so reserve route time independently.
+    func approachTime(_ p:P,_ q:P)->Int {
+        Int(ceil((abs(p.x-q.x)+abs(p.y-q.y))*12))+26
+    }
+    func freeFrom(_ a:Person)->Int {
+        switch a.intent {
+        case "通勤": return 18
+        case "普請","荷運び": return 17
+        case "畑仕事": return 16
+        default:return 15
+        }
+    }
+    func walkTimes(_ a:Person,_ b:Person,_ site:P)->[Int] {
+        let latest=min(18,Int(floor(12+daylight/2-0.35)))
+        guard latest>=16 else {return []}
+        let day=tick-tick%2400
+        let start=max(freeFrom(a),freeFrom(b))
+        let travel=max(approachTime(a.p,site),approachTime(b.p,site))
+        return (16...latest).compactMap { hour in
+            let target=day+(hour-8)*100
+            return hour>=start && target-tick>max(101,travel+54) ? target:nil
+        }
+    }
+
     func invitation()->Meeting? {
         guard era>=1,food>24,water>24,hour>=9,hour<15.4,!activeHazard,!rain,council?.complete != false else {return nil}
-        let appointment=tick-tick%2400+900
-        if memory?.contains(where:{$0.meeting.rendezvous==appointment})==true {return nil}
+        let today=tick/2400
+        if memory?.contains(where:{$0.meeting.rendezvous.map{$0/2400==today}==true})==true {return nil}
+        if let c=council,c.meeting.rendezvous != nil,c.meeting.started/2400==today {return nil}
         let local=people.filter{available($0) && max($0.thirst,$0.hunger)<0.79}
         var best:Meeting?,rank:Float = -1
         for a in local {
@@ -15,15 +55,19 @@ extension World {
                 let relatives=x.partner==y.id || x.parents.contains(y.id) || y.parents.contains(x.id)
                 let score:Float=(last==nil ? 0:last?.meeting.helper==x.id ? 4:2)+(relatives ? 1:0)+y.personality.y
                 if rank>=score {continue}
-                let old=last.map{$0.phase==14 ? "以前も散歩した":($0.meeting.helper==x.id ? "相手が招待者に":"招待者が相手に")+$0.meeting.item+"の差し入れをした"} ?? "最近の約束なし"
+                let site=P(b.p.x>0 ? 4.06:-4.06,1.28)
+                let slots=walkTimes(a,b,site)
+                guard let appointment=slots.first else {continue}
+                let old=last.map{$0.phase==14 ? "以前も散歩した（"+$0.meeting.hourLabel+"の約束）":($0.meeting.helper==x.id ? "相手が招待者に":"招待者が相手に")+$0.meeting.item+"の差し入れをした"} ?? "最近の約束なし"
                 let prior=["荷運び","普請","通勤","畑仕事"].contains(a.intent)
                 let text="""
                 \(eras[era])の晴れた日。\(relatives ? "家族":"近所の知人")。\(old)。
-                招待者 社交性\(Int(100*y.personality.y))。夕方は自由時間。
+                今は約\(Int(hour))時。橋のたもとで日没前に落ち合える時刻は\(slots.map(Meeting.label).joined(separator:"、"))。
+                招待者 社交性\(Int(100*y.personality.y))。\(freeFrom(b))時から自由。
                 返事をする人 社交性\(Int(100*x.personality.y)) 慎重さ\(Int(100*x.personality.z))。
-                返事をする人の予定は\(prior ? "先約あり、作業が夕方まで続きそう":"夕方は空いている")。
+                返事をする人の予定は\(prior ? "先約あり、\(freeFrom(a))時以降なら空く":"夕方は空いている")。
                 """
-                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:P(b.p.x>0 ? 4.06:-4.06,1.28),text:text,rendezvous:appointment,firstStyle:y.voice,secondStyle:x.voice)
+                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:text,rendezvous:appointment,slots:slots,firstStyle:y.voice,secondStyle:x.voice)
                 rank=score
             }
         }
@@ -40,26 +84,27 @@ extension World {
         }
         let a=people[i].p,b=people[j].p
         if job.phase==10 {
-            if tick-job.at>=48 {
+            if tick-job.at>=job.talkTicks {
                 job.phase=job.answer.agree ? 11:15;job.at=tick
                 people[i].next=tick;people[j].next=tick
-                job.receipt=job.answer.agree ? "17時　橋のたもと":""
+                job.receipt=job.answer.agree ? m.hourLabel+"　橋のたもと":""
             } else {
-                people[i].intent=tick-job.at<24 ? "聞く":"返事"
-                people[j].intent=tick-job.at<24 ? "頼む":"聞く"
+                people[i].intent=tick-job.at<24 || job.confirming(tick) ? "聞く":"返事"
+                people[j].intent=job.confirming(tick) ? "返事":tick-job.at<24 ? "頼む":"聞く"
                 people[i].goal=a;people[j].goal=b
                 people[i].heading=atan2(b.x-a.x,b.y-a.y);people[j].heading=people[i].heading + .pi
                 people[i].next=tick+2;people[j].next=tick+2
             }
             return
         }
-        if job.phase==11 && tick<target-74 {return}
+        let walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,m.site),approachTime(b,m.site)))
+        if job.phase==11 && tick<target-walkIn {return}
         if job.phase==11 {job.phase=12;job.at=tick}
         let p=m.site
         let side:Float=p.x>0 ? 1:-1
         if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 {
             job.phase=13;job.at=tick
-            job.receipt="再会　川沿いを二人で散歩"
+            job.receipt=(m.slots==nil ? "":m.hourLabel+"の約束　")+"再会　川沿いを二人で散歩"
         }
         if job.phase==13 && tick-job.at>=88 && distance(a,b)<2.6 && min(a.y,b.y)>4.7 {
             job.phase=14;job.at=tick
@@ -69,7 +114,7 @@ extension World {
             let key=String(min(m.helper,m.receiver))+"-"+String(max(m.helper,m.receiver))
             var links=bonds ?? [:]
             links[key,default:0]+=1;bonds=links
-            job.receipt="再会　二人の散歩 "+String(links[key]!)+" 回"
+            job.receipt=(m.slots==nil ? "":m.hourLabel+"の約束　")+"再会　二人の散歩 "+String(links[key]!)+" 回"
 
             people[i].next=tick;people[j].next=tick
             return

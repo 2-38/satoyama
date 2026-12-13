@@ -10,7 +10,7 @@ func choiceStudy()throws {
           let y=source.world.people.firstIndex(where:{$0.identity==original.receiver}) else {
         print("no matching invitation");return
     }
-    var adopted=0,total=0
+    var adopted=0,total=0,silent=0
     for need in ["散歩","水","食事"] {
         for busy in [false,true] {
             var a=source
@@ -34,7 +34,11 @@ func choiceStudy()throws {
             guard sem.wait(timeout:.now()+35) == .success else {task.cancel();continue}
             guard let response=answer,a.resolve(m,response) else {print("not applied");continue}
             print("decision",response.ask,response.agree,response.request,response.firstGenerated==true,response.reply,response.replyGenerated==true)
-            adopted+=response.fullLines ?? 0;total+=2
+            if response.silent==true {silent+=1}
+            else {
+                adopted+=response.fullLines ?? 0;total+=2
+                if let line=a.world.council?.finalLine {total+=1;print("confirmation",line)}
+            }
             var sawDecline=false
             for _ in 0..<1600 where a.world.council?.complete != true {
                 a.forward()
@@ -53,5 +57,5 @@ func choiceStudy()throws {
             fflush(stdout)
         }
     }
-    print("adopted",adopted,"supplement",total-adopted)
+    print("adopted",adopted,"supplement",total-adopted,"silent decisions",silent)
 }

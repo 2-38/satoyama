@@ -1,23 +1,79 @@
-walk 5 450 900 6 [6, 10, 11]
+offline probe failed safely, C/A/D and replay OK, era 3 tick 4400
+controlled 2530 4 2 散歩 false
+latency 0.2380009889602661
+decision false false  false  false
+result 見送り  replay true
+controlled 2530 4 2 散歩 true
+latency 1.695307970046997
+decision true true 夕方に散歩しない？ true 17時に橋で会おう。 true
+confirmation うん、17時だね。
+result 散歩を終えました 17時の約束　再会　二人の散歩 1 回 replay true
+controlled 2530 4 2 水 false
+model agreed true schedule blocked false
+latency 1.0708550214767456
+decision true true 水を汲んでくれる？ true うん、水を汲んでくるね。 true
+result 受け渡し完了 水場 91.3 → 90.3
+渇き 100 → 25％ replay true
+controlled 2530 4 2 水 true
+model agreed false schedule blocked false
+latency 1.1334530115127563
+decision true false 水を汲んでくれる？ true ごめんね、今は普請で忙しいの。 true
+declined, held 0.0
+result 自分で受取済み 水場 91.3 → 90.3 replay true
+controlled 2530 4 2 食事 false
+model agreed true schedule blocked false
+latency 1.5680930614471436
+decision true true 食事を分けてくれる？ true 食事を分けてくるね。 true
+result 受け渡し完了 台所 180.0 → 179.0
+空腹 100 → 25％ replay true
+controlled 2530 4 2 食事 true
+model agreed false schedule blocked false
+latency 1.537966012954712
+decision true false お腹空いてるんだ。食事を分けてくれる？ true ごめんね、今忙しいんだ。 true
+declined, held 0.0
+result 自分で受取済み 台所 180.0 → 179.0 replay true
+adopted 10 supplement 1 silent decisions 1
+normal 7300 8720 14 1 Answer(ask: true, agree: true, request: "夕方に散歩しない？", reply: "16時に橋で会おう。", fullLines: Optional(2), firstGenerated: Optional(true), replyGenerated: Optional(true), proposed: Optional(8000), confirmed: Optional(true), silent: nil)
+result 8720 6 天候・避難・不在・期限で中止
+conditioned 宿場町の晴れた日。家族。最近の約束なし。
+今は約9時。橋のたもとで日没前に落ち合える時刻は18時。
+招待者 社交性82。15時から自由。
+返事をする人 社交性58 慎重さ69。
+返事をする人の予定は先約あり、18時以降なら空く。
+late answer 2.8949860334396362 Optional(Satoyama.Answer(ask: true, agree: true, request: "夕方に散歩しない？", reply: "18時に橋で会おう。", fullLines: Optional(2), firstGenerated: Optional(true), replyGenerated: Optional(true), proposed: Optional(3400), confirmed: Optional(true), silent: nil))
+late 2602 約束　別行動中 18時　橋のたもと
+late 3293 待ち合わせ 18時　橋のたもと
+late 3400 散歩中 18時の約束　再会　川沿いを二人で散歩
+late 3488 散歩を終えました 18時の約束　再会　二人の散歩 1 回
+replay 2530 3400 3488 true
+opening116.png 5.724749993532896
+opening180.png 7.789624971337616
+opening246.png 3.4656249918043613
+appointment 7331 8000 7403 約束　別行動中 16時　橋のたもと
+appointment 7331 8000 7896 待ち合わせ 16時　橋のたもと
+appointment 7331 8000 8000 散歩中 16時の約束　再会　川沿いを二人で散歩
+appointment 7331 8000 8494 散歩を終えました 16時の約束　再会　二人の散歩 1 回
+replay 7331 8000 8494 true
+turns116.png 12.680625019129366
+turns180.png 22.89358334382996
+turns246.png 5.757625040132552
+actual 8000 散歩中
+turns660.png 12.27562502026558
+actual 8070 散歩中
+Council accepted, duplicate, cancellation, stale, absent, refusal, mid-delivery save and replay OK
+legacy appointment replay duet/encounter 3388
+legacy appointment replay duet/later 4964
+walk 5 450 800 6 [6, 10, 11, 12]
 walk 5 2530 3300 6 [6, 10, 11]
 walk 5 4900 5700 6 [6, 10, 11, 12]
-walk 5 7300 8100 14 [10, 11, 12, 13, 14]
-walk 13 430 900 6 [6, 10, 11]
-walk 13 2530 3300 14 [10, 11, 12, 13, 14]
-walk 81 400 900 6 [6, 10, 11]
-walk 81 2550 3300 6 [6, 10, 11]
+walk 5 7300 8100 6 [6, 10, 11, 12]
+walk 13 430 800 6 [6, 10, 11, 12]
+walk 13 2530 3200 6 [6, 10, 11, 12]
+walk 13 4900 5700 6 [6, 10, 11, 12]
+walk 13 7300 8000 14 [10, 11, 12, 13, 14]
+walk 81 400 800 6 [6, 10, 11, 12]
+walk 81 2540 3300 6 [6, 10, 11]
 walk 81 4900 5700 6 [6, 10, 11, 12]
-walk 81 7300 8100 14 [10, 11, 12, 13, 14]
-elapsed 0.8146730661392212 response Optional(Satoyama.Answer(ask: true, agree: true, request: "夕焼けが好きだ。夕方、川沿いを散歩しない？", reply: "夕方散歩、いいよ。17時に橋のそばで会おう。"))
-elapsed 0.6620368957519531 response Optional(Satoyama.Answer(ask: true, agree: true, request: "夕焼けが好き。夕方、川沿いを散歩しない？", reply: "夕方空いてるから、17時に橋のそばで会おう。"))
-stage 2578 約束　別行動中 17時　橋のたもと
-stage 3226 待ち合わせ 17時　橋のたもと
-stage 3300 散歩中 再会　川沿いを二人で散歩
-stage 3388 散歩を終えました 再会　二人の散歩 1 回
-verified true phase 14
-elapsed 0.5770339965820312 response nil
-elapsed 0.5154891014099121 response nil
-elapsed 0.5456399917602539 response Optional(Satoyama.Answer(ask: false, agree: false, request: "夕方の空が心地よい。散歩はまた今度にするね。", reply: "また今度ね。"))
-elapsed 0.9799660444259644 response Optional(Satoyama.Answer(ask: true, agree: false, request: "晴れだね。夕方、川沿いを散歩しない？", reply: "夕方作業が終わらない。今日はやめておくね。"))
-stage 7431 見送り 今日は見送り
-verified true phase 15
+walk 81 7300 8100 6 [6, 10, 11, 12, 13]
+older save read only memories 271501 8300 9281
+older save read only kin5 605509 8300 9281

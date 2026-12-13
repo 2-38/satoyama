@@ -104,19 +104,47 @@ func councilTests()throws {
 
 func strollTests()throws {
     var successes=0
-    let yes=Answer(ask:true,agree:true,request:"晴れたね。散歩しない？",reply:"17時に橋のそばで会おう。")
-    let no=Answer(ask:true,agree:false,request:yes.request,reply:"先約があるから、今日はやめておくね。")
+    let invite="夕方に散歩しない？"
+    let no=Answer(ask:true,agree:false,request:invite,reply:"ごめん、また今度にしよう。")
+    for file in ["duet/encounter","duet/later"] {
+        let url=URL(fileURLWithPath:"Captures/"+file+".plist")
+        if FileManager.default.fileExists(atPath:url.path) {
+            let old=try Store(url:url).load()
+            try Test.same(old.past(old.world.tick).world,old.world)
+            print("legacy appointment replay",file,old.world.tick)
+        }
+    }
     for seed:UInt64 in [5,13,81] {
         var a=Archive(seed:seed)
         for _ in 0..<4 {
             while a.world.invitation()==nil && a.world.tick<19000 {a.forward()}
             guard let m=a.world.invitation() else {break}
+            let t=m.slots!.first!
+            let yes=Answer(ask:true,agree:true,request:invite,reply:Meeting.label(t)+"に橋で会おう。",proposed:t,confirmed:true)
             var b=a
+            var invalid=yes
+            invalid.proposed=t+2400
+            precondition(!b.resolve(m,invalid))
+            invalid=yes;invalid.confirmed=false
+            precondition(!b.resolve(m,invalid))
+            invalid=yes;invalid.reply="12時に橋で会おう。"
+            precondition(!b.resolve(m,invalid))
+            b.world.tick+=161
+            precondition(!b.resolve(m,yes))
+            b=a
+            let quiet=Answer(ask:false,agree:false,request:"",reply:"",silent:true)
+            precondition(b.resolve(m,quiet) && b.world.council!.complete)
+            precondition(b.world.invitation()==nil && b.world.council!.answer.reply.isEmpty)
+            b=a
+            let declined=Answer(ask:true,agree:false,request:invite,reply:Meeting.label(t)+"に橋でどう？",proposed:t,confirmed:false)
+            precondition(b.resolve(m,declined))
+            for _ in 0..<73 {b.forward()}
+            precondition(b.world.council!.complete && b.world.council!.phase != 14)
+            b=a
             precondition(b.resolve(m,no))
             for _ in 0..<52 {b.forward()}
             precondition(b.world.council!.phase==15 && b.world.invitation()==nil)
             precondition(a.resolve(m,yes) && !a.resolve(m,yes))
-            let t=m.rendezvous!
             b=a
             b.world.hazards.append(Hazard(tick:b.world.tick,kind:6,p:.zero,intensity:0.7,depth:3,wind:1))
             b.forward()
@@ -124,7 +152,7 @@ func strollTests()throws {
             var phases=Set<Int>()
             for _ in 0..<2200 where !a.world.council!.complete {
                 a.forward();phases.insert(a.world.council!.phase)
-                if a.world.tick==t-60 {
+                if a.world.tick==t-60 || a.world.tick==m.started+51 {
                     a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
                 }
             }
@@ -135,6 +163,7 @@ func strollTests()throws {
             print("walk",seed,m.started,t,job.phase,phases.sorted())
             if job.phase==14 {
                 successes+=1
+                precondition(job.receipt.contains(Meeting.label(t)) && job.answer.confirmed==true)
                 precondition([11,12,13,14].allSatisfy{phases.contains($0)})
                 precondition(a.world.memory!.filter{$0.meeting.rendezvous==t}.count==1)
                 break
