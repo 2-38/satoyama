@@ -37,6 +37,7 @@ extension World {
             for i in 0..<24 {
                 let angle=Float(i)*tau/24
                 let p=Walkway.project(root+P(sin(angle),cos(angle))*Float(m)*0.19,era)
+                if abs(p.x)<5.34 && abs(p.y)<1.13 {continue} // keep both bridge lanes open
                 let d=distance(anchor,p)
                 if d>=cost || d>(target==nil ? 4.1:1.8) || !safeRim(p) {continue}
                 if gifts.contains(where:{distance($0.p,p)<1.18}) {continue}
