@@ -36,7 +36,7 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         } catch { NSLog("%@",String(describing:error));NSApp.terminate(nil) }
     }
     func applicationWillTerminate(_ notification:Notification) {
-        if let game { if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
+        if let game { game.stopTalk();if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
 }

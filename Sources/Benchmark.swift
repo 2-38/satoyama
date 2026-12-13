@@ -64,6 +64,7 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if CommandLine.arguments.contains("--resident") {residentStudy();return}
         if CommandLine.arguments.contains("--cloth") {
             frozen=true
             for _ in 0..<488 {archive.forward()}
@@ -116,7 +117,7 @@ extension Game {
             renderer.camera=Camera(center:V(7,1.49,0),yaw:0,pitch:0.26,radius:6)
             after(1.5){[self] in
                 useTalk=true;showTalk=true;watchTalk=true
-                measure("local-qwen",14)
+                measure(residentChoice.title,14)
             }
             after(19){ [self] in
                 print("local conversation",world.council?.description ?? "none",world.council?.receipt ?? "")

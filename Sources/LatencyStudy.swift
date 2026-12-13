@@ -4,6 +4,7 @@ extension Game {
     // Replay a recorded pose with a stationary camera. Send only the original
     // candidate, never apply its answer. No user preferences or save-slot writes.
     func latencyStudy() {
+        do {try ResidentEngine.shared.loadStudy()} catch {print(error);NSApp.terminate(nil);return}
         let file=URL(fileURLWithPath:"encounter.plist")
         guard testing,let saved=try? Store(url:file).load(),
               let event=saved.commands.last(where:{$0.kind==10}),let job=event.agreement else {

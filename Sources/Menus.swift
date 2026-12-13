@@ -48,9 +48,10 @@ extension Game:NSMenuItemValidation {
 
 final class Preferences:NSObject {
     unowned let game:Game
-    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:432),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:536),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     let conversation=NSButton(),mute=NSButton(),motion=NSButton(),feed=NSButton(),notifications=NSButton()
-    let access=NSPopUpButton()
+    let access=NSPopUpButton(),models=NSPopUpButton()
+    let action=NSButton(),remove=NSButton(),detail=NSTextField(labelWithString:""),status=NSTextField(labelWithString:"")
     init(_ game:Game){
         self.game=game
         super.init()
@@ -69,15 +70,25 @@ final class Preferences:NSObject {
             b.frame=NSRect(x:x,y:y,width:w,height:32);b.setAccessibilityLabel(name)
             view.addSubview(b)
         }
-        label("音と表示",390,true)
-        button(mute,"消音",13,26,352,96)
-        button(motion,"視差を軽減",27,162,352,132)
-        button(notifications,"通知の種類…",12,310,352,154,false)
-        button(feed,"スクリーンセーバーに景色を自動反映",37,26,317,425)
-        label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",294)
-        label("住民の会話",248,true)
-        button(conversation,"端末内の Ollama で住民同士が相談",21,26,211,438)
-        label("農村以降に qwen3-vl:8b を使います。モデルの取得は行いません。",187)
+        label("音と表示",494,true)
+        button(mute,"消音",13,26,456,96)
+        button(motion,"視差を軽減",27,162,456,132)
+        button(notifications,"通知の種類…",12,310,456,154,false)
+        button(feed,"スクリーンセーバーに景色を自動反映",37,26,421,425)
+        label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",398)
+        label("住民の会話",352,true)
+        button(conversation,"農村から端末内で相談",21,26,315,212)
+        models.frame=NSRect(x:234,y:315,width:232,height:32)
+        models.addItems(withTitles:ResidentModel.allCases.map{$0.title+"  "+$0.size})
+        models.target=self;models.action=#selector(apply(_:));models.setAccessibilityLabel("住民の会話モデル");view.addSubview(models)
+        for (field,y) in [(detail,285),(status,259)] {
+            field.frame=NSRect(x:26,y:y,width:442,height:22)
+            field.font = .systemFont(ofSize:13)
+            view.addSubview(field)
+        }
+        button(action,"再試行",0,21,217,124,false)
+        button(remove,"削除して切る",0,154,217,164,false)
+        label("取得中やオフの間も、住民は日課を続けます。",184)
         label("外部AI連携",141,true)
         access.frame=NSRect(x:21,y:99,width:210,height:32)
         access.addItems(withTitles:game.agentModes);access.setAccessibilityLabel("外部AIの操作権限")
@@ -87,7 +98,13 @@ final class Preferences:NSObject {
         label("「全操作」では建物の解体や隕石の落下も許可します。",43)
     }
     @objc func apply(_ sender:NSControl){
-        if sender===access {game.command(30+access.indexOfSelectedItem)}
+        if sender===models {game.chooseModel(ResidentModel.allCases[models.indexOfSelectedItem])}
+        else if sender===remove {game.removeModel()}
+        else if sender===action {
+            if game.probeTask != nil || !game.useTalk {game.toggleTalk()}
+            else {game.chooseModel(game.residentChoice)}
+        }
+        else if sender===access {game.command(30+access.indexOfSelectedItem)}
         else if sender===feed {game.command(feed.state == .on ? 37:38)}
         else {game.command(sender.tag)}
         sync()
@@ -95,6 +112,15 @@ final class Preferences:NSObject {
     func sync(){
         conversation.state=game.useTalk ? .on:.off
         conversation.isEnabled=game.replay==nil && game.creation==nil
+        let choice=game.residentChoice
+        models.selectItem(at:choice.rawValue);models.isEnabled=conversation.isEnabled
+        let busy=game.probeTask != nil
+        detail.stringValue="初回に "+choice.source+" から自動取得 · "+choice.size
+        status.stringValue=game.replay != nil ? "過去再生中は停止":game.talkTask != nil ? "端末内で相談中":game.modelStatus.isEmpty ? (game.useTalk ? "準備中":"会話は切です"):game.modelStatus
+        action.title=busy ? "中止して切る":game.useTalk ? "再試行":"会話を入れる"
+        action.isEnabled=conversation.isEnabled && !game.modelReady
+        remove.isEnabled=conversation.isEnabled && !busy && [true,false].contains{FileManager.default.fileExists(atPath:choice.file(game.modelFolder,$0).path)}
+        remove.title=game.useTalk ? "削除して切る":"モデルを削除"
         mute.state=game.sound.muted ? .on:.off
         motion.state=game.reduceMotion ? .on:.off
         feed.state=game.sceneryFeed.enabled ? .on:.off

@@ -6,6 +6,7 @@ struct Answer:Codable {
     var fullLines:Int?=nil
     var firstGenerated:Bool?,replyGenerated:Bool?
     var proposed:Int?, confirmed:Bool?
+    var engine:String?
     var silent:Bool?
     var valid:Bool {
         if silent==true {return !ask && !agree && request.isEmpty && reply.isEmpty}

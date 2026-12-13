@@ -59,3 +59,5 @@ python3 blind.py free1 private-results review-blind
 品質優先で上限を比べる追加試験にのみ [Google Gemma 4 26B-A4B IT QAT](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) を使います。テキスト重み14.44 GBを別途 `python3 fetch.py g26` で取得し、上のコマンドでモデルを g26 に指定します。合計は約37.56 GBで、通常のビルドには一切含めません。候補のファイル名は試験領域内の e4b.gguf、g12.gguf、q35.gguf、jp.gguf、g26.gguf。現行の比較対象は既存ファイルの読み取りのみで、この領域には複製していません。
 
 8件の役割試験に限り別実装の Apple SystemLanguageModel.default も比較可能です。協力者の AFMFixed.swift が同じ8件を @Generable、greedy、上限110トークンで生成しました。動作条件が異なり、Apple Intelligence 無効時の代替や4K統合試験の対象にはしていません。出力配列 case, line, seconds を blind.py の第4引数に渡すと、候補ごとの JSON の書式からモデルが識別できないように line を解析して並べます。表記の変換、空白の除去、文章の修正はせず、欠落時は null で残します。
+
+比較時点のツールは旧版の通信層だけを試験用に置換します。再現には `git worktree add --detach ../satoyama-bench 7c82845a205ea1b42546380e0ffb65e6b1730535` で比較時点のソースを取り出して使ってください。製品では比較用のサーバーを使用しません。
