@@ -39,6 +39,7 @@ enum WeightIssue:Error,LocalizedError {
 // archived signed URLs. The only published filename is the verified digest.
 final class WeightTransfer:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     let model:ResidentModel,folder:URL
+    var studyFreeBytes:Int64?
     var progress:@Sendable (Double,Bool)->Void={_,_ in}
     init(_ model:ResidentModel,_ folder:URL){self.model=model;self.folder=folder}
     func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void){
@@ -93,7 +94,7 @@ final class WeightTransfer:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             try Task.checkCancellation()
             progress(Double(offset)/Double(model.bytes),false)
             let free=try folder.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0
-            try Self.checkSpace(Int64(free),model.bytes-offset)
+            try Self.checkSpace(studyFreeBytes ?? Int64(free),model.bytes-offset)
             let end=min(offset+(64<<20),model.bytes)-1
             let expected="bytes \(offset)-\(end)/\(model.bytes)"
             var r=URLRequest(url:model.url)

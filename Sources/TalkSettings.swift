@@ -39,6 +39,7 @@ extension Game {
     func lookForModel(_ now:Double){
         guard useTalk,!modelReady,now>=nextProbe,probeTask==nil,replay==nil,creation==nil,!readonly else {return}
         let id=talkID,choice=residentChoice,transfer=WeightTransfer(choice,modelFolder)
+        if testing {transfer.studyFreeBytes=studyFreeBytes}
         let online = !testing || CommandLine.arguments.contains("--fetch-resident")
         nextProbe = .infinity
         modelStatus="準備中";modelFraction=0;verifying=false

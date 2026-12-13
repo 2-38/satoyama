@@ -6,3 +6,8 @@ Captures/
 __pycache__/
 *.pyc
 *.saver/
+
+# Temporary resident study artifacts
+TrialWeights/
+*.gguf
+*.partial
