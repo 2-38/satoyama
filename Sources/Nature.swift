@@ -3,7 +3,8 @@ import simd
 
 let bark=rgb(0x634331), stone=rgb(0x999388), timber=rgb(0x77452b)
 extension Mesh {
-    func terrain(){
+    func terrain(_ coastal:Bool=false){
+        let surface=coastal ? beach:ground
         let radius=180
         func axis(_ j:Int)->Float {
             Float(j)*0.2
@@ -11,12 +12,13 @@ extension Mesh {
         for j in -radius...radius {
             for l in -radius...radius {
                 let p=P(axis(l),axis(j)), d:Float=0.12
-                let dx=ground(p+P(d,0))-ground(p-P(d,0)), dz=ground(p+P(0,d))-ground(p-P(0,d))
-                let near=abs(p.y)<1.32 && abs(p.x)<12
+                let dx=surface(p+P(d,0))-surface(p-P(d,0)), dz=surface(p+P(0,d))-surface(p-P(0,d))
+                let near=abs(p.y+0.07*sin(p.x*2.8))<1.21+0.12*cos(p.x*1.41) && abs(p.x)<12
                 let n=normalize(V(-dx,d*2,-dz))
                 let shade=0.88+0.12*sin(p.x*1.8+p.y)*cos(p.y)
                 let k=start, w=UInt32(radius*2+1)
-                add(V(p.x,ground(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)
+                if coastal && p.y < -31 {add(V(p.x,surface(p),p.y),n,rgb(0xd4b980)*shade,3)}
+                else {add(V(p.x,surface(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)}
                 if j > -radius && l > -radius { face(k-w-1,k-w,k,k-1) }
             }
         }
@@ -45,30 +47,30 @@ extension Mesh {
             add(tip+width,n,c,14.4,0.064,0)
             add(tip-width,n,c,14,0.064,0)
             face(k,k+1,k+2,k+3)
-            if length(stem-p)>0.18 { rod(p,stem,0.005,0.002,bark,2,3) }
+            if length(stem-p)>0.18 { rod(p,stem,0.005,0.002,bark,23,3) }
         }
     }
     func maple(_ p:V,_ scale:Float,_ col:V,_ rng:inout RNG){
         let fork=p+V(0.22,1.32,0.12)*scale
-        rod(p-up*0.3,fork,0.26*scale,0.135*scale,bark,2)
-        rod(fork,fork+up*2.45*scale,0.146*scale,0.053*scale,bark,2)
+        rod(p-up*0.3,fork,0.26*scale,0.135*scale,bark,23)
+        rod(fork,fork+up*2.45*scale,0.146*scale,0.053*scale,bark,23)
         for j in 0..<11 {
             let d=dir(Float(j)*2.4), reach=scale*rng.r(1.2,2.25)
             let start=fork+up*scale*Float(j)*0.215
             let mid=start+(up*rng.r(0.52,0.92)+d*0.62)*scale
             let end=fork+d*reach+up*scale*(1.25+Float(j)*0.22)
-            rod(start,mid,scale*0.088,scale*0.056,bark,2)
-            rod(mid,end,scale*0.056,scale*0.021,bark,2)
+            rod(start,mid,scale*0.088,scale*0.056,bark,23)
+            rod(mid,end,scale*0.056,scale*0.021,bark,23)
             for _ in 0..<4 {
                 let tip=end+(dir(rng.r(0,tau))*0.8+up*rng.r(0,0.85))*scale
-                rod(end+(mid-end)*rng.r(0,0.5),tip,0.023*scale,0.006*scale,bark,2,5)
+                rod(end+(mid-end)*rng.r(0,0.5),tip,0.023*scale,0.006*scale,bark,23,5)
                 foliage(tip,V(0.98,0.62,0.98)*scale,col,27,&rng)
             }
         }
     }
     func cedar(_ p:V,_ h:Float,_ rng:inout RNG,_ far:Bool){
         let col=rgb(0x3f633b)*rng.r(0.62,1.28)
-        rod(p-up*1,p+up*h,0.027*h,0.04,bark,2,6)
+        rod(p-up*1,p+up*h,0.027*h,0.04,bark,23,6)
         let count=far ? 61:102
         for j in 0..<count {
             let t=Float(j)/Float(count), r=h*(1-t)*rng.r(0.16,0.29)+0.08
@@ -93,12 +95,15 @@ extension Mesh {
             blade(o,o+(up*rng.r(0.4,1)+d*rng.r(0.05,0.55))*h,cross(up,d)*rng.r(0.009,0.022),color,0.05*h)
         }
     }
-    func nature(){
+    func nature(_ coastal:Bool=false){
         var rng=RNG()
-        diorama()
+        diorama(coastal)
+        var stones=RNG(seed:881)
+        shore(&stones)
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)
+            if coastal && z < -29 {continue}
             if abs(z)<1.45 { continue }
             let r=rng.r(0.06,0.36)
             oval(pos(p),V(r*1.26,r*rng.r(0.54,1.23),r),stone*rng.r(0.52,1.08),3,8,0.25)
@@ -122,7 +127,7 @@ extension Mesh {
             for j in -3...3 {
                 let x=Float(j)*1.03
                 let y=floorY(P(x,0))
-                box(V(x,y+0.27,s*1.2),V(0.105,1.18,0.105),bark,2)
+                box(V(x,y+0.27,s*1.2),V(0.105,1.18,0.105),bark,23)
                 box(V(x,y+0.88,s*1.2),V(0.135,0.052,0.135),rgb(0x374035),7)
                 if j<3 {
                     for a:Float in [0.34,0.74] {
@@ -130,7 +135,7 @@ extension Mesh {
                     }
                 }
             }
-            box(V(0,0.36,s*1.06),V(6.75,0.25,0.19),bark,2)
+            box(V(0,0.36,s*1.06),V(6.75,0.25,0.19),bark,23)
         }
     }
 }

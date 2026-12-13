@@ -2,6 +2,7 @@ import simd
 import Foundation
 extension Mesh {
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool) {
+        let first=v.count
         let skin=rgb(0xd69b74)*(0.9+0.14*a.trait), hair=rgb(0x241b17)
         let shirt=rgb([0x29456c,0x8f4034,0x9e813e,0x4b6858,0x585471,0xc9c7ae][j%6])
         let pants=rgb(0x283041), linen=rgb(0xebe2c8)
@@ -60,15 +61,17 @@ extension Mesh {
         loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
         portrait(j%3==1,detail,t,!modern && j%3 != 1)
         base=old
+        rescale(first,V(repeating:(j%3==1 ? 0.899:0.965)+0.041*(a.trait-0.5)))
     }
     func life(_ world:World,_ fraction:Float,_ eye:V) {
         let time=world.seconds+(fraction-1)*0.1
         fauna(world,eye,time)
+        regional(world,time)
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
             if a.species==0 { human(a,j,world.era>=3,time,close) }
-            else { mammal(a.species==1 ? "dog":"cat",a.species==1 ? 0.87:0.61,a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close) }
+            else { mammal(a.species==1 ? "dog":"cat",a.species==1 ? 0.72:0.56,a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close) }
         }
         pose()
         for g in world.gifts {

@@ -12,6 +12,13 @@ class Mesh {
     func add(_ p:V,_ n:V,_ c:V,_ m:Float,_ wind:Float = 0,_ ao:Float = 1) {
         v.append(Vertex(p:F(base+rotate(p),wind),n:F(rotate(n),m),c:F(c,ao)))
     }
+    func rescale(_ first:Int,_ factor:V) {
+        for j in first..<v.count {
+            let d=v[j].p.xyz-base
+            let local=V(dot(right,d),d.y,dot(forward,d))*factor
+            v[j].p=F(base+rotate(local),v[j].p.w)
+        }
+    }
     func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) { i += [a,b,c,a,c,d] }
     func quad(_ a:V,_ b:V,_ c:V,_ d:V,_ color:V,_ m:Float = 0,_ norm:V? = nil) {
         let n = norm ?? normalize(cross(b-a,d-a)), k=start

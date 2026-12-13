@@ -9,12 +9,12 @@ extension Renderer {
         g.zoom=selection.zoom*pow(zoom/selection.zoom,Double(smooth(0,0.47,t)))
         globe=t<0.54 ? g:nil
         let k=smooth(0.46,1,t)
-        let c=coastalView
+        let c=volcanicView ? mountainView:coastalView
         camera=Camera(center:V(0,0,-66)*(1-k)+c.center*k,yaw:c.yaw*k,pitch:1.568*(1-k)+c.pitch*k,radius:52+(c.radius-52)*k)
     }
 }
 extension Game {
-    var defaultCamera:Camera {archive.region==nil ? overview:coastalView}
+    var defaultCamera:Camera {archive.world.setting.volcano ? mountainView:archive.region==nil ? overview:coastalView}
     func presentAtlas(){
         guard creation==nil, replay==nil else{return}
         save()
@@ -50,6 +50,7 @@ extension Game {
     }
     func install(_ next:Archive) {
         archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
+        renderer.underground=Subsurface();wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
     }
@@ -59,6 +60,7 @@ extension Game {
         var setting=Setting()
         setting.coastline=r.waterFraction>0.025 && r.waterFraction<0.998
         setting.volcano=volcanic
+        setting.terrain=r.name=="広島湾" ? 1:r.name=="函館湾" ? 2:0
         setting.latitude=r.lat;setting.climate=r.climate
         setting.altitude=Float(r.heights.reduce(0){$0+max($1,0)})/Float(r.heights.count)
         let next=Archive(seed:g.seed,setting:setting,region:r)

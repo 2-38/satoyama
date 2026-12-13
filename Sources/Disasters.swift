@@ -2,59 +2,80 @@ import Foundation
 import simd
 extension Mesh {
     func mountain(){
-        let root=V(-29,0,-28)
-        let rock=rgb(0x73604e)
-        var previous=[V]()
-        for k in 0...10 {
-            let f=Float(k)/10
-            var ring=[V]()
-            for j in 0..<42 {
-                let a=Float(j)*tau/42
-                let r=(6.3-5.07*pow(f,0.69))*(1+0.064*sin(a*6+f*3)+0.034*sin(a*13))
-                let v=root+dir(a)*r+up*(6.34*f+0.18*sin(a*4+f))
-                ring.append(v)
-            }
-            if k>0 {
-                for j in ring.indices {
-                    let l=(j+1)%ring.count
-                    quad(previous[j],previous[l],ring[l],ring[j],k<4 ? rgb(0x657644):rock,3)
+        box(V(-68,-2.25,-24),V(64.72,2.76,120.72),rgb(0xae7849),2)
+        for j in 0...480 {
+            for l in 0...256 {
+                let p=P(-100+Float(l)*0.25,-84+Float(j)*0.25)
+                let dx=Cone.height(p+P(0.16,0))-Cone.height(p-P(0.16,0))
+                let dz=Cone.height(p+P(0,0.16))-Cone.height(p-P(0,0.16))
+                let q=Cone.point(p),n=normalize(V(-dx,0.32,-dz))
+                let grass=rgb(0x657044),rock=rgb(0x66564d)
+                let f=smooth(2,15,q.y+3*sin(p.y*0.42)+5*(1-n.y))
+                let k=start
+                add(q,n,(grass+(rock-grass)*f)*(0.81+0.15*sin(p.x*3)*cos(p.y*4)),3)
+                if l>0 && j>0 { face(k-258,k-257,k,k-1) }
+                if j>0 && (l==0 || l==256) {
+                    let b=Cone.point(p-P(0,0.25))
+                    quad(q,b,V(b.x,-1,b.z),V(q.x,-1,q.z),timber,19,east)
+                }
+                if l>0 && (j==0 || j==480) {
+                    let b=Cone.point(p-P(0.25,0))
+                    quad(q,b,V(b.x,-1,b.z),V(q.x,-1,q.z),timber,19,south)
                 }
             }
-            previous=ring
         }
-        oval(root+up*6.1,V(1.41,0.12,1.41),rgb(0x231a19),3)
+        var rng=RNG(seed:4763)
+        for _ in 0..<850 {
+            let p=P(rng.r(-97,-38),rng.r(-81,33))
+            let q=Cone.point(p)
+            if q.y<rng.r(1,12) && !Cone.hits(p) {
+                cedar(q,rng.r(3.2,8.8)*(1-q.y*0.041),&rng,true)
+            } else {
+                oval(q,V(0.52,0.38,0.57)*rng.r(0.35,1.3),rgb(0x564940),3,7,0.24)
+            }
+        }
+    }
+    func lava(_ age:Float) {
+        for (j,path) in Cone.paths.enumerated(){
+            let front=age*11-Cone.delays[j]
+            if front<=0 {continue}
+            for k in 1..<path.count where Float(k)<front {
+                let q=path[k],p=path[k-1]
+                let width:Float=(j==0 ? 1.38:0.61)*(0.8+0.21*sin(Float(k)*0.71))
+                let side=normalize(P(q.y-p.y,p.x-q.x))*width
+                let heat=sat(1-(front-Float(k))/335)
+                let k0=start
+                for a in [p,q] {
+                    for i in -4...4 {
+                        let f=Float(i)*0.25,b=a+side*f
+                        let v=Cone.point(b)+up*(0.034+(1-f*f)*(0.21+0.072*sin(b.y*7)*cos(b.x*9)))
+                        add(v,up,V(heat,abs(f),0),25)
+                    }
+                }
+                for i in 0..<8 {let l=k0+UInt32(i);face(l,l+1,l+10,l+9)}
+            }
+        }
     }
     func hazards(_ w:World,_ t:Float) {
         var rng=RNG(seed:408)
         for h in w.hazards {
             let age=max(0,t-Float(h.tick)*0.1)
             if h.kind==8 {
-                let root=V(-29,6.35,-28)
+                let root=Cone.point(Cone.vent)+up*3.2
                 if age<33 {
                     for j in 0..<48 {
                         let u=(age*0.12+Float(j)/48).truncatingRemainder(dividingBy:1)
-                        let p=root+V(h.wind*u*u*min(5,age*0.5),u*14,u*2)+dir(rng.r(0,tau))*u*2
+                        let p=root+V(h.wind*u*u*min(5,age*0.5),u*31,u*2)+dir(rng.r(0,tau))*u*4
                         if u*8>age {continue}
-                        oval(p,V(repeating:0.71+u*1.83),rgb(0x574840),17,9,0.26)
+                        oval(p,V(repeating:1.9+u*4.31),rgb(0x514941)*(0.68+u*0.85),17,9,0.26)
                     }
                     for _ in 0..<490 {
                         let f=rng.r(0,1)
-                        let p=root+V(f*h.wind*min(25,age*2),rng.r(-5,11),f*7+rng.r(-3,4))
-                        if abs(p.x)<35 { oval(p,V(repeating:0.035),stone,3,5) }
+                        let p=root+V(f*h.wind*min(94,age*5),rng.r(-19,11),f*7+rng.r(-3,4))
+                        if p.x > -99 && p.x<35 { oval(p,V(repeating:0.035),stone,3,5) }
                     }
                 }
-                for j in 0..<7 {
-                    var a=root
-                    for k in 1...40 {
-                        let f=Float(k)/40
-                        if f>age*0.19 {break}
-                        let d=dir(0.12+Float(j)*0.24+0.059*sin(12*f+Float(j)))
-                        let r=1.22+5.3*f
-                        let p=V(root.x,0,root.z)+d*r+up*(0.76+5.82*pow(1-f,1.43))
-                        rod(a,p,0.246,0.209,age<35 ? rgb(0xff5317):rgb(0x292421),age<35 ? 12:3,6)
-                        a=p
-                    }
-                }
+                lava(age)
             }
             if h.kind==6 && age<7 {
                 for j in w.lots.indices where w.lots[j].damage>0 {
@@ -69,19 +90,28 @@ extension Mesh {
                 for index in 0...2 {
                     let f=(age-Float(index)*8.1)/8
                     if f<0 || f>1 {continue}
-                    let advance=sin(Float.pi*f)
-                    for j in -32..<32 {
-                        let x=Float(j), channel=exp(-x*x*0.048)
-                        let amp=h.intensity*(1-Float(index)*0.11)
-                        let d=(amp*11+channel*16+2*sin(x*0.31))*advance
-                        let z = -41+d
-                        let y=0.13+amp*0.84*advance
-                        let a=V(x,y,z), b=V(x+1.09,y,z)
-                        quad(V(x,0,-41),V(x+1.09,0,-41),b,a,rgb(0x4f929d),8,up)
-                        quad(a,b,b-up*y,a-up*y,rgb(0x7cafba),8,south)
-                        for _ in 0..<4 {
-                            let p=a+V(rng.r(0,1),rng.r(0,0.25),rng.r(-0.96,0.25))
-                            oval(p,V(0.47,0.31,0.49)*advance,rgb(0xe7ebdb),17,6,0.21)
+                    let amp=h.intensity*(1-Float(index)*0.11)
+                    for j in -140...140 {
+                        let x=Float(j)*0.25
+                        let channel=exp(-pow(x-stream(-32),2)*0.044)
+                        let advance=pow(max(0,sin(Float.pi*f)),1.24)
+                        let d=(amp*11+channel*16+2*sin(x*0.31)+cos(1.3*x))*advance
+                        let front = -43+d
+                        for l in 0...66 {
+                            let u=Float(l)/66
+                            let z = -47+(front+47)*u
+                            let r=front-z
+                            let crest=exp(-pow(r-1.3,2)*0.39)
+                            let rise=smooth(0,4,z+47)*smooth(0,2.7,r)
+                            let swell=sin(x*1.7+z*2.8-t*1.78)*0.063+0.032*sin(x*4.1-z*2.23)
+                            let y=rise*amp*0.77+crest*amp*0.56+swell
+                            let k=start
+                            add(V(x,(y+0.05)*advance-0.23*(1-advance),z),up,V(crest,advance,0),26)
+                            if j > -140 && l>0 {face(k-68,k-67,k,k-1)}
+                        }
+                        for _ in 0..<2 {
+                            let p=V(x,amp*0.89*advance,front+rng.r(-2.11,-1.25))
+                            oval(p,V(0.21,0.17,0.29)*max(0.01,advance),rgb(0xc7d8ca),17,6,0.28)
                         }
                     }
                 }

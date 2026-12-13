@@ -16,6 +16,7 @@ extension Mesh {
             if s == .butterfly && active { o.y+=0.76+0.19*sin(phase*1.9) }
             if s == .hare {o.y+=max(0,sin(a.phase*1.6))*0.085*sat(a.pace)}
             pose(o,a.heading)
+            let startIndex=v.count
             let close=distance(o,eye)<5.5
             switch s {
             case .hare,.fox:
@@ -34,11 +35,11 @@ extension Mesh {
                 quad(tail,tail+V(0.018,0,-0.026),tail-south*0.02,tail+V(-0.018,0,-0.026),rgb(0xa8b896),4,up)
                 for side:Float in [-1,1] {oval(V(0.058*side,0.03,0.368)*k,V(repeating:0.008*scale),bark,7,6)}
             case .firefly:
-                oval(.zero,V(repeating:0.016*scale),rgb(0xcced47)*(0.61+0.36*sin(phase)),12,6)
+                oval(.zero,V(0.0023,0.0025,0.008)*scale,rgb(0xcced47)*(0.61+0.36*sin(phase)),12,6)
             case .butterfly:
                 for side:Float in [-1,1] {
-                    let tip=V(0.063*side,0.06*sin(phase*13),0)*scale
-                    quad(.zero,tip+south*0.028,tip*0.9-south*0.03,-south*0.036,rgb(0xf5d385),4,up)
+                    let tip=V(0.044*side,0.039*sin(phase*13),0)*scale
+                    quad(.zero,tip+south*0.018*scale,tip*0.9-south*0.019*scale,-south*0.018*scale,rgb(0xf5d385),4,up)
                 }
             case .heron:
                 let white=rgb(0xdce4dc), k=scale
@@ -64,10 +65,11 @@ extension Mesh {
                 for side:Float in [-1,1] {
                     oval(head+V(side*0.031,0.01,0.018)*scale,V(repeating:0.006),rgb(0x120f0b))
                     if a.pace>0 {
-                        let tip=V((bat ? 0.212:0.16)*side,0.086+0.111*sin(phase*11),0)*scale
-                        quad(up*0.103,tip+south*0.038,tip*0.68-south*0.064,V(0,0.07,-0.076),c,9,up)
+                        let tip=V((bat ? 0.46:0.15)*side,0.086+0.111*sin(phase*11),0)*scale
+                        quad(up*0.103*scale,tip+south*0.038*scale,tip*0.68-south*0.064*scale,V(0,0.07,-0.076)*scale,c,9,up)
                     }
                 }
+                rescale(startIndex,bat ? V(0.25,0.28,0.25):V(0.71,0.61,0.64))
             }
         }
         pose()

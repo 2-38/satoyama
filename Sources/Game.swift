@@ -111,7 +111,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func choose(_ sender:NSButton){ command(sender.tag);window?.makeFirstResponder(self) }
     func command(_ j:Int){
-        if renderer.underground.mode != 0 && (1...5).contains(j) {say("地上に戻ってから操作してください");return}
+        if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
         if j==9 || j==10 {renderer.underground.mode=0}
         if j<=4 || j==9 || j==10 {wildlifeID=nil}
         switch j {
@@ -179,9 +179,10 @@ final class Game:MTKView,MTKViewDelegate {
             "\((e.tick+800)/2400+1)日目　"+e.title
         }.joined(separator:"\n")
         if census {
+            let regional=w.community.values.filter{$0>0.072}.count
             log.isHidden=false
             let eco=w.ecology
-            log.stringValue="\n生き物　幼体を含む\n"+Species.allCases.map{ s in
+            log.stringValue="\n生き物　地域個体群 \(regional)種\n"+Species.allCases.map{ s in
                 s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
             }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
         }
@@ -193,7 +194,7 @@ final class Game:MTKView,MTKViewDelegate {
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　親 \(a.mother)・\(a.father)"
         }
-        if renderer.underground.mode != 0 {msg=renderer.underground.label}
+        if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         note.stringValue=msg;note.isHidden=msg.isEmpty

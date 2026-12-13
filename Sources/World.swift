@@ -40,6 +40,7 @@ struct Person:Codable {
 }
 struct World:Codable {
     var ecology=Ecology()
+    var community=Community()
     var setting=Setting(), reservoir=Reservoir(), ferry=Ferry(), earthRNG=RNG(), hazards=[Hazard]()
     var tick=0, rng=RNG(), lots=Array(repeating:Lot(),count:36)
     var food:Float=35, water:Float=38, tech:Float=0
@@ -51,7 +52,7 @@ struct World:Codable {
     var seconds:Float { Float(tick)*0.1 }
     var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
     init(seed:UInt64=81,setting:Setting=Setting()){
-        ecology=Ecology(seed:seed);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
+        ecology=Ecology(seed:seed);community=Community(setting.terrain);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
@@ -123,7 +124,7 @@ struct World:Codable {
             }
         }
         guard tick%170==0, surplus>5 else { return }
-        let order=[3,12,13,4,5,14,15,6,7,16,17,24,25,8,9,18,19,26,27,10,11,20,21,28,29,22,23,30,31,32,33,34,35].filter{!setting.volcano || $0 != 33}
+        let order=[3,12,13,4,5,14,15,6,7,16,17,24,25,8,9,18,19,26,27,10,11,20,21,28,29,22,23,30,31,32,33,34,35]
         let limit=[1,5,13,23,33][era]
         let upgrade=era>=3 && tick%340==0
         let old=order.prefix(limit).first { j in
@@ -195,6 +196,7 @@ struct World:Codable {
         effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
         gifts.removeAll{ tick-$0.tick>180 }
         if tick%10==0 { economy() }
+        if tick%120==0 {community.cycle(day,temperature,daylight,rain,setting.coastline,water,era,habitat,activeHazard,&ecology)}
         for j in people.indices {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
@@ -220,7 +222,7 @@ struct World:Codable {
                 a.heading+=atan2(sin(target-a.heading),cos(target-a.heading))*0.46
                 a.pace+=(min(length(dest-a.p)*5,a.flee>tick ? 2.65:a.species==1 ? 1.58:1.08)-a.pace)*0.55
                 a.p+=d*a.pace*0.1
-                a.gait+=a.pace*(a.species==0 ? 0.53:0.94)
+                a.gait+=a.pace*(a.species==0 ? 0.55:a.species==1 ? 1.32:1.70)
             } else {
                 a.pace=0
                 if let g=gifts.last, distance(g.p,a.p)<2.4 {

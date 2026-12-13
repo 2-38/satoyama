@@ -47,9 +47,9 @@ extension Mesh {
             let p=point(Int(rng.r(1,287)),Int(rng.r(1,143)))
             if p.y>0.5 { cedar(p,rng.r(0.37,1.01),&rng,true) }
         }
-        for q in [V(5,0,-36),V(-11,0,-48)]{
+        for q in [V(5,0,-31.5),V(-11,0,-48)]{
             let d:Float=q.z < -40 ? 1:-1
-            for j in 0..<18 {
+            for j in 0..<(d<0 ? 48:18) {
                 let o=q+south*Float(j)*0.16*d
                 box(o+up*0.44,V(2.86,0.16,0.153),timber*rng.r(0.87,1.2),2)
                 if j%6==0 {
@@ -90,8 +90,9 @@ extension Mesh {
         }
         for j in 0..<w.ferry.passengers {
             let o=V(Float(j)*0.51-0.26,0.48,-1.29)
-            rod(o,o+up*0.41,0.106,0.124,rgb(0x933d34))
-            oval(o+up*0.49,V(repeating:0.083),rgb(0xe2ae7a))
+            rod(o,o+up*0.65,0.164,0.187,rgb(0x933d34))
+            for s:Float in [-1,1] {rod(o+east*s*0.11,o+east*s*0.11+south*0.42,0.08,0.065,bark)}
+            oval(o+up*0.78,V(0.095,0.126,0.115),rgb(0xe2ae7a))
         }
         pose()
         for j in 0..<6 {

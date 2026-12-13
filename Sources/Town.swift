@@ -15,9 +15,6 @@ extension Mesh {
                     box(V(s*(reach+start)*0.5,0.564,z),V(reach-start,0.066,asphalt ? 3.16:2.26),paving,3)
                 }
                 if asphalt {
-                    for j in 0..<10 {
-                        box(V(s*(5.15+Float(j)*2.54),0.602,z),V(1.26,0.012,0.042),rgb(0xffeab1))
-                    }
                     for side:Float in [-1,1] {
                         box(V(s*17,0.601,z+side*1.31),V(25.8,0.012,0.042),rgb(0xd5cfc3))
                         for x:Float in [5,13,22,29] {
@@ -44,7 +41,8 @@ extension Mesh {
             let f=(t*3.7+Float(j)*7.8).truncatingRemainder(dividingBy:49)
             let d:Float=f<24.5 ? 1:-1
             let x=5.05+min(f,49-f)
-            pose(V(x*side,0.61,row-0.71*side*d),side*d*Float.pi/2)
+            pose(V(x*side,0.61,row-0.63*side*d),side*d*Float.pi/2)
+            let begin=v.count
             let c=rgb([0x953b2f,0xe0d9ce,0x3b505e,0x97928f][j%4])
             box(V(0,0.39,0),V(1.01,0.42,2.27),c,7)
             box(V(0,0.716,-0.13),V(0.92,0.39,1.31),rgb(0x33485c),7)
@@ -58,6 +56,7 @@ extension Mesh {
                     rod(p,p+east*s*0.09,0.111,0.111,stone,7)
                 }
             }
+            rescale(begin,V(1.456,1.56,1.30))
         }
         pose()
     }
