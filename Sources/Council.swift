@@ -35,6 +35,7 @@ struct Agreement:Codable {
     let meeting:Meeting,answer:Answer
     var phase=0,amount:Float=0
     var waitingPoint:P?
+    var progress:WalkLog?
     var at=0,receipt=""
     var complete:Bool {(4...6).contains(phase) || phase==9 || phase==14 || phase==15}
     var selfService:Bool {phase==7 || phase==9 || phase==14 || phase==15}

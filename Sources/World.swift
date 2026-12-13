@@ -74,6 +74,7 @@ struct World:Codable {
         people.append(Person(species:species,p:Walkway.project(p,era),goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==11 {setting.streetVersion=2;return}
         if e.kind==10 {council=e.agreement;return}
         if e.kind==9,let n=e.name {
             if e.branchID==nil || e.branchID==ecology.divergence?.branch?.id {ecology.divergence?.branch?.name=n}
@@ -177,12 +178,16 @@ struct World:Codable {
         let x:[Float]=[1,a.hunger,a.thirst,building==nil ? 0:1,a.experience,a.trait,a.species==0 ? 0:1,rain ? 1:0,gift?.kind==1 ? 1:0,gift?.kind==2 ? 1:0,a.flee>tick ? 1:0,(hour<5 || hour>21) ? 1:0]
         let policy=Policy.shared
         let nature=human?.personality ?? a.pet?.genes.map{simd_clamp($0.temperament+V(a.experience*0.1,0,0),.zero,V(repeating:1))}
-        let choice=policy.sample(policy.trip,x,&rng,nature)
+        let rhythm=city && a.hunger<0.79 && a.thirst<0.79 && gift==nil && a.flee<=tick ? evening(human):.zero
+        let choice=policy.sample(policy.trip,x,&rng,nature,rhythm)
         if a.flee>tick {
             let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
             a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
         } else if let h=human,h.age(tick)<12 {
-            let parent=people.first{p in p.identity.map{h.parents.contains($0)} ?? false}
+            let parent=people.first{p in
+                guard p.identity.map({h.parents.contains($0)})==true else {return false}
+                return !city || (!busyWalking(p) && p.crossing==nil && abs(p.p.x)>5.8)
+            }
             a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(tick)<4 ? "親と一緒":"遊び"
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
             a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
@@ -192,21 +197,28 @@ struct World:Codable {
         } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
             a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
         } else if choice==1 || a.thirst>0.95 {
-            a.intent="水飲み"; a.goal=P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
+            a.intent="水飲み"; a.goal=city ? localStop(a,j,home):P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
         } else if choice==0 || a.hunger>0.95 {
             a.intent="ごはん"; a.goal=refuge
         } else if a.species==0, let j=building, choice==2 {
             a.intent="普請"; a.goal=entrance(j)
         } else if a.species != 0 && choice==4 {
-            a.intent="ついて行く"; a.goal=people.first(where:{$0.species==0 && distance(a.p,$0.p)>1})?.p ?? refuge
+            a.intent="ついて行く"
+            if city {
+                let nearby=people.filter{$0.species==0 && !busyWalking($0) && abs($0.p.x)>6 && $0.p.x*a.p.x>0}
+                a.goal=nearby.isEmpty ? refuge:nearby[j%nearby.count].p+P(a.trait-0.5,0)
+            } else {a.goal=people.first(where:{$0.species==0 && distance(a.p,$0.p)>1})?.p ?? refuge}
         } else if choice==4 {
-            a.intent="交流"; a.goal=people[Int(rng.r(0,Float(people.count)))].p
+            a.intent="交流"
+            let peer=people[Int(rng.r(0,Float(people.count)))]
+            a.goal=city && busyWalking(peer) ? refuge:peer.p
         } else {
             let ids=lots.indices.filter{lots[$0].use != .vacant}
             let j=ids.isEmpty ? 0:ids[Int(rng.r(0,Float(ids.count)))]
             a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
             a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
         }
+        if city {a.goal=sidewalk(a,j,a.goal)}
         a.goal=simd_clamp(a.goal,P(repeating:-30),P(repeating:30))
         if abs(a.goal.x)<4.15 { a.goal.x=a.goal.x<0 ? -4.15:4.15 }
         let row=round(a.goal.y/10)*10
@@ -244,6 +256,7 @@ struct World:Codable {
                 people[j]=a;continue
             }
             if commute(&a,j) {people[j]=a;continue}
+            clearPromenade(&a)
             if let sign=a.crossing {
                 let line=0.51*sign
                 let available=people.indices.reduce(Float(5)){ gap,k in
@@ -278,9 +291,10 @@ struct World:Codable {
             // Step around stationary queues on the bridge approach only while
             // the near lane is clear. Merge back before the returning car.
             var passing=false
-            if let job=council,job.phase==12,job.meeting.slots != nil,
-               a.identity==job.meeting.helper || a.identity==job.meeting.receiver,
-               era>=4,abs(a.p.y)<1.4,abs(a.p.x)>5.16,a.p.x*job.meeting.site.x>0 {
+            let onApproach=council.map{job in job.phase==12 && job.meeting.slots != nil &&
+                (a.identity==job.meeting.helper || a.identity==job.meeting.receiver) && a.p.x*job.meeting.site.x>0} ?? false
+            if (onApproach || (city && abs(dest.x)<abs(a.p.x)-0.95)),
+               era>=4,abs(a.p.y)<1.4,abs(a.p.x)>5.16 {
                 let car=Car(a.p.x<0 ? 6:7,seconds)
                 let dx=abs(car.p.x-a.p.x)
                 let side:Float=a.p.y<0 ? -1:1
@@ -295,6 +309,10 @@ struct World:Codable {
                     passing=true
                     dest=P(a.p.x,side*1.28)
                 }
+            }
+            if city && abs(a.p.x)<4.66 && abs(a.p.y-Walkway.row(a.p))>1.30 &&
+               abs(a.goal.x)>4.66 && Walkway.row(a.goal)==Walkway.row(a.p) {
+                dest=P(lane,Walkway.row(a.p))
             }
             var d=dest-a.p
             if length(d)>(gifts.isEmpty ? 0.18:0.29) {

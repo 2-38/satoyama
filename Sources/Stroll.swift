@@ -76,11 +76,24 @@ extension World {
 
     mutating func stroll(_ job:inout Agreement,_ target:Int) {
         let m=job.meeting
-        guard !activeHazard,(!rain || tick<target-74),tick<target+720,let i=people.firstIndex(where:{$0.identity==m.helper}),
-              let j=people.firstIndex(where:{$0.identity==m.receiver}),people[i].flee<tick,people[j].flee<tick,
-              people[i].trip==nil,people[j].trip==nil else {
-            job.phase=6;job.at=tick;job.receipt="天候・避難・不在・期限で中止"
-            return
+        let bounded=updatedStreets && m.slots != nil
+        func cancel(_ reason:String,_ job:inout Agreement,_ w:inout World) {
+            job.phase=6;job.at=w.tick
+            job.receipt=bounded ? reason+"　予定を解除":"天候・避難・不在・期限で中止"
+            if bounded {
+                for k in w.people.indices where w.people[k].identity==m.helper || w.people[k].identity==m.receiver {
+                    w.people[k].next=w.tick
+                }
+            }
+        }
+        guard let i=people.firstIndex(where:{$0.identity==m.helper}),let j=people.firstIndex(where:{$0.identity==m.receiver}) else {
+            cancel("相手が不在",&job,&self);return
+        }
+        if activeHazard || people[i].flee>=tick || people[j].flee>=tick {cancel("避難を優先",&job,&self);return}
+        if people[i].trip != nil || people[j].trip != nil {cancel("遠出で不在",&job,&self);return}
+        if rain && tick>=target-74 {cancel("雨のため中止",&job,&self);return}
+        if tick>=target+720 || (bounded && job.phase != 13 && tick>=target+45) {
+            cancel("集合時刻を過ぎて合流できず",&job,&self);return
         }
         let a=people[i].p,b=people[j].p
         if job.phase==10 {
@@ -98,15 +111,24 @@ extension World {
             return
         }
         let walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,m.site),approachTime(b,m.site)))
-        if job.phase==11 && tick<target-walkIn {return}
+        if job.phase==11 && (tick<target-walkIn || (bounded && rain)) {return}
         if job.phase==11 {job.phase=12;job.at=tick}
         let p=m.site
         let side:Float=p.x>0 ? 1:-1
-        if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 {
+        if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 && (!bounded || (distance(a,b)>=0.50 && distance(a,b)<1.68)) {
+            if bounded {job.progress=WalkLog(a,b)}
             job.phase=13;job.at=tick
             job.receipt=(m.slots==nil ? "":m.hourLabel+"の約束　")+"再会　川沿いを二人で散歩"
         }
-        if job.phase==13 && tick-job.at>=88 && distance(a,b)<2.6 && min(a.y,b.y)>4.7 {
+        if job.phase==13 && bounded && tick>job.at {
+            job.progress?.track(a,b)
+            if (job.progress?.idle ?? 0)>=30 || tick-job.at>=128 {
+                cancel(distance(a,b)>1.72 ? "二人が離れたため中止":"道が混み進めず中止",&job,&self)
+                return
+            }
+        }
+        let finished=bounded ? job.progress?.completed==true:tick-job.at>=88 && distance(a,b)<2.6 && min(a.y,b.y)>4.7
+        if job.phase==13 && finished {
             job.phase=14;job.at=tick
             for id in [m.helper,m.receiver] {
                 if let y=lineage?.members[id].change.y {lineage?.members[id].change.y=min(0.24,y+0.024)}
@@ -119,7 +141,8 @@ extension World {
             people[i].next=tick;people[j].next=tick
             return
         }
-        let z:Float=job.phase==13 ? min(8.43,p.y+Float(tick-job.at)*0.077):p.y
+        let forwardLimit=bounded ? min(a.y,b.y)+0.84:8.43
+        let z:Float=job.phase==13 ? min(forwardLimit,min(8.43,p.y+Float(tick-job.at)*(bounded ? 0.101:0.077))):p.y
         for k in [i,j] {
             people[k].next=tick+2
             people[k].goal=P(side*(Walkway.bankX+(k==i ? 0.052:-0.05)),z+(k==i ? 0.43:-0.43))
