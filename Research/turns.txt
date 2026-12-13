@@ -1,0 +1,16 @@
+local decision 1.3295509815216064 夕方散歩、お気に召すか？ 17時に橋で会おう。 true true full 2
+normal 2530 2543 4 2 Answer(ask: true, agree: true, request: "夕方散歩、お気に召すか？", reply: "17時に橋で会おう。", fullLines: Optional(2), firstGenerated: Optional(true), replyGenerated: Optional(true))
+result 3388 14 再会　二人の散歩 1 回
+resident 2 SIMD2<Float>(4.0102787, 8.288662)
+resident 4 SIMD2<Float>(3.9119666, 7.5633926)
+replay 2543 3300 3388 true
+replay 2543 3300 3388 true
+another encounter 4900 工業・電化の晴れた日。家族。以前も散歩した。
+local decision 1.6401000022888184 また夕方に二人で散歩しない？ 今晩は作業が終わらないから、また今度お願い。 true false full 1
+reunion decision Meeting(started: 4900, helper: 2, receiver: 4, site: SIMD2<Float>(4.06, 1.28), text: "工業・電化の晴れた日。家族。以前も散歩した。\n招待者 社交性88。夕方は自由時間。\n返事をする人 社交性60 慎重さ69。\n返事をする人の予定は先約あり、作業が夕方まで続きそう。", meal: nil, rendezvous: Optional(5700), firstStyle: Optional("慎重なので相手の都合を気づかい、丁寧な話し方。"), secondStyle: Optional("慎重なので相手の都合を気づかい、丁寧な話し方。")) Answer(ask: true, agree: false, request: "また夕方に二人で散歩しない？", reply: "今晩は作業が終わらないから、また今度お願い。", fullLines: Optional(1), firstGenerated: Optional(false), replyGenerated: Optional(true))
+later replay true
+replay 4916 5700 4964 true
+local-qwen (3840.0, 2160.0) 2 2738
+local decision 1.6441199779510498 夕方に散歩どうですか？ 17時、橋で会おう。 true true full 2
+local-qwen completed 869 fps 60.03 frame p50/95/99 16.69/18.12/21.50 gpu 12.49/15.25/17.11 rss MB 340
+local conversation 約束　別行動中 17時　橋のたもと

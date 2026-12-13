@@ -1,5 +1,7 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
+    if mode=="again" {try laterInvitation(r);return true}
+    if ["encounter","turns","opening"].contains(mode) {try encounter(r,mode);return true}
     if mode=="coverage" {coverageStudy();return true}
     if mode=="dialogue" {try dialogueStudy();return true}
     if mode=="offline" {missingService(r);return true}

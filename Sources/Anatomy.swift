@@ -28,16 +28,16 @@ extension Mesh {
         for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
         for index in surface.indices { i.append(index+k) }
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float=0){
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float=0,_ turn:ConversationPose=ConversationPose()){
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
-        let nod=simd_float3x3(simd_quatf(angle:0.053*sin(t*1.4),axis:up))
+        let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
         asset(name+lod,origin,nod);asset(name+"Hair"+lod,origin,nod)
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,-0.0008,0.003)
             oval(p,V(0.0146,0.0144,0.0144),rgb(0xe0d4c7),22,18)
-            let gaze=nod*V(0.00091*sin(t*1.43),0.0008*sin(t*2.25),0)
+            let gaze=nod*(turn.engaged ? V(turn.gaze.x,turn.gaze.y,0):V(0.00091*sin(t*1.43),0.0008*sin(t*2.25),0))
             oval(p+gaze+nod*south*0.0134,V(0.0057,0.0057,0.0014),rgb(0x42271b),22,14)
             oval(p+gaze+nod*south*0.0144,V(0.0027,0.0027,0.0008),rgb(0x150f0c),22,10)
             if close {
