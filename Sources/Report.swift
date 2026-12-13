@@ -82,6 +82,9 @@ func report(_ renderer:Renderer,_ mode:String) throws {
             var w=states[2];w.era=era
             try capture(renderer,w,"torso-\(era).png")
         }
+        var night=states[2]
+        night.tick=1250
+        try capture(renderer,night,"dusk.png")
         try movie(renderer,"cloth",states.count){i in
             renderer.fraction=Float(i%3)/3
             renderer.camera=Camera(center:V(0,1.57,0),yaw:0.48+0.88*sin(Float(i)*0.022),pitch:0.08,radius:2.30)
