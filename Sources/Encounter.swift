@@ -67,6 +67,27 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     let live=try enc.encode(saved.world),recorded=try enc.encode(saved.past(end).world)
     precondition(live==recorded)
     print("replay",tick,time,end,live==recorded)
+    if mode=="turns" {
+        for age in [4,15,36,72] {
+            var shades=Set<V>()
+            for id in 0..<96 {
+                let before=Outfit(id,age,false,false),after=Outfit(id,age,true,true)
+                precondition(before.coat==after.coat)
+                shades.insert(before.coat)
+            }
+            precondition(shades.count==12)
+            print("outfit",age,shades.count)
+        }
+        for at in [tick,time] {
+            let w=saved.past(at).world
+            for id in [job.meeting.helper,job.meeting.receiver] {
+                if let person=w.people.first(where:{$0.identity==id}),let resident=w.resident(person) {
+                    let color=Outfit(id,resident.age(w.tick),w.era>=3,person.assignment != nil).coat
+                    print("dye",at,w.era,id,color)
+                }
+            }
+        }
+    }
     let start=tick-24
     let short=mode != "turns" || !job.answer.agree
     let after=job.talkTicks+9

@@ -6,13 +6,16 @@ import Foundation
 struct Outfit {
     let coat,trim,belt,trousers:V
     let modern,child,worker:Bool
+    let collar:Int
     let phase:Float
     init(_ id:Int,_ age:Int,_ contemporary:Bool,_ assigned:Bool) {
         child=age<15;modern=contemporary
         worker=age>=16 && age<72 && (assigned || id%4 != 1)
         phase=Float(id%47)*1.71
+        collar=(id+id/3)%3
         let dyes=[0x3e5365,0x965245,0xab8656,0x486860,0x60576a,0xaba288,0x5a6a7a,0x715348,0x53615b,0x784e53,0x4f6268,0x716a51]
-        let index=(id*17+id/4+(child ? 5:0)+(modern ? 7:0))%dyes.count
+        // Base dye belongs to the wearer. Era changes the cut and trim.
+        let index=(id*17+id/4)%dyes.count
         let shade=rgb(dyes[index])
         coat=shade*(age>=60 ? 0.84:1.0)+V(repeating:child ? 0.08:0)
         trim=worker && !modern && id%3 != 0 ? rgb(0x354859):coat*0.74
@@ -151,12 +154,15 @@ extension Mesh {
             cotton(k,4,m+1,south)
         }
         if suit.modern {
-            band(0.550,0.578,0.007,suit.trim)
+            band(suit.collar==1 ? 0.535:0.55,0.578,0.007,suit.trim)
             band(hem+0.004,hem+0.03,0.005,suit.trim)
             if suit.worker {
                 lapel(1,hem+0.009,0,0,0.14,0.008,suit.coat)
                 if detail {
-                    for j in 0...5 {oval(cut(0,0.51-Float(j)*0.096,0.016),V(0.006,0.006,0.003),suit.trim,7,8)}
+                    let button=suit.collar==1 ? suit.belt*1.36:suit.trim
+                    for j in 0...5 {
+                        oval(cut(0,0.51-Float(j)*0.096,0.016),V(0.006,0.006,0.003),button,7,8)
+                    }
                 }
                 if detail {
                     let k=start
@@ -169,8 +175,12 @@ extension Mesh {
                     }
                     cotton(k,8,9,south)
                 }
-                lapel(1,0.482,0.88,0.29,0.52,0.012,suit.trim)
-                lapel(-1,0.482,0.88,0.29,0.52,0.012,suit.trim)
+                let drop:Float=suit.collar==0 ? 0.482:0.505
+                let opening:Float=suit.collar==2 ? 0.40:0.29
+                for side:Float in [-1,1] {lapel(side,drop,0.88,opening,0.52,0.012,suit.trim)}
+            } else if suit.collar==1 {
+                lapel(1,0.44,0,0,0.097,0.009,suit.trim)
+                if detail {oval(cut(0,0.475,0.018),V(0.006,0.006,0.003),suit.belt,7,8)}
             }
         } else {
             band(hem+0.003,hem+0.019,0.006,suit.trim)
