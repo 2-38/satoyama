@@ -36,6 +36,7 @@ struct Setting:Codable {
 }
 struct Reservoir:Codable {
     var soil:Double=3, fast:Double=0, slow:Double=1, discharged:Double=0, evaporated:Double=0, flux:Double=0
+    var wetTop:Float=0, wetMid:Float=0, wetDeep:Float=0, drops:Float=0
     var total:Double { soil+fast+slow+discharged+evaporated }
     mutating func step(_ rain:Double) {
         soil+=rain
@@ -48,6 +49,10 @@ struct Reservoir:Codable {
         flux=fast*0.22+slow*0.012
         fast*=0.78;slow*=0.988
         discharged+=flux
+        wetTop+=(sat(Float(soil/4.4))-wetTop)*0.52
+        wetMid+=(wetTop-wetMid)*0.18
+        wetDeep+=(wetMid-wetDeep)*0.076
+        if flux>0.02 {drops+=min(2.6,0.43+Float(flux)*9)}
     }
 }
 struct Ferry:Codable {
@@ -115,7 +120,7 @@ extension World {
         if tick%3000==0 {
             let chance=earthRNG.r()
             if setting.volcano && chance<0.25 {
-                hazards.append(Hazard(tick:tick,kind:8,p:P(-29,-28),intensity:1.4,depth:0,wind:earthRNG.r()<0.5 ? 1:-1))
+                hazards.append(Hazard(tick:tick,kind:8,p:Cone.vent,intensity:1.4,depth:0,wind:earthRNG.r()<0.5 ? 1:-1))
             } else if chance<(setting.coastline ? 0.59:0.35) {
                 let sea=setting.coastline && earthRNG.r()<0.65
                 let q=P(earthRNG.r(-24,24),sea ? -41:earthRNG.r(-27,26))
@@ -125,7 +130,7 @@ extension World {
         }
         let beginnings=hazards.filter{$0.displacement && tick-$0.tick==78}
         for event in beginnings { hazards.append(Hazard(tick:tick,kind:7,p:event.p,intensity:event.intensity,depth:0,wind:0)) }
-        for h in hazards where h.tick==tick || (h.kind==7 && [50,132,211].contains(tick-h.tick)) {
+        for h in hazards where h.tick==tick || (h.kind==8 && tick-h.tick==150) || (h.kind==7 && [50,132,211].contains(tick-h.tick)) {
             var count=0
             for j in lots.indices where lots[j].use != .vacant {
                 let q=lotCenter(j)
@@ -133,7 +138,7 @@ extension World {
                 switch h.kind {
                 case 6:severity=h.shake(q)
                 case 7:severity=h.inundation(q,ground(q))*Float(tick-h.tick>0 ? 0.85:0)
-                default:severity=max(h.ash(q),2-distance(h.p,q)*0.13)
+                default:severity=tick==h.tick ? h.ash(q)*0.72:(Cone.hits(q) ? 2:0)
                 }
                 let limit:Float=lots[j].use == .tower ? 1.24:lots[j].use == .farm ? 0.72:0.96
                 if severity>limit*earthRNG.r(0.83,1.22) {
@@ -145,7 +150,7 @@ extension World {
                 food=max(0,food-Float(count)*5);water=max(0,water-Float(count)*4)
                 habitat=max(0.06,habitat-Float(count)*0.035)
             }
-            for j in people.indices where distance(people[j].p,h.p)<49 {
+            for j in people.indices where distance(people[j].p,h.p)<(h.kind==8 ? 91:49) {
                 people[j].flee=tick+85;people[j].next=tick
             }
         }

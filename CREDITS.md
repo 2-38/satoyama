@@ -9,3 +9,4 @@
 - 任意地点の追加地形は [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 。[必須の地域別クレジット](Research/Terrain-attribution.md)。データ配信元への接続は地点の選択時のみ。
 - [TerraClimate v1.1](https://www.climatologylab.org/terraclimate.html) Abatzoglou et al. (2018), Scientific Data, [doi:10.1038/sdata.2017.191](https://doi.org/10.1038/sdata.2017.191)。1991–2020年の各年から月平均を再計算。任意地点で取得できた場合は2019年の単年値。
 - [GBIF](https://www.gbif.org/)、[OBIS](https://obis.org/) の CC0 の出現記録と [Catalogue of Life 2026-12 Base](https://doi.org/10.48580/dgzzv) の受容学名およびIDのみを集計。出現地点・写真・原資料の文章は含めない。地域と方法は Research 内に記録。
+- Poly Haven [Mossy Rock](https://polyhaven.com/a/mossy_rock)、[Bark Brown 02](https://polyhaven.com/a/bark_brown_02)、[Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) の 1K diffuse・OpenGL normal・ARM。[CC0](https://polyhaven.com/license)。

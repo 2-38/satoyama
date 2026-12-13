@@ -13,6 +13,7 @@ extension Game {
         if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
+        case "w":renderer.showWater.toggle()
         case "u":command(17)
         case "i":command(18)
         case "\t":renderer.underground.branch.toggle()
@@ -38,9 +39,9 @@ extension Game {
         if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
         if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
         if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
-        renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        renderer.camera.radius=max(0.24,min(230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
     }
-    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(1.45,min(155,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(0.24,min(230,renderer.camera.radius*exp(-Float(event.magnification)))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }

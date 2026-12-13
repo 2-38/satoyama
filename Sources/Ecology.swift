@@ -102,7 +102,7 @@ struct Ecology:Codable {
                     a.state="逃走";a.goal=a.p+normalize(a.p-hunter.p+P(0.001,0))*3
                 } else if danger || people.contains(where:{distance(a.p,$0.p)<1.45}) {
                     a.state="警戒"
-                } else if let prey=s.prey,a.energy<0.81, let q=animals.filter({$0.species==prey}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
+                } else if let prey=s.prey,a.energy<0.62, let q=animals.filter({$0.species==prey}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
                     a.state="追跡";a.target=q.id;a.goal=q.p
                 } else if let g=gifts.last, distance(a.p,g.p)<7 {
                     a.goal=g.p;a.state="採食"
@@ -123,8 +123,9 @@ struct Ecology:Codable {
                 a.goal=prey.p
                 if distance(a.p,prey.p)<(s == .heron ? 0.79:0.48) {
                     count.attacks+=1
-                    if rng.r()<(s == .heron ? 0.24:0.31) {
-                        deaths.insert(prey.id);a.energy=min(1,a.energy+0.33);count.caught+=1
+                    let cover=prey.species == .hare ? (prey.p.x < -17 && prey.p.y>32) : prey.p.y>21
+                    if !cover && rng.r()<(s == .heron ? 0.24:0.31) {
+                        deaths.insert(prey.id);a.energy=min(1,a.energy+0.375);count.caught+=1
                         lastKill=prey.p;killTick=tick;a.state="捕食"
                     }
                     a.target=0;a.next=tick+36;a.goal=a.p

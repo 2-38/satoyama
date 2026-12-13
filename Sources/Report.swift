@@ -49,13 +49,14 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if try studies(renderer,mode) {return}
     var a=Archive()
     var prev=a.world
     if ["globe","north","ferry","regions"].contains(mode) {
         for north in (mode=="regions" ? [false,true]:[mode=="north"]) {
             let r=Region.japan(north)
             let g=Globe(lat:r.lat,lon:r.lon,width:r.width)
-            a=Archive(setting:Setting(coastline:true,latitude:r.lat,climate:r.climate),region:r)
+            a=Archive(setting:Setting(coastline:true,latitude:r.lat,climate:r.climate,terrain:north ? 2:1),region:r)
             renderer.region(r,81)
             renderer.camera=coastalView
             if mode=="regions" {
@@ -220,7 +221,14 @@ func disasters(_ r:Renderer) throws {
         if j<110 { if j%3==0 {w.step()} }
         else {for _ in 0..<(j<305 && i<390 ? 1:7){w.step()} }
         if i<390 {r.camera=Camera(center:V(-6,1,-26),yaw:2.88,pitch:0.61,radius:46)}
-        else {r.camera=Camera(center:V(-27,4,-26),yaw:0.68,pitch:0.36,radius:28)}
+        else {r.camera=mountainView}
+        return w
+    }
+
+    w=before[1]
+    try movie(r,"eruption",540){ i in
+        r.camera=i<180 ? mountainView:Camera(center:V(-69,17,-20),yaw:1.18,pitch:0.24,radius:67)
+        if i<180 {if i%3==0 {w.step()}} else { w.step() }
         return w
     }
 }

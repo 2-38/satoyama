@@ -3,7 +3,7 @@ import simd
 
 extension Mesh {
     func roof(_ y:Float,_ width:Float,_ depth:Float,_ rise:Float,_ rng:inout RNG){
-        let tile=rgb(0x47505a)*rng.r(0.8,1.2)
+        let tile=rgb(0x656b6c)*rng.r(0.8,1.2)
         let length=sqrt(depth*depth+rise*rise)
         for s:Float in [-1,1] {
             let edge=V(0,y,s*depth), ridge=up*(y+rise)
@@ -26,6 +26,7 @@ extension Mesh {
         rod(ridge-east*(width+0.14)+up*0.12,ridge+east*(width+0.14)+up*0.12,0.155,0.155,tile,7,12)
     }
     func house(_ shop:Bool,_ rng:inout RNG){
+        yard(&rng)
         let wall=rgb(0xe5d5b4), wood=bark*rng.r(0.82,1.19)
         box(V(0,0.13,0),V(6.3,0.52,4.72),stone,3)
         box(V(0,1.62,0),V(6,2.56,4.4),wall)
@@ -146,10 +147,24 @@ extension Mesh {
         let floors=use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
         let h=Float(floors)*2.85
         let color=use == .mill ? rgb(0x915c44):rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*rng.r(0.84,1)
+        if j%4==0 {
+            for k in 0..<4 {
+                let y=h+0.3+Float(k)*0.22
+                box(up*y,V(4-Float(k)*0.36,0.24,3.24-Float(k)*0.31),color*0.78)
+            }
+            rod(up*(h+1),up*(h+3.1),0.81,0.79,stone,7,18)
+            for i in 1...7 {rod(up*(h+1+Float(i)*0.29),up*(h+1.05+Float(i)*0.29),0.82,0.82,bark,7,18)}
+        }
         for side:Float in [-1,1] {
             box(V(side*3.16,h+0.17,0),V(0.11,0.36,5.46),color)
             box(V(0,h+0.17,side*2.68),V(6.4,0.36,0.12),color)
             for k in -2...2 {
+                if j%3==0 && side>0 {
+                    let o=V(2.27,h+0.24,Float(k)*0.86)
+                    box(o,V(1.12,0.39,0.86),color)
+                    foliage(o+up*0.43,V(0.61,0.49,0.59),rgb(0x5b7834),21,&rng)
+                    continue
+                }
                 let p=V(side*2.24,h+0.18,Float(k)*0.85)
                 box(p,V(0.79,0.39,0.72),stone)
                 rod(p+up*0.19,p+up*0.22,0.28,0.28,rgb(0x363739),7,10)
@@ -176,6 +191,11 @@ extension Mesh {
                     box(V(x*1.21,y+1.48,s*2.73),V(j%2==0 ? 1.13:0.81,j%3==0 ? 1.41:1.99,0.06),c,11)
                     box(V(s*3.19,y+1.48,x*1.01),V(0.06,j%2==0 ? 1.51:2.08,0.93),c,11)
                 }
+            }
+            if j%3==0 && use == .tower {
+                box(V(0,y+0.28,2.93),V(6.59,0.17,0.86),color)
+                box(V(0,y+0.83,3.29),V(6.53,0.81,0.056),rgb(0x536f6f),7)
+                for k in -3...3 { box(V(Float(k),y+0.84,3.36),V(0.06,1.04,0.06),color) }
             }
             if use == .flat {
                 box(V(0,y+0.12,2.99),V(6.45,0.15,0.86),color)

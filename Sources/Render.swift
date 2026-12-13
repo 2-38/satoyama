@@ -9,13 +9,13 @@ struct Camera {
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
     func vp(_ aspect:Float)->M {
-        let f:Float=2.14, z:Float = -250/(250-0.075)
+        let f:Float=2.14, z:Float = -360/(360-0.075)
         return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*0.075,0)))
     }
 }
 struct Uniforms {
     var vp,light,mirror,inv:M
-    var eye,sun,time,screen,blast,preview,globe,stage,cave:F
+    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip:F
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -41,21 +41,24 @@ class Renderer {
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     var camera=overview
+    var showWater=false
     var legend:(Int,MTLTexture)?
     var showScale=true
     var underground=Subsurface()
     var globe:Globe?
     var transition:Float=0
     var tile:MTLTexture?
-    var coast,sea,volcano:Batch?
+    var volcanicView=false
+    var coastalGround,coast,sea,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
         coast=nil;sea=nil;tile=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
+        if coastalGround==nil {let m=Mesh();m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
         let land=Mesh();land.coastline(r,seed)
         coast=Batch(land,device)
         let water=Mesh()
-        water.quad(V(-36,0,-84),V(-36,0,-36),V(36,0,-36),V(36,0,-84),up,8)
+        water.quad(V(-36,0,-84),V(-36,0,-31),V(36,0,-31),V(36,0,-84),up,8)
         sea=Batch(water,device)
     }
     var preview=F.zero, blast=F.zero
@@ -89,7 +92,7 @@ class Renderer {
         less=d.makeDepthStencilState(descriptor:state)!
         let load=MTKTextureLoader(device:d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
-        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2"] {
+        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks"] {
             for type in ["diff","nor_gl","arm"] {
                 let path=url.appendingPathComponent(name+"_"+type+"_1k.jpg")
                 maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
@@ -113,7 +116,7 @@ class Renderer {
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
-        var batches=[worldBatch]
+        var batches=[coast==nil ? worldBatch:(coastalGround ?? worldBatch)]
         if let coast {batches.append(coast)}
         if world.setting.volcano {
             if volcano==nil {let m=Mesh();m.mountain();volcano=Batch(m,device)}
@@ -151,7 +154,9 @@ class Renderer {
         matrix=vp
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
                        sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
-                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,0,world.tide,0),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),showScale ? 1:0))
+                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),showScale ? 1:0),
+                       moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
+                       drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)))
         let cmd=queue.makeCommandBuffer()!
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
@@ -169,7 +174,7 @@ class Renderer {
         }
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
-        s.setFragmentTexture(leaves,index:14);s.setFragmentTexture(needles,index:15)
+        s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
         s.setDepthBias(0.00001,slopeScale:1.5,clamp:0.001)
         for batch in batches { batch.draw(s) }
         s.endEncoding()
@@ -179,10 +184,10 @@ class Renderer {
             e.setRenderPipelineState(sky)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
-            e.setFragmentTexture(leaves,index:14);e.setFragmentTexture(needles,index:15)
+            e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)
             e.setFragmentTexture(shade,index:0)
-            e.setFragmentTextures(maps,range:1..<13)
-            e.setFragmentTexture(main ? ref:maps[0],index:13)
+            e.setFragmentTextures(maps,range:1..<22)
+            e.setFragmentTexture(main ? ref:maps[0],index:22)
             for batch in batches { batch.draw(e) }
             if main {
                 river.draw(e);sea?.draw(e)
