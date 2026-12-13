@@ -13,13 +13,24 @@ import Foundation
             do {_=try await trial.prepare(network:false);fatalError()} catch WeightIssue.unavailable {}
             let path=model.file(root)
             try Data([1]).write(to:path)
-            do {_=try await trial.prepare(network:false);fatalError()} catch WeightIssue.invalid {}
+            do {_=try await trial.prepare(network:false);fatalError()} catch WeightIssue.corrupt {}
+            do {_=try await trial.prepare(network:false,repair:true);fatalError()} catch WeightIssue.unavailable {}
+            let original=try Data(contentsOf:path)
+            precondition(original==Data([1]))
             let handle=try FileHandle(forWritingTo:path)
             try handle.truncate(atOffset:UInt64(model.bytes));try handle.close()
-            do {_=try await trial.prepare(network:false);fatalError()} catch WeightIssue.invalid {}
+            do {_=try await trial.prepare(network:false);fatalError()} catch WeightIssue.corrupt {}
+            // A complete but corrupt interrupted transfer is not a local installation.
+            // Only that bad part is discarded, leaving the previous model intact.
+            let partial=model.file(root,true)
+            try FileManager.default.moveItem(at:path,to:partial)
+            try original.write(to:path)
+            do {_=try await trial.prepare(network:false,repair:true);fatalError()} catch WeightIssue.invalid {}
+            let remaining=try Data(contentsOf:path)
+            precondition(remaining==original && !FileManager.default.fileExists(atPath:partial.path))
             try trial.remove()
             precondition(!FileManager.default.fileExists(atPath:path.path))
-            print("redirect, capacity, missing offline, size, sparse SHA mismatch, delete OK")
+            print("redirect, capacity, missing offline, size, sparse SHA mismatch, incomplete repair, delete OK")
             return
         }
         let folder=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("TrialWeights")

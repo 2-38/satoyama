@@ -11,13 +11,27 @@
 #include <signal.h>
 #include <thread>
 
-static bool decode(llama_context *ctx, llama_token *start, int count) {
-    while(count>0){
-        const int n=std::min(count,32);
-        llama_batch b{};
-        b.n_tokens=n;b.token=start;
-        if(llama_decode(ctx,b)!=0)return false;
-        count-=n;start+=n;
+// Only text tokens are fed to the model (one explicit position per token).
+// When the shared prefix changes, the first new position is its retained
+// length. Consumers need logits only at the end of the prompt or after a
+// sampled token. The per-context batch is reused for the next request.
+static bool decode(llama_context *ctx, llama_batch_ext *batch, const llama_token *tokens,
+                   int count, int position, bool sample = true) {
+    while (count > 0) {
+        llama_batch_ext_clear(batch);
+        const int n = std::min(count, 32);
+        for (int i = 0; i < n; ++i) {
+            const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+            const llama_pos at = position + i;
+            if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &at) ||
+                !llama_batch_ext_set_output_logits(batch, idx, sample && i == count - 1)) {
+                return false;
+            }
+        }
+        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return false;
+        tokens += n;
+        position += n;
+        count -= n;
     }
     return true;
 }
@@ -35,6 +49,8 @@ int main(int argc,char **argv) {
     cp.n_ctx=2048;cp.n_batch=cp.n_ubatch=32;cp.n_threads=cp.n_threads_batch=4;
     auto *ctx=llama_init_from_model(model,cp);
     if(!ctx)return 3;
+    auto *batch=llama_batch_ext_init(ctx);
+    if(!batch)return 3;
     auto *vocab=llama_model_get_vocab(model);
     std::cout<<"ready"<<std::endl;
     std::vector<llama_token> cache;
@@ -54,7 +70,7 @@ int main(int argc,char **argv) {
         if(!shared || !llama_memory_seq_rm(mem,0,shared,-1)){
             shared=0;llama_memory_clear(mem,true);
         }
-        if(!decode(ctx,tokens.data()+shared,n-shared))return 5;
+        if(!decode(ctx,batch,tokens.data()+shared,n-shared,shared,mask!=9))return 5;
         cache=tokens;
         // Prefill the shared instructions without generating a decision or
         // sampling tokens. Wait for the Metal work before reporting readiness.
@@ -87,12 +103,13 @@ int main(int argc,char **argv) {
             int bytes=llama_token_to_piece(vocab,token,part,sizeof(part),0,false);
             if(bytes<0 || out.size()+bytes>2048)return 7;
             out.append(part,bytes);
-            if(!out.empty() && out.back()=='}' && (mask || out[out.size()-2]=='"'))break;
-            if(!decode(ctx,&token,1))return 8;
+            if(!out.empty() && out.back()=='}' && (mask || (out.size()>=2 && out[out.size()-2]=='"')))break;
+            if(!decode(ctx,batch,&token,1,n+j))return 8;
         }
         llama_sampler_free(sampler);
         std::cout<<(out.empty() ? "{}":out)<<std::endl;
     }
+    llama_batch_ext_free(batch);
     llama_free(ctx);
     llama_model_free(model);
     llama_backend_free();
