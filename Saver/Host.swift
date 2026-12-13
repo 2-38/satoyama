@@ -19,10 +19,13 @@ import AVFoundation
         let bundle=Bundle(path:CommandLine.arguments[1])!
         let klass=bundle.principalClass as! ScreenSaverView.Type
         let long=CommandLine.arguments.contains("--long")
-        let live=CommandLine.arguments.contains("--live")
+        let portrait=CommandLine.arguments.contains("--portrait")
+        let large=CommandLine.arguments.contains("--5k")
+        let live=CommandLine.arguments.contains("--live") || portrait || large
         let quick=CommandLine.arguments.count>2 && !long && !live
         let duration=long ? 231:live ? 55:quick ? 5:46
-        let rect=NSRect(x:90,y:90,width:960,height:540)
+        if portrait {setenv("SATO_TEST_SLOW","1",1)}
+        let rect=NSRect(x:90,y:90,width:large ? 2560:portrait ? 540:960,height:large ? 1440:portrait ? 960:540)
         w=NSWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
         let primary=klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false)!
         let miniature=klass.init(frame:NSRect(x:0,y:0,width:long ? 490:280,height:long ? 320:160),isPreview:!long)!
@@ -31,6 +34,7 @@ import AVFoundation
         w.contentView=primary;w.title="里山";w.makeKeyAndOrderFront(nil)
         views=[primary,miniature]
         for v in views {v.startAnimation();precondition(v.isAnimating)}
+        print("backing",primary.convertToBacking(primary.bounds).size)
         print("started",bundle.bundleIdentifier!,primary.animationTimeInterval,miniature.animationTimeInterval)
         fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline:.now()+(long ? 230:4)) {
@@ -55,7 +59,7 @@ import AVFoundation
                 guard let own=available.windows.first(where:{Int($0.windowID)==w.windowNumber && $0.owningApplication?.processID==getpid()}) else {print("missing host window");fflush(stdout);return}
                 print("recording own view",own.frame);fflush(stdout)
                 let c=SCStreamConfiguration()
-                c.width=long ? 640:Int(own.frame.width)*2;c.height=long ? 360:Int(own.frame.height)*2
+                c.width=long ? 640:large ? 1920:Int(own.frame.width)*2;c.height=long ? 360:large ? 1080:Int(own.frame.height)*2
                 c.capturesAudio=false;c.captureMicrophone=false;c.showsCursor=false;c.ignoreShadowsSingleWindow=true
                 c.minimumFrameInterval=CMTime(value:1,timescale:long ? 8:30)
                 let options=SCRecordingOutputConfiguration()

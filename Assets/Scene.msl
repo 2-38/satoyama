@@ -77,8 +77,8 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]]){
     float shadow=1.-.58*exp(-length(outside)*.24)-.12*exp(-length(outside)*.065);
     float3 bg=mix(float3(.019,.028,.043),float3(.165,.188,.17),u.sun.w);
     if(u.saver.x>0.) {
-        float a=sin(4.*in.uv.x+3.*in.uv.y+u.saver.y*.37);
-        bg=float3(.013,.023,.031)*(.91+.49*a);
+        float a=sin(4.*in.uv.x+3.*in.uv.y+u.saver.y*.54+sin(u.saver.y*.15));
+        bg=float3(.013,.023,.031)*(1.05+.84*a);
     }
     return float4(bg*shadow*(1.15-.56*length(in.uv-.5)),1);
 }

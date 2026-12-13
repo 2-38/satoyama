@@ -64,18 +64,73 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
     }
     private var terrain:Data?,loadedAt=0.0
+    private var subject:Int?,serial:UInt64?,lastCheck=0.0
+    private func focus(_ w:World,_ j:Int)->V {
+        let a=w.people[j]
+        return pos(a.p)+up*(a.species==0 ? (w.resident(a)?.stature(w.tick) ?? 1):a.species==2 ? 0.20:0.31)
+    }
+    // Test centre and projected silhouette edges against neighbouring body
+    // capsules. Prefer a side view. Passing through the edge of the frame
+    // is allowed, standing between the lens and the subject isn't.
+    private func coverage(_ c:Camera,_ w:World,_ j:Int)->Int {
+        let origin=c.eye,aim=focus(w,j),side=V(cos(c.yaw),0,-sin(c.yaw))
+        var blocked=0
+        for dx:Float in [0,-0.20,0.20] {
+            let ray=aim+side*dx-origin
+            for k in w.people.indices where k != j {
+                let a=w.people[k],base=pos(a.p)
+                let u=dot(base+up*(a.species==0 ? 0.88:0.21)-origin,ray)/max(0.001,length_squared(ray))
+                if u<0 || u>1.035 {continue}
+                let q=origin+ray*u-base
+                let r:Float=a.species==0 ? 0.36:0.32
+                if length(P(q.x,q.z))<r && q.y > -0.05 && q.y<(a.species==0 ? 1.93:0.64) {
+                    blocked+=1;break
+                }
+            }
+        }
+        return 3-blocked
+    }
+    private func clearView(_ w:World,_ j:Int,_ angle:Float)->Camera? {
+        let a=w.people[j],target=focus(w,j)
+        let radius:Float=a.species==0 ? 4.4:a.species==1 ? 2.55:1.86
+        for pitch:Float in [0.34,0.60,0.84] {
+            for n in 0..<10 {
+                let yaw=a.heading+angle+Float(n)*2.40
+                let c=Camera(center:target,yaw:yaw,pitch:pitch,radius:radius)
+                guard coverage(c,w,j)==3 else {continue}
+                var safe=true
+                for u:Float in [0,-1,1] {
+                    var sample=c
+                    sample.yaw+=u*0.08
+                    sample.center+=V(cos(yaw),0,-sin(yaw))*(u*radius*0.10)
+                    let tested=sample.unobstructed(w)
+                    if distance(tested.eye,sample.eye)>0.1 || coverage(sample,w,j)<2 {safe=false;break}
+                }
+                if safe {return c}
+            }
+        }
+        return nil
+    }
     private func shot(_ index:Int,_ w:World)->Camera {
+        subject=nil;serial=nil;lastCheck=clock
         let pass=index/9
         let side:Float=pass%2==0 ? 1:-1
         let angle=Float(pass)*1.618
         let river=Camera(center:V(0,0.65,-4*side),yaw:side>0 ? 0:Float.pi,pitch:0.38,radius:11)
         func animal(_ species:Int)->Camera {
-            let group=w.people.filter{$0.species==species && abs($0.p.x)<30 && abs($0.p.y)<30}.sorted{abs($0.p.x)<abs($1.p.x)}
-            guard !group.isEmpty else {return river}
-            let a=group[pass%min(group.count,3)]
-            let target=pos(a.p)+up*(species==0 ? 1:0.45)
-            let c=Camera(center:target,yaw:a.p.x>0 ? -1.57:1.57,pitch:0.38,radius:species==0 ? 5:3.2).unobstructed(w)
-            return c.radius>1.2 ? c:river
+            let group=w.people.indices.filter{j in
+                let a=w.people[j]
+                return a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
+            }
+            for k in group.indices {
+                let j=group[(k+pass)%group.count]
+                if let c=clearView(w,j,1.18*side+0.45*sin(angle)) {
+                    subject=j
+                    if let keys=motion?.keys,j<keys.count {serial=keys[j]}
+                    return c
+                }
+            }
+            return river
         }
         switch index%9 {
         case 0:return Camera(center:V(-3*side,3,1),yaw:-0.58+angle,pitch:0.81,radius:w.era>=3 ? 61:48)
@@ -90,11 +145,11 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
             let p=w.gifts.last?.p ?? w.effects.last?.p ?? P(0.1,1)
             return Camera(center:pos(p),yaw:0.25,pitch:0.68,radius:6.1).unobstructed(w)
         case 6:return Camera(center:V(2,1,8),yaw:1.15+angle,pitch:0.76,radius:w.era>=3 ? 54:34)
-        case 7:return animal(1)
+        case 8:return animal(1)
         default:
             if w.setting.volcano {return Camera(center:.zero,yaw:0.36+angle,pitch:0.82,radius:3060)}
             var c=w.setting.coastline ? coastalView:overview
-            c.yaw+=angle;c.radius*=0.82
+            c.yaw+=angle;c.radius*=1.10
             return c
         }
     }
@@ -106,7 +161,29 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
             cameraStart=shot(index,w)
             if probe != nil {print("shot",index,"t",clock,"radius",cameraStart.radius);fflush(stdout)}
         }
+        if let old=subject {
+            let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
+            if !w.people.indices.contains(j) {
+                subject=nil;r.captureTransition=true;changedAt=clock
+                cameraStart=shot(1,w)
+            } else {
+                let p=focus(w,j)
+                cameraStart.center+=(p-cameraStart.center)*0.36
+                if clock-lastCheck>0.38 {
+                    lastCheck=clock
+                    let checked=cameraStart.unobstructed(w)
+                    if coverage(cameraStart,w,j)<2 || distance(checked.eye,cameraStart.eye)>0.18 {
+                        if clock-changedAt>2.6 {
+                            r.captureTransition=true;changedAt=clock
+                            cameraStart=shot(1,w)
+                        }
+                    }
+                }
+            }
+        }
         var c=cameraStart
+        if index%9==7 {c.radius*=max(1,1.4*Float(bounds.height/bounds.width))}
+        if subject != nil && bounds.height>bounds.width {c.radius*=1.14}
         let t=Float(clock),u=Float(clock-Double(index*12))/12-0.5
         let amount:Float=slow ? 0.26:1
         let side=V(cos(c.yaw),0,-sin(c.yaw))
@@ -146,7 +223,9 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         trace=probe==nil ? nil:FrameTrace();frameID=0
         r.showScale=false
         last=0;clock=0;lastShot = -1;changedAt=0
-        slow=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        slow=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+            (probe != nil && ProcessInfo.processInfo.environment["SATO_TEST_SLOW"]=="1")
+        if probe != nil {print("reduced",slow)}
         updateSource(r)
         animateOneFrame()
     }
