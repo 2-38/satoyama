@@ -1,0 +1,19 @@
+import Foundation
+struct Policy:Codable {
+    let version:Int
+    let trip,village:[[Float]]
+    static let shared:Policy = {
+        let url=Bundle.main.url(forResource:"policy",withExtension:"json",subdirectory:"Assets") ?? URL(fileURLWithPath:"Assets/policy.json")
+        return try! JSONDecoder().decode(Policy.self,from:Data(contentsOf:url))
+    }()
+    func sample(_ weights:[[Float]],_ state:[Float],_ rng:inout RNG)->Int {
+        let scores=weights.map{ row -> Float in
+            var s:Float=0
+            for j in state.indices { s+=row[j]*state[j] }
+            return exp(min(20,s))
+        }
+        var u=rng.r()*scores.reduce(0,+)
+        for j in scores.indices { u-=scores[j]; if u<=0 { return j } }
+        return scores.count-1
+    }
+}

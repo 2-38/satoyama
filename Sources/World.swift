@@ -1,0 +1,225 @@
+import Foundation
+import simd
+
+let eras=["山里","農村","宿場町","工業・電化","現代都市"]
+let actions=["鑑賞","食べ物","水","解体","隕石","天気"]
+func stream(_ z:Float)->Float { 1.2*sin(z*0.26)+0.32*sin(z*0.55) }
+func bank(_ p:P)->Float { abs(p.x-stream(p.y))+0.13*sin(p.y*1.7) }
+func ground(_ p:P)->Float {
+    let r=length(p)
+    let hill=smooth(31,62,r)*(9+4*sin(p.x*0.22)+3*cos(p.y*0.3)+2*sin(p.x+p.y*0.45))
+    let ridge=smooth(52,130,r)*(26+15*sin(p.x*0.07)*cos(p.y*0.088)+7*cos(p.x*0.17))
+    let w=smooth(1.38,2.48,bank(p))
+    return -0.42+w*(0.98+hill+ridge)+0.026*sin(p.x*2)*cos(p.y*1.1)
+}
+func bridge(_ p:P)->Bool { abs(p.y)<1.25 && abs(p.x)<3.4 }
+func floorY(_ p:P)->Float { bridge(p) ? 0.68-0.009*p.x*p.x : ground(p) }
+func pos(_ p:P)->V { V(p.x,floorY(p),p.y) }
+func lotCenter(_ j:Int)->P {
+    // The first two blocks straddle the stream, subsequent lots grow outward.
+    let k=j%12
+    return P((j%2==0 ? 1 : -1)*Float(8+9*(j/12)),Float(5+10*(k/4))*(k%4<2 ? -1:1))
+}
+enum Use:Int,Codable { case vacant,home,farm,shop,mill,flat,tower }
+struct Lot:Codable {
+    var use:Use = .vacant
+    var plan:Use = .vacant
+    var damage=0
+    var work=0
+    var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
+}
+struct Event:Codable { var tick,kind:Int; var p:P }
+struct Person:Codable {
+    var species:Int // 0 villagers, 1 dogs, 2 cats
+    var p:P
+    var goal:P
+    var heading:Float=0, gait:Float=0, pace:Float=0, hunger:Float=0.3, thirst:Float=0.2
+    var trait:Float=0.5, experience:Float=0
+    var next=0, flee=0
+    var intent="散歩"
+}
+struct World:Codable {
+    var tick=0, rng=RNG(), lots=Array(repeating:Lot(),count:36)
+    var food:Float=35, water:Float=38, tech:Float=0
+    var era=0, population=4, rain=false
+    var habitat:Float=0.8, priority=0
+    var people=[Person](), effects=[Event](), gifts=[Event]()
+    var hour:Float { (Float(tick%2400)/100+8.0).truncatingRemainder(dividingBy:24) }
+    var day:Int { (tick+800)/2400+1 }
+    var seconds:Float { Float(tick)*0.1 }
+    var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
+    init(){
+        lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
+        for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
+    }
+    mutating func spawn(_ species:Int) {
+        let p=P(rng.r(3.5,11),rng.r(-1.45,1.45))*(people.count%3==2 ? -1:1)
+        people.append(Person(species:species,p:p,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
+    }
+    mutating func act(_ e:Event) {
+        if e.kind==5 { rain.toggle(); return }
+        effects.append(e)
+        if e.kind<=2 {
+            if e.kind==1 { food+=14 } else { water+=17 }
+            gifts.append(e)
+        }
+        if e.kind==3 { impact(e) }
+        for j in people.indices { people[j].next=tick }
+    }
+    mutating func impact(_ e:Event) {
+        let meteor=e.kind==4
+        var lost=0
+        for j in lots.indices {
+            let q=simd_max(abs(lotCenter(j)-e.p)-P(3.45,3.1),P.zero)
+            if length(q) <= (meteor ? 5.2:1.3) && (lots[j].use != .vacant || lots[j].work>0) {
+                if lots[j].use != .vacant { lots[j].plan=lots[j].use }
+                lots[j].use = .vacant; lots[j].work=0; lots[j].damage=meteor ? 360:180
+                lost+=1
+            }
+        }
+        food=max(0,food-Float(lost*6+(meteor ? 10:0)))
+        water=max(0,water-Float(lost*5+(meteor ? 8:0)))
+        for j in people.indices where distance(people[j].p,e.p)<(meteor ? 13:7) {
+            people[j].flee=tick+65; people[j].next=tick
+        }
+    }
+    mutating func economy(){
+        if tick%100==0 {
+            let damage=lots.contains{$0.damage+$0.work>0}
+            let x:[Float]=[1,sat(1-food/55),sat(1-water/55),damage ? 1:0,sat(tech/400),Float(population)/32,1-habitat,rain ? 1:0,gifts.contains{$0.kind==1} ? 1:0,gifts.contains{$0.kind==2} ? 1:0,effects.contains{$0.kind==4} ? 1:0,hour>19 ? 1:0]
+            let model=Policy.shared
+            priority=model.sample(model.village,x,&rng)
+            habitat=sat(habitat+(priority==3 ? 0.19:-0.012*Float(era+1)))
+            if priority==0 && water>3 { food+=4; water-=2 }
+            if priority==1 { water+=6 }
+            if priority==4 && food>5 { food-=1; tech+=2 }
+        }
+        let farms=lots.filter{$0.use == .farm}.count
+        let human=Float(population), productive=Float(min(farms,population/2))
+        let wet:Float=rain ? 1.45:1
+        let labor:Float=hour<6 || hour>20 ? 0.28:1
+        let yield=(0.15+0.36*productive+human*0.019)*labor*wet
+        food=min(180,max(0,food+(water>1 ? yield:0.1)-human*0.019))
+        water=min(180,max(0,water+(0.23+human*0.027)*wet-human*0.016-productive*0.024))
+        let surplus=min(food,water)
+        if surplus>6 { tech+=min(1.55,0.66+human*0.046)*labor }
+        if era<4 && tech >= [38,125,260,440][era] && population >= [5,8,12,17][era] { era+=1 }
+        if tick%300==0 && population<min(32,housing) && surplus>15 {
+            population+=1; food-=3; water-=2; spawn(0)
+        }
+        if tick%500==0 && (surplus<1 || population>housing+4) && population>3 {
+            population-=1
+            if let j=people.lastIndex(where:{$0.species==0}) { people.remove(at:j) }
+        }
+        for j in lots.indices {
+            if lots[j].damage>0 { lots[j].damage-=10; if lots[j].damage==0 { lots[j].work=170 }; continue }
+            if lots[j].work>0 && surplus>1 {
+                lots[j].work=max(0,lots[j].work-(priority==2 ? 20:10))
+                if lots[j].work==0 { lots[j].use=lots[j].plan; lots[j].plan = .vacant }
+            }
+        }
+        guard tick%170==0, surplus>5 else { return }
+        let order=[3,12,13,4,5,14,15,6,7,16,17,24,25,8,9,18,19,26,27,10,11,20,21,28,29,22,23,30,31,32,33,34,35]
+        let limit=[1,5,13,23,33][era]
+        let upgrade=era>=3 && tick%340==0
+        let old=order.prefix(limit).first { j in
+            let l=lots[j]
+            return l.damage+l.work==0 && l.use != .vacant && j != 3 && j != 5 &&
+                (era==3 ? (l.use == .shop && j%2==0) : (l.use != .flat && l.use != .tower && j != 12 && j != 13))
+        }
+        let empty=order.prefix(limit).first { lots[$0].key==0 }
+        guard let j=(upgrade ? old:nil) ?? empty ?? (era>=3 ? old:nil) else { return }
+        let target:Use
+        if era==4 { target=j%3==0 || j%5==0 ? .flat:.tower }
+        else if era==3 { target=j%2==0 ? .mill:.flat }
+        else if housing<=population+2 || j==3 { target = .home }
+        else if era<2 || farms<3 { target = .farm }
+        else { target = .shop }
+        lots[j]=Lot(plan:target,work:140)
+        food-=1; water-=1
+    }
+    func entrance(_ j:Int)->P {
+        let c=lotCenter(j)
+        return c-P(0,c.y>0 ? 3.65:-3.65)
+    }
+    mutating func decide(_ a:inout Person) {
+        let home=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }.min { distance(a.p,lotCenter($0))<distance(a.p,lotCenter($1)) } ?? 0
+        let refuge=entrance(home)+P(rng.r(-2,2),0)
+        a.next=tick+Int(rng.r(90,230))
+        let gift=gifts.last(where:{distance($0.p,a.p)<15})
+        let building=lots.firstIndex(where:{$0.work>0 || $0.damage>0})
+        let x:[Float]=[1,a.hunger,a.thirst,building==nil ? 0:1,a.experience,a.trait,a.species==0 ? 0:1,rain ? 1:0,gift?.kind==1 ? 1:0,gift?.kind==2 ? 1:0,a.flee>tick ? 1:0,(hour<5 || hour>21) ? 1:0]
+        let policy=Policy.shared
+        let choice=policy.sample(policy.trip,x,&rng)
+        if a.flee>tick {
+            let source=effects.last(where:{$0.kind>=3})?.p ?? .zero
+            a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
+        } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
+            a.intent=g.kind==1 ? "ごはん":"水飲み"; a.goal=g.p
+        } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
+            a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
+        } else if choice==1 || a.thirst>0.95 {
+            a.intent="水飲み"; a.goal=P(a.p.x>0 ? 3.6:-3.6,0)
+        } else if choice==0 || a.hunger>0.95 {
+            a.intent="ごはん"; a.goal=refuge
+        } else if a.species==0, let j=building, choice==2 {
+            a.intent="普請"; a.goal=entrance(j)
+        } else if a.species != 0 && choice==4 {
+            a.intent="ついて行く"; a.goal=people.first(where:{$0.species==0 && distance(a.p,$0.p)>1})?.p ?? refuge
+        } else if choice==4 {
+            a.intent="交流"; a.goal=people[Int(rng.r(0,Float(people.count)))].p
+        } else {
+            let ids=lots.indices.filter{lots[$0].use != .vacant}
+            let j=ids.isEmpty ? 0:ids[Int(rng.r(0,Float(ids.count)))]
+            a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
+            a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
+        }
+        a.goal=simd_clamp(a.goal,P(repeating:-30),P(repeating:30))
+        if abs(a.goal.x)<4.15 { a.goal.x=a.goal.x<0 ? -4.15:4.15 }
+        let row=round(a.goal.y/10)*10
+        a.goal.y=row+max(-1.38,min(1.38,a.goal.y-row))
+    }
+    // Routes use the nearest lane and a continuous crossing at the bridge.
+    mutating func step(){
+        tick+=1
+        if tick%600==0 { rain=rng.r()<0.21; for j in people.indices { people[j].next=tick } }
+        for e in effects where e.kind==4 && e.tick+19==tick { impact(e) }
+        effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
+        gifts.removeAll{ tick-$0.tick>180 }
+        if tick%10==0 { economy() }
+        for j in people.indices {
+            var a=people[j]
+            a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
+            if tick>=a.next || a.flee==tick { decide(&a) }
+            let lane:Float=a.p.x>0 ? 3.98:-3.98
+            var dest=a.goal
+            if a.p.x*a.goal.x<0 && abs(a.p.y)>0.68 {
+                dest=P(lane,abs(a.p.x-lane)>0.23 ? round(a.p.y/10)*10:0)
+            } else if abs(a.p.x)<3.72 || a.p.x*a.goal.x<0 {
+                dest=P(a.goal.x>0 ? 4:-4,0)
+            } else if abs(a.p.y-a.goal.y)>2.8 || abs(a.p.y-round(a.p.y/10)*10)>1.55 {
+                dest=P(lane,abs(a.p.x-lane)>0.23 ? round(a.p.y/10)*10:a.goal.y)
+            }
+            var d=dest-a.p
+            if length(d)>0.18 {
+                var motion=normalize(d)
+                for k in people.indices where j != k {
+                    let q=a.p-people[k].p, l=length(q)
+                    if l<0.56 && l>0.001 { motion += q/l*(0.56-l)*1.65 }
+                }
+                d=motion/max(0.01,length(motion))
+                let target=atan2(d.x,d.y)
+                a.heading+=atan2(sin(target-a.heading),cos(target-a.heading))*0.46
+                a.pace+=(min(length(dest-a.p)*5,a.flee>tick ? 2.65:a.species==1 ? 1.58:1.08)-a.pace)*0.55
+                a.p+=d*a.pace*0.1
+                a.gait+=a.pace*(a.species==0 ? 0.53:0.94)
+            } else {
+                a.pace=0
+                if a.intent=="普請" { a.experience=sat(a.experience+0.003) }
+                if (a.intent=="ごはん" || a.intent=="休息") && food>0.1 { a.hunger=max(0,a.hunger-0.04) }
+                if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 { a.thirst=max(0,a.thirst-0.04) }
+            }
+            people[j]=a
+        }
+    }
+}
