@@ -99,9 +99,11 @@ float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
     float3 clear=mix(night,air.rgb*gain,twilight);
     float2 q=d.xz/max(.09,d.y)*1.4+u.time.x*.003;
     float mist=noise(q)*.55+noise(q*2.9)*.29+noise(q*6.4)*.16;
-    float haze=smoothstep(.46,.81,mist)*smoothstep(.025,.21,d.y);
+    float mass=smoothstep(.05,4.9,u.air.x);
+    float haze=smoothstep(.61-.36*mass,.88-.23*mass,mist)*smoothstep(.01,.24,d.y);
     float3 overcast=mix(night,float3(.33,.38,.43),u.sun.w)*(.74+.33*mist);
-    clear=mix(clear,overcast*2.25,haze*clamp(.38+u.air.x*.29,0.,.86));
+    clear=mix(clear,overcast*(2.25-.89*mass),haze*(.12+.82*mass));
+    clear=mix(clear,overcast,.24*mass);
     float3 sun=float3(0.,h,0.);
     sun.xz=normalize(u.sun.xz)*sqrt(max(0.,1.-h*h));
     clear+=float3(1.,.83,.57)*3.*pow(saturate(dot(d,sun)),2200.)*smoothstep(-.01,.1,h);
@@ -369,6 +371,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=1.-damp*.32;
     }
     float sun=shadowAt(p+n*.018,shadow,u);
+    // Only low cameras. Leave the observation section and the overview alone.
+    float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
+    if(mass>.001 && u.cave.x==0. && u.drip.y==0.){
+        float2 drift=float2(u.time.x*.011,u.time.x*.002);
+        float cloud=noise(p.xz*.047+drift);
+        sun*=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
+    }
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
     rough*=1.-rain*.34;

@@ -112,8 +112,23 @@ func report(_ renderer:Renderer,_ mode:String) throws {
                     try capture(renderer,a.world,name+"-"+letter+".png")
                 }
             }
+            if coast {
+                renderer.studySunHour=14
+                try movie(renderer,"flock",180){i in
+                    if i%3==0 {a.forward()}
+                    renderer.fraction=Float(i%3)/3
+                    return a.world
+                }
+            }
             if !coast {
                 renderer.studySunHour=14
+                renderer.camera=forest
+                for level:Double in [0,2,5] {
+                    var sky=a.world
+                    sky.atmosphere=Atmosphere()
+                    sky.atmosphere?.cloud=level
+                    try capture(renderer,sky,"cloud-\(Int(level)).png")
+                }
                 try movie(renderer,"approach",210){i in
                     let u=smooth(0,1,Float(i)/209)
                     renderer.camera=Camera(center:overview.center*(1-u)+forest.center*u,yaw:overview.yaw*(1-u)+forest.yaw*u,pitch:overview.pitch*(1-u)+forest.pitch*u,radius:overview.radius*pow(forest.radius/overview.radius,u))

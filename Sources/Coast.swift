@@ -141,9 +141,32 @@ extension Mesh {
         }
         pose()
         for j in 0..<6 {
-            let p=V(17*sin(t*0.17+Float(j)),3+sin(t+Float(j)),-42+2*cos(t*0.32+Float(j)))
-            oval(p,V(0.28,0.12,0.11),white)
-            for s:Float in [-1,1] {blade(p,p+V(0,0.28*sin(t*5+Float(j)),s*0.75),east*0.162,white,0.012)}
+            // The harbour flock is scenery. Orient each bird along its
+            // own continuous oval, banking through the ends of the turn.
+            let phase=t*0.27+Float(j)*1.03
+            let flap=sin(t*15.4+Float(j)*3.47)
+            let glide=smooth(0.1,0.88,sin(t*1.24+Float(j)*1.5))
+            let p=V(17*sin(phase),4.2+sin(t*0.64+Float(j))+0.04*flap*glide,-42+3.1*cos(phase))
+            pose(p,atan2(17*cos(phase),-3.1*sin(phase)))
+            oval(.zero,V(0.075,0.081,0.195),white)
+            oval(V(0,0.044,0.163),V(0.057,0.061,0.074),white)
+            rod(V(0,0.04,0.218),V(0,0.025,0.308),0.016,0.005,rgb(0xbb873b),0,5)
+            quad(V(-0.039,0.01,-0.13),V(0.039,0.01,-0.13),V(0.099,0.036,-0.287),V(-0.099,0.036,-0.287),white,0,up)
+            for s:Float in [-1,1] {
+                oval(V(0.053*s,0.051,0.183),V(repeating:0.008),rgb(0x241b14),0,5)
+                let bank=s*0.22*sin(phase)
+                let lift=0.17+flap*glide*0.51+bank
+                let bend=V(s*0.32*cos(lift),0.044+0.32*sin(lift),0.059)
+                let angle=lift-0.38-glide*cos(t*15.4+Float(j)*3.47)*0.35
+                let tip=bend+V(s*0.306*cos(angle),0.306*sin(angle),-0.182)
+                let elbow=bend-south*0.146
+                let inner=V(0.042*s,0.042,0.064)
+                let outer=bend+(tip-bend)*0.61
+                quad(inner,inner-south*0.19,elbow,bend,rgb(0x999e9e),0,up)
+                quad(bend,elbow,outer-south*0.092,outer,rgb(0x868e94),0,up)
+                quad(outer,outer-south*0.092,tip-south*0.009,tip,rgb(0x34393c),0,up)
+            }
         }
+        pose()
     }
 }
