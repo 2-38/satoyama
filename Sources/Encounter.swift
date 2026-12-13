@@ -93,6 +93,12 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         g.showTalk=w.council != nil
         if g.showTalk {r.camera=g.followConversation(w,r.camera,1.0/30)}
         g.archive.world=w
+        if mode=="turns",let c=w.council,[0,10,12,13].contains(c.phase),
+           let a=w.people.first(where:{$0.identity==c.meeting.helper}),
+           let b=w.people.first(where:{$0.identity==c.meeting.receiver}) {
+            let count=ConversationView(w,a,b).coverage(r.camera.eye,0)
+            print("coverage",i,w.tick,c.phase,count,(count & 9).nonzeroBitCount,count.nonzeroBitCount)
+        }
         if i%4==0 {g.snapshotHUD()}
         if [116,180,246].contains(i) || (!short && w.tick==time && i%3==0) {try! capture(r,w,mode+String(i)+".png")}
         return w

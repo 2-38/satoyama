@@ -29,7 +29,7 @@ final class Game:MTKView,MTKViewDelegate {
     var archive:Archive
     var replay:Playback?
     var world:World { replay?.world ?? archive.world }
-    private var followLift:Float=0
+    private var followLift:Float=0,followAngle:Float=0
     var speed=0,frozen=false,hudHidden=false,tool=0,follow:Int?
     let rates:[Double]=[1,4,16,48,120]
     var previous=World()
@@ -467,10 +467,29 @@ final class Game:MTKView,MTKViewDelegate {
                     }
                 }
             }
-            followLift+=(lift-followLift)*min(1,Float(dt)*(lift>followLift ? 7:2))
+            var offset:Float=0
+            if orbit.radius<7 && a.species==0 && !watchTalk {
+                // Find a shoulder-level view of the hands as well as the face.
+                // Avoid pitching steeply above a cup when another resident passes.
+                let scene=ConversationView(w,a,a)
+                let limit:Float=reduceMotion ? 0.34:1.32
+                var best=Float.infinity
+                for angle:Float in [followAngle,0,0.35,-0.35,0.67,-0.67,1.02,-1.02,1.32,-1.32] where abs(angle)<=limit {
+                    var candidate=orbit
+                    candidate.yaw+=angle
+                    let cost=scene.score(candidate.eye)+abs(angle)*0.44+abs(angle-followAngle)*0.36
+                    if cost>=best || distance(candidate.unobstructed(w).eye,candidate.eye)>0.01 {continue}
+                    best=cost;offset=angle
+                }
+                lift=min(lift,max(0,0.46-orbit.pitch))
+            }
+            let step=min(0.05,Float(dt))*(reduceMotion ? 0.36:1.06)
+            followAngle+=min(step,max(-step,(offset-followAngle)*Float(dt)*4))
+            observed.yaw+=followAngle
+            followLift+=min(step,max(-step,(lift-followLift)*Float(dt)*3))
             observed.pitch=min(1.46,orbit.pitch+followLift)
             renderer.camera=observed.unobstructed(w)
-        } else {followLift=0}
+        } else {followLift=0;followAngle=0}
         let cmd=renderer.draw(w,drawable.texture)
         renderer.camera=orbit
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }
