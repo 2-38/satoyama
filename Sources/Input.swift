@@ -17,6 +17,7 @@ final class Overlay:NSView {
 }
 extension Game {
     override func keyDown(with event:NSEvent){
+        if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
         if event.keyCode==53 { if creation != nil {finishCreation();return}; genealogy=nil;guide=false;showTalk=false;watchTalk=false;watchBird=false;wildlifeID=nil; tool=0;follow=nil;renderer.preview = .zero;refresh();return }
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         if creation != nil {planetKey(key);return}

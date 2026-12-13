@@ -4,6 +4,7 @@ import UserNotifications
 let panorama=overview
 
 final class Game:MTKView,MTKViewDelegate {
+    var watchPanel:WatchingPanel?,hover:WatchHover?
     var agentSocket:AgentSocket?
     var agentMode=0
     let agentModes=["切","観察のみ","観察と世話","全操作（破壊を含む）"]
@@ -73,7 +74,7 @@ final class Game:MTKView,MTKViewDelegate {
     override func layout(){ super.layout();resize() }
     func resize(){
         let scale=window?.backingScaleFactor ?? 2
-        let ratio=min(scale,3840/max(bounds.width,1),2160/max(bounds.height,1))
+        let ratio=min(scale,watchPanel==nil ? 2:960/max(1,bounds.width),3840/max(bounds.width,1),2160/max(bounds.height,1))
         drawableSize=CGSize(width:Int(bounds.width*ratio),height:Int(bounds.height*ratio))
         let scaleUI=max(1,min(1.42,(bounds.width/1240*10).rounded()/10))
         if guiScale != scaleUI || (bounds.width<1020) != (info.font?.pointSize==11) {
@@ -211,7 +212,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 23: showTalk=false;guide=false;familyToggle()
         case 24:
             let menu=NSMenu()
-            for (id,title) in [(25,"地球儀で新規作成　N"),(26,"相談を表示　A"),(17,"地下断面　U"),(18,"洞窟　I"),(19,"生態　B"),(20,"動物を追跡　V"),(27,"視差を軽減")] {
+            for (id,title) in [(35,"小窓に切替　⌘⇧P"),(25,"地球儀で新規作成　N"),(26,"相談を表示　A"),(17,"地下断面　U"),(18,"洞窟　I"),(19,"生態　B"),(20,"動物を追跡　V"),(27,"視差を軽減")] {
                 let item=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.target=self;item.tag=id
                 if id==27 {item.state=reduceMotion ? .on:.off}
@@ -233,6 +234,7 @@ final class Game:MTKView,MTKViewDelegate {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString("'"+escaped+"' mcp",forType:.string)
             say("起動コマンドをコピーしました")
+        case 35:togglePanel()
         case 30...33:localAccess(j-30)
         case 25:presentAtlas()
         case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false
@@ -260,7 +262,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func say(_ message:String,_ seconds:Double=3){ status=message; until=CACurrentMediaTime()+seconds }
     func refresh(){
-        if hudHidden { return }
+        if hudHidden || watchPanel != nil { return }
         defer {alignGlass()}
         let w=world
         chart.isHidden=creation != nil || genealogy?.group != 0;chart.needsDisplay=true

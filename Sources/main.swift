@@ -36,9 +36,9 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         } catch { NSLog("%@",String(describing:error));NSApp.terminate(nil) }
     }
     func applicationWillTerminate(_ notification:Notification) {
-        if let game { game.save() }
+        if let game { if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
 }
 if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
     do { try report(Renderer(MTLCreateSystemDefaultDevice()!),CommandLine.arguments[i+1]) }
