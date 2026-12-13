@@ -1,0 +1,7 @@
+samples 300 min/max 0.0 0.53173828125
+linear mean p95 max 1.6e-05 4.6e-05 0.001625
+worst view [6. 0. 0.] pred [0.52653 0.21826 0.05249] reference [0.52815 0.21903 0.05252]
+compressed unit range mean p95 max 8.5e-05 0.000329 0.001923
+worst view [2. 0. 0.] pred [0.42613 0.09781 0.00942] reference [0.42659 0.09757 0.00927]
+day zenith [0.00477 0.01073 0.02441 0.01763]
+sunset horizon [0.20972 0.0237  0.00248 0.00264]

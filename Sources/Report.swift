@@ -157,6 +157,22 @@ func report(_ renderer:Renderer,_ mode:String) throws {
             renderer.camera=view
             try capture(renderer,a.world,name+".png",3840,2160)
         }
+        renderer.camera=farm
+        renderer.studySunHour=17.8
+        try capture(renderer,a.world,"field-evening.png",3840,2160)
+        renderer.studySunHour=nil
+        var shower=a.world;shower.rain=true
+        try capture(renderer,shower,"field-shower.png",3840,2160)
+        try movie(renderer,"rows",180){i in
+            let t=smooth(0,1,Float(i)/180)
+            renderer.camera=Camera(center:pos(P(8,5))+up*0.64,yaw:2.93+0.67*t,pitch:0.13+t*1.25,radius:2.8+14*t*t)
+            if i%3==0 {a.forward()}
+            renderer.fraction=Float(i%3)/3
+            return a.world
+        }
+        a=Archive()
+        for _ in 0..<488 {a.forward()}
+        renderer.fraction=1
         renderer.camera=home
         var wet=a.world;wet.rain=true
         try capture(renderer,wet,"rain.png",3840,2160)
