@@ -19,6 +19,9 @@ extension Game {
         if testing {return ResidentModel.trialFolder}
         return FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("run.kan.satoyama/Residents")
     }
+    var partialBytes:Int {
+        (try? residentChoice.file(modelFolder,true).resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
+    }
     func chooseModel(_ choice:ResidentModel){
         guard replay==nil,creation==nil else {return}
         stopTalk();residentChoice=choice
@@ -38,11 +41,13 @@ extension Game {
         let id=talkID,choice=residentChoice,transfer=WeightTransfer(choice,modelFolder)
         let online = !testing || CommandLine.arguments.contains("--fetch-resident")
         nextProbe = .infinity
-        modelStatus="準備中"
+        modelStatus="準備中";modelFraction=0;verifying=false
+        resuming=partialBytes>0
         transfer.progress={ [weak self] fraction,verify in
             DispatchQueue.main.async {
                 guard let self,self.talkID==id,self.probeTask != nil else {return}
-                self.modelStatus=(verify ? "照合中 ":"取得中 ")+String(Int(fraction*100))+"%"
+                self.verifying=verify;self.modelFraction=fraction
+                self.modelStatus=(verify ? "SHA-256 照合中 ":self.resuming ? "続きから取得中 ":"取得中 ")+String(Int(fraction*100))+"%"
                 if self.preferences.window.isVisible {self.preferences.sync()}
             }
         }
