@@ -34,6 +34,7 @@ struct Archive:Codable {
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
+        if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
         for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }
         if era != world.era { record(1,"「"+eras[world.era]+"」の時代へ") }
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }

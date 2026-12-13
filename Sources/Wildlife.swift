@@ -71,6 +71,7 @@ extension Mesh {
                 }
                 rescale(startIndex,bat ? V(0.25,0.28,0.25):V(0.71,0.61,0.64))
             }
+            markings(startIndex,a.genes,s == .hare || s == .fox,s == .fox)
         }
         pose()
     }
