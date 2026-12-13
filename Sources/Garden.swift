@@ -56,9 +56,9 @@ extension Mesh {
         }
         for j in 0...4 {
             let x=Float(j)*0.541-1.58
-            stonework(V(x,0.093,3.384),V(0.269,0.115,0.207),stone,&rng)
+            stonework(V(x,0.093,Walkway.stepOffset),V(0.269,0.115,0.207),stone,&rng)
         }
-        let o=V(-3.2,0,3.16)
+        let o=V(Walkway.gardenLamp.x,0,Walkway.gardenLamp.y)
         rod(o,o+up*0.158,0.28,0.223,stone,24)
         rod(o+up*0.14,o+up*0.77,0.122,0.107,stone,24)
         rod(o+up*0.77,o+up*0.89,0.196,0.277,stone,24)

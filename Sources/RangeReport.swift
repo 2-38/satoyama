@@ -103,7 +103,7 @@ func arrivals(_ r:Renderer)throws {
     w=screen
     let c=Car(7,w.seconds)
     print("car",c.p,"nearest",best)
-    r.camera=Camera(center:V(c.p.x,1.4,0),yaw:-1.14,pitch:0.21,radius:4.74)
+    r.camera=Camera(center:V(c.p.x,1.4,0),yaw:-1.94,pitch:0.32,radius:5.74)
     try capture(r,w,"cars.png")
     try movie(r,"lane",210){ i in
         if i%3==0 {w.step()}

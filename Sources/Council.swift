@@ -28,6 +28,7 @@ struct Meeting:Codable {
 struct Agreement:Codable {
     let meeting:Meeting,answer:Answer
     var phase=0,amount:Float=0
+    var waitingPoint:P?
     var at=0,receipt=""
     var complete:Bool {(4...6).contains(phase) || phase==9 || phase==14 || phase==15}
     var selfService:Bool {phase==7 || phase==9 || phase==14 || phase==15}
@@ -50,7 +51,7 @@ extension World {
                 let x=resident(a),let y=resident(b) else {continue}
             func profile(_ m:Resident)->String {
                 let v=m.personality
-                return "\(m.name) \(m.age(tick))歳 好奇心\(Int(v.x*100)) 社交性\(Int(v.y*100)) 慎重さ\(Int(v.z*100))"
+                return "\(m.age(tick))歳 好奇心\(Int(v.x*100)) 社交性\(Int(v.y*100)) 慎重さ\(Int(v.z*100))"
             }
             let site=P((b.p.x>0 ? 1:-1)*(meal ? 8.18:4.08),meal ? -1.31:(b.p.y<0 ? -1.28:1.28))
             if meal && lots[b.p.x>0 ? 0:1].use != .home {continue}
@@ -102,7 +103,7 @@ extension World {
         }
         let a=people[i].p,b=people[j].p
         if job.phase==0 && tick-job.at>=48 {job.phase=job.answer.agree ? 1:7;job.at=tick}
-        if job.phase==1 && distance(a,m.site)<0.54 {
+        if job.phase==1 && distance(a,m.site)<0.39 {
             job.phase=8;job.at=tick
         }
         if (job.phase==8 && tick-job.at>=12) || (job.phase==7 && distance(b,m.site)<0.54) {
@@ -119,15 +120,16 @@ extension World {
                 } else {job.amount=1;job.phase=2}
             }
             job.at=tick
-        } else if job.phase==2 && distance(a,b)<1.1 {
+        } else if job.phase==2 && distance(a,b)<0.88 && faceToFace(i,j) {
             job.phase=3;job.at=tick
         } else if job.phase==3 && tick-job.at>=21 {
-            if distance(a,b)>1.36 { job.phase=2 }
+            if !faceToFace(i,j) { job.phase=2 }
             else {
                 let before=meal ? people[j].hunger:people[j].thirst
                 let after=max(0,before-0.75*job.amount)
                 if meal {people[j].hunger=after} else {people[j].thirst=after}
                 job.amount=0;job.phase=4;job.at=tick
+                people[i].intent="見守る";people[j].intent=meal ? "食事を味わう":"水を飲む"
                 job.receipt+="\n\(meal ? "空腹":"渇き") \(Int(before*100)) → \(Int(after*100))％"
                 people[i].experience=sat(people[i].experience+0.07)
             }
@@ -142,6 +144,22 @@ extension World {
             }
             people[i].goal=job.phase==1 ? m.site:job.phase==2 ? b:a
             people[j].goal=b
+            if job.phase==2 {
+                let sign:Float=b.x<0 ? -1:1
+                let z:Float=era>=4 ? (m.site.y<0 ? -1.26:1.26):max(-0.82,min(0.82,b.y))
+                if job.waitingPoint==nil {
+                    job.waitingPoint=P(sign*min(12,max(5.4,abs(b.x))),z)
+                }
+                let meet=job.waitingPoint!
+                people[j].goal=meet
+                let orient:Float=abs(m.site.x)<abs(meet.x) ? -1:1
+                people[i].goal=meet+P(0.714*orient*sign,0)
+                if Walkway.visible(a,b) {
+                    people[i].heading=atan2(b.x-a.x,b.y-a.y)
+                    people[j].heading=atan2(a.x-b.x,a.y-b.y)
+                    if distance(a,b)<0.87 {people[i].goal=a;people[j].goal=b}
+                }
+            }
             for k in [i,j] {
                 people[k].next=tick+2
                 if job.phase==0 || job.phase==3 || k==j {

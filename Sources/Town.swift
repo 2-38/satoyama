@@ -18,7 +18,7 @@ extension Mesh {
                     for side:Float in [-1,1] {
                         box(V(s*17,0.601,z+side*1.31),V(25.8,0.012,0.042),rgb(0xd5cfc3))
                         for x:Float in [5,13,22,29] {
-                            let root=V(s*x,0.58,z+1.55*side)
+                            let root=V(s*x,0.58,z+Walkway.lampOffset*side)
                             rod(root,root+up*3.7,0.058,0.034,rgb(0x47494c),7)
                             let o=root+up*3.7
                             rod(o,o-south*side*0.72,0.047,0.035,rgb(0x47494c),7)

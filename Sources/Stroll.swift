@@ -77,7 +77,7 @@ extension World {
         let z:Float=job.phase==13 ? min(8.43,p.y+Float(tick-job.at)*0.077):p.y
         for k in [i,j] {
             people[k].next=tick+2
-            people[k].goal=P(p.x+side*(k==i ? 0.39:-0.22),z+(k==i ? 0.43:-0.43))
+            people[k].goal=P(side*(Walkway.bankX+(k==i ? 0.052:-0.05)),z+(k==i ? 0.43:-0.43))
             people[k].intent=job.phase==13 ? "二人で散歩":"待ち合わせ"
         }
     }

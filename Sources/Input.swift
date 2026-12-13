@@ -13,14 +13,14 @@ extension Game {
         if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
-        case "c":
-            guard replay==nil else {return}
-            stopTalk();useTalk.toggle();showTalk=useTalk;guide=false;genealogy=nil
-            say(useTalk ? "端末内の相談を有効化　qwen3-vl:8b":"端末内の相談を停止　通常の行動を継続");refresh()
-        case "a":showTalk.toggle();watchTalk=false;genealogy=nil;guide=false;refresh()
+        case "c":toggleTalk()
+        case "a":
+            watchTalk=false
+            if !showTalk {tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false}
+            showTalk.toggle();refresh()
         case "y":showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;refresh()
         case "d":
-            if showTalk {watchTalk.toggle();follow=nil;watchBird=false;wildlifeID=nil;return}
+            if showTalk && world.council != nil {watchTalk.toggle();follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0;return}
             if guide,let a=world.ecology.animals.first(where:{$0.branch != nil}) {
                 watchBird=false;follow=nil;wildlifeID=a.id
                 renderer.camera=Camera(center:a.focus(world.seconds),yaw:1.2,pitch:0.79,radius:0.24)
@@ -139,6 +139,7 @@ extension Game {
             updateAtlas();return
         }
         if dragged || renderer.underground.mode != 0 { return }
+        if showTalk && log.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             archive.inject(tool,p)

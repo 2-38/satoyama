@@ -38,7 +38,7 @@ extension Mesh {
             if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
             }
-            if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け"].contains(a.intent) {
+            if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
                 wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)
                 if let handoff {
                     let local=(handoff-base)/(member?.stature(tick) ?? 1)
@@ -152,17 +152,23 @@ extension Mesh {
         fauna(world,eye,time)
         regional(world,time)
         var exchange:V?
-        if let job=world.council,job.phase==3,
+        if let job=world.council,(job.phase==3 || job.phase==4 && world.tick-job.at<24),
            let from=world.people.first(where:{$0.identity==job.meeting.helper}),
            let to=world.people.first(where:{$0.identity==job.meeting.receiver}) {
-            let u=smooth(0,21,Float(world.tick-job.at)+fraction)
+            let u:Float=job.phase==4 ? 1:smooth(0,21,Float(world.tick-job.at)+fraction)
             let x=pos(from.p),y=pos(to.p)
             exchange=(x+y)*0.5+up*(1.008+0.042*sin(u*3.14))+(y-x)*(u-0.5)*0.09
+            if job.phase==4 {
+                let elapsed=Float(world.tick-job.at)+fraction
+                let raise=smooth(0,10,elapsed)*(1-smooth(17,24,elapsed))
+                let lip=y+up*(world.resident(to)?.stature(world.tick) ?? 1)*(job.meeting.meal==true ? 1.388:1.44)+dir(to.heading)*0.194
+                exchange=exchange!+(lip-exchange!)*raise
+            }
         }
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
-            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す")) ? exchange:nil) }
+            if a.species==0 { human(a,a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,(a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む") ? exchange:nil) }
             else { let begin=v.count; mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close);markings(begin,a.pet?.genes,true) }
         }
         pose()
