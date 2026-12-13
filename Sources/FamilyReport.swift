@@ -8,6 +8,13 @@ extension Game {
         renderer.camera=Camera(center:p,yaw:a.heading,pitch:0.017,radius:0.43)
         if hudHidden {renderer.reportHUD=nil} else {snapshotHUD()}
         try capture(renderer,w,filename+".png")
+        if CommandLine.arguments.last=="light" && !filename.hasPrefix("trait") {
+            for hour:Float in [8,16] {
+                renderer.studySunHour=hour
+                try capture(renderer,w,filename+"-sun"+String(Int(hour))+".png",3840,2160)
+            }
+            renderer.studySunHour=nil
+        }
         renderer.camera.yaw+=0.65
         try capture(renderer,w,filename+"Angle.png")
     }

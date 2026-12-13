@@ -102,6 +102,7 @@ class Renderer {
         sea=Batch(water,device)
     }
     var preview=F.zero, blast=F.zero
+    var studySunHour:Float?
     var fraction:Float=1
     var matrix=matrix_identity_float4x4
     init(_ d:MTLDevice) throws {
@@ -199,7 +200,7 @@ class Renderer {
                 camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.209)
             }
         }
-        let a=(world.hour-6)*tau/24, altitude=sin(a)+(world.daylight-12)*0.068
+        let a=((studySunHour ?? world.hour)-6)*tau/24, altitude=sin(a)+(world.daylight-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
         let focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
         let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(focus+sun*72,focus)

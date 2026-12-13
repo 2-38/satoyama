@@ -1,0 +1,60 @@
+controlled 2530 4 2 散歩 false
+model agreed true schedule blocked false
+latency 1.5713900327682495
+decision true true 夕方に散歩しない？ true 17時に橋で会おう。 true
+result 散歩を終えました 再会　二人の散歩 1 回 replay true
+controlled 2530 4 2 散歩 true
+latency 0.2376340627670288
+decision false false 散歩はまた今度にするね。 false うん、またね。 false
+result 見送り  replay true
+controlled 2530 4 2 水 false
+model agreed true schedule blocked false
+latency 1.4395170211791992
+decision true true 水を一杯もらえる？ true うん、待ってて。水を汲んでくるね。 true
+result 受け渡し完了 水場 91.3 → 90.3
+渇き 100 → 25％ replay true
+controlled 2530 4 2 水 true
+model agreed false schedule blocked false
+latency 1.344406008720398
+decision true false 水を一杯もらえる？ true ごめんね、今日は忙しいから。 true
+declined, held 0.0
+result 自分で受取済み 水場 91.3 → 90.3 replay true
+controlled 2530 4 2 食事 false
+model agreed true schedule blocked false
+latency 1.6561959981918335
+decision true true おなかがすいて。食事を分けてもらえる？ false 食事を分けてくるね。 true
+result 受け渡し完了 台所 180.0 → 179.0
+空腹 100 → 25％ replay true
+controlled 2530 4 2 食事 true
+model agreed false schedule blocked false
+latency 1.5207630395889282
+decision true false おなかがすいて。食事を分けてもらえる？ false ごめんね、今忙しいから。お手数。 true
+declined, held 0.0
+result 自分で受取済み 台所 180.0 → 179.0 replay true
+adopted 8 supplement 4
+raw 夕方、散歩する？
+raw 17時に橋で会おう。
+new 430 4 0 1.1668630838394165 夕方、散歩する？ 17時に橋で会おう。 true 2 true true
+outcome 6 replay true
+raw 夕方散歩しよう？
+raw 夕方に散歩しない？
+raw 17時に橋で待ってるね。
+raw 17時に橋で会おう。
+new 2530 5 9 1.5375739336013794 夕方に散歩しない？ 17時に橋で会おう。 true 2 true true
+outcome 14 replay true
+raw この前も楽しかったね。夕方にまた散歩しない？
+raw うん、17時に橋で会おう。
+placed-reunion 7300 5 9 1.2814459800720215 この前も楽しかったね。夕方にまた散歩しない？ うん、17時に橋で会おう。 true 2 true true
+reunion replay true
+new 4900 11 16 0.33134400844573975 散歩はまた今度にするね。 うん、またね。 false 0 false false
+outcome 15 replay true
+raw お腹空いたから、ちょっとおにぎり分けようか。
+raw お腹空いたから、ちょっと分けてもらえますか？
+raw うん、分けてくるよ。
+raw 食事を分けてくるね。
+meal 400 4 2 1.8615180253982544 おなかがすいて。食事を分けてもらえる？ 食事を分けてくるね。 true 1 false true
+raw 水を汲んで。
+raw 水を一杯もらえる？
+raw 水を汲んでくるね。
+water 400 0 1 1.1040359735488892 水を一杯もらえる？ 水を汲んでくるね。 true 2 true true
+full dialogue lines 9 complement 3 reunion true
