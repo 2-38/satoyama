@@ -5,6 +5,12 @@ final class FamilyChart:NSControl {
     var cache=[String:NSImage]()
     weak var game:Game?
     var hit=[(NSRect,Int)]()
+    var rows:(CGFloat,CGFloat) {
+        guard let game,let id=game.genealogy?.id,let f=game.world.lineage?.members,f.indices.contains(id) else {return (0,0)}
+        let m=f[id]
+        return (m.parents.isEmpty ? 186:m.parents.contains(where:{!f[$0].parents.isEmpty}) ? 0:93,m.children.isEmpty ? 93:0)
+    }
+    var contentHeight:CGFloat {490-rows.0-rows.1}
     override var isFlipped:Bool {true}
     override func mouseDown(with event:NSEvent) {
         let p=convert(event.locationInWindow,from:nil)
@@ -31,37 +37,44 @@ final class FamilyChart:NSControl {
         func node(_ i:Int,_ x:CGFloat,_ y:CGFloat) {
             let person=f[i],r=NSRect(x:x-47,y:y-21,width:94,height:70)
             hit.append((r,i))
-            (i==id ? NSColor(calibratedRed:0.25,green:0.42,blue:0.35,alpha:1):NSColor(calibratedWhite:0.22,alpha:1)).setFill()
+            (i==id ? NSColor(calibratedRed:0.10,green:0.29,blue:0.24,alpha:1):NSColor(calibratedWhite:0.22,alpha:1)).setFill()
             NSBezierPath(roundedRect:r,xRadius:8,yRadius:8).fill()
             face(person,x,y)
-            ink(person.name,x,y+17,11.5)
-            ink("#\(i+1)  \(person.age(tick))歳"+(person.alive ? "":person.died != nil ? " 故":" 転出"),x,y+31,11,.lightGray)
+            ink(person.name,x,y+15,13)
+            ink("#\(i+1)  \(person.age(tick))歳"+(person.alive ? "":person.died != nil ? " 故":" 転出"),x,y+31,12.5,.white)
         }
         func branch(_ x:CGFloat,_ y:CGFloat,_ cx:CGFloat) {
             line([NSPoint(x:x,y:y+49),NSPoint(x:x,y:y+60),NSPoint(x:cx,y:y+60),NSPoint(x:cx,y:y+72)])
         }
         ink("家系図　 第\(m.generation)世代　｜　1日で2歳進む",210,9,14)
+        let (offset,lower)=rows
+        let mate=m.partner ?? m.unions.last?.partner
+        let center:CGFloat=mate==nil ? 210:155
         for (i,parent) in m.parents.enumerated() {
             let x:CGFloat=i==0 ? 110:310
             for (j,g) in f[parent].parents.enumerated() {
                 let gx=x+(j==0 ? -50:50);node(g,gx,58);branch(gx,58,x)
             }
-            node(parent,x,151);branch(x,151,155)
+            node(parent,x,151-offset);branch(x,151-offset,center)
         }
-        node(id,155,244)
-        if let mate=m.partner ?? m.unions.last?.partner {
-            line([NSPoint(x:202,y:256),NSPoint(x:218,y:256)],.systemOrange)
-            node(mate,265,244)
+        node(id,center,244-offset)
+        if let mate {
+            line([NSPoint(x:202,y:256-offset),NSPoint(x:218,y:256-offset)],.systemOrange)
+            node(mate,265,244-offset)
         }
         for (j,i) in m.children.prefix(4).enumerated() {
             let x=210+100*(CGFloat(j)-CGFloat(min(m.children.count,4)-1)/2)
-            branch(155,244,x);node(i,x,337)
+            branch(center,244-offset,x);node(i,x,337-offset)
         }
         let p=m.personality,b=m.inherited.temperament
-        func trio(_ v:V)->String { [v.x,v.y,v.z].map{String(Int($0*100))}.joined(separator:"　　") }
-        ink("好奇心　　社交性　　慎重さ",210,398,13)
-        ink("先天　"+trio(b)+"　　 現在　"+trio(p),210,418,13)
-        ink("世帯 \(m.household+1)　\(m.origin)　子 \(m.children.count)人　顔を選択　Enter 親族　K 閉じる",210,443,12)
+        let foot=398-offset-lower
+        ink("生来 → 現在",66,foot,13,.white)
+        for (j,label) in ["好奇心","社交性","慎重さ"].enumerated(){
+            let x:CGFloat=158+CGFloat(j)*99
+            ink(label,x,foot,13)
+            ink("\(Int(b[j]*100)) → \(Int(p[j]*100))",x,foot+21,13)
+        }
+        ink("世帯 \(m.household+1)　\(m.origin)　子 \(m.children.count)人　　Enter で親族を選択",210,foot+53,13)
     }
 }
 

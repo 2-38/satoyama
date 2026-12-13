@@ -13,7 +13,7 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
             if bench { window.setContentSize(NSSize(width:1920,height:1080)) }
             window.title="里山"
             window.minSize=NSSize(width:900,height:560)
-            window.contentView=game;window.delegate=self
+            window.contentView=game;window.delegate=self;game.installMenus()
             window.isReleasedWhenClosed=false
             window.center()
             if !test { window.setFrameAutosaveName("Satoyama") }

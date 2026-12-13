@@ -18,21 +18,18 @@ final class Overlay:NSView {
 extension Game {
     override func keyDown(with event:NSEvent){
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
-        if event.keyCode==53 { if creation != nil {finishCreation();return}; genealogy=nil;guide=false;showTalk=false;watchTalk=false;watchBird=false;wildlifeID=nil; tool=0;follow=nil;renderer.preview = .zero;refresh();return }
+        if event.keyCode==53 {back();return}
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         if creation != nil {planetKey(key);return}
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
         case "c":toggleTalk()
-        case "a":
-            watchTalk=false
-            if !showTalk {tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false}
-            showTalk.toggle();refresh()
+        case "a":command(26)
         case "q":if guide {guidePage+=1;renderer.compareLineage=nil;refresh()}
         case "x":if guide,let b=selectedBranch(world),b.kind != .fish {
             renderer.compareLineage=renderer.compareLineage==nil ? b.id:nil
         }
-        case "y":watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;refresh()
+        case "y":command(22)
         case "d":
             if showTalk && world.council != nil {watchTalk.toggle();follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0;return}
             if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id}) {
@@ -40,7 +37,7 @@ extension Game {
                 watchBird=false;follow=nil;wildlifeID=a.id
                 renderer.camera=Camera(center:a.focus(world.seconds),yaw:1.2,pitch:0.79,radius:0.24)
             }
-        case "k":showTalk=false;guide=false;familyToggle()
+        case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
         case "o":if !world.community.values.isEmpty { command(10);watchBird=true }
         case "l":

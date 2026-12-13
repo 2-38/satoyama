@@ -123,13 +123,7 @@ extension Game {
             let i=menu.addItem(withTitle:name,action:#selector(worldAction(_:)),keyEquivalent:"")
             i.target=self;i.tag=tag;return i
         }
-        _=add("地球儀から新規作成　N",1)
-        _=add("地下断面　U",2)
-        _=add("洞窟に入る　I",3)
-        _=add("生態系　B",4)
-        _=add("野生動物を追う　V",5)
         if !testing {
-            menu.addItem(.separator())
             let folder=store.url.deletingLastPathComponent()
             for path in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where path.pathExtension=="plist" {
                 if let a=try? Store(url:path).load(){
@@ -139,6 +133,7 @@ extension Game {
                 }
             }
         }
+        if menu.items.isEmpty {_=add("保存した世界はありません",-1);menu.items[0].target=nil;menu.items[0].action=nil}
         menu.popUp(positioning:nil,at:.zero,in:sender)
     }
     @objc func worldAction(_ item:NSMenuItem){
