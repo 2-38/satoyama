@@ -15,7 +15,7 @@ struct Camera {
 }
 struct Uniforms {
     var vp,light,mirror,inv:M
-    var eye,sun,time,screen,blast,preview:F
+    var eye,sun,time,screen,blast,preview,globe,stage,cave:F
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -33,7 +33,7 @@ struct Batch {
 class Renderer {
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles:MTLTexture
-    let scene,shadow,sky,post:MTLRenderPipelineState
+    let scene,shadow,sky,post,planet,section:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
     var road:(Int,Batch)?
@@ -41,23 +41,48 @@ class Renderer {
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     var camera=overview
+    var legend:(Int,MTLTexture)?
+    var showScale=true
+    var underground=Subsurface()
+    var globe:Globe?
+    var transition:Float=0
+    var tile:MTLTexture?
+    var coast,sea,volcano:Batch?
+    func region(_ r:Region?,_ seed:UInt64) {
+        coast=nil;sea=nil;tile=nil
+        guard let r else {return}
+        tile=Atlas.shared.tile(r,device)
+        let land=Mesh();land.coastline(r,seed)
+        coast=Batch(land,device)
+        let water=Mesh()
+        water.quad(V(-36,0,-84),V(-36,0,-36),V(36,0,-36),V(36,0,-84),up,8)
+        sea=Batch(water,device)
+    }
     var preview=F.zero, blast=F.zero
     var fraction:Float=1
     var matrix=matrix_identity_float4x4
     init(_ d:MTLDevice) throws {
         device=d; queue=d.makeCommandQueue()!
         let url=Bundle.main.resourceURL!.appendingPathComponent("Assets")
-        let lib=try d.makeLibrary(source:String(contentsOf:url.appendingPathComponent("Scene.msl"),encoding:.utf8),options:nil)
+        let source=try ["Scene.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
+        let lib=try d.makeLibrary(source:source,options:nil)
         func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float) throws ->MTLRenderPipelineState {
             let p=MTLRenderPipelineDescriptor()
             p.vertexFunction=lib.makeFunction(name:vertex)!
             if let frag { p.fragmentFunction=lib.makeFunction(name:frag)!; p.colorAttachments[0].pixelFormat=format }
-            if frag != "postFS" { p.depthAttachmentPixelFormat = .depth32Float }
+            if frag=="planetFS" {
+                p.colorAttachments[0].isBlendingEnabled=true
+                p.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+                p.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+            }
+            if frag != "postFS" && frag != "planetFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
         scene=try pipeline("sceneVS","sceneFS")
         shadow=try pipeline("depthVS","depthFS",.invalid)
         sky=try pipeline("screenVS","skyFS")
+        section=try pipeline("screenVS","caveFS")
+        planet=try pipeline("screenVS","planetFS",.bgra8Unorm)
         post=try pipeline("screenVS","postFS",.bgra8Unorm)
         let state=MTLDepthStencilDescriptor()
         state.depthCompareFunction = .less; state.isDepthWriteEnabled=true
@@ -89,6 +114,11 @@ class Renderer {
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
         var batches=[worldBatch]
+        if let coast {batches.append(coast)}
+        if world.setting.volcano {
+            if volcano==nil {let m=Mesh();m.mountain();volcano=Batch(m,device)}
+            batches.append(volcano!)
+        }
         for j in world.lots.indices {
             let lot=world.lots[j]
             if tiles[j]?.0 != lot.key {
@@ -105,16 +135,23 @@ class Renderer {
         let dynamic=Mesh()
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye)
+        if world.setting.coastline {dynamic.marine(world,world.seconds)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
-        let a=(world.hour-6)*tau/24, altitude=sin(a)
+        let a=(world.hour-6)*tau/24, altitude=sin(a)+(world.daylight-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
         let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(sun*72,.zero)
-        let proj=camera.vp(Float(w)/Float(h)), vp=proj*look(camera.eye,camera.center)
+        let proj=camera.vp(Float(w)/Float(h))
+        var shake=V.zero
+        if let quake=world.hazards.last(where:{$0.kind==6}) {
+            let age=Float(world.tick-quake.tick)*0.1+fraction*0.1
+            shake=V(sin(age*47),cos(age*39),sin(age*56))*quake.intensity*exp(-age*0.78)*0.137
+        }
+        let vp=proj*look(camera.eye+shake,camera.center+shake)
         let mirror=vp*M(diagonal:F(1,-1,1,1))
         matrix=vp
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
                        sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
-                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview)
+                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,0,world.tide,0),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),showScale ? 1:0))
         let cmd=queue.makeCommandBuffer()!
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
@@ -147,13 +184,28 @@ class Renderer {
             e.setFragmentTextures(maps,range:1..<13)
             e.setFragmentTexture(main ? ref:maps[0],index:13)
             for batch in batches { batch.draw(e) }
-            if main { river.draw(e) }
+            if main {
+                river.draw(e);sea?.draw(e)
+                if underground.mode != 0 {
+                    e.setDepthStencilState(nil)
+                    e.setRenderPipelineState(section)
+                    e.setFragmentTexture(maps[6],index:0)
+                    e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+                }
+            }
             e.endEncoding()
         }
         let e=encoder(output,nil)
         e.setRenderPipelineState(post)
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)
+        e.setFragmentTexture(underground.mode==1 && showScale ? scaleOverlay(w,h):maps[0],index:2)
         e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+        if globe != nil && transition<0.54 {
+            e.setRenderPipelineState(planet)
+            e.setFragmentTexture(Atlas.shared.global(device),index:0)
+            e.setFragmentTexture(tile ?? maps[0],index:1)
+            e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+        }
         e.endEncoding()
         return cmd
     }

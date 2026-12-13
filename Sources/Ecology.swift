@@ -1,0 +1,156 @@
+import Foundation
+import simd
+
+enum Species:Int,Codable,CaseIterable {
+    case hare,fox,fish,heron,sparrow,butterfly,firefly,bat
+    var name:String { ["野ウサギ","キツネ","小魚","サギ","スズメ","蝶","ホタル","コウモリ"][rawValue] }
+    var predator:Species? { self == .hare ? .fox:self == .fish ? .heron:nil }
+    var prey:Species? { self == .fox ? .hare:self == .heron ? .fish:nil }
+    var maturity:Int { [160,310,72,300,140,17,12,280][rawValue]*80 }
+    var lifespan:Int { [1180,1720,510,2150,980,126,91,1880][rawValue]*80 }
+    var gestation:Int { [44,53,9,26,13,8,18,75][rawValue]*80 }
+    var capacity:Int { [21,5,38,5,14,19,18,9][rawValue] }
+    var speed:Float { [0.92,1.25,0.54,0.83,1.43,0.69,0.22,2.15][rawValue] }
+}
+struct Critter:Codable {
+    var id:Int,species:Species,female:Bool,p:P,goal:P,born:Int
+    var mother=0,father=0,mate=0,due=0,next=0,ready=0
+    var energy:Float=0.79, heading:Float=0,pace:Float=0,phase:Float=0
+    var state="探索"
+    var target=0
+    var personality:Float=0.5
+    func size(_ tick:Int)->Float { 0.38+0.62*smooth(0,Float(species.maturity),Float(tick-born)) }
+}
+struct Census:Codable {
+    var births=0,attacks=0,caught=0,starved=0,aged=0,youngParents=0,grandchildren=0
+}
+struct Ecology:Codable {
+    var animals=[Critter](), rng=RNG(), serial=0, count=Census()
+    var grass:Float=66, plankton:Float=80, subsidy:Float=0, fertility:Float=1
+    var lastKill:P?, killTick=0, lastBirth=0
+    var trends=[[Int]]()
+    init(seed:UInt64=81,predators:Bool=true) {
+        rng.seed=seed &+ 459
+        for s in Species.allCases {
+            if s.prey != nil && !predators { continue }
+            for j in 0..<[9,2,17,2,6,6,7,5][s.rawValue] {
+                let p=location(s)
+                serial+=1
+                animals.append(Critter(id:serial,species:s,female:j%2==0,p:p,goal:p,born: -s.maturity-Int(rng.r(1,Float(s.lifespan-s.maturity)*0.32)),personality:rng.r()))
+            }
+        }
+    }
+    mutating func location(_ s:Species)->P {
+        let z=rng.r(3.5,23)
+        switch s {
+        case .fish:return P(stream(z)+rng.r(-0.88,0.88),z)
+        case .heron:return P(stream(z)-1.45,z)
+        case .hare,.fox:return P(rng.r(-25,-6),rng.r(30.7,33.2))
+        case .bat:return P(rng.r(29,32),rng.r(4,10))
+        case .butterfly:return P(rng.r(4.7,11),rng.r(2.3,8))
+        case .firefly:return P(stream(z)+rng.r(-2,2),z)
+        case .sparrow:return P(rng.r(3.5,13),rng.r(-5,4))
+        }
+    }
+    mutating func step(_ tick:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float) {
+        let night=day<5.7 || day>18.4
+        let second=tick%10==0
+        if second {
+            grass=min(90,grass+(0.093+habitat*0.14)*fertility*(rain ? 1.35:1)+subsidy)
+            plankton=min(110,plankton+(0.18+habitat*0.13)*fertility+subsidy)
+        }
+        var deaths=Set<Int>(), newborns=[Critter]()
+        for j in animals.indices {
+            var a=animals[j]
+            if deaths.contains(a.id){ continue }
+            let s=a.species, age=tick-a.born
+            if age>=s.lifespan { deaths.insert(a.id);count.aged+=1;continue }
+            if a.energy<=0 { deaths.insert(a.id);count.starved+=1;continue }
+            let breeding=month < 10 && month>=1 && temperature>2
+            if a.due>0 && tick>=a.due {
+                let litter=s == .hare ? (rng.r()<0.58 ? 1:rng.r()<0.75 ? 2:rng.r()<0.75 ? 3:4):s == .fish ? 4:2
+                let existing=animals.filter{$0.species==s}.count+newborns.filter{$0.species==s}.count
+                for _ in 0..<min(litter,max(0,s.capacity-existing)) where a.energy>0.21 && water>0 {
+                    serial+=1
+                    let p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
+                    newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
+                    count.births+=1;lastBirth=tick
+                    if a.mother>0 { count.grandchildren+=1 }
+                    if age<s.maturity { count.youngParents+=1 }
+                }
+                a.energy-=0.11;a.ready=tick+s.gestation;a.due=0
+            }
+            if second {
+                a.energy-=(s.prey==nil ? 0.00178:0.00086)*(a.pace>0.5 ? 1.2:0.83)
+                if a.state=="採食" {
+                    if s == .hare && grass>=0.1 {grass-=0.1;a.energy+=0.012}
+                    else if s == .fish && plankton>=0.079 {plankton-=0.079;a.energy+=0.011}
+                    else if s.prey==nil && s != .fish && s != .hare {a.energy+=0.013*max(0.21,habitat)}
+                }
+                if let g=gifts.last, distance(a.p,g.p)<2.1 { a.energy+=0.1 }
+                a.energy=min(1,a.energy)
+            }
+            if tick>=a.next {
+                a.next=tick+Int(rng.r(15,49))
+                let hidden=(s == .bat || s == .firefly) ? !night:night && s != .fox && s != .hare
+                let controls:[Float]=[1,1-a.energy,sat(1-water/20),1-habitat,Float(age)/Float(s.lifespan),a.personality,1,rain ? 1:0,gifts.isEmpty ? 0:1,0,danger ? 1:0,night ? 1:0]
+                let action=Policy.shared.sample(Policy.shared.trip,controls,&rng)
+                a.target=0;a.state="探索";a.goal=location(s)
+                if hidden || (rain && s == .butterfly) || (temperature<4 && s == .bat) {
+                    a.state="休息";a.goal=s == .bat ? P(31,7):a.p
+                } else if let predator=s.predator, let hunter=animals.first(where:{$0.species==predator && distance(a.p,$0.p)<1.6}) {
+                    a.state="逃走";a.goal=a.p+normalize(a.p-hunter.p+P(0.001,0))*3
+                } else if danger || people.contains(where:{distance(a.p,$0.p)<1.45}) {
+                    a.state="警戒"
+                } else if let prey=s.prey,a.energy<0.81, let q=animals.filter({$0.species==prey}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
+                    a.state="追跡";a.target=q.id;a.goal=q.p
+                } else if let g=gifts.last, distance(a.p,g.p)<7 {
+                    a.goal=g.p;a.state="採食"
+                } else if age<s.maturity/3,let mom=animals.first(where:{$0.id==a.mother}) {
+                    a.goal=mom.p+P(0.31,0.12);a.state="親を追う"
+                } else if a.female && age>=s.maturity && tick>a.ready && a.due==0 && breeding && water>4 && a.energy>0.52 && rng.r()<0.3+0.45*habitat,
+                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id)}) {
+                    a.goal=mate.p;a.state="求愛"
+                    if distance(a.p,mate.p)<1.35 {
+                        a.mate=mate.id;a.due=tick+s.gestation
+                    }
+                } else if action==0 || a.energy<0.63 {
+                    a.state="採食";a.goal=a.p
+                }
+                if s == .sparrow && era>=3 && habitat<0.45 { a.goal=P(-3,rng.r(6,23)) }
+            }
+            if a.target>0,let prey=animals.first(where:{$0.id==a.target}),!deaths.contains(prey.id) {
+                a.goal=prey.p
+                if distance(a.p,prey.p)<(s == .heron ? 0.79:0.48) {
+                    count.attacks+=1
+                    if rng.r()<(s == .heron ? 0.24:0.31) {
+                        deaths.insert(prey.id);a.energy=min(1,a.energy+0.33);count.caught+=1
+                        lastKill=prey.p;killTick=tick;a.state="捕食"
+                    }
+                    a.target=0;a.next=tick+36;a.goal=a.p
+                }
+            }
+            let d=a.goal-a.p
+            if length(d)>0.14 {
+                let target=atan2(d.x,d.y)
+                a.heading+=atan2(sin(target-a.heading),cos(target-a.heading))*0.46
+                a.pace=s.speed*(a.state=="逃走" || a.state=="追跡" ? 1.6:1)
+                a.p+=normalize(d)*min(length(d),a.pace*0.1);a.phase+=a.pace*0.77
+            } else {a.pace=0}
+            if s == .hare || s == .fox { a.p=simd_clamp(a.p,P(-30,30.5),P(-4,33.4)) }
+            if s == .fish || s == .heron {
+                a.p.y=max(2.3,min(28,a.p.y))
+                let edge:Float=s == .fish ? 1.16:1.62
+                a.p.x=max(stream(a.p.y)-edge,min(stream(a.p.y)+edge,a.p.x))
+            }
+            a.p=simd_clamp(a.p,P(repeating:-34),P(repeating:34))
+            animals[j]=a
+        }
+        if !deaths.isEmpty { animals.removeAll{deaths.contains($0.id)} }
+        animals+=newborns
+        if tick%1200==0 {
+            trends.append([tick,count.births,count.caught,count.starved,count.aged]+Species.allCases.map{ species in animals.filter{$0.species==species}.count })
+            if trends.count>20 {trends.removeFirst()}
+        }
+    }
+}

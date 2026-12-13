@@ -1,0 +1,91 @@
+import MetalKit
+
+final class Atlas {
+    static let shared=Atlas()
+    let data:Data
+    var texture:MTLTexture?
+    init() {
+        let path=Bundle.main.url(forResource:"relief",withExtension:"bin",subdirectory:"Assets")!
+        data=try! Data(contentsOf:path,options:.mappedIfSafe)
+    }
+    func global(_ device:MTLDevice)->MTLTexture {
+        if let texture {return texture}
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:10800,height:5400,mipmapped:true)
+        desc.storageMode = .shared
+        let t=device.makeTexture(descriptor:desc)!
+        data.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,10800,5400),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:10800)}
+        let c=device.makeCommandQueue()!.makeCommandBuffer()!
+        let b=c.makeBlitCommandEncoder()!;b.generateMipmaps(for:t);b.endEncoding();c.commit();c.waitUntilCompleted()
+        texture=t
+        return t
+    }
+    func tile(_ r:Region,_ device:MTLDevice)->MTLTexture {
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r32Float,width:288,height:144,mipmapped:false)
+        desc.storageMode = .shared
+        let t=device.makeTexture(descriptor:desc)!
+        r.heights.map{Float($0)}.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,288,144),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:288*4)}
+        return t
+    }
+    func read(_ url:String) async throws -> Data {
+        var request=URLRequest(url:URL(string:url)!)
+        request.timeoutInterval=12
+        let (data,res)=try await URLSession.shared.data(for:request)
+        guard (res as? HTTPURLResponse)?.statusCode==200 else {throw URLError(.badServerResponse)}
+        return data
+    }
+    // Fetch only selected tiles, keep the decoded heights with the save.
+    func detailed(_ g:Globe) async throws ->Region {
+        var result=g.terrain(data)
+        if g.preset != nil {return result}
+        let latitude=abs(g.lat)
+        if latitude<84 && g.width<900 {
+            let zoom=min(12,Int(floor(log2(40030*cos(latitude*Double.pi/180)/g.width)))+1)
+            let count=1<<zoom
+            var tiles=[Int:[UInt8]]()
+            var globe=g;globe.zoom=1
+            var samples=[Int]()
+            for j in 0..<144 {
+                for k in 0..<288 {
+                    let (lat,lon)=globe.coordinate((Double(k)-143.5)*g.width/(288*6371),(71.5-Double(j))*g.width/(288*6371))!
+                    if abs(lat)>85 { throw URLError(.dataNotAllowed) }
+                    let dx=Int((lon+180)/360*Double(count)*256)
+                    let dy=Int((1-asinh(tan(lat*Double.pi/180))/Double.pi)*Double(count)*128)
+                    let key=dy/256*count+dx/256
+                    if tiles[key]==nil {
+                        if tiles.count>18 {throw URLError(.dataLengthExceedsMaximum)}
+                        let bytes=try await read("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/\(zoom)/\(dx/256)/\(dy/256).png")
+                        guard let provider=CGDataProvider(data:bytes as CFData),
+                              let image=CGImage(pngDataProviderSource:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent) else { throw URLError(.cannotDecodeContentData) }
+                        var rgba=[UInt8](repeating:0,count:256*256*4)
+                        rgba.withUnsafeMutableBytes{ b in
+                            let ctx=CGContext(data:b.baseAddress,width:256,height:256,bitsPerComponent:8,bytesPerRow:1024,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+                            ctx.draw(image,in:CGRect(x:0,y:0,width:256,height:256))
+                        }
+                        tiles[key]=rgba
+                    }
+                    let offset=(dy%256*256+dx%256)*4, tile=tiles[key]!
+                    let value=Int(tile[offset])*256+Int(tile[offset+1])-32768
+                    samples.append(value<=0 ? -1:value)
+                }
+            }
+            result.heights=samples
+            result.source="Mapzen Terrarium z\(zoom)"
+        }
+        let row=Int(round((81.5165277777-g.lat)*30)),column=Int(round((g.lon+179.9834722222)*30))
+        if row>=0 && row<4143 && column>=0 && column<10800 {
+            func months(_ field:String) async throws -> [Float] {
+                let suffix="\(field)[0:1:11][\(row)][\(column)]".addingPercentEncoding(withAllowedCharacters:.urlQueryAllowed)!
+                let d=try await read("https://thredds.northwestknowledge.net/thredds/dodsC/TERRACLIMATE_ALL/data/TerraClimate_\(field)_2019.nc.ascii?"+suffix)
+                return String(decoding:d,as:UTF8.self).split(separator:"\n").filter{$0.hasPrefix("[")}.compactMap{ line in
+                    guard let s=line.split(separator:",").last,let v=Float(s.trimmingCharacters(in:.whitespaces)),v > -32000 else {return nil}
+                    return field=="ppt" ? v*0.1:v*0.01-99
+                }
+            }
+            if let hi=try? await months("tmax"),let lo=try? await months("tmin"),let p=try? await months("ppt"),hi.count==12 && lo.count==12 && p.count==12 {
+                result.climate=Climate(tmax:hi,tmin:lo,ppt:p)
+                result.source=(result.source ?? "")+" / TerraClimate 2019"
+            }
+        }
+        return result
+    }
+}

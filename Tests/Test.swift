@@ -64,5 +64,6 @@ import Foundation
         for _ in 0..<12000 { stress.forward() }
         precondition(stress.world.era==4)
         print("Stress, replay and notification filters OK")
+        try researchTests()
     }
 }

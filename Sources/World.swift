@@ -39,6 +39,8 @@ struct Person:Codable {
     var intent="散歩"
 }
 struct World:Codable {
+    var ecology=Ecology()
+    var setting=Setting(), reservoir=Reservoir(), ferry=Ferry(), earthRNG=RNG(), hazards=[Hazard]()
     var tick=0, rng=RNG(), lots=Array(repeating:Lot(),count:36)
     var food:Float=35, water:Float=38, tech:Float=0
     var era=0, population=4, rain=false
@@ -48,7 +50,8 @@ struct World:Codable {
     var day:Int { (tick+800)/2400+1 }
     var seconds:Float { Float(tick)*0.1 }
     var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
-    init(seed:UInt64=81){
+    init(seed:UInt64=81,setting:Setting=Setting()){
+        ecology=Ecology(seed:seed);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
@@ -120,7 +123,7 @@ struct World:Codable {
             }
         }
         guard tick%170==0, surplus>5 else { return }
-        let order=[3,12,13,4,5,14,15,6,7,16,17,24,25,8,9,18,19,26,27,10,11,20,21,28,29,22,23,30,31,32,33,34,35]
+        let order=[3,12,13,4,5,14,15,6,7,16,17,24,25,8,9,18,19,26,27,10,11,20,21,28,29,22,23,30,31,32,33,34,35].filter{!setting.volcano || $0 != 33}
         let limit=[1,5,13,23,33][era]
         let upgrade=era>=3 && tick%340==0
         let old=order.prefix(limit).first { j in
@@ -153,7 +156,7 @@ struct World:Codable {
         let policy=Policy.shared
         let choice=policy.sample(policy.trip,x,&rng)
         if a.flee>tick {
-            let source=effects.last(where:{$0.kind>=3})?.p ?? .zero
+            let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
             a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
             a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
@@ -185,8 +188,9 @@ struct World:Codable {
     }
     // Routes use the nearest lane and a continuous crossing at the bridge.
     mutating func step(){
-        tick+=1
-        if tick%600==0 { rain=rng.r()<0.21; for j in people.indices { people[j].next=tick } }
+        tick+=1;environment()
+        ecology.step(tick,hour,month,rain,water,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature)
+        if tick%600==0 { rain=rng.r()<min(0.65,precipitation/520); for j in people.indices { people[j].next=tick } }
         for e in effects where e.kind==4 && e.tick+19==tick { impact(e) }
         effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
         gifts.removeAll{ tick-$0.tick>180 }

@@ -63,6 +63,7 @@ extension Mesh {
     }
     func life(_ world:World,_ fraction:Float,_ eye:V) {
         let time=world.seconds+(fraction-1)*0.1
+        fauna(world,eye,time)
         for (j,a) in world.people.enumerated(){
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7

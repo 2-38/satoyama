@@ -1,0 +1,146 @@
+{
+ "Larus crassirostris": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Charadriiformes",
+  "scientificName": "Larus crassirostris",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Aetobatus narutobiei": {
+  "class": "Elasmobranchii",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Myliobatiformes",
+  "scientificName": "Aetobatus narutobiei",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Egretta garzetta": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Ciconiiformes",
+  "scientificName": "Egretta garzetta",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Pandion haliaetus": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Accipitriformes",
+  "scientificName": "Pandion haliaetus",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Batillaria multiformis": {
+  "class": "Gastropoda",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Caenogastropoda incertae sedis",
+  "scientificName": "Batillaria multiformis",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Ligia (Megaligia) exotica": {
+  "class": "Malacostraca",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Isopoda",
+  "scientificName": "Ligia (Megaligia) exotica",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Larus vegae": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Charadriiformes",
+  "scientificName": "Larus vegae",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Acanthosepion lycidas": {
+  "class": "Cephalopoda",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Sepiida",
+  "scientificName": "Acanthosepion lycidas",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Scopimera globosa": {
+  "class": "Malacostraca",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Decapoda",
+  "scientificName": "Scopimera globosa",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Phalacrocorax carbo": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Pelecaniformes",
+  "scientificName": "Phalacrocorax carbo",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Austruca lactea": {
+  "class": "Malacostraca",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Decapoda",
+  "scientificName": "Austruca lactea",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Mergus serrator": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Anseriformes",
+  "scientificName": "Mergus serrator",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Anas platyrhynchos": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Anseriformes",
+  "scientificName": "Anas platyrhynchos",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Chiromantes haematocheir": {
+  "class": "Malacostraca",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Decapoda",
+  "scientificName": "Chiromantes haematocheir",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Mergus merganser": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Anseriformes",
+  "scientificName": "Mergus merganser",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ },
+ "Aythya marila": {
+  "class": "Aves",
+  "kingdom": "Animalia",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "order": "Anseriformes",
+  "scientificName": "Aythya marila",
+  "taxonRank": "species",
+  "dataset_id": "eaea291a-1e1d-4382-b86f-ac3cc15b8d5a"
+ }
+}

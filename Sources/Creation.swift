@@ -1,0 +1,155 @@
+import MetalKit
+
+extension Renderer {
+    func descend(_ selection:Globe,_ elapsed:Float) {
+        let t=sat(elapsed/10)
+        transition=t
+        var g=selection
+        let zoom=Double(6371*2.44*1.48)/g.width
+        g.zoom=selection.zoom*pow(zoom/selection.zoom,Double(smooth(0,0.47,t)))
+        globe=t<0.54 ? g:nil
+        let k=smooth(0.46,1,t)
+        let c=coastalView
+        camera=Camera(center:V(0,0,-66)*(1-k)+c.center*k,yaw:c.yaw*k,pitch:1.568*(1-k)+c.pitch*k,radius:52+(c.radius-52)*k)
+    }
+}
+extension Game {
+    var defaultCamera:Camera {archive.region==nil ? overview:coastalView}
+    func presentAtlas(){
+        guard creation==nil, replay==nil else{return}
+        save()
+        command(9);command(0)
+        hudHidden=false;hud.isHidden=false
+        creation=Globe();regionPreview=nil;creatingAt=nil
+        updateAtlas()
+    }
+    func updateAtlas(){
+        guard let g=creation else {return}
+        renderer.globe=g;renderer.transition=0
+        let r=g.terrain(Atlas.shared.data)
+        regionPreview=r;renderer.tile=Atlas.shared.tile(r,renderer.device)
+        requestID=UUID()
+        let id=requestID
+        regionMessage=g.preset != nil ? "同梱 10–30 m　気候平年値":"全球 2′　詳細データ取得中"
+        refresh()
+        guard g.preset==nil else {return}
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.52){ [weak self] in
+            guard let self,self.requestID==id else{return}
+            Task {
+                do {
+                    let detailed=try await Atlas.shared.detailed(g)
+                    guard self.requestID==id else{return}
+                    self.regionPreview=detailed
+                    self.renderer.tile=Atlas.shared.tile(detailed,self.renderer.device)
+                    self.regionMessage=(detailed.source ?? "")+(detailed.climate==nil ? "　気候欠損・簡易季節": "")
+                } catch {
+                    if self.requestID==id { self.regionMessage="取得失敗　全球 2′・簡易季節　Rで再試行" }
+                }
+            }
+        }
+    }
+    func install(_ next:Archive) {
+        archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
+        renderer.region(next.region,next.origin)
+        renderer.camera=defaultCamera;renderer.preview = .zero
+    }
+    func beginWorld(){
+        guard let g=creation,let r=regionPreview else{return}
+        requestID=UUID()
+        var setting=Setting()
+        setting.coastline=r.waterFraction>0.025 && r.waterFraction<0.998
+        setting.volcano=volcanic
+        setting.latitude=r.lat;setting.climate=r.climate
+        setting.altitude=Float(r.heights.reduce(0){$0+max($1,0)})/Float(r.heights.count)
+        let next=Archive(seed:g.seed,setting:setting,region:r)
+        if !testing {
+            let folder=store.url.deletingLastPathComponent()
+            let destination=Store(url:folder.appendingPathComponent(next.id.uuidString+".plist"))
+            var fresh=next
+            do {
+                try destination.save(&fresh)
+                store=destination
+                UserDefaults.standard.set(store.url.lastPathComponent,forKey:"currentSlot")
+                readonly=false
+                install(fresh)
+            } catch { regionMessage="作成先に保存できません";return }
+        } else {install(next)}
+        creatingAt=CACurrentMediaTime()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || reduceMotion { finishCreation() }
+    }
+    func finishCreation(){
+        requestID=UUID()
+        creation=nil;renderer.globe=nil;renderer.transition=0;creatingAt=nil
+        renderer.camera=defaultCamera
+        frozen=false;last=0
+        refresh()
+    }
+    func planetKey(_ key:String) {
+        guard var g=creation else {return}
+        if creatingAt != nil { if key==" " || key=="\r" {finishCreation()};return }
+        switch key {
+        case "1":g=Globe()
+        case "2":g=Globe(lat:41.775,lon:140.681)
+        case "3":volcanic.toggle()
+        case "4":reduceMotion.toggle()
+        case "r":break
+        case "s":g.seed=UInt64.random(in:1...99999999)
+        case "=","+":g.width=min(2800,g.width*1.25)
+        case "-":g.width=max(3,g.width/1.25)
+        case "z":g.zoom=Double(6371*2.44*0.72)/g.width
+        case "e":
+            let alert=NSAlert();alert.messageText="緯度、経度、横幅 km、シード"
+            let box=NSTextField(string:"\(g.lat), \(g.lon), \(g.width), \(g.seed)")
+            box.frame=CGRect(x:0,y:0,width:370,height:28);alert.accessoryView=box
+            alert.addButton(withTitle:"設定");alert.addButton(withTitle:"戻る")
+            if alert.runModal() == .alertFirstButtonReturn {
+                let parts=box.stringValue.split(separator:",").map{$0.trimmingCharacters(in:.whitespaces)}
+                if parts.count==4,let lat=Double(parts[0]),let lon=Double(parts[1]),let width=Double(parts[2]),let seed=UInt64(parts[3]),abs(lat)<=90,abs(lon)<=180,(3...2800).contains(width) {
+                    g.center(lat,lon);g.width=width;g.seed=seed
+                } else {regionMessage="範囲を確認してください　幅3〜2800 km";return}
+            }
+        case "\r":beginWorld();return
+        default:return
+        }
+        creation=g;updateAtlas()
+    }
+    func slots(_ sender:NSButton){
+        let menu=NSMenu()
+        func add(_ name:String,_ tag:Int)->NSMenuItem {
+            let i=menu.addItem(withTitle:name,action:#selector(worldAction(_:)),keyEquivalent:"")
+            i.target=self;i.tag=tag;return i
+        }
+        _=add("地球儀から新規作成　N",1)
+        _=add("地下断面　U",2)
+        _=add("洞窟に入る　I",3)
+        _=add("生態系　B",4)
+        _=add("野生動物を追う　V",5)
+        if !testing {
+            menu.addItem(.separator())
+            let folder=store.url.deletingLastPathComponent()
+            for path in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where path.pathExtension=="plist" {
+                if let a=try? Store(url:path).load(){
+                    let i=add((a.region?.name ?? "山里")+"・\(a.world.day)日目・\(a.origin)",6)
+                    i.representedObject=path
+                    if path==store.url { i.state = .on }
+                }
+            }
+        }
+        menu.popUp(positioning:nil,at:.zero,in:sender)
+    }
+    @objc func worldAction(_ item:NSMenuItem){
+        switch item.tag {
+        case 1:presentAtlas()
+        case 6:
+            if let path=item.representedObject as? URL,path != store.url {
+                save()
+                let next=Store(url:path)
+                if let a=try? next.load() {
+                    store=next;readonly=false;install(a)
+                    UserDefaults.standard.set(path.lastPathComponent,forKey:"currentSlot")
+                }
+            }
+        default:command(15+item.tag)
+        }
+    }
+}

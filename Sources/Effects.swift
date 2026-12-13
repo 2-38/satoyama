@@ -4,6 +4,7 @@ extension Mesh {
     func effects(_ world:World,_ fraction:Float,_ eye:V)->F {
         var flash=F.zero
         let time=world.seconds+0.1*(fraction-1)
+        hazards(world,time)
         if world.era==4 { traffic(time) }
         var rng=RNG(seed:421)
         for e in world.effects where e.kind==4 || e.kind==3 {
@@ -60,13 +61,6 @@ extension Mesh {
                 let p=eye+V(rng.r(-18,18),rng.r(-12,12),rng.r(-18,18))-up*((time*10).truncatingRemainder(dividingBy:24))
                 let q=V(p.x,p.y+(p.y<eye.y-12 ? 24:0),p.z)
                 blade(q,q+V(0.035,0.31,0),east*0.009,rgb(0xbbc8d2),0)
-            }
-        }
-        if world.hour>18 || world.hour<5 {
-            for j in 0..<Int(70*world.habitat) {
-                let z=rng.r(-16,16)+cos(time+Float(j))
-                let p=V(stream(z)+rng.r(-2.9,2.9),1.03+0.42*sin(time*2+Float(j)),z)
-                oval(p,V(repeating:0.023),rgb(0xc8e846)*(0.57+0.39*sin(time*3+Float(j))),12,6)
             }
         }
         return flash

@@ -8,8 +8,9 @@ struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     var format=1, policy=Policy.shared.version
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
+    var region:Region?
     var origin:UInt64=81
-    init(seed:UInt64=81){ origin=seed;world=World(seed:seed) }
+    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
@@ -33,6 +34,7 @@ struct Archive:Codable {
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
+        for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }
         if era != world.era { record(1,"「"+eras[world.era]+"」の時代へ") }
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }
         if !dry && world.water<5 { record(3,"深刻な水不足です") }
@@ -49,7 +51,7 @@ struct Archive:Codable {
     }
     func past(_ target:Int)->Playback {
         let point=snapshots.last(where:{$0.world.tick<=target})
-        var player=Playback(world:point?.world ?? World(seed:origin),index:point?.count ?? 0)
+        var player=Playback(world:point?.world ?? World(seed:origin,setting:world.setting),index:point?.count ?? 0)
         player.seek(target,commands)
         return player
     }
