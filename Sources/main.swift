@@ -55,7 +55,26 @@ if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
         restarted.publish(a,flush:true)
         precondition(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
     } else {
-        for _ in 0..<(action=="city" ? 9600:coast ? 1180:2400) {a.forward()}
+        let steps=action=="city" ? 9600:coast ? 1180:action=="walk" ? 240:2400
+        for _ in 0..<steps {a.forward()}
+        if action=="walk" {
+            let start=ProcessInfo.processInfo.systemUptime
+            for i in 0...420 {
+                let delay=start+Double(i)*0.1-ProcessInfo.processInfo.systemUptime
+                if delay>0 {Thread.sleep(forTimeInterval:delay)}
+                a.forward()
+                if i==124 {a.inject(1,P(3.9,0))}
+                if i==315 {a.inject(3,lotCenter(0))}
+                feed.publish(a)
+                let f=a.world.people[0]
+                print("source",ProcessInfo.processInfo.systemUptime,a.world.tick,f.p.x,f.p.y,f.gait)
+                fflush(stdout)
+            }
+        }
+        if action=="empty" {
+            a.world.people.removeAll{$0.species>0}
+            a.world.ecology.animals=[]
+        }
         if action=="damage" {
             a.inject(1,P(3.9,0),request:"private-test-token")
             a.inject(3,lotCenter(0))

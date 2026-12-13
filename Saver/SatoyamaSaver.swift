@@ -32,6 +32,7 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     // Coordinates describe a shot, not an orbit about a locked screen centre.
     // Only the visual clock advances. A closed game's saved day and population
     // cannot diverge or produce new events here.
+    private var motion:Scenery.Playback?
     private var source:Data?
     private var nextRead=0.0, changedAt=0.0
     private var lastShot = -1
@@ -40,7 +41,7 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     private let probe=ProcessInfo.processInfo.environment["SATO_SAVER_TEST"]
     private var slow=false
     private func updateSource(_ r:Renderer){
-        nextRead=clock+3
+        nextRead=clock+0.55
         let fixture=probe.flatMap{UUID(uuidString:$0)}
         let prefs=(probe==nil || fixture != nil) ? Scenery.preferences(fixture):nil
         _=prefs?.synchronize()
@@ -56,7 +57,9 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
             r.region(scene==nil ? nil:picture?.region,w.setting.seed)
             r.volcanicView=w.setting.volcano
         }
-        if state != nil {r.captureTransition=true;changedAt=clock}
+        let discontinuity=switched || scene==nil || state?.era != w.era || abs((state?.tick ?? 0)-w.tick)>40
+        if state != nil && discontinuity {r.captureTransition=true;changedAt=clock;cameraStart=shot(max(0,lastShot),w)}
+        motion=picture.map{Scenery.Playback($0)}
         state=w;source=data;loadedAt=clock
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
     }
@@ -156,7 +159,7 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
             if !a.isEmpty {print("saver",isPreview,view?.drawableSize ?? .zero,"frames",a.count,"seconds",clock,"gpu median",a[a.count/2],"p99",a[(a.count-1)*99/100])}
         }
         trace?.dump(Int(view?.drawableSize.width ?? 0));trace=nil
-        samples=[];view?.delegate=nil;view?.releaseDrawables();view?.removeFromSuperview();view=nil;renderer=nil;state=nil;source=nil;terrain=nil
+        samples=[];view?.delegate=nil;view?.releaseDrawables();view?.removeFromSuperview();view=nil;renderer=nil;state=nil;source=nil;terrain=nil;motion=nil
         fallback?.removeFromSuperlayer();fallback=nil
         if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] != nil {
             for _ in 0..<30 {animateOneFrame()}
@@ -179,7 +182,11 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         if last==0 {last=now}
         clock=now-last
         if clock>=nextRead {updateSource(r)}
-        guard let w=state else {gate.signal();return}
+        guard var w=state else {gate.signal();return}
+        motion?.apply(&w,ProcessInfo.processInfo.systemUptime)
+        if probe != nil && frameID%10==0,let a=w.people.first {
+            print("position",ProcessInfo.processInfo.systemUptime,w.tick,a.p.x,a.p.y,a.gait,a.pace)
+        }
         tour(r,w)
         r.fraction=1+Float(clock-loadedAt)*10
         let id=frameID
