@@ -32,7 +32,7 @@ struct Batch {
 }
 class Renderer {
     let device:MTLDevice, queue:MTLCommandQueue
-    let leaves,needles:MTLTexture
+    let leaves,needles,airVolume:MTLTexture
     let scene,shadow,sky,post,planet,section:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
@@ -111,6 +111,17 @@ class Renderer {
     var studySunHour:Float?
     var fraction:Float=1
     var matrix=matrix_identity_float4x4
+    static func daylight(_ device:MTLDevice)throws ->MTLTexture {
+        let size=96*72*64*8
+        guard let url=satoyamaBundle.url(forResource:"Daylight",withExtension:"rgba16f",subdirectory:"Assets"),
+              let data=try? Data(contentsOf:url),data.count==size else {throw CocoaError(.fileReadCorruptFile)}
+        let d=MTLTextureDescriptor()
+        d.textureType = .type3D;d.pixelFormat = .rgba16Float;d.storageMode = .shared
+        d.width=96;d.height=72;d.depth=64;d.usage = .shaderRead
+        guard let volume=device.makeTexture(descriptor:d) else {throw CocoaError(.fileReadUnknown)}
+        data.withUnsafeBytes{volume.replace(region:MTLRegionMake3D(0,0,0,96,72,64),mipmapLevel:0,slice:0,withBytes:$0.baseAddress!,bytesPerRow:768,bytesPerImage:55296)}
+        return volume
+    }
     init(_ d:MTLDevice) throws {
         device=d; queue=d.makeCommandQueue()!
         let url=satoyamaBundle.resourceURL!.appendingPathComponent("Assets")
@@ -138,6 +149,7 @@ class Renderer {
         state.depthCompareFunction = .less; state.isDepthWriteEnabled=true
         less=d.makeDepthStencilState(descriptor:state)!
         let load=MTKTextureLoader(device:d)
+        airVolume=try Self.daylight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
         for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path"] {
             for type in ["diff","nor_gl","arm"] {
@@ -259,6 +271,7 @@ class Renderer {
             if main { u.vp=vp; u.inv=vp.inverse; u.eye=F(camera.eye,1) }
             let e=encoder(main ? color:ref,main ? depth:refDepth)
             e.setRenderPipelineState(sky)
+            e.setFragmentTexture(airVolume,index:28)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)

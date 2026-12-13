@@ -32,3 +32,5 @@
 
 広島湾・函館湾の128 × 96 kmは Copernicus DEM GLO-30 と ESA WorldCover 2021 v200 を平均・集計した表示用データです。出典表記と改変内容は [RegionalNotice.txt](Assets/RegionalNotice.txt) に、取得・変換・照合用スクリプトと原データのチェックサムは [Research/Bays](Research/Bays) に収録しました。投影の近似、水面率の推定、森林・農地・市街の簡略化を含みます。現地の地下や港、建築物の実測には使っていません。
 - スギは里山用に生成した枝先の曲面と透過マスクです。[参考資料と生成手順](Research/Sugi/Shoots.md) に着想を得た林業資料を記載しています。実在の個体のスキャンや分布を表すものではありません。
+
+空は里山用に計算した散乱光の[光量表と再生成手順](Research/Daylight/Atmosphere.md)を使用します。地上近くと海面の反射に適用し、夜と天候はゲームの簡易合成です。
