@@ -62,6 +62,7 @@ extension Mesh {
             }
         }
         loft([(0.54,0.102,0.091,0),(0.573,0.098,0.09,0),(0.599,0.084,0.084,0)],shirt*0.77,9,26)
+        loft([(0.538,0.067,0.061,0.015),(0.566,0.064,0.058,0.015),(0.626,0.058,0.057,0.014),(0.67,0.061,0.058,0.013)],skin,20,32)
         let facial=v.count
         let female=member?.female ?? (j%3==1)
         portrait(female,detail,t+identity,!modern && !female && age>20,youth)
@@ -69,9 +70,9 @@ extension Mesh {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
             let lens=V(0,0.72,0.087)
-            let gap=(genes[0]-0.5)*0.019
-            let brow=(genes[1]-0.5)*0.018
-            let nose=(genes[2]-0.5)*0.030-0.012*youth
+            let gap=(genes[0]-0.5)*0.010
+            let brow=(genes[1]-0.5)*0.008
+            let nose=(genes[2]-0.5)*0.018-0.009*youth
             let cheek=(genes[3]-0.5)*0.14+0.049*youth
             let jaw=(genes[4]-0.5)*0.25+(female ? -0.045:0.045)
             let blink=1-smooth(0.008,0.093,abs(sin(t*0.83+identity)))
@@ -89,13 +90,13 @@ extension Mesh {
                 p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
                 p.y*=1+0.16*youth*lids-0.91*blink*lids
-                p.y+=front*smooth(0.005,0.021,a)*(1-smooth(0.022,0.034,a))*(1-smooth(0.004,0.018,abs(y+0.061)))*smile*0.005
+                p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
                 if y<0 {p.y*=1-0.23*youth}
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
                 if v[k].n.w==21 && y>0.028 {
-                    p.y-=smooth(0.028,0.055,y)*(0.013*youth+0.021*genes[1])*(1-smooth(0.059,0.12,y))
-                    p.x+=smooth(0.028,0.104,y)*(0.004*sin(t*2.2+identity)+0.021*(genes[2]-0.5))
+                    p.y-=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
+                    p.x+=smooth(0.028,0.104,y)*(0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5))
                 }
                 p*=1+0.77*youth
                 if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}

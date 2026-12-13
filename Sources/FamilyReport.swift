@@ -5,9 +5,11 @@ extension Game {
         guard let a=w.people.first(where:{$0.identity==id}),let m=w.resident(a) else {return}
         selectFamily(Selection(group:0,id:id))
         let p=pos(a.p)+up*m.stature(w.tick)*(1.63-0.14*(1-smooth(0,16,Float(m.age(w.tick)))))
-        renderer.camera=Camera(center:p,yaw:a.heading+0.17,pitch:0.017,radius:0.43)
+        renderer.camera=Camera(center:p,yaw:a.heading,pitch:0.017,radius:0.43)
         snapshotHUD()
         try capture(renderer,w,filename+".png")
+        renderer.camera.yaw+=0.65
+        try capture(renderer,w,filename+"Angle.png")
     }
 }
 func familyReport(_ r:Renderer)throws {
@@ -39,6 +41,16 @@ func familyReport(_ r:Renderer)throws {
     r.camera=Camera(center:pos(p.p)+up*0.9,yaw:1.57,pitch:0.31,radius:3.33).unobstructed(w)
     try capture(r,w,"together.png")
     print("child",young,w.tick)
+    // Synthetic endpoint stress tests only. Real portraits above retain their actual genome.
+    for endpoint in [0,1] {
+        var trial=w
+        for index in 0..<10 {
+            trial.lineage!.members[young].inherited.genes[index]=Float(endpoint)
+        }
+        g.archive.world=trial
+        try g.portrait(young,"trait"+String(endpoint))
+    }
+    g.archive.world=w
     try movie(r,"generations",540){i in
         if i<180 {
             if i%3==0 {w.step()}
