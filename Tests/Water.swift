@@ -98,9 +98,18 @@ func rimTrials()throws {
         let p=a.world.people.first{$0.actorKey==target}!.p
         guard let bowl=a.inject(2,p,request:"rim",recipient:target) else {fatalError("placement")}
         print("placed",target,p,bowl)
+        var control=a.world
+        for i in control.people.indices {control.people[i].flee=control.tick+30}
+        for _ in 0..<22 {control.step()}
+        precondition((control.sips ?? []).isEmpty)
         var minDistance:Float=99,minOther:Float=99
         for j in 1...160 {
             a.forward()
+            for sip in a.world.sips ?? [] where sip.tick==a.world.tick {
+                let actor=a.world.people.first{$0.actorKey==sip.actor}!
+                precondition((actor.atCup?.hold ?? 0)>=(actor.species==0 ? 17:7))
+                precondition(abs(distance(actor.p,bowl)-actor.reach(a.world.tick))<0.026)
+            }
             if j==13 {a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))}
             let active=a.world.people.filter{$0.atCup != nil}
             precondition(active.count<=1)
@@ -112,6 +121,7 @@ func rimTrials()throws {
             }
         }
         print("min",minDistance,minOther,"sips",(a.world.sips ?? []).map{($0.actor,$0.tick,$0.before,$0.after)})
+        precondition(a.world.sips?.first?.actor==target && minOther>=0.36)
         try Test.same(a.world,a.past(a.world.tick).world)
     }
 }
