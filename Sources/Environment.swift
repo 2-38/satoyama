@@ -176,6 +176,15 @@ extension World {
 // Closed model catchment. One model unit is a basin-equivalent water depth.
 // Drinking stocks are economic inventory, not a second physical reservoir.
 struct Atmosphere:Codable {
+    static func rainThreshold(_ precipitation:Float)->Double {
+        max(3.7,6.1-Double(precipitation)*0.01)
+    }
+    // Evaporation is recorded per ten ticks. Beyond four readings it is
+    // a poor proxy for what will condense. A forced clear spell has priority.
+    func nearRain(_ precipitation:Float,_ ticks:Int)->Bool {
+        guard override==0,!downpour,evaporation>0,ticks>0 else {return false}
+        return Self.rainThreshold(precipitation)-cloud <= evaporation*min(4,Double(ticks)/10)
+    }
     var sea=100.0, river=12.0, low=0.0, high=0.0, cloud=0.0
     var returned=0.0, external=0.0, transpiration=0.0
     var evaporation=0.0, wind=0.0, downpour=false, override=0
@@ -202,7 +211,7 @@ struct Atmosphere:Codable {
         let condense=min(high,max(-cloud*0.13,(high-cold)*0.37))
         let fraction=condense>0 ? taggedHigh/max(high,1e-12):taggedCloud/max(cloud,1e-12)
         high-=condense;cloud+=condense;taggedHigh-=condense*fraction;taggedCloud+=condense*fraction
-        let threshold=max(3.7,6.1-Double(ppt)*0.01)
+        let threshold=Self.rainThreshold(ppt)
         if cloud>threshold { downpour=true }
         if cloud<0.14 { downpour=false }
         let natural=override==0 && downpour ? min(cloud,0.29):0

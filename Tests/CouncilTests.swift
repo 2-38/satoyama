@@ -1,6 +1,28 @@
 import Foundation
 
+func mealTimeTrials() {
+    func meal(_ hour:Int)->Meeting {
+        Meeting(started:(hour+16)%24*100,helper:1,receiver:2,site:.zero,text:"",meal:true)
+    }
+    let morning=meal(9),noon=meal(12),evening=meal(18)
+    for line in ["今日の夕食、食事を分けてくれる？","今日の晩ごはん、少し分けてもらえる？"] {
+        precondition(!morning.accepts(line,true,false) && !noon.accepts(line,true,false))
+        precondition(evening.accepts(line,true,false))
+    }
+    precondition(noon.accepts("お昼ご飯を少し分けてくれる？",true,false))
+    precondition(!evening.accepts("お昼ご飯を少し分けてくれる？",true,false))
+    precondition(!morning.accepts("今日のお昼は取ってくるよ。",false,true))
+    precondition(morning.accepts("ちょっと、ご飯を分けてもらえる？",true,false))
+    precondition(!morning.accepts("あとで持ってくるね。",false,true))
+    precondition(!noon.accepts("夕方に食事を届けるね。",false,true))
+    precondition(!noon.fitsDeliveryTime("うん、お昼ごはんを持ってくるよ。",at:700))
+    let water=Meeting(started:960,helper:1,receiver:2,site:.zero,text:"",meal:false)
+    precondition(!water.accepts("晩飯に水を一杯もらえる？",true,false))
+    precondition(water.accepts("水を一杯もらえる？",true,false))
+}
+
 func councilTests()throws {
+    mealTimeTrials()
     var a=Archive()
     while a.world.meeting(false)==nil && a.world.tick<10000 {a.forward()}
     let m=a.world.meeting(false)!
@@ -180,10 +202,12 @@ func speechCases(_ path:String)throws {
     var matched=0
     for test in lines {
         let context=test.role=="decline" ? "先約あり、修理のため仕事中":""
-        let meeting=Meeting(started:0,helper:1,receiver:2,site:.zero,text:context,meal:test.task=="food",rendezvous:test.task=="walk" ? 900:nil)
+        // Undated examples include requests for lunch. Evaluate those at noon.
+        let meeting=Meeting(started:test.task=="food" ? 400:0,helper:1,receiver:2,site:.zero,text:context,meal:test.task=="food",rendezvous:test.task=="walk" ? 900:nil)
         let use=meeting.accepts(test.text,test.role=="ask",test.role=="accept")
         let prediction=use ? "use":"discard"
         if prediction==test.expected {matched+=1} else {print(prediction,test.task,test.role,test.text)}
     }
     print("speech",matched,"/",lines.count)
+    if lines.allSatisfy({$0.expected != nil}) {precondition(matched==lines.count)}
 }

@@ -24,6 +24,7 @@ final class Game:MTKView,MTKViewDelegate {
     var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
     var glance:Glance?
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
+    var talkRecovery=TalkRecovery()
     var guidePage=0
     var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
     var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?

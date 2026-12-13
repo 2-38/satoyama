@@ -40,7 +40,7 @@ final class LocalTalk:@unchecked Sendable {
         }
         let busy=m.text.contains("先約あり")
         let opening=walk ? "あなたは招待者。選べる時刻は二人とも都合がつく。近くの川沿いの散歩に誘うか、自分の気質と二人の関係で決める。":"あなたは依頼者。今の状態で相手に"+item+"を一人分頼みたいか判断する。"
-        let subject=walk ? "「夕方に」「一緒に散歩」を自然につないで誘う。気質に合わせる。「散歩しない？」などの質問にする。":meal ? "おなかがすいた。「食事を分けてもらえる？」と頼む。":"喉が渇いたので水がほしい。「水を汲んで」を使い、頼む。"
+        let subject=walk ? "「夕方に」「一緒に散歩」を自然につないで誘う。気質に合わせる。「散歩しない？」などの質問にする。":meal ? "今おなかがすいている。「食事」か「ご飯」を使い、一人分を分けてほしいと頼む。献立や食べる時刻は言わない。":"喉が渇いたので水がほしい。「水を汲んで」を使い、頼む。"
         let old=m.previous == .walked
         let helped=m.previous == .received
         let past=helped ? "この前はありがとう。":m.previous == .cancelled ? "今日こそ、":""
@@ -108,7 +108,7 @@ extension Game {
     func stopTalk(){
         glance=nil
         ResidentEngine.shared.stop();prefixReady=false;modelReady=false;nextProbe=0;modelStatus=""
-        modelRecovery=ModelRecovery()
+        modelRecovery=ModelRecovery();talkRecovery=TalkRecovery()
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
@@ -137,10 +137,11 @@ extension Game {
             }
             return
         }
-        nextTalk=now+2
-        let ahead=speed==0 ? 18:72
+        let fast=speed==1
+        nextTalk=now+(fast ? 1:2)
+        let ahead=fast ? 72:18
         guard world.tick-(world.council?.at ?? -1000)>340,
-              let m=world.invitation(ahead:ahead) ?? world.meeting(ahead:ahead) else {return}
+              let m=world.nextConversation(ahead:ahead),!talkRecovery.blocks(m,at:now) else {return}
         if let prior=world.council,!prior.answer.agree,world.tick-prior.at<600,
            prior.meeting.receiver==m.receiver,prior.meeting.helper==m.helper,prior.meeting.item==m.item {return}
         if testing && speed==1 && CommandLine.arguments.contains("--projected") {
@@ -174,13 +175,16 @@ extension Game {
                     self.modelStatus="応答がありません。約1分後に再試行します"
                     if self.preferences.window.isVisible {self.preferences.sync()}
                 }
-                self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
                 let resolved=answer.map{self.archive.resolve(m,$0)} ?? false
+                var checked=m
+                if let time=answer?.proposed {checked.rendezvous=time}
+                let refusal=resolved ? nil:self.world.refusal(checked)
+                let finished=CACurrentMediaTime()
+                let delay=self.talkRecovery.delay(m,answer,refusal,fast:fast && self.speed==1,at:finished)
+                self.nextTalk=finished+delay
                 if self.testing {
-                    var checked=m
-                    if let time=answer?.proposed {checked.rendezvous=time}
                     let decision=answer.map{!$0.ask ? "silent":$0.agree ? "agree":$0.confirmed==false ? "counter-declined":"declined"} ?? "no-response"
-                    let outcome=resolved ? "recorded":answer==nil ? "engine-or-format":self.world.refusal(checked) ?? "invalid-output"
+                    let outcome=resolved ? "recorded":answer==nil ? "engine-or-format":refusal ?? "invalid-output"
                     print("result",m.started,self.world.tick,self.world.hour,elapsed,decision,outcome)
                     fflush(stdout)
                 }
@@ -188,7 +192,7 @@ extension Game {
                     self.say(String(format:"端末内の相談　%.2f秒",elapsed))
                     if !self.hudHidden,self.genealogy==nil,!self.guide,!self.census,!self.journal,self.tool==0,self.renderer.underground.mode==0,self.follow==nil,self.wildlifeID==nil {self.showTalk=true}
                     if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree,"full",answer.fullLines ?? -1)}
-                } else {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
+                } else if delay>=8 {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
             }
         }
         if preferences.window.isVisible {preferences.sync()}
