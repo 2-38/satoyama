@@ -67,3 +67,5 @@ python3 blind.py free1 private-results review-blind
 `./test.sh --speech Tests/Fixtures/resident-dev.json` と `.build/test --speech Tests/Fixtures/held-new.json` は端末モデルを呼ばず、発言の役割、品物、合意、時刻の整合を検査します。前者の初回は62/66、未提示の後者は初回25/33。12件とも有効な口語を棄却しました。漢数字や主語・品物の省略、時間表現と辞退の言い換えへの対応後は66/66と33/33です。調整に用いたため最終値は回帰確認です。自由文のすべての矛盾は検出できません。
 
 ビルド済み本体を作業用の空フォルダから `--benchmark --resident --fetch-resident` で起動すると、そのフォルダの TrialWeights だけを使って自動取得・相談・録画・保存再生を試せます。以後の試験は取得フラグを外します。再試験時は空フォルダに TrialWeights のみ移します。Qwen を試す場合だけ `--qwen` も指定します。`--report choices` では seed13 の同じ二人について欲求・予定を変えて検査し、両モデルとも各6条件で全文12、時刻の確認をゲームが2件追加しました。`--report recall` は同じ2人の前日の記録を3通りに差し替え、受領・配達・中止に対して誤った発言を直接渡した場合の拒否、相談時点の在庫不変、再生一致を確認します。フレーズは確率的で実行ごとに異なります。
+
+異常時の検証には、書込み可能な空の試験フォルダから `sandbox-exec -p '(version 1)(allow default)(deny network*)' /絶対パス/Satoyama.app/Contents/MacOS/Satoyama --fetch-resident --report resident-failures` を実行します。通信を禁止するのは試験プロセスのみです。会話を切った空の状態、通信不能、1バイトの短いファイル、正しい長さで中身が異なる疎ファイル、空き容量検査に0バイトを渡した状態を区別します。モデルなしの各ケースで100刻みずつ本編が進行し、選択モデルの削除後にも別モデルを模したファイルと別保存が残ることを検査します。実使用のディスクは満杯にしません。

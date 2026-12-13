@@ -81,3 +81,48 @@ extension Game {
         poll()
     }
 }
+
+// Run under a process-local network denial. The sibling model and save
+// are sentinels. Never open or clone a live world, preferences or model.
+func failureStudy(_ renderer:Renderer)throws {
+    _=NSApplication.shared
+    let g=Game(renderer,true)
+    g.isPaused=true
+    let root=g.modelFolder,fm=FileManager.default
+    guard !fm.fileExists(atPath:root.path),CommandLine.arguments.contains("--fetch-resident") else {throw WeightIssue.busy}
+    g.consider(CACurrentMediaTime())
+    precondition(!g.useTalk && g.probeTask==nil && !fm.fileExists(atPath:root.path))
+    let model=ResidentModel.gemma,path=model.file(root),part=model.file(root,true)
+    let sibling=ResidentModel.qwen.file(root)
+    let store=Store(url:root.appendingPathComponent("other-world.plist"))
+    var other=Archive(seed:45)
+    try store.save(&other)
+    try Data([42]).write(to:sibling)
+    func check(_ reason:String)throws {
+        g.toggleTalk()
+        g.consider(CACurrentMediaTime())
+        let limit=Date().addingTimeInterval(40)
+        while g.probeTask != nil && Date()<limit {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.01))
+        }
+        guard g.probeTask==nil,!g.modelReady,g.modelStatus.contains(reason) else {throw WeightIssue.invalid}
+        let before=g.world.tick
+        for _ in 0..<100 {g.advance(0.1);g.consider(CACurrentMediaTime())}
+        precondition(g.world.tick>before && g.talkTask==nil && g.world.council==nil)
+        print("continued",before,g.world.tick,reason)
+        g.removeModel()
+        let checkWorld=try store.load(),sentinel=try Data(contentsOf:sibling)
+        precondition(!g.useTalk && checkWorld.id==other.id && sentinel==Data([42]))
+        precondition(!fm.fileExists(atPath:path.path) && !fm.fileExists(atPath:part.path))
+    }
+    try check("通信")
+    try Data([1]).write(to:path)
+    try check("サイズ")
+    try Data([1]).write(to:path)
+    let h=try FileHandle(forWritingTo:path);try h.truncate(atOffset:UInt64(model.bytes));try h.close()
+    try check("SHA-256")
+    g.studyFreeBytes=0
+    try check("空き容量")
+    try fm.removeItem(at:sibling)
+    print("off, offline, short, corrupt, capacity, sibling model and save intact")
+}

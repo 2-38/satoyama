@@ -11,6 +11,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="recall" {try recallStudy();return true}
     if mode=="choices" {try choiceStudy();return true}
     if mode=="dialogue" {try dialogueStudy();return true}
+    if mode=="resident-failures" {try failureStudy(r);return true}
     if mode=="offline" {missingService(r);return true}
     if ["council","meal","decline","natural","stroll","postpone"].contains(mode) {try consultation(r,mode);return true}
     if mode=="speciation" {try branchFilm(r);return true}
