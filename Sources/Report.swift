@@ -49,6 +49,33 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode=="check-bays" {
+        _=NSApplication.shared
+        let game=Game(renderer,true);game.isPaused=true
+        let atlas=Atlas.shared
+        let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
+        for g in [Globe(),Globe(lat:41.775,lon:140.681),Globe(lat:-36,lon:179.99),Globe(width:32)] {
+            let r=g.terrain(atlas.data)
+            let outside=g.preset==nil
+            precondition((atlas.surroundings(g,renderer.device)==nil)==outside)
+            var first:Data?
+            for flow in 0...2 {
+                game.creation=g;game.regionPreview=r;game.reduceMotion=flow==2
+                game.beginWorld()
+                if flow==0 {renderer.descend(g,10);game.finishCreation()}
+                if flow==1 {game.planetKey(" ")}
+                precondition(game.creation==nil && renderer.globe==nil)
+                let current=try encoder.encode(game.world)
+                if let first {precondition(first==current)} else {first=current}
+                for _ in 0..<240 {game.archive.forward()}
+                let restored=try encoder.encode(game.archive.past(game.world.tick).world)
+                let live=try encoder.encode(game.world)
+                precondition(restored==live)
+            }
+            print("landing and replay",g.lat,g.lon,g.width,outside,"OK")
+        }
+        return
+    }
     if mode=="restart-talk" {try restartConversations(renderer);return}
     if mode=="paths" {
         var a=Archive()

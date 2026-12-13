@@ -64,6 +64,23 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if testing && CommandLine.arguments.contains("--bay") {
+            after(1){[self] in
+                presentAtlas()
+                if CommandLine.arguments.contains("--north") {planetKey("2")}
+            }
+            after(2){[self] in captureOwnWindow("descent",movie:true)}
+            after(2.4){[self] in
+                measure("bay-4k",10)
+                beginWorld()
+            }
+            after(13){[self] in
+                print("landed",creation==nil,archive.origin,world.setting.terrain,world.tick)
+                captureOwnWindow("landed")
+            }
+            after(15){NSApp.terminate(nil)}
+            return
+        }
         if CommandLine.arguments.contains("--resident") {residentStudy();return}
         if CommandLine.arguments.contains("--cloth") {
             frozen=true

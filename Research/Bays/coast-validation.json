@@ -1,0 +1,38 @@
+{
+  "hiroshima": {
+    "sharedCells": 10368,
+    "waterRef": 0.6124131944444444,
+    "waterMean": 0.6116066025175503,
+    "meanFractionError": 0.005366247579278625,
+    "thresholdAgreement": 0.9906442901234568,
+    "strongDisagree": 0,
+    "landN": 3731,
+    "p50p95HeightAbsM": [
+      0.75,
+      2.375
+    ],
+    "landCorr": 0.9999316241171792,
+    "best": [
+      0.9983,
+      "normal"
+    ]
+  },
+  "hakodate": {
+    "sharedCells": 10368,
+    "waterRef": 0.6311969521604939,
+    "waterMean": 0.6314478183248609,
+    "meanFractionError": 0.0041209944625998545,
+    "thresholdAgreement": 0.994116512345679,
+    "strongDisagree": 0,
+    "landN": 3569,
+    "p50p95HeightAbsM": [
+      0.25,
+      1.5
+    ],
+    "landCorr": 0.9999422139864919,
+    "best": [
+      0.9987,
+      "normal"
+    ]
+  }
+}
