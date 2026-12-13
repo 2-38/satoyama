@@ -116,7 +116,7 @@ func dialogueStudy()throws {
             sem.signal()
         }
         guard sem.wait(timeout:.now()+28) == .success else {task.cancel();return nil}
-        if let answer=result {adopted+=answer.fullLines ?? 0;count+=2}
+        if let answer=result {if answer.silent != true {adopted+=answer.fullLines ?? 0;count+=answer.confirmed==nil ? 2:3}}
         else {print(tag,"invalid response")}
         fflush(stdout)
         return result

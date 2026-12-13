@@ -275,6 +275,27 @@ struct World:Codable {
                     dest=P(lane,opposite && row==0 ? track:row)
                 } else { dest=P(lane,opposite ? track:a.goal.y) }
             }
+            // Step around stationary queues on the bridge approach only while
+            // the near lane is clear. Merge back before the returning car.
+            var passing=false
+            if let job=council,job.phase==12,job.meeting.slots != nil,
+               a.identity==job.meeting.helper || a.identity==job.meeting.receiver,
+               era>=4,abs(a.p.y)<1.4,abs(a.p.x)>5.16,a.p.x*job.meeting.site.x>0 {
+                let car=Car(a.p.x<0 ? 6:7,seconds)
+                let dx=abs(car.p.x-a.p.x)
+                let side:Float=a.p.y<0 ? -1:1
+                let queue=people.contains{ p in
+                    p.p.x*a.p.x>0 && abs(p.p.x)<abs(a.p.x) && abs(p.p.x-a.p.x)<1.35 &&
+                    abs(p.p.y-1.275*side)<0.39
+                }
+                if dx>5.7 && (queue || abs(a.p.y)<1.21) {
+                    passing=true
+                    dest=P(a.p.x-copysign(0.48,a.p.x),side*0.48)
+                } else if abs(a.p.y)<1.22 && dx>2.95 {
+                    passing=true
+                    dest=P(a.p.x,side*1.28)
+                }
+            }
             var d=dest-a.p
             if length(d)>(gifts.isEmpty ? 0.18:0.29) {
                 var motion=normalize(d)
@@ -303,11 +324,11 @@ struct World:Codable {
                 let gap:Float=(a.species==0 && people[k].species==0) ? 0.68:0.62
                 if l<gap && l>0.00001 { a.p+=q/l*(gap-l)*0.56 }
             }
-            if era==4 && abs(a.p.x)>5.16 && abs(a.p.x)<28.3 {
+            if !passing && era==4 && abs(a.p.x)>5.16 && abs(a.p.x)<28.3 {
                 let row=round(a.p.y/10)*10
                 a.p.y=row+(abs(row)==30 ? (row>0 ? -1:1):(a.p.y<row ? -1:1))*max(1.275,abs(a.p.y-row))
             }
-            a.p=Walkway.project(a.p,era)
+            a.p=Walkway.project(a.p,passing ? 3:era)
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
         }

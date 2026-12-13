@@ -6,13 +6,14 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.useTalk=true
     let store=Store(url:URL(fileURLWithPath:mode=="later" ? "later.plist":"encounter.plist"))
-    if mode=="encounter" {
+    if mode=="encounter" || mode=="schedule" || mode=="fourth" {
         g.archive=Archive(seed:13);g.previous=g.world;g.speed=4
         g.consider(CACurrentMediaTime())
         let deadline=Date().addingTimeInterval(5)
         while g.probeTask != nil && Date()<deadline {RunLoop.current.run(until:Date().addingTimeInterval(0.005))}
         guard g.modelReady else {print("model absent");return}
-        while g.world.tick<2530 {g.advance(1.0/1200)}
+        let begin=mode=="fourth" ? 7300:2530
+        while g.world.tick<begin {g.advance(1.0/1200)}
         g.speed=0
         let started=Date()
         while g.world.council==nil && Date().timeIntervalSince(started)<38 {
@@ -21,9 +22,34 @@ func encounter(_ r:Renderer,_ mode:String)throws {
             RunLoop.current.run(until:Date().addingTimeInterval(1.0/60))
             g.advance(min(0.15,CACurrentMediaTime()-t))
         }
+        if mode=="schedule" || mode=="fourth" {
+            // Wait for a completed walk at a different hour. Advance only the
+            // clock between approaches. Keep every decision in the same archive.
+            for _ in 0..<(mode=="fourth" ? 1:12) {
+                if let job=g.world.council {
+                    for _ in 0..<1800 where g.world.council?.complete != true {g.archive.forward()}
+                    print("attempt",job.meeting.started,job.meeting.slots ?? [],job.answer,g.world.council?.phase ?? -1)
+                    fflush(stdout)
+                    if mode=="fourth" || (job.meeting.hourLabel != "17時" && g.world.council?.phase==14) {break}
+                }
+                let prior=g.world.council?.meeting.started
+                g.speed=4
+                repeat {g.advance(1.0/1200)} while g.world.tick<52000 && (g.world.invitation()==nil || g.world.tick-(g.world.council?.at ?? -1000)<=340)
+                if g.world.tick>=52000 {break}
+                g.speed=0
+                let from=Date()
+                while g.world.council?.meeting.started==prior && Date().timeIntervalSince(from)<18 {
+                    let t=CACurrentMediaTime()
+                    g.consider(t)
+                    RunLoop.current.run(until:Date().addingTimeInterval(1.0/60))
+                    g.advance(min(0.15,CACurrentMediaTime()-t))
+                }
+            }
+        }
         guard let job=g.world.council else {print("no council");return}
         print("normal",job.meeting.started,job.at,job.meeting.receiver,job.meeting.helper,job.answer)
         for _ in 0..<1800 where g.world.council?.complete != true {g.archive.forward()}
+        if job.answer.silent==true {for _ in 0..<60 {g.archive.forward()}}
         print("result",g.world.tick,g.world.council!.phase,g.world.council!.receipt)
         for person in g.world.people where [job.meeting.helper,job.meeting.receiver].contains(person.identity ?? -1) {
             print("resident",person.identity!,person.p)
@@ -42,30 +68,33 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     precondition(live==recorded)
     print("replay",tick,time,end,live==recorded)
     let start=tick-24
-    let short=mode != "turns"
-    let skip=max(0,(time-83)-(tick+57))
+    let short=mode != "turns" || !job.answer.agree
+    let after=job.talkTicks+9
+    let skip=short ? 0:max(0,min(time-83,end)-(tick+after))
     let waitFrames=(skip*3+15)/16
-    let frames=short ? 240:(end-start+14-skip)*3+waitFrames
+    let filmEnd=min(end,time+130)
+    let frames=short ? 240+(job.talkTicks-48)*3:(filmEnd-start+14-skip)*3+waitFrames
     var before=player.world
     r.camera=Camera();g.speed=0
     try movie(r,mode,frames){i in
-        let frame=i-243
+        let frame=i-(24+after)*3
         g.speed=0
         var at=start+i/3
         if !short && frame>=0 && skip>0 {
-            at=tick+57+min(skip,frame*16/3)+max(0,frame-waitFrames)/3
+            at=tick+after+min(skip,frame*16/3)+max(0,frame-waitFrames)/3
             if frame<waitFrames {g.speed=2}
         }
         let sub=Float((i-(frame>=waitFrames ? waitFrames:0))%3)/3
         if player.world.tick<at {before=player.world}
         player.seek(min(end,at),saved.commands)
         let w=player.world.interpolated(from:before,sub)
+        if i%3==0 && !short && (w.tick==time || w.tick==time+70) {print("actual",w.tick,w.council?.description ?? "-")}
         r.fraction=sub
         g.showTalk=w.council != nil
         if g.showTalk {r.camera=g.followConversation(w,r.camera,1.0/30)}
         g.archive.world=w
         if i%4==0 {g.snapshotHUD()}
-        if [116,180].contains(i) {try! capture(r,w,mode+String(i)+".png")}
+        if [116,180,246].contains(i) || (!short && w.tick==time && i%3==0) {try! capture(r,w,mode+String(i)+".png")}
         return w
     }
 }
@@ -103,7 +132,7 @@ func laterInvitation(_ r:Renderer)throws {
             print("reunion decision",c.meeting,c.answer)
             guard Set([c.meeting.receiver,c.meeting.helper])==pair else {return}
             let snapshot=Store(url:URL(fileURLWithPath:"later.plist"))
-            for _ in 0..<48 {g.archive.forward()}
+            for _ in 0..<c.talkTicks {g.archive.forward()}
             try snapshot.save(&g.archive)
             let saved=try snapshot.load()
             let enc=JSONEncoder();enc.outputFormatting = .sortedKeys

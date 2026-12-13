@@ -5,7 +5,10 @@ struct Answer:Codable {
     var ask:Bool,agree:Bool,request:String,reply:String
     var fullLines:Int?=nil
     var firstGenerated:Bool?,replyGenerated:Bool?
+    var proposed:Int?, confirmed:Bool?
+    var silent:Bool?
     var valid:Bool {
+        if silent==true {return !ask && !agree && request.isEmpty && reply.isEmpty}
         if request.contains("散歩") {
             return request.count<=48 && reply.count<=48 && !reply.isEmpty && (!agree || (ask && reply.contains("会おう")))
         }
@@ -23,7 +26,7 @@ struct Meeting:Codable {
     let site:P
     let text:String
     var meal:Bool?=nil
-    var rendezvous:Int?=nil
+    var rendezvous:Int?=nil,slots:[Int]?=nil
     var firstStyle:String?,secondStyle:String?
     var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
@@ -83,6 +86,9 @@ extension World {
         guard era>=1,!activeHazard,(m.meal==true ? food:water)>=2,tick>=m.started,tick-m.started<=160,(council?.meeting.started ?? -1)<m.started,council?.complete != false,
             let a=people.first(where:{$0.identity==m.helper}),let b=people.first(where:{$0.identity==m.receiver}),a.identity != b.identity,available(a),available(b) else {return false}
         if let target=m.rendezvous {
+            if m.slots != nil {
+                guard walkTimes(a,b,m.site).contains(target),a.p.x*b.p.x>0,b.p.x*m.site.x>0 else {return false}
+            }
             return !rain && tick+100<target && distance(a.p,b.p)<5 && food>18 && water>18
         }
         if m.meal==true && lots[b.p.x>0 ? 0:1].use != .home {return false}
@@ -178,13 +184,22 @@ extension World {
     }
 }
 extension Archive {
-    mutating func resolve(_ m:Meeting,_ a:Answer)->Bool {
+    mutating func resolve(_ candidate:Meeting,_ a:Answer)->Bool {
+        var m=candidate
+        if let slots=m.slots {
+            if let time=a.proposed {
+                guard slots.contains(time),a.ask,a.confirmed==a.agree else {return false}
+                m.rendezvous=time
+            } else if a.agree {return false}
+            if a.agree && !m.accepts(a.reply,false,true) {return false}
+            if !a.agree && a.reply.contains("会おう") {return false}
+        }
         guard a.valid,(!a.ask || a.request.contains(m.item)),(m.rendezvous != nil || !a.agree || a.reply.contains(m.item)),world.permits(m) else {return false}
         let accepted=a.ask && a.agree
-        let job=Agreement(meeting:m,answer:a,phase:m.rendezvous != nil ? 10:a.ask ? 0:5,at:world.tick)
+        let job=Agreement(meeting:m,answer:a,phase:!a.ask ? (m.rendezvous != nil ? 15:5):(m.rendezvous != nil ? 10:0),at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)
         commands.append(event);world.act(event)
-        if m.rendezvous != nil {record(8,accepted ? "夕方の散歩を約束しました":"今日は散歩を見送りました");return true}
+        if m.rendezvous != nil {record(8,accepted ? m.hourLabel+"に橋で会う約束をしました":"今日は散歩を見送りました");return true}
         record(8,accepted ? m.item+"を届ける約束をしました":a.ask ? m.item+"は自分で取りに行きます":"今回は依頼を見送りました")
         return true
     }
@@ -195,7 +210,7 @@ extension Meeting {
         func has(_ list:[String])->Bool {list.contains(where:s.contains)}
         guard (4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
               !has(["お手数","お気に召","夕方散歩","夕方一緒","夕方川","水汲","食事分け","買","お主","おぬし","貴様","御座","ござる","あなた","あんた","庭","添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","今から","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","今夜","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","仕事","酒","病","台風","自殺","http"]) else {return false}
-        for fragment in ["17時","会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
+        for fragment in [hourLabel,"会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
         let memory=text.contains("以前も散歩") || text.contains("差し入れ")
         let walks=s.components(separatedBy:"散歩").count-1
         if walks>1 && !(walks==2 && memory && first && s.contains("。") && s.hasSuffix("？")) {return false}
@@ -213,11 +228,12 @@ extension Meeting {
             return delivery && has(["くれる","もらえる"]) && !has(["行ってくる","運ぶよ","汲んでくる"])
         }
         if !agree {
-            return refusal && !s.hasSuffix("から。") && !has(["空腹","お腹","おなか","のど","喉","渇","お願い","うん、","会おう","待","橋","17","時","くる","行こう","いいよ","もちろん","運ぶ","承知","届ける","わかった","了解","約束しよう"])
+            return refusal && !s.hasSuffix("から。") && !has(["空腹","お腹","おなか","のど","喉","渇","お願い","うん、","会おう","待","橋","時","くる","行こう","いいよ","もちろん","運ぶ","承知","届ける","わかった","了解","約束しよう"])
         }
         if refusal || has(["くれる","もらえる","できません","ないよ","やめ","やっぱり","だめ","先約"]) {return false}
         if rendezvous != nil {
-            return s.contains("17時") && s.contains("橋") && s.contains("会おう") && !s.contains("？") && !s.replacingOccurrences(of:"17時",with:"").contains("時")
+            let rest=s.replacingOccurrences(of:hourLabel,with:"")
+            return s.contains(hourLabel) && s.contains("橋") && s.contains("会おう") && !s.contains("？") && !rest.contains("時") && !rest.contains(where:{$0.isNumber}) && !rest.contains("分後")
         }
         return s.contains(item) && s.contains("くる") && !has(["喉","空腹","お腹","のど","助か","渇"])
     }
