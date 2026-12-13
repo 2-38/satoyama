@@ -4,6 +4,39 @@ final class Atlas {
     static let shared=Atlas()
     let data:Data
     var texture:MTLTexture?
+    private var context=[String:MTLTexture]()
+    // The central tile still drives generation and archive replay. This outer
+    // band is only a geographic context layer while navigating the globe.
+    func surroundings(_ g:Globe,_ device:MTLDevice)->MTLTexture? {
+        guard abs(g.width-16)<0.0001 else {return nil}
+        let key:String
+        if abs(g.lat-34.261)+abs(g.lon-132.409)<0.00001 {key="hiroshima"}
+        else if abs(g.lat-41.775)+abs(g.lon-140.681)<0.00001 {key="hakodate"}
+        else {return nil}
+        if let cached=context[key] {return cached}
+        let width=1152,height=864
+        guard let file=satoyamaBundle.url(forResource:key,withExtension:"coast",subdirectory:"Assets"),
+              var data=try? Data(contentsOf:file),data.count==width*height*4 else {return nil}
+        // Keep the height bytes linear under bilinear filtering. Fully water
+        // cells have signed height -1 and must never interpolate as 65535 m.
+        data.withUnsafeMutableBytes{(raw:UnsafeMutableRawBufferPointer) in
+            for i in stride(from:0,to:raw.count,by:4) {
+                if raw[i+1]>=128 {raw[i]=0;raw[i+1]=0}
+                switch raw[i+3] {
+                case 10:raw[i+3]=255
+                case 40:raw[i+3]=98
+                case 50:raw[i+3]=0
+                default:raw[i+3]=156
+                }
+            }
+        }
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:width,height:height,mipmapped:false)
+        desc.storageMode = .shared
+        guard let tile=device.makeTexture(descriptor:desc) else {return nil}
+        data.withUnsafeBytes{tile.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:width*4)}
+        context[key]=tile
+        return tile
+    }
     init() {
         let path=satoyamaBundle.url(forResource:"relief",withExtension:"bin",subdirectory:"Assets")!
         data=try! Data(contentsOf:path,options:.mappedIfSafe)

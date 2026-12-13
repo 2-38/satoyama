@@ -27,3 +27,7 @@
 ## 住民の端末内会話
 
 [モデルの出典](Assets/Residents.txt)と[Apache 2.0 全文](Assets/Apache-2.0.txt)を同梱。テキスト用 GGUF 本体は初回取得後にアプリ外で保持します。Google の公式 QAT 版と Qwen3-VL 8B（Ollama qwen3-vl:8b 配布のテキスト用 Q4_K_M）のうち選択中の一つを取得します。後者は [配布時のマニフェスト](Research/Residents/qwen3-vl-8b-manifest.json) の model 層と同一の SHA-256 を使用し、[対応する license 層](Assets/Qwen-registry-license.txt) も同梱します。[llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) は MIT。公式 macOS arm64 アーカイブの共有ライブラリを署名し、元の LICENSE を Resources/llama-license.txt に収録します。アーカイブとヘッダーは [ビルド手順](Bridge/Inference/build) で SHA-256 を照合します。
+
+## 地球儀の両湾の周辺
+
+広島湾・函館湾の128 × 96 kmは Copernicus DEM GLO-30 と ESA WorldCover 2021 v200 を平均・集計した表示用データです。出典表記と改変内容は [RegionalNotice.txt](Assets/RegionalNotice.txt) に、取得・変換・照合用スクリプトと原データのチェックサムは [Research/Bays](Research/Bays) に収録しました。投影の近似、水面率の推定、森林・農地・市街の簡略化を含みます。現地の地下や港、建築物の実測には使っていません。

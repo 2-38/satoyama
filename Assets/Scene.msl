@@ -449,7 +449,7 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
     return float4(c,1.);
 }
 
-fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> relief [[texture(0)]],texture2d<float> detail [[texture(1)]]){
+fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> relief [[texture(0)]],texture2d<float> detail [[texture(1)]],texture2d<float> context [[texture(2)]]){
     float a=u.globe.x*.01745329252,b=u.globe.y*.01745329252,zoom=u.globe.z;
     float2 d=(in.uv-.5)*float2(u.screen.x/u.screen.y,-1.)*2.44/zoom;
     float2 range=u.globe.w/12742.*float2(1,.5);
@@ -464,18 +464,44 @@ fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],text
     h=sign(h)*h*h*.6944;
     float shade=clamp(.85+(relief.sample(repeatS,uv+float2(.0000926,.000185)).x-relief.sample(repeatS,uv-float2(.0000926,.000185)).x)*7.,.55,1.12);
     float2 local=d/range;
-    bool inside=all(abs(local)<1.);
-    if(inside){
+    float covered=smoothstep(-1.,2.,h);
+    float contextBlend=0.,canopy=.6;
+    if(context.get_width()==1152 && zoom>13.) {
+        // Match the source's equirectangular projection at the exact selected
+        // centre. The globe projection itself remains orthographic.
+        float2 km=float2((angle-b)*cos(a),a-latitude)*(111.*57.2957795);
+        float2 outer=km/float2(64.,48.);
+        float contour=length(outer)+.085*(noise(km*.09)-.5);
+        contextBlend=(1.-smoothstep(.56,.945,contour))*smoothstep(13.,88.,zoom);
+        if(contextBlend>0.) {
+            float2 q=outer*.5+.5,texel=float2(1./1152.,1./864.);
+            float4 cell=context.sample(linearS,q);
+            float2 metres=float2(255.,65280.);
+            float z=dot(cell.xy,metres);
+            float slope=dot(context.sample(linearS,q+texel).xy-context.sample(linearS,q-texel).xy,metres);
+            float landCover=1.-smoothstep(.27,.73,cell.b);
+            covered=mix(covered,landCover,contextBlend);
+            h=mix(h,z*landCover-14.*(1.-landCover),contextBlend);
+            shade=mix(shade,mix(.94,clamp(.91+slope*.0029,.54,1.22),landCover),contextBlend);
+            canopy=cell.a;
+            local=km/float2(8.,-4.);
+        }
+    }
+    if(all(abs(local)<1.)){
         float2 pos=local*float2(.5,-.5)+.5;
         float localHeight=detail.sample(linearS,pos).r;
-        float feather=(1.-smoothstep(.38,1.,length(local*float2(.93,1.02))+.09*noise(local*5.)))*smoothstep(0.018,.088,range.x*zoom);
+        float feather=(1.-smoothstep(.39,.96,length(local)+.06*(noise(local*5.)-.5)))*smoothstep(.035,.22,range.x*zoom);
         h=mix(h,localHeight,feather);
+        covered=mix(covered,smoothstep(-.7,.55,localHeight),feather);
         shade=mix(shade,clamp(.93+(detail.sample(linearS,pos+float2(.003,.006)).r-localHeight)*.009,.58,1.21),feather);
     }
     float3 water=mix(float3(.045,.21,.33),float3(.072,.44,.51),exp(min(0.,h*.001)));
     float3 land=mix(float3(.27,.48,.26),float3(.76,.64,.46),smoothstep(60.,1730.,h));
     land=mix(land,float3(.91,.93,.94),smoothstep(3450.,5240.,h+abs(latitude)*2200.));
-    float3 color=mix(water,land,smoothstep(-1.,2.,h))*shade;
+    float3 vegetation=mix(float3(.49,.48,.43),float3(.46,.53,.29),smoothstep(.05,.38,canopy));
+    vegetation=mix(vegetation,mix(float3(.18,.37,.22),float3(.23,.39,.29),smoothstep(35.,42.,u.globe.x)),smoothstep(.40,.95,canopy));
+    land=mix(land,vegetation,contextBlend*.60);
+    float3 color=mix(water,land,covered)*shade;
     float sun=dot(n,normalize(float3(-.52,.43,.88)));
     color*=.62+.52*max(0.,sun);
     float clouds=noise(uv*62.)*.58+noise(uv*121.)*.27+noise(uv*280.)*.15;

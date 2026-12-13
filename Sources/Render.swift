@@ -280,10 +280,11 @@ class Renderer {
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)
         e.setFragmentTexture(reportHUD ?? ((underground.mode==1 && showScale || !caption.isEmpty) ? scaleOverlay(w,h,world):maps[0]),index:2)
         e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
-        if globe != nil && transition<0.54 {
+        if let globe,transition<0.54 {
             e.setRenderPipelineState(planet)
             e.setFragmentTexture(Atlas.shared.global(device),index:0)
             e.setFragmentTexture(tile ?? maps[0],index:1)
+            e.setFragmentTexture(Atlas.shared.surroundings(globe,device) ?? maps[0],index:2)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         }
         e.endEncoding()

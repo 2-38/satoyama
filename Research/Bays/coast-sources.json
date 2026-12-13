@@ -1,0 +1,362 @@
+[
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 131,
+    "lat": 33,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N33_00_E131_00_DEM/Copernicus_DSM_COG_10_N33_00_E131_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N33_00_E131_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 24989710,
+    "sha256": "30ad13bcb8752c73585136504a22d741a665d771ccbc66ad05c7997010ec0f7e",
+    "bounds": [
+      130.9998611111111,
+      33.00013888888889,
+      131.9998611111111,
+      34.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 132,
+    "lat": 33,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N33_00_E132_00_DEM/Copernicus_DSM_COG_10_N33_00_E132_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N33_00_E132_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 26392554,
+    "sha256": "978be9710b7e5cdc1a6a1043875a1b0c46d25f3f7b9a26725ff936c95622bfe4",
+    "bounds": [
+      131.9998611111111,
+      33.00013888888889,
+      132.9998611111111,
+      34.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 133,
+    "lat": 33,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N33_00_E133_00_DEM/Copernicus_DSM_COG_10_N33_00_E133_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N33_00_E133_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 29873432,
+    "sha256": "edb67e0d96bd7300809bc789a418f51b65c2176ebf44b5231d3cb338a8683699",
+    "bounds": [
+      132.9998611111111,
+      33.00013888888889,
+      133.9998611111111,
+      34.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 131,
+    "lat": 34,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N34_00_E131_00_DEM/Copernicus_DSM_COG_10_N34_00_E131_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N34_00_E131_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 27562115,
+    "sha256": "c67bd03b25efd5052b335ff328b50bb70f370bb74e6f9cf4574e4f615f4b85ac",
+    "bounds": [
+      130.9998611111111,
+      34.00013888888889,
+      131.9998611111111,
+      35.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 132,
+    "lat": 34,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N34_00_E132_00_DEM/Copernicus_DSM_COG_10_N34_00_E132_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N34_00_E132_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 40133629,
+    "sha256": "c037a21f7fd94fd9578d027616c94d4ed7eaf423f984efd79f29847fdfb38666",
+    "bounds": [
+      131.9998611111111,
+      34.00013888888889,
+      132.9998611111111,
+      35.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "dem",
+    "lon": 133,
+    "lat": 34,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N34_00_E133_00_DEM/Copernicus_DSM_COG_10_N34_00_E133_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N34_00_E133_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 36493664,
+    "sha256": "e6485a36261a23e47c662b5ed403f7468966e01674516b3faf914e1cfc65e34f",
+    "bounds": [
+      132.9998611111111,
+      34.00013888888889,
+      133.9998611111111,
+      35.00013888888889
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "cover",
+    "lon": 129,
+    "lat": 33,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N33E129_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N33E129_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 25852695,
+    "sha256": "85c8145a95fe35573153ed931c06120b53c94b709e0e66fb0b2faca7072d5de6",
+    "bounds": [
+      129.0,
+      33.0,
+      132.0,
+      36.0
+    ]
+  },
+  {
+    "region": "hiroshima",
+    "kind": "cover",
+    "lon": 132,
+    "lat": 33,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N33E132_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N33E132_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 35882860,
+    "sha256": "dca25b37a5aa634b3d916086d02c6d493cee01813e1f80adb0e7abb84943a195",
+    "bounds": [
+      132.0,
+      33.0,
+      135.0,
+      36.0
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 139,
+    "lat": 41,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E139_00_DEM/Copernicus_DSM_COG_10_N41_00_E139_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N41_00_E139_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 257294,
+    "sha256": "c165c4adacbe92d9ca642699db3e4cc2070385cc66daffaeed5877f427346529",
+    "bounds": [
+      138.9998611111111,
+      41.00013888888889,
+      139.9998611111111,
+      42.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 140,
+    "lat": 41,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E140_00_DEM/Copernicus_DSM_COG_10_N41_00_E140_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N41_00_E140_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 23795900,
+    "sha256": "bdc04b98889dbab39b500c7593206a7e6bcf0caaff23b2b307f23a6f12008c6e",
+    "bounds": [
+      139.9998611111111,
+      41.00013888888889,
+      140.9998611111111,
+      42.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 141,
+    "lat": 41,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N41_00_E141_00_DEM/Copernicus_DSM_COG_10_N41_00_E141_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N41_00_E141_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 6860114,
+    "sha256": "a3aa4cfc9122773db73eb8cb2b62bf59b22f0af4d14ee9e35db7588f7e020a2d",
+    "bounds": [
+      140.9998611111111,
+      41.00013888888889,
+      141.9998611111111,
+      42.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 139,
+    "lat": 42,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E139_00_DEM/Copernicus_DSM_COG_10_N42_00_E139_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N42_00_E139_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 5607693,
+    "sha256": "caa6601a46f3c3645411e4845f6fe539ad972a8ef3492038a90728ea6032ae61",
+    "bounds": [
+      138.9998611111111,
+      42.00013888888889,
+      139.9998611111111,
+      43.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 140,
+    "lat": 42,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E140_00_DEM/Copernicus_DSM_COG_10_N42_00_E140_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N42_00_E140_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 29999880,
+    "sha256": "3e2a8f22336be67e3d5572306843889069e83fb1d2b72422c86369cd42323d0f",
+    "bounds": [
+      139.9998611111111,
+      42.00013888888889,
+      140.9998611111111,
+      43.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "dem",
+    "lon": 141,
+    "lat": 42,
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E141_00_DEM/Copernicus_DSM_COG_10_N42_00_E141_00_DEM.tif",
+    "path": "Copernicus_DSM_COG_10_N42_00_E141_00_DEM.tif",
+    "shape": [
+      3600,
+      3600
+    ],
+    "size": 22134622,
+    "sha256": "28dce955ea8d0e5df831f10865d18a9b76352d61be9869e14839ece5137e228a",
+    "bounds": [
+      140.9998611111111,
+      42.00013888888889,
+      141.9998611111111,
+      43.00013888888889
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "cover",
+    "lon": 138,
+    "lat": 39,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N39E138_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N39E138_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 15297554,
+    "sha256": "04ed1fafcb5fa236850806447984386ab835af580c5faed43b7d986f266fa6be",
+    "bounds": [
+      138.0,
+      39.0,
+      141.0,
+      42.0
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "cover",
+    "lon": 141,
+    "lat": 39,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N39E141_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N39E141_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 13412964,
+    "sha256": "86bf2c22a30738e5e79fd857f889a06d0ce460ab2206823aaea40881536c0991",
+    "bounds": [
+      141.0,
+      39.0,
+      144.0,
+      42.0
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "cover",
+    "lon": 138,
+    "lat": 42,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N42E138_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N42E138_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 6924847,
+    "sha256": "00c3f6eb0833ddf4cee7e76caad6cace6ec17438c01d5687fbdaab42bd8ed1cd",
+    "bounds": [
+      138.0,
+      42.0,
+      141.0,
+      45.0
+    ]
+  },
+  {
+    "region": "hakodate",
+    "kind": "cover",
+    "lon": 141,
+    "lat": 42,
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N42E141_Map.tif",
+    "path": "ESA_WorldCover_10m_2021_v200_N42E141_Map.tif",
+    "shape": [
+      36000,
+      36000
+    ],
+    "size": 36350168,
+    "sha256": "bb9726cefd16685afeb27ad67357d665ad754f80c0ad894028ebb4eae8872728",
+    "bounds": [
+      141.0,
+      42.0,
+      144.0,
+      45.0
+    ]
+  }
+]

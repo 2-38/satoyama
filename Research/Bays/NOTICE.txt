@@ -1,0 +1,13 @@
+Satoyama regional terrain reference, 2026-12-14 JST
+This archive contains resampled geographic data and QA, not a survey of elevation or flood risk.
+
+Copernicus DEM GLO-30. Digital surface model with vegetation and buildings, averaged in metres over land. Downloaded via https://registry.opendata.aws/copernicus-dem/ . Individual object hashes and source URLs are in coast-sources.json.
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+
+© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+ESA WorldCover 2021 v200, https://esa-worldcover.org/en/data-access . CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ .
+For each cell, 64 points are sampled for the fraction of water class 80 and most frequent non-water class. Where the map has no data and the co-registered DEM is at most 0.25 m, water is assumed. There are no missing samples with higher surface values in these two regions. A model coastline may differ from a present or historical shoreline. The available values represent land cover and surface height, not underwater depth.
+
+Rebuild with rasterio 1.5.2 and numpy 2.5.5. In an empty work folder containing these files run python fetch.py, python build_region.py, then python check_region.py /path/to/Assets . Keep the coast-sources.json lockfile to detect any source change.
+The original game bay assets serve as a registration check, not independent geographical ground truth.

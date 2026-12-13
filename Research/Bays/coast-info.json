@@ -1,0 +1,80 @@
+{
+  "hiroshima": {
+    "name": "hiroshima",
+    "centerLatLon": [
+      34.261,
+      132.409
+    ],
+    "bounds": [
+      131.7113722263142,
+      33.82856756756757,
+      133.10662777368577,
+      34.69343243243244
+    ],
+    "columns": 1152,
+    "rows": 864,
+    "km": [
+      128,
+      96
+    ],
+    "samplesPerCell": 64,
+    "format": "row-major north to south, west to east. Int16LE mean land surface in metres (-1 fully water), UInt8 water fraction scaled by 255, UInt8 most frequent nonwater ESA class (0 unknown, 80 fully water). Shore threshold is water >= 128.",
+    "lower": -1,
+    "upper": 1335,
+    "waterFraction": 0.2854257443718228,
+    "landClasses": {
+      "10": 621893,
+      "30": 13872,
+      "40": 24664,
+      "50": 60721,
+      "60": 2468,
+      "80": 271636,
+      "90": 74
+    },
+    "voids": {
+      "cover_missing": 0,
+      "cover_missing_elevated": 0
+    },
+    "length": 3981312,
+    "sha256": "f59745efe5dadfe9f67b0283ee2bb61d0fd7dd96b0f6758b7d5cd9228a7c2259"
+  },
+  "hakodate": {
+    "name": "hakodate",
+    "centerLatLon": [
+      41.775,
+      140.681
+    ],
+    "bounds": [
+      139.9078674218714,
+      41.34256756756756,
+      141.45413257812862,
+      42.207432432432434
+    ],
+    "columns": 1152,
+    "rows": 864,
+    "km": [
+      128,
+      96
+    ],
+    "samplesPerCell": 64,
+    "format": "row-major north to south, west to east. Int16LE mean land surface in metres (-1 fully water), UInt8 water fraction scaled by 255, UInt8 most frequent nonwater ESA class (0 unknown, 80 fully water). Shore threshold is water >= 128.",
+    "lower": -1,
+    "upper": 1160,
+    "waterFraction": 0.592043143212146,
+    "landClasses": {
+      "10": 370958,
+      "30": 6395,
+      "40": 19614,
+      "50": 11386,
+      "60": 812,
+      "80": 586132,
+      "90": 31
+    },
+    "voids": {
+      "cover_missing": 1169831,
+      "cover_missing_elevated": 0
+    },
+    "length": 3981312,
+    "sha256": "f7dc2b9242506e031eecf113aacd007bd3dccc0f7b5b6e5f326eb2624a3ba121"
+  }
+}
