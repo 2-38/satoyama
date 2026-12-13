@@ -1,11 +1,21 @@
 """Measure encoded luma, not panel nits. Source window content only."""
 import sys, subprocess, numpy as np
 source=sys.argv[1]
-flt="fps=4,scale=320:180:flags=area,format=gray"
+fmt="rgb24" if "--rgb" in sys.argv else "gray"
+flt="fps=4,scale=320:180:flags=area,format="+fmt
 p=subprocess.run(["ffmpeg","-threads","2","-v","error","-i",source,"-vf",flt,
                   "-f","rawvideo","-"],stdout=subprocess.PIPE,check=True)
-y=np.frombuffer(p.stdout,np.uint8).reshape(-1,180,320)
-print(source,len(y),"samples",len(y)/4,"seconds")
+pixels=np.frombuffer(p.stdout,np.uint8)
+if fmt=="rgb24":
+    # Use chunks to avoid a second full-resolution RGB copy.
+    pieces=[]
+    for frame in pixels.reshape(-1,180,320,3):
+        r,g,b=frame.astype(np.uint16).transpose(2,0,1)
+        pieces.append(((54*r+183*g+19*b+128)>>8).astype(np.uint8))
+    y=np.stack(pieces)
+else:
+    y=pixels.reshape(-1,180,320)
+print(fmt,source,len(y),"samples",len(y)/4,"seconds")
 def report(y):
     static=[]
     for i in range(0,len(y)-59,4):
