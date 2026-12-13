@@ -449,10 +449,25 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
     return float4(c,1.);
 }
 
-fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> relief [[texture(0)]],texture2d<float> detail [[texture(1)]],texture2d<float> context [[texture(2)]]){
+fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> relief [[texture(0)]],texture2d<float> detail [[texture(1)]],texture2d<float> context [[texture(2)]],depth2d<float> terrainDepth [[texture(3)]],constant float2& bay [[buffer(2)]]){
     float a=u.globe.x*.01745329252,b=u.globe.y*.01745329252,zoom=u.globe.z;
     float2 d=(in.uv-.5)*float2(u.screen.x/u.screen.y,-1.)*2.44/zoom;
     float2 range=u.globe.w/12742.*float2(1,.5);
+    // Lift coastlines with the actual depth of the world underneath. At the
+    // join each screen sample now refers to just one geographic location.
+    float reveal=0.;
+    if(u.stage.x>.38 && u.stage.y==0. && u.stage.w>0.) {
+        float depth=terrainDepth.read(uint2(in.p.xy));
+        float4 v=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),depth,1.);
+        float2 xz=v.xz/v.w;
+        float2 footprint=(xz-float2(0.,bay.y))*2./bay.x;
+        float2 offset=abs(xz+float2(0.,66.))/float2(36.,18.);
+        float border=max(offset.x,offset.y);
+        if(depth<1. && border<1.03) {
+            d=mix(d,footprint*range.x*float2(1.,-1.),smoothstep(.38,.429,u.stage.x));
+            reveal=1.-smoothstep(.12,1.,length(offset));
+        }
+    }
     float r=dot(d,d);
     float3 bg=float3(.027,.052,.074);
     if(r>1.)return float4(bg+float3(.07,.19,.35)*exp(-28.*(r-1.)),1.-smoothstep(.41,.54,u.stage.x));
@@ -511,5 +526,6 @@ fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],text
     float px=2.44/zoom/u.screen.y;
     float pin=abs(length(d)-8.*px);
     if((abs(max(edge.x,edge.y))<px*1.55 || pin<px*2. || length(d)<px*3.) && u.stage.x<.35)color=float3(1,.76,.26);
-    return float4(color,1.-smoothstep(.41,.54,u.stage.x));
+    float retreat=mix(.449,.412,reveal);
+    return float4(color,1.-smoothstep(retreat,retreat+mix(.091,.084,reveal),u.stage.x));
 }

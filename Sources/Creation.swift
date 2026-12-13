@@ -5,12 +5,14 @@ extension Renderer {
         let t=sat(elapsed/10)
         transition=t
         var g=selection
-        let zoom=Double(6371*2.44*1.48)/g.width
-        g.zoom=selection.zoom*pow(zoom/selection.zoom,Double(smooth(0,0.47,t)))
+        // At landing the map and the water plane have the same footprint.
+        let distance=baySpan*0.89
+        let zoom=6371*2.44*Double(baySpan)/(g.width*Double(distance)*2/2.14)
+        g.zoom=selection.zoom*pow(zoom/selection.zoom,Double(smooth(0,0.42,t)))
         globe=t<0.54 ? g:nil
-        let k=smooth(0.46,1,t)
+        let k=smooth(0.54,1,t)
         let c=volcanicView ? mountainView:coastalView
-        camera=Camera(center:V(0,0,-66)*(1-k)+c.center*k,yaw:c.yaw*k,pitch:1.568*(1-k)+c.pitch*k,radius:52+(c.radius-52)*k)
+        camera=Camera(center:V(0,0,bayCenter)*(1-k)+c.center*k,yaw:c.yaw*k,pitch:1.568*(1-k)+c.pitch*k,radius:distance+(c.radius-distance)*k)
     }
 }
 extension Game {
@@ -31,6 +33,7 @@ extension Game {
         requestID=UUID()
         let id=requestID
         regionMessage=g.preset != nil ? "同梱 10–30 m　気候平年値":"全球 2′　詳細データ取得中"
+        if r.name=="広島湾" {regionMessage="選択域と周辺36×18 kmを圧縮・手前は創作の港"}
         refresh()
         guard g.preset==nil else {return}
         DispatchQueue.main.asyncAfter(deadline:.now()+0.52){ [weak self] in

@@ -92,13 +92,16 @@ class Renderer {
             }
         }
     }
+    var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,sea,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
         coast=nil;sea=nil;tile=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
         if coastalGround==nil {let m=Mesh();m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
-        let land=Mesh();land.coastline(r,seed)
+        let relief=BayRelief(r)
+        baySpan=relief.span;bayCenter=relief.centerZ
+        let land=Mesh();land.coastline(relief,seed)
         coast=Batch(land,device)
         let water=Mesh()
         water.quad(V(-36,0,-84),V(-36,0,-31),V(36,0,-31),V(36,0,-84),up,8)
@@ -283,6 +286,9 @@ class Renderer {
         e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         if let globe,transition<0.54 {
             e.setRenderPipelineState(planet)
+            var bay=P(baySpan,bayCenter)
+            e.setFragmentBytes(&bay,length:MemoryLayout<P>.stride,index:2)
+            e.setFragmentTexture(depth,index:3)
             e.setFragmentTexture(Atlas.shared.global(device),index:0)
             e.setFragmentTexture(tile ?? maps[0],index:1)
             e.setFragmentTexture(Atlas.shared.surroundings(globe,device) ?? maps[0],index:2)
