@@ -1,0 +1,426 @@
+{
+  "Acrocephalus orientalis": {
+    "total": 180,
+    "span": 260,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Actitis hypoleucos": {
+    "total": 200,
+    "span": 290,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index360.htm"
+  },
+  "Alauda arvensis": {
+    "total": 170,
+    "span": 320,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index378.htm"
+  },
+  "Alcedo atthis": {
+    "total": 170,
+    "span": 250,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index374.htm"
+  },
+  "Anas crecca": {
+    "total": [
+      340,
+      410
+    ],
+    "span": [
+      510,
+      640
+    ],
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Anas platyrhynchos": {
+    "total": [
+      530,
+      610
+    ],
+    "span": [
+      850,
+      990
+    ],
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index340.htm",
+    "mf": [
+      610,
+      530
+    ]
+  },
+  "Anas zonorhyncha": {
+    "total": [
+      530,
+      630
+    ],
+    "span": [
+      830,
+      990
+    ],
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Ardea alba": {
+    "total": 900,
+    "span": 1300,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index332.htm"
+  },
+  "Ardea cinerea": {
+    "total": 930,
+    "span": 1600,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index336.htm"
+  },
+  "Aythya ferina": {
+    "total": [
+      430,
+      480
+    ],
+    "span": [
+      710,
+      800
+    ],
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Aythya fuligula": {
+    "total": [
+      410,
+      450
+    ],
+    "span": 700,
+    "url": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/tufted-duck"
+  },
+  "Aythya marila": {
+    "total": [
+      420,
+      510
+    ],
+    "span": [
+      710,
+      800
+    ],
+    "url": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/scaup"
+  },
+  "Carpodacus sibiricus": {
+    "total": 150,
+    "span": 210,
+    "url": "https://www.town.miharu.fukushima.jp/soshiki/12/tori33.html"
+  },
+  "Charadrius alexandrinus": {
+    "total": [
+      150,
+      175
+    ],
+    "span": [
+      420,
+      450
+    ],
+    "url": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908742272.html"
+  },
+  "Charadrius dubius": {
+    "total": 160,
+    "span": 350,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Chloris sinica": {
+    "total": 150,
+    "span": 240,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index398.htm"
+  },
+  "Cisticola juncidis": {
+    "total": 120,
+    "span": 160,
+    "url": "https://www.qsr.mlit.go.jp/osumi/river/ikimono/bird.htm"
+  },
+  "Columba livia": {
+    "total": [
+      310,
+      340
+    ],
+    "span": 660,
+    "url": "https://www.wildlifetrusts.org/wildlife-explorer/birds/pigeons-and-doves/rock-dove"
+  },
+  "Corvus corone": {
+    "total": 500,
+    "span": 990,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Corvus macrorhynchos": {
+    "total": 570,
+    "span": 1050,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Egretta garzetta": {
+    "total": 610,
+    "span": 980,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index334.htm"
+  },
+  "Emberiza cioides": {
+    "total": 170,
+    "span": 240,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index396.htm"
+  },
+  "Emberiza fucata": {
+    "total": 160,
+    "span": null,
+    "url": "https://www.pref.gifu.lg.jp/page/4601.html"
+  },
+  "Emberiza schoeniclus": {
+    "total": 160,
+    "span": 250,
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Falco peregrinus": {
+    "total": [
+      380,
+      510
+    ],
+    "span": [
+      840,
+      1200
+    ],
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index354.htm",
+    "mf": [
+      380,
+      510
+    ]
+  },
+  "Fulica atra": {
+    "total": 390,
+    "span": 740,
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Gallinago gallinago": {
+    "total": [
+      250,
+      270
+    ],
+    "span": 460,
+    "url": "https://www.wildlifetrusts.org/wildlife-explorer/birds/wading-birds/snipe"
+  },
+  "Gallinula chloropus": {
+    "total": 320,
+    "span": 520,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Hirundo rustica": {
+    "total": 170,
+    "span": 320,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index380.htm"
+  },
+  "Horornis diphone": {
+    "total": [
+      130,
+      160
+    ],
+    "span": [
+      170,
+      210
+    ],
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "mf": [
+      160,
+      130
+    ],
+    "smf": [
+      210,
+      170
+    ]
+  },
+  "Hypsipetes amaurotis": {
+    "total": 280,
+    "span": 400,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index386.htm"
+  },
+  "Lanius bucephalus": {
+    "total": 200,
+    "span": 270,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Larus crassirostris": {
+    "total": 470,
+    "span": 1200,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index366.htm"
+  },
+  "Larus schistisagus": {
+    "total": 610,
+    "span": 1350,
+    "url": "https://www.hrr.mlit.go.jp/shinage/kaigan/seibutsu/zukan/bird08.html"
+  },
+  "Mareca penelope": {
+    "total": [
+      430,
+      530
+    ],
+    "span": [
+      680,
+      840
+    ],
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Mergus merganser": {
+    "total": [
+      580,
+      720
+    ],
+    "span": [
+      860,
+      1020
+    ],
+    "url": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908739681.html"
+  },
+  "Mergus serrator": {
+    "total": [
+      520,
+      580
+    ],
+    "span": [
+      700,
+      860
+    ],
+    "url": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908739767.html"
+  },
+  "Milvus migrans": {
+    "total": [
+      590,
+      690
+    ],
+    "span": [
+      1570,
+      1620
+    ],
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index348.htm",
+    "mf": [
+      590,
+      690
+    ]
+  },
+  "Monticola solitarius": {
+    "total": 250,
+    "span": 380,
+    "url": "https://www.forest-akita.jp/data/bird/25-isoshigi/iso.html"
+  },
+  "Motacilla alba": {
+    "total": 210,
+    "span": 300,
+    "url": "https://wildlifecommons.jp/motacilla-alba/"
+  },
+  "Motacilla grandis": {
+    "total": 210,
+    "span": 300,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index384.htm"
+  },
+  "Numenius phaeopus": {
+    "total": 420,
+    "span": 800,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index362.htm"
+  },
+  "Pandion haliaetus": {
+    "total": [
+      540,
+      640
+    ],
+    "span": [
+      1550,
+      1750
+    ],
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index346.htm",
+    "mf": [
+      540,
+      640
+    ]
+  },
+  "Passer montanus": {
+    "total": 140,
+    "span": 230,
+    "url": "https://wildlifecommons.jp/passer-montanus/"
+  },
+  "Periparus ater": {
+    "total": 110,
+    "span": 170,
+    "url": "https://www.forest-akita.jp/data/bird/43-higara/higara.html"
+  },
+  "Phalacrocorax carbo": {
+    "total": 810,
+    "span": 1290,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index328.htm"
+  },
+  "Phoenicurus auroreus": {
+    "total": 140,
+    "span": 220,
+    "url": "https://wildlifecommons.jp/phoenicurus-auroreus/"
+  },
+  "Podiceps cristatus": {
+    "total": 560,
+    "span": 860,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index326.htm"
+  },
+  "Regulus regulus": {
+    "total": 100,
+    "span": 150,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Sitta europaea": {
+    "total": 140,
+    "span": 240,
+    "url": "https://wildlifecommons.jp/sitta-europaea/"
+  },
+  "Spatula clypeata": {
+    "total": [
+      470,
+      530
+    ],
+    "span": 770,
+    "url": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/shoveler"
+  },
+  "Spodiopsar cineraceus": {
+    "total": 240,
+    "span": 400,
+    "url": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/"
+  },
+  "Sternula albifrons": {
+    "total": 280,
+    "span": 530,
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index368.htm"
+  },
+  "Streptopelia orientalis": {
+    "total": [
+      320,
+      350
+    ],
+    "span": [
+      530,
+      600
+    ],
+    "url": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908740283.html"
+  },
+  "Tachybaptus ruficollis": {
+    "total": [
+      250,
+      290
+    ],
+    "span": [
+      400,
+      450
+    ],
+    "url": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index324.htm"
+  },
+  "Turdus eunomus": {
+    "total": 240,
+    "span": 390,
+    "url": "https://www.forest-akita.jp/data/bird/45-tugumi/tugumi.html"
+  },
+  "Turdus naumanni": {
+    "total": [
+      230,
+      250
+    ],
+    "span": null,
+    "url": "https://avifauna.hkbws.org.hk/species/0390/047300"
+  },
+  "Vanellus vanellus": {
+    "total": 320,
+    "span": 720,
+    "url": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html"
+  },
+  "Zosterops japonicus": {
+    "total": 120,
+    "span": 180,
+    "url": "https://wildlifecommons.jp/zosterops-japonicus/"
+  }
+}

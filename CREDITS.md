@@ -34,3 +34,7 @@
 - スギは里山用に生成した枝先の曲面と透過マスクです。[参考資料と生成手順](Research/Sugi/Shoots.md) に着想を得た林業資料を記載しています。実在の個体のスキャンや分布を表すものではありません。
 
 空は里山用に計算した散乱光の[光量表と再生成手順](Research/Daylight/Atmosphere.md)を使用します。地上近くと海面の反射に適用し、夜と天候はゲームの簡易合成です。
+
+### 地域の鳥
+
+Joseph Tobias et al. (2022), [AVONET v7](https://doi.org/10.6084/m9.figshare.16586228.v7) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。種の抽出、推定値の除外、列名の変更、日本鳥学会の和名と独立した全長・翼開長資料の追加を行った。個々の出典は [BirdForm](Assets/BirdForm.json)、詳細と再生成は [Research/Birds](Research/Birds/README.md)。本体とセーバーに BirdCredits.txt を同梱。
