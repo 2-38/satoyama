@@ -2,18 +2,30 @@ import Foundation
 import simd
 
 enum Watch {
-    // Slots refer to the same birds drawn by marine(), never to a separate
-    // specimen in the observation camera. Zero retains the original view.
-    static func slots(_ w:World)->[Int] {
-        guard w.setting.coastline && !w.community.values.isEmpty else {return [0]}
-        var result=[0]
-        for (slot,name) in [(1,"Larus crassirostris"),(2,"Larus schistisagus")] {
-            if let i=w.community.taxa.firstIndex(where:{$0.name==name}),
-               w.community.values.indices.contains(i),w.community.values[i]>=0.072 {
-                result.append(slot)
-            }
+    static func scientific(_ north:Bool,_ slot:Int)->String {
+        switch slot {
+        case 0:return north ? "Sitta europaea":"Alcedo atthis"
+        case 1:return "Larus crassirostris"
+        case 2:return "Larus schistisagus"
+        default:return FieldBird(rawValue:slot)?.name ?? ""
         }
-        return result
+    }
+    static func label(_ north:Bool,_ slot:Int)->String {
+        if slot==1 {return "ウミネコ"}
+        if slot==2 {return "オオセグロカモメ"}
+        return BirdForm.table[scientific(north,slot)]?.ja ?? ""
+    }
+    static func slots(_ w:World)->[Int] {
+        guard !w.community.values.isEmpty else {return []}
+        let names=w.community.taxa
+        return ([0,1,2]+FieldBird.allCases.map{$0.rawValue}).filter{ slot in
+            if slot==1 || slot==2 {if !w.setting.coastline {return false}}
+            else if w.hour<5.8 || w.hour>18 {return false}
+            if slot==4 && FieldBird.observed(w)==nil {return false}
+            let key=scientific(w.community.north,slot)
+            guard let i=names.firstIndex(where:{$0.name==key}),w.community.values.indices.contains(i) else {return false}
+            return w.community.values[i] >= (slot==0 ? 0.09:0.072)
+        }
     }
     static func flight(_ t:Float,_ j:Int)->(point:V,heading:Float,bank:Float,beat:Float,glide:Float) {
         let phase=t*0.27+Float(j)*1.03
@@ -32,18 +44,17 @@ enum Watch {
         let f=bird.dive(t*10)
         return V(2.68+(bird.point.x-2.68)*f,1.32-1.277*f*f,5.2+(bird.point.y-5.2)*f)
     }
-    static func view(_ w:World,_ t:Float,_ slot:Int=0)->Camera {
+    static func view(_ w:World,_ t:Float,_ slot:Int=0,_ individual:Critter?=nil)->Camera {
+        if let b=FieldBird(rawValue:slot) {return b.camera(w,t,individual)}
         if slot>0 {
             let flight=flight(t,slot-1)
             return Camera(center:flight.point,yaw:0.64+0.26*sin(t*0.35),pitch:0.39,radius:1.69)
         }
-        return Camera(center:focus(w,t),yaw:w.community.north ? 1.94:0.04,pitch:w.community.north ? 0.16:0.38,radius:w.community.north ? 0.345:0.56)
+        return Camera(center:focus(w,t),yaw:w.community.north ? 2.14:0.04,pitch:w.community.north ? 0.16:0.38,radius:w.community.north ? 0.345:0.56)
     }
     static func title(_ w:World,_ slot:Int=0)->String {
         let region=w.community.north ? "函館湾":"広島湾"
-        if slot==1 {return region+" ・ ウミネコ　Larus crassirostris"}
-        if slot==2 {return region+" ・ オオセグロカモメ　Larus schistisagus"}
-        return w.community.north ? "函館湾 ・ ゴジュウカラ　 Sitta europaea":"広島湾 ・ カワセミ　 Alcedo atthis"
+        return region+" ・ "+label(w.community.north,slot)+"　"+scientific(w.community.north,slot)
     }
 }
 extension Mesh {
@@ -67,12 +78,17 @@ extension Mesh {
         }
         if w.hour<5.8 || w.hour>18 || abundance<0.09 {return}
         pose(o,north ? .pi:-1.57)
+        if !north,let f=w.fisher,w.tick-f.lastMeal<21 { oval(V(0,0.011,0.083),V(0.031,0.006,0.006),rgb(0x94b7c6),7) }
+        riverBird(north,t,!north && o.y<1.31)
+        pose()
+    }
+    func riverBird(_ north:Bool,_ t:Float,_ spread:Bool) {
         let k=v.count
         let back=rgb(north ? 0x546576:0x126087),belly=rgb(north ? 0xdbc6a9:0xe98427)
         let dark=rgb(0x201c17),pale=rgb(0xf9eed3)
-        let beak:Float=north ? 0.073:0.098
+        let form=BirdForm.table[Watch.scientific(north,0)]!
+        let beak=form.lengthMM*0.001-0.0695
         let head=V(0,0.014,0.031)
-        if !north,let f=w.fisher,w.tick-f.lastMeal<21 { oval(V(0,0.011,0.083),V(0.031,0.006,0.006),rgb(0x94b7c6),7) }
         oval(.zero,V(0.022,0.024,0.046),belly,15,18)
         oval(up*0.009,V(0.022,0.019,0.046),back,15,18)
         oval(head,V(0.02,0.021,0.024),back,15,18)
@@ -88,17 +104,17 @@ extension Mesh {
             for j in 0..<9 {
                 let q=Float(j)/8
                 let shoulder=V(0.018*s,0.008,0.016)
-                let flap:Float=(!north && o.y<1.31) ? 1:0
-                let tip=V(s*(0.019-0.009*q+flap*(0.094-q*0.04)),0.018-q*0.027+flap*sin(t*62)*0.062,-0.051+0.017*q)
+                let flap:Float=spread ? 1:0
+                let tip=V(s*(0.019-0.009*q+flap*((form.spanMM!*0.0005-0.01955)-q*0.04)),0.018-q*0.027+flap*sin(t*62)*0.062,-0.051+0.017*q)
                 let c=back*(0.62+0.32*q)
                 sweep([(shoulder,0.004,0.008),((tip+shoulder)*0.5+east*0.003*s,0.004,0.008),(tip,0.001,0.002)],c,15,7)
                 rod(V(s*0.005,0.014,-0.026),V(s*q*0.012,0.012,-0.069),0.004,0.002,back,15,5)
             }
         }
         
-        if north {
-            
-            let tilt=simd_quatf(angle:1.47+0.21*pow(max(0,sin(t*13)),6),axis:east)
+        if north && !spread {
+            let o=base
+            let tilt=simd_quatf(angle:-1.47-0.21*pow(max(0,sin(t*13)),6),axis:east)
             for i in k..<v.count {
                 v[i].p=F(o+tilt.act(v[i].p.xyz-o),0)
                 v[i].n=F(tilt.act(v[i].n.xyz),v[i].n.w)

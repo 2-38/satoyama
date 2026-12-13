@@ -25,7 +25,7 @@ final class Game:MTKView,MTKViewDelegate {
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guidePage=0
     var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
-    var genealogy:Selection?, watchBird=false, birdSlot=0
+    var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?
     var wildlifeID:Int?,census=false
     var archive:Archive
     var replay:Playback?
@@ -251,11 +251,12 @@ final class Game:MTKView,MTKViewDelegate {
                 follow=j
                 renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
             }
-        case 43:
-            if !world.community.values.isEmpty {
-                let slots=Watch.slots(world)
+        case 43,100...109:
+            let slots=Watch.slots(world)
+            if !slots.isEmpty && (j==43 || slots.contains(j-100)) {
                 let next=watchBird ? ((slots.firstIndex(of:birdSlot) ?? -1)+1)%slots.count:0
-                command(10);watchBird=true;birdSlot=slots[next]
+                command(10);watchBird=true;birdSlot=j==43 ? slots[next]:j-100
+                observedSparrow=birdSlot==4 ? FieldBird.observed(world)?.id:nil
             }
         case 44:renderer.showWater.toggle()
         case 45:stats.toggle()
@@ -441,8 +442,11 @@ final class Game:MTKView,MTKViewDelegate {
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
         if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
         if watchBird {
-            if !Watch.slots(w).contains(birdSlot) {birdSlot=0}
-            renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1,birdSlot)
+            let individual=observedSparrow.flatMap{id in w.ecology.animals.first{$0.id==id && $0.species == .sparrow}}
+            if Watch.slots(w).contains(birdSlot) && (birdSlot != 4 || individual != nil) {
+                renderer.camera=Watch.view(w,w.seconds+(t-1)*0.1,birdSlot,individual)
+            }
+            else {watchBird=false;say("野鳥が視界から離れました")}
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             if a.species == .butterfly {renderer.camera.center=a.focus(w.seconds+(t-1)*0.1)}

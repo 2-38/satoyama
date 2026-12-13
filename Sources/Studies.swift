@@ -22,8 +22,105 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="network" {try networkReport(r);return true}
     if mode=="small" || mode=="large" {try rangeReport(r,mode=="large");return true}
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
+    if mode=="avian" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        for north in [false,true] {
+            let m=Mesh()
+            m.riverBird(north,0,true)
+            let key=Watch.scientific(north,0)
+            let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
+            let length=(z.max()!-z.min()!)*1000,span=(x.max()!-x.min()!)*1000
+            print("spread mm",key,length,span)
+            let form=BirdForm.table[key]!
+            precondition(abs(length-form.lengthMM)<1 && abs(span-form.spanMM!)<1)
+        }
+        for b in FieldBird.allCases {
+            let m=Mesh()
+            m.plumage(b,0,0,true)
+            let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
+            let length=(z.max()!-z.min()!)*1000,span=(x.max()!-x.min()!)*1000
+            let test=World(seed:81,setting:Setting(coastline:true,terrain:b == .tit ? 2:1))
+            let (point,angle)=b.location(test,0)
+            let camera=b.camera(test,0)
+            let vp=camera.vp(16.0/9)*look(camera.eye,camera.center)
+            let placement=Mesh()
+            placement.pose(point,angle)
+            placement.plumage(b,0,0,b == .swallow)
+            var lo=P(repeating:1),hi=P(repeating:-1)
+            for vertex in placement.v {
+                let q=vp*F(vertex.p.xyz,1)
+                precondition(q.w>0)
+                let projected=P(q.x,q.y)/q.w
+                lo=simd_min(lo,projected);hi=simd_max(hi,projected)
+            }
+            let frac=(hi-lo)/2
+            print("framing width height",b.name,frac.x,frac.y)
+            precondition(lo.x > -1 && lo.y > -1 && hi.x<1 && hi.y<1)
+            let posed=Mesh()
+            posed.plumage(b,0,0,b == .swallow)
+            let y=posed.v.map{$0.p.y}, high=y.max()!,low=y.min()!
+            let clearance=b.height+low
+            print("spread mm",b.name,length,span,"height mm",(high-low)*1000)
+            if b != .duck && b != .swallow {print("foot mm",clearance*1000)}
+            precondition(high-low < b.form.lengthMM*0.001)
+            if b != .duck && b != .swallow {precondition(abs(clearance)<0.001)}
+            precondition(abs(length-b.form.lengthMM)<1 && abs(span-b.form.spanMM!)<1)
+        }
+        for north in [false,true] {
+            let region=Region.japan(north)
+            let bay=north ? "north":"south"
+            let setting=Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1)
+            g.archive=Archive(seed:81,setting:setting,region:region)
+            r.region(region,81)
+            g.watchBird=false
+            let slots=Watch.slots(g.world)
+            print(bay,slots)
+            let menu=NSMenu()
+            g.menuNeedsUpdate(menu)
+            precondition(menu.items.map{$0.tag-100}==slots)
+            let initial=try enc.encode(g.world)
+            for slot in slots+[0] {
+                g.command(43);precondition(g.watchBird && g.birdSlot==slot)
+                print("O",slot,Watch.title(g.world,slot))
+            }
+            for item in menu.items.reversed() {
+                g.menuCommand(item)
+                precondition(g.birdSlot==item.tag-100 && g.validateMenuItem(item) && item.state == .on)
+            }
+            let unchanged=try enc.encode(g.world)
+            precondition(unchanged==initial)
+            for slot in slots {
+                let w=g.world
+                r.fraction=1;r.caption=Watch.title(w,slot)
+                r.camera=Watch.view(w,w.seconds,slot)
+                try capture(r,w,bay+"-"+String(slot)+".png")
+            }
+            let sequence=slots.filter{$0==0 || $0>=3}
+            var sparrowID:Int?
+            try movie(r,bay+"-watch",sequence.count*90) { i in
+                if i%3==0 {g.previous=g.world;g.archive.forward()}
+                let slot=sequence[i/90]
+                r.fraction=Float(i%3)/3
+                let w=g.world.interpolated(from:g.previous,r.fraction)
+                r.caption=Watch.title(w,slot)
+                if slot==4 && sparrowID==nil {sparrowID=FieldBird.observed(w)?.id;print("sparrow",sparrowID ?? -1)}
+                let individual=slot==4 ? w.ecology.animals.first{$0.id==sparrowID}:nil
+                r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1,slot,individual)
+                if slot==0 || slot>=4 {r.camera.radius=0.52}
+                return w
+            }
+            let encoded=try PropertyListEncoder().encode(g.archive)
+            let loaded=try PropertyListDecoder().decode(Archive.self,from:encoded)
+            let saved=try enc.encode(g.world),restored=try enc.encode(loaded.world),replay=try enc.encode(loaded.past(loaded.world.tick).world)
+            precondition(saved==restored && saved==replay)
+            print("save replay OK",bay,g.world.tick)
+        }
+        return true
+    }
     if mode=="gulls" {
-        precondition(Watch.slots(World(setting:Setting(coastline:true))) == [0])
+        precondition(Watch.slots(World(setting:Setting(coastline:true))).isEmpty)
         for kind in 1...2 {
             let m=Mesh()
             m.gull(kind,0,0,0)
@@ -37,7 +134,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let region=Region.japan(north)
             var w=World(seed:81,setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1))
             r.region(region,81)
-            precondition(Watch.slots(w) == (north ? [0,1,2]:[0,1]))
+            precondition(Watch.slots(w).filter{$0<3} == (north ? [0,1,2]:[0,1]))
             let slot=north ? 2:1
             r.caption=Watch.title(w,slot)
             try movie(r,north ? "slaty":"blacktail",210){i in
