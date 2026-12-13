@@ -35,12 +35,19 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
             }
         } catch { NSLog("%@",String(describing:error));NSApp.terminate(nil) }
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let panel = game?.activeMovie, panel.job != nil else { return .terminateNow }
+        panel.stopForQuit { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification:Notification) {
         if let game { game.stopTalk();if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
 }
-if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
+if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames" {
+    MovieRender.run()
+} else if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
    let id=UUID(uuidString:CommandLine.arguments[2]) {
     let action=CommandLine.arguments[3]
     var setting=Setting()

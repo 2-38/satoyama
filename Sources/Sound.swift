@@ -7,16 +7,20 @@ final class Soundscape {
     private var levels=SIMD4<Float>(0.2,0,1,0)
     var muted=false
     private var coast:Float=0
-    func update(_ world:World,_ p:V,_ fade:Float=1){
+    static func mix(_ world:World,_ p:V)->(F,Float){
         let near=1/(1+abs(p.x-stream(p.z))*0.19)
         let day:Float=world.hour>5 && world.hour<19 ? 1:0
         let boom=world.effects.filter{$0.kind==4}.map{ e -> Float in
             let a=world.tick-e.tick-19
             return a<0 ? 0:exp(-Float(a)*0.16)
         }.max() ?? 0
+        return (F(near,world.rain ? 1:0,day,boom),world.setting.coastline ? 1:0)
+    }
+    func update(_ world:World,_ p:V,_ fade:Float=1){
+        let parameters=Self.mix(world,p)
         lock.lock()
-        levels=muted ? .zero:SIMD4<Float>(near,world.rain ? 1:0,day,boom)*fade
-        coast=muted || !world.setting.coastline ? 0:fade
+        levels=muted ? .zero:parameters.0*fade
+        coast=muted ? 0:parameters.1*fade
         lock.unlock()
     }
     func start(){

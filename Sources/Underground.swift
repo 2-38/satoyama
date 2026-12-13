@@ -1,6 +1,6 @@
 import Foundation
 import simd
-struct Subsurface {
+struct Subsurface: Codable {
     var mode=0,cut:Float=4,depth:Float=7,progress:Float=0.5,yaw:Float=0,pitch:Float=0
     var branch=false
     var meters:Float {

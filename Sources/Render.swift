@@ -4,7 +4,7 @@ func look(_ eye:V,_ target:V)->M {
     let z=normalize(eye-target), x=normalize(cross(up,z)), y=cross(z,x)
     return M(rows:[F(x,-dot(x,eye)),F(y,-dot(y,eye)),F(z,-dot(z,eye)),F(0,0,0,1)])
 }
-struct Camera {
+struct Camera: Codable {
     var center=V(2.9,1.45,-2.7)
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }

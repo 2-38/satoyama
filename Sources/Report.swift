@@ -49,6 +49,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode == "movie" { try movieStudy(renderer); return }
     if mode=="check-bays" {
         _=NSApplication.shared
         let game=Game(renderer,true);game.isPaused=true
