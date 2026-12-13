@@ -7,6 +7,7 @@ import Foundation
     }
     static func main() throws {
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
+        try councilTests()
         predatorTrial();try splitRecovery()
         let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }

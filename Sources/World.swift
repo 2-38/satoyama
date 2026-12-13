@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -43,6 +43,7 @@ struct Person:Codable {
     var intent="散歩"
 }
 struct World:Codable {
+    var council:Agreement?
     var districts:[District]?
     var lineage:Lineage?
     var kennel:Kennel?, fisher:Kingfisher?
@@ -71,6 +72,7 @@ struct World:Codable {
         people.append(Person(species:species,p:p,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==10 {council=e.agreement;return}
         if e.kind==9,let n=e.name {ecology.divergence?.branch?.name=n;return}
         if e.kind==5 { rain.toggle();atmosphere?.override=rain ? 48:-48; return }
         effects.append(e)
@@ -221,6 +223,7 @@ struct World:Codable {
         gifts.removeAll{ tick-$0.tick>180 }
         if tick%10==0 { economy() }
         if tick%50==0 || lineage==nil {familyLife()}
+        assignmentStep()
         if tick%120==0 {community.cycle(day,temperature,daylight,rain,setting.coastline,water,era,habitat,activeHazard,&ecology)}
         for j in people.indices {
             var a=people[j]
