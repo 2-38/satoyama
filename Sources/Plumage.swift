@@ -30,11 +30,12 @@ enum FieldBird:Int,CaseIterable {
         w.ecology.animals.first { a in
             a.species == .sparrow && Walkway.clear(a.p) &&
             !w.people.contains(where:{distance_squared($0.p,a.p)<0.35})
-        } ?? w.ecology.animals.first { a in
-            a.species == .sparrow && !w.lots.indices.contains { i in
-                let d=abs(a.p-lotCenter(i))
-                return d.x<3.8 && d.y<3.3 && w.lots[i].use != .farm && w.lots[i].use != .vacant
-            }
+        } ?? w.ecology.animals.first { inView($0,w) }
+    }
+    static func inView(_ a:Critter,_ w:World)->Bool {
+        a.species == .sparrow && !w.lots.indices.contains { i in
+            let d=abs(a.p-lotCenter(i))
+            return d.x<3.8 && d.y<3.3 && w.lots[i].use != .farm && w.lots[i].use != .vacant
         }
     }
     static func sparrowCenter(_ w:World,_ a:Critter,_ t:Float,_ size:Float)->V {
@@ -48,7 +49,13 @@ enum FieldBird:Int,CaseIterable {
             }
         }
         let z = a.flight?.height ?? (flying ? 1.6 + sin(2*t+Float(a.id)) : 0)
-        return feet + up * (sparrow.height * size + z)
+        if w.era>=3 && z<0.32 {
+            let lift=max(0,w.footing(a.p).y-feet.y)
+            feet.y+=lift*(1-smooth(0.018,0.32,z))
+        }
+        // Match the inherited scale applied by Mesh.markings to the toes.
+        let growth=a.genes.map { 0.93+0.14*$0[2] } ?? 1
+        return feet + up * (sparrow.height * size * growth + z)
     }
     func location(_ w:World,_ t:Float)->(V,Float) {
         switch self {
@@ -77,16 +84,20 @@ enum FieldBird:Int,CaseIterable {
             let center = Self.sparrowCenter(w,bird,t,bird.size(w.tick))
             let air = smooth(0,0.24,flight.height) * flight.spread
             let resting = flight.height > 1.9 && flight.spread < 0.02
-            let r: Float = 0.395 + 0.143*air + (resting ? 0.063:0)
+            let r: Float = (0.395 + 0.143*air + (resting ? 0.063:0)) * max(0.52,pow(bird.size(w.tick),0.78))
             let pitch: Float = resting ? 0.15 : 0.235 + 0.149*air
             var angle = bird.heading + 1.12
             let prior = previous.flatMap { distance($0.center,center) < 0.84 && $0.radius < 0.75 ? $0 : nil }
             var best = Float.infinity
             let profile: Float = resting ? 0.83 : 1.12
-            for side: Float in [profile,-profile,0.57,-0.57] {
+            let nearby=w.lots.indices.filter { j in
+                let d=abs(bird.p-lotCenter(j))
+                return d.x<4.56 && d.y<4.14 && w.lots[j].use != .vacant
+            }
+            for side: Float in [profile,-profile,0.57,-0.57,1.88,-1.88] {
                 let yaw = bird.heading + side
                 let direction = P(sin(yaw),cos(yaw))
-                let aim = bird.p + direction*r
+                let aim = bird.p + direction*(r*cos(pitch))
                 var cost = abs(abs(side)-profile)
                 if flight.height > 1.95 {
                     for other in w.ecology.animals where other.species == .sparrow && other.id != bird.id {
@@ -101,6 +112,14 @@ enum FieldBird:Int,CaseIterable {
                 }
                 if let prior { cost += 1 - cos(prior.yaw-yaw) }
                 if abs(aim.y)>1.34 && SparrowFlight.passage(aim.x)==0 {cost += 3}
+                for j in nearby {
+                    let d=abs(aim-lotCenter(j))
+                    let edge=max(d.x-3.91,d.y-3.52)
+                    cost+=min(5,max(0,0.10-edge)*19)
+                }
+                if flight.height<0.98 && abs(aim.x)<3.28 {
+                    cost+=max(0,0.13-abs(abs(aim.y)-1.2))*19
+                }
                 for walker in w.people where distance_squared(bird.p,walker.p)<1 && walker.travel == nil {
                     let h: Float = walker.species==0 ? 1.97 : 0.68
                     if flight.height > h {continue}
@@ -176,6 +195,7 @@ extension Mesh {
 
     // The bill tip, tail tips and primary tips are independent landmarks.
     func plumage(_ b:FieldBird,_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool=false,_ flight:SparrowFlight?=nil) {
+        if b == .sparrow {treeSparrow(t,lift,flying,peck,flight);return}
         let f=b.form
         let length=f.lengthMM*0.001,tail=f.tailMM*0.001
         let bill=((f.naresMM ?? 0)*0.58+f.culmenMM*0.42)*0.001
@@ -183,10 +203,9 @@ extension Mesh {
         let duck=b == .duck,tit=b == .tit,swift=b == .swallow,eyeRing=b == .whiteEye
         let white=rgb(0xefede1),black=rgb(0x1d2022),tan=rgb(0xc0a27a)
         let back=rgb(duck ? 0x634936:tit ? 0x515863:eyeRing ? 0x818c28:swift ? 0x192d43:b == .whiteWagtail ? 0x60656b:b == .blackWagtail ? 0x222325:0x795032)
-        let cap=eyeRing || swift ? back:b == .sparrow ? rgb(0x823e21):duck ? rgb(0x614531):black
-        let belly=b == .sparrow ? rgb(0xcfc0ac) : duck ? tan:white
-        let open = flight?.spread ?? (flying ? 1 : 0)
-        let tuck = flight.map { smooth(0.01,0.27,$0.height) * smooth(0.25,1,$0.spread) } ?? open
+        let cap=eyeRing || swift ? back:duck ? rgb(0x614531):black
+        let belly=duck ? tan:white
+        let tuck:Float = flying ? 1:0
         let h=trunk*(duck ? 0.22:b.wagtail ? 0.175:0.239)
         let head=trunk*(duck ? 0.145:0.226)
         let baseZ = -0.38*trunk
@@ -194,12 +213,6 @@ extension Mesh {
         let dip:Float=peck ? pow(max(0,sin(13*t)),3):0
         let nod=duck ? 0.07*sin(t*3):0
         let center=V(0,trunk*((duck ? 0.32:0.19)+nod)-h*2.35*dip,face-head*0.92)
-        if b == .sparrow {
-            let collar = rgb(0xead9c5)
-            let throat = center + V(0,-0.51,-0.37) * head
-            oval(throat,V(0.99,0.75,0.83)*head,collar,15,12)
-            oval((throat+south*trunk*0.14)*0.5,V(0.91,0.95,0.95)*head,belly,15,13)
-        }
         oval(.zero,V(h,h,trunk*0.39),belly,15,14)
         oval(up*h*0.42,V(h*0.94,h*0.74,trunk*0.389),back,15,12)
         if duck {
@@ -240,9 +253,8 @@ extension Mesh {
             func patch(_ x:Float,_ y:Float,_ z:Float,_ size:V,_ color:V) {
                 oval(center+V(s*x,y,z)*head,size*head,color,15,12)
             }
-            if tit || b == .sparrow || b == .whiteWagtail {
+            if tit || b == .whiteWagtail {
                 patch(0.80,-0.29,0,V(0.23,0.49,0.72),white)
-                if b == .sparrow {patch(1.01,-0.31,-0.18,V(0.063,0.229,0.238),black)}
             }
             if duck || b == .whiteWagtail {patch(0.94,0.06,-0.08,V(0.089,0.094,0.70),black)}
             if duck {
@@ -263,8 +275,7 @@ extension Mesh {
             patch(duck ? 1.09:1.01,0.09,0.23,V(0.12,0.172,0.172),black)
             patch(duck ? 1.20:1.12,0.144,0.28,V(repeating:0.036),white)
             let root=V(s*h*0.25,0.016*trunk,baseZ)
-            let fan: Float = b == .sparrow ? 0.008 * open : 0
-            let end=root+V(s*((swift ? 0.014:0.003)+fan),tail*sin(bob),-tail*cos(bob))
+            let end=root+V(s*(swift ? 0.014:0.003),tail*sin(bob),-tail*cos(bob))
             for j in 0..<4 {
                 let u=Float(j)/3
                 let a=root+side*(u-0.6)*h*0.46
@@ -273,7 +284,7 @@ extension Mesh {
                 quad(a-width,a+width,q+width*0.76,q-width*0.76,back*(0.58+0.12*Float(j)),15,up)
             }
             if !duck && tuck < 0.995 {
-                let skin = b == .sparrow ? rgb(0x51362b) : black
+                let skin = black
                 let length = f.tarsusMM * 0.001
                 let heel = V(s*h*0.45,-b.height+length+0.011*tuck,-0.005-0.005*tuck)
                 let foot = V(s*h*0.45,-b.height + tuck*0.66*b.height,-tuck*0.024)
@@ -283,12 +294,9 @@ extension Mesh {
                     let end = foot + V(Float(j)*0.005,0,0.011-0.015*tuck)
                     rod(foot,end,0.00085,0.00038,skin)
                 }
-                if b == .sparrow { rod(foot,foot-south*0.006,0.00075,0.00037,skin) }
             }
             let shoulder=side*h*0.68+up*h*0.46+south*trunk*0.21
-            if b == .sparrow, let span=f.spanMM {
-                sparrowWing(shoulder,side,h,trunk,span*0.0005,open,lift,back)
-            } else if flying,let span=f.spanMM {
+            if flying,let span=f.spanMM {
                 let n=up*cos(lift)-side*sin(lift)
                 let reach=span*0.0005
                 let elbow=(side*cos(lift)+up*sin(lift))*reach*0.53
@@ -319,90 +327,128 @@ extension Mesh {
 // Axes are local to the bird. The wrist sweeps back as the hand folds,
 // and the primaries follow the wrist rather than rotating a rigid plate.
 extension Mesh {
+    // A curved feather with a narrow shaft, a broad vane and a fine edge.
+    // The pale terminal band is on the vane, not a separate floating strip.
+    func vane(_ root:V,_ end:V,_ side:V,_ normal:V,_ bow:V,
+                      _ tone:V,_ rim:V,_ band:Float,_ detail:Bool) {
+        let rows:[Float]=detail ? [0,0.35,0.72,0.82,0.92,1]:[0,0.68,0.9,1]
+        let columns:[Float]=detail ? [-1,-0.84,0,0.82,1]:[-1,0,1]
+        let stride=UInt32(columns.count)
+        let k=start
+        for (step,t) in rows.enumerated() {
+            let swell=4*t*(1-t)
+            let center=root+(end-root)*t+bow*swell
+            let width:Float=0.58+0.45*sin(t*2.71)-0.63*smooth(0.87,1,t)
+            let shade=band*smooth(0.73,0.91,t)
+            for (col,u) in columns.enumerated() {
+                let margin=abs(u)
+                let curve:Float=0.00055*(1-margin*margin)*swell
+                let p=center+side*(width*u)+normal*curve
+                let n=normalize(normal+side*(u*59))
+                let wash:Float=max(shade,(u>0 ? 0.66:0.28)*smooth(0.81,1,margin))
+                let dye=tone*(0.89+0.15*swell+0.051*u)
+                add(p,n,dye+(rim-dye)*wash,36,u,t)
+                if col>0 && step>0 {
+                    let l=k+UInt32(step)*stride+UInt32(col)
+                    face(l-stride-1,l-stride,l,l-1)
+                }
+            }
+        }
+    }
+
     func sparrowWing(_ shoulder: V, _ side: V, _ h: Float, _ trunk: Float,
-                     _ span: Float, _ open: Float, _ lift: Float, _ back: V) {
-        let edge = rgb(0xbe976d), dark = rgb(0x392a23)
-        let fold = 1 - open
-        if fold > 0.015 {
-            let wing = side * h * 0.82
-            oval(wing, V(0.26*h, 0.75*h, trunk*0.347) * (0.38+fold*0.62),back,15,12)
-            for j in 0..<8 {
-                let u = Float(j)/7
-                let a = side*h*1.02 + up*h*(0.66-u*1.10) + south*0.003
-                let q = side*h*0.57 - south*trunk*(0.66-0.31*u) + up*(0.004-0.009*u)
-                let z = a+(q-a)*fold
-                let ink = j % 3 == 0 ? dark : back*0.76
-                rod(a,z,h*0.164*fold,h*0.040,ink,15,6)
-                let seam = side*h*0.085 + up*h*0.10
-                rod(a+seam,z+seam*0.52,h*0.031*fold,h*0.015,edge,15,5)
+                     _ span: Float, _ open: Float, _ lift: Float, _ back: V,_ detail:Bool) {
+        let edge=rgb(0xc39a72), dark=rgb(0x433429), ivory=rgb(0xe1c9a3)
+        let fold=1-open
+        if fold>0.006 {
+            // Three layers on the flank. Long folded flight feathers
+            // point back, coverts run diagonally over their bases.
+            let pivot=side*0.015+up*0.005+south*0.009
+            func folded(_ x:Float,_ y:Float,_ z:Float)->V {
+                let q=side*x+up*y+south*z
+                return pivot+(q*0.001-pivot)*fold
             }
-            for row in 0...1 {
-                for j in 0..<6 {
-                    let u = Float(j)/5
-                    let a = side*h*(1.078-0.053*abs(u-0.5)) + up*h*(0.62-u*0.9)
-                    let end = a - south*trunk*(0.038+Float(row)*0.104-0.075*u)*fold
-                    oval(end,V(0.0012,0.0026,0.0015)*fold,edge,15,5)
+            let wing=folded(15.2,1.5,-1.6)
+            oval(wing,V(0.0064,0.0128,0.0236)*fold,back,15,detail ? 12:8)
+            let layers=detail ? 9:6
+            for j in 0..<layers {
+                let t=Float(j)/Float(layers-1)
+                let a=folded(14.8,10.2-t*17,13.5)
+                let end=folded(8.2+10*t,3-12*t,-54+33*t*t)
+                let arc=side*(0.0103-0.005*t)+up*0.0014
+                let n=normalize(side+up*(0.68-1.1*t))
+                let c=dark*(0.96+0.12*Float(j%3))
+                let across=normalize(up+south*0.20)*Float(detail ? 0.00224:0.0038)
+                vane(a,end,across*fold,n,arc*fold,c,edge,0.14,detail)
+            }
+            for layer in 0...1 {
+                let d=Float(layer)
+                let count=detail ? 7:5
+                for j in 0..<count {
+                    let t=Float(j)/Float(count-1)
+                    let sides=1-abs(2*t-1)*0.28
+                    let startZ:Float=12+4*d-7.5*pow(1-t,1.4)
+                    let a=folded(14.6+1.9*d,13.3-12.4*t,startZ)
+                    let stopZ:Float = -27.1+11.4*d+14*pow(t,1.32)+0.64*sin(18*t+d)
+                    let end=folded(15.4+3.8*sides+2.1*d,9.6-17.3*t,stopZ)
+                    let curving=side*(0.0057*sides+0.0014*d)+up*0.0013
+                    let n=normalize(side+up*(0.89-1.31*t))
+                    let color=(layer==0 ? rgb(0x5d4434):rgb(0x945435))*(0.95+0.094*sin(6*t))
+                    let across=normalize(up+south*(0.04+0.32*t))*Float(detail ? 0.00268:0.00385)
+                    vane(a,end,across*fold,n,curving*fold,color,ivory,0.90-d*0.28,detail)
                 }
             }
         }
-        if open <= 0.004 { return }
-        let arm = side*cos(lift*0.82) + up*sin(lift*0.82)
-        let hand = side*cos(lift*1.18) + up*sin(lift*1.18)
-        let normal = up*cos(lift) - side*sin(lift)
-        let elbow = arm*(span*0.34) + up*(0.008+lift*0.009) - south*0.004
-        let wrist = arm*(span*0.57) + up*0.006 + south*0.007
-        let folded = side*h*0.83 - south*trunk*0.54
-        let a = shoulder
-        let b = mixPoint(side*h-south*trunk*0.11,elbow,open)
-        let c = mixPoint(folded,wrist,open)
-        // Segmented airfoil with a raised leading edge and overlapping vanes.
-        let root = side*h*0.67-south*trunk*0.34
-        let trailer = b - south*(0.010+0.033*open)
-        let baseTip = c - south*(0.006+0.037*open)
-        quad(a,b,trailer,root,dark,15,normal)
-        quad(b,c,baseTip,trailer,back*0.67,15,normal)
-        func feather(_ start: V, _ end: V, _ across: V, _ shade: V, _ rim: V) {
-            let d = end - start
-            let mid = start + d*0.67 + normal*(0.0021*open)
-            let ridge = normal*(0.00085*open)
-            for sign: Float in [-1,1] {
-                let wing = across * sign
-                let n = normalize(normal + wing * 26)
-                let tone = sign > 0 ? shade : shade*0.82
-                quad(start, start+wing*0.43, mid+wing, mid+ridge,tone,15,n)
-                quad(mid+ridge, mid+wing, end+wing*0.28, end, tone*0.92,15,n)
-                if sign > 0 {
-                    let z = mid+wing
-                    let t = end+wing*0.28
-                    quad(z-wing*0.19+ridge,z+ridge,t+ridge,t-wing*0.08+ridge,rim,15,n)
-                }
+        if open<=0.004 {return}
+        let arm=side*cos(lift*0.82)+up*sin(lift*0.82)
+        let hand=side*cos(lift*1.18)+up*sin(lift*1.18)
+        let normal=up*cos(lift)-side*sin(lift)
+        let wrist=arm*(span*0.57)+up*0.006+south*0.007
+        let folded=side*h*0.83-south*trunk*0.54
+        let a=shoulder
+        let c=mixPoint(folded,wrist,open)
+        let root=side*h*0.67-south*trunk*0.34
+        let baseTip=c-south*(0.006+0.027*open)
+        // The underside follows the same span as the secondaries, even
+        // at the top of a beat. Keep its trailing edge inside the vanes.
+        for j in 0..<6 {
+            let u=Float(j)/6, v=Float(j+1)/6
+            let b=mixPoint(a,c,u), d=mixPoint(a,c,v)
+            let low=mixPoint(root,baseTip,u), high=mixPoint(root,baseTip,v)
+            quad(b,d,mixPoint(d,high,0.79),mixPoint(b,low,0.79),dark*1.13,15,normal)
+        }
+        // Primary feathers sweep back from the wrist. Keep the narrowest
+        // gaps at their bases and part the tips on the downstroke.
+        for j in 0...9 {
+            let u=Float(j)/9
+            let start=c-(south*0.007+hand*(0.009*u))*open
+            let length=span*0.43-0.00018-0.043*u*u
+            let blade=hand*length-south*(0.017+0.054*pow(u,0.82))
+            let end=c+blade*open-south*fold*0.006
+            let across=normalize(hand*(0.10+u*1.7)+south*(1-u*0.48))*(0.0064*open)
+            let curve=(normal*0.0035+hand*0.0016)*open
+            vane(start,end,across,normal,curve,dark*(1+0.045*Float(j%4)),edge,0.06,detail)
+        }
+        for j in 0...9 {
+            let u=Float(j)/9
+            let start=mixPoint(a,c,u*0.94)+normal*(0.0014*open)
+            let flare=0.012+0.019*u+0.006*sin(u*3)
+            let end=mixPoint(root,baseTip,u)-south*(flare*open)
+            let curve=normal*open*(0.003-0.0008*u)
+            let color=dark*(1.14+0.07*Float(j%3))
+            vane(start,end,arm*(open*0.0045),normal,curve,color,edge,0.16,detail)
+        }
+        for row in 0...1 {
+            let d=Float(row)
+            for j in 0...9 {
+                let u=Float(j)/9
+                let start=mixPoint(a,c,u)+normal*open*(0.003+0.0022*d)
+                let reach=0.030-0.005*u-0.011*d+0.003*sin(4*u)
+                let end=start-south*open*reach+arm*open*0.004
+                let curve=normal*open*0.0026
+                let color=back*(0.72+0.29*d+0.08*Float(j%3))
+                vane(start,end,arm*open*0.0042,normal,curve,color,ivory,0.68-0.28*d,detail)
             }
-        }
-        for j in 0..<8 {
-            let u = Float(j)/7
-            let start = mixPoint(a,c,u*0.95) + normal*(0.0012+u*0.0016)
-            let end = mixPoint(root,baseTip,u) - south*open*(0.009+0.005*sin(u*3))
-            feather(start,end,arm*(open*0.0056),back*(0.64+0.10*Float(j%3)),edge*0.7)
-        }
-        for j in 0..<9 {
-            let u = Float(j)/8
-            let start = c - south*(0.005+u*0.011)*open - normal*0.0005
-            let wingLength = (span*0.43-0.0003)*(1-0.92*u*u)
-            let blade = hand*wingLength - south*(0.019+0.041*sin(u*1.65))
-            let end = c + blade*open - south*fold*0.006
-            let across = (hand*u - south*(1-u))*0.0064*open
-            feather(start,end,across,dark*(1+0.09*Float(j%3)),edge*0.67)
-        }
-        // Shorter coverts hide the quill bases and form the two wing bars.
-        for j in 0..<9 {
-            let u = Float(j)/8
-            let start = mixPoint(a,c,u) + normal*0.0047
-            let end = start - south*open*(0.019-0.005*u) + arm*open*0.005
-            feather(start,end,arm*open*0.0052,back,edge)
-            let width = arm*0.0034*open
-            let bar = end + normal*0.001
-            let band = south*open*0.0042
-            quad(bar-width,bar+width,bar+width+band,bar-width+band,edge*1.3,15,normal)
         }
     }
 

@@ -10,7 +10,8 @@ struct Selection {
         let stock=group==1 ? w.kennel?.stock:w.ecology.stock
         guard let p=stock?.family[id],let f=stock?.family else {return []}
         let children=f.values.filter{$0.mother==id || $0.father==id}.map{$0.id}.sorted()
-        return [p.mother,p.father].filter{f[$0] != nil}.map{($0,"親 #"+String($0))}+children.map{($0,"子 #"+String($0))}
+        let parents=[(p.mother,"母"),(p.father,"父")].filter{f[$0.0] != nil}
+        return parents.map{($0.0,$0.1+" #"+String($0.0))}+children.map{($0,"子 #"+String($0))}
     }
     func text(_ w:World)->String {
         func scores(_ v:V)->String { [v.x,v.y,v.z].map{String(Int($0*100))}.joined(separator:"　  ") }
@@ -41,13 +42,15 @@ struct Selection {
         let title=group==1 ? (p.kind==1 ? "犬":"猫"):Species.allCases[p.kind].name
         let wild=w.ecology.animals.first{$0.id==id}
         let live=group==1 ? w.people.contains{$0.pet?.id==id}:wild != nil
+        var status=live ? "生存":"記録"
+        if group==2,let a=wild,a.species == .sparrow {status=w.tick-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"}
         let summary=s.cohorts(p.kind).suffix(4).map{ g in
             "第\(g.0)世代　\(g.1)体　\(g.2*100/g.1)%　\(g.3)体"
         }.joined(separator:"\n")
         return """
-        \(title)　#\(id)　\(live ? "生存":"記録")　\(p.genes.mutated ? "変異あり":"")
+        \(title)　#\(id)　\(status)　\(p.genes.mutated ? "変異あり":"")
         第\(p.generation)世代　色素指数 \(Int(p.pigment*100))
-        親　\(p.mother==0 ? "創始個体":"#"+String(p.mother)+" ・ #"+String(p.father))
+        親　\(p.mother==0 ? "初代":"母 #"+String(p.mother)+"　父 #"+String(p.father))
         子　\(p.offspring)体
         探索　社交性　警戒心
         \(scores(p.genes.temperament))
@@ -60,11 +63,33 @@ struct Selection {
     }
 }
 extension Game {
+    func nextSparrow(reverse:Bool) {
+        guard watchBird, birdSlot==4, genealogy==nil, !showTalk, !guide else {return}
+        let w=world
+        let ids=w.ecology.animals.filter {FieldBird.inView($0,w) || $0.id==observedSparrow}.map(\.id).sorted()
+        guard let i=ids.firstIndex(where:{$0==observedSparrow}),ids.count>1 else {
+            say("ほかに観察できるスズメはいません")
+            refresh()
+            return
+        }
+        observedSparrow=ids[(i+(reverse ? ids.count-1:1))%ids.count]
+        until=0
+        refresh()
+    }
     func selectFamily(_ s:Selection) {
         genealogy=s;journal=false;census=false;wildlifeID=nil;follow=nil;tool=0
         renderer.underground.mode=0
-        if s.group==2 {wildlifeID=s.id}
-        else {
+        watchBird=false;observedSparrow=nil;watchTalk=false
+        if s.group==2 {
+            if let a=world.ecology.animals.first(where:{$0.id==s.id}) {
+                if a.species == .sparrow && Watch.slots(world).contains(4) && FieldBird.inView(a,world) {
+                    observedSparrow=s.id;birdSlot=4;watchBird=true
+                    renderer.camera=Watch.view(world,world.seconds,4,a)
+                } else {
+                    wildlifeID=s.id
+                }
+            }
+        } else {
             follow=world.people.firstIndex{ s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id }
         }
         if let j=follow {
@@ -73,13 +98,18 @@ extension Game {
         }
         refresh()
     }
-    func familyMenu(){
-        guard let s=genealogy else {return}
+    func familyChoices()->NSMenu {
         let menu=NSMenu()
+        guard let s=genealogy else {return menu}
         for (id,name) in s.relatives(world){
             let item=menu.addItem(withTitle:name,action:#selector(showRelative(_:)),keyEquivalent:"")
             item.tag=id;item.target=self
         }
+        return menu
+    }
+    func familyMenu(){
+        guard genealogy != nil else {return}
+        let menu=familyChoices()
         if menu.items.isEmpty {say("現在、記録に親族はいません");return}
         menu.popUp(positioning:nil,at:NSPoint(x:bounds.width-270,y:bounds.height-200),in:self)
     }
@@ -88,6 +118,14 @@ extension Game {
     }
     func familyToggle(){
         if genealogy != nil {genealogy=nil;refresh();return}
+        if watchBird {
+            if birdSlot==4,let id=observedSparrow,world.ecology.stock?.family[id] != nil {
+                selectFamily(Selection(group:2,id:id))
+            } else {
+                say("この鳥には個体の家系記録がありません")
+            }
+            return
+        }
         if let id=wildlifeID {selectFamily(Selection(group:2,id:id));return}
         let j=follow ?? world.people.firstIndex{$0.species==0} ?? 0
         guard world.people.indices.contains(j) else {return}

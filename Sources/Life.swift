@@ -34,7 +34,7 @@ extension Mesh {
             let swing=sin(phase)*amp
             let z=(cos(phase)<0 ? asin(sin(phase))*0.191:0.30*sin(phase))*amp, lift=max(0,cos(phase))*0.113*amp
             let foot=base+rotate(V(x,0,z))
-            let ankle=V(x,0.084+lift+floorY(P(foot.x,foot.z))-base.y,z)
+            let ankle=V(x,0.084+lift+Paving.height(P(foot.x,foot.z),modern)-base.y,z)
             let hip=body+east*x
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
@@ -246,7 +246,7 @@ extension Mesh {
            let from=world.people.first(where:{$0.identity==job.meeting.helper}),
            let to=world.people.first(where:{$0.identity==job.meeting.receiver}) {
             let u:Float=job.phase==4 ? 1:smooth(0,21,Float(world.tick-job.at)+fraction)
-            let x=pos(from.p),y=pos(to.p)
+            let x=world.footing(from.p),y=world.footing(to.p)
             exchange=(x+y)*0.5+up*(1.008+0.042*sin(u*3.14))+(y-x)*(u-0.5)*0.09
             if job.phase==4 {
                 let elapsed=Float(world.tick-job.at)+fraction
@@ -264,13 +264,13 @@ extension Mesh {
         let exchange=picture?.passing ?? Self.passing(world,fraction)
         var occupied=Set<Int>()
         for (j,a) in world.people.enumerated(){
-            pose(pos(a.p),a.heading)
+            pose(world.footing(a.p),a.heading)
             let close=distance(base,eye)<7
             if a.species==0 {
                 var dock:V?
                 if let station=a.atCup,station.hold>0,a.pace<0.08,a.intent=="水飲み",
                    let index=world.gifts.firstIndex(where:{$0.rim==true && ($0.name==station.key || (station.key.isEmpty && distance(a.p,$0.p)<0.55))}) {
-                    dock=pos(world.gifts[index].p)+up*0.097
+                    dock=world.footing(world.gifts[index].p)+up*0.097
                     occupied.insert(index)
                 }
                 let figure=picture?.figure(j)
@@ -282,8 +282,13 @@ extension Mesh {
             else {
                 let begin=v.count
                 let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0
+                var water=a.atCup?.height
+                if world.era>=3, let visit=a.atCup,
+                   let gift=world.gifts.first(where:{$0.rim==true && $0.name==visit.key}) {
+                    water=world.footing(gift.p).y+0.075-base.y
+                }
                 mammal(a.species==1 ? "dog":"cat",a.animalScale(world.tick),a.gait,a.pace,
-                       a.atCup==nil ? eating:a.dip,time,close,a.atCup?.height)
+                       a.atCup==nil ? eating:a.dip,time,close,water,paved:world.era>=3)
                 markings(begin,a.pet?.genes,true)
             }
         }
@@ -300,7 +305,7 @@ extension Mesh {
             }
         }
         for (index,g) in world.gifts.enumerated() {
-            let o=pos(g.p)
+            let o=world.footing(g.p)
             if g.rim==true {
                 if !occupied.contains(index) {
                     teaCup(o+up*0.097,0,0)

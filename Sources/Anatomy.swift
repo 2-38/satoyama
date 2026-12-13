@@ -126,7 +126,7 @@ extension Mesh {
             }
         }
     }
-    func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil) {
+    func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,paved:Bool=false) {
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
         let surface=Surface.get(type+(detail ? "Near":"Far")), k=start
         let h:Float=cat ? 0.344:hare ? 0.347:0.422
@@ -147,7 +147,7 @@ extension Mesh {
             let phase=gait+(s<0 ? .pi:0)+(f<0 ? (cat ? 2.54:3.02):0)
             let z=(cos(phase)<0 ? asin(sin(phase))*0.105:sin(phase)*0.165)*drive
             let q=base+rotate(V(s*0.084,0,f*0.236+z)*size)
-            let height=(floorY(P(q.x,q.z))-base.y)/size
+            let height=(Paving.height(P(q.x,q.z),paved)-base.y)/size
             return V(0,height+max(0,cos(phase))*0.092*drive,z)
         }
         for a in surface.vertices {

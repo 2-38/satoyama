@@ -23,6 +23,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="network" {try networkReport(r);return true}
     if mode=="small" || mode=="large" {try rangeReport(r,mode=="large");return true}
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
+    if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
     if mode=="avian" {
         _=NSApplication.shared
@@ -65,6 +66,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let y=posed.v.map{$0.p.y}, high=y.max()!,low=y.min()!
             let clearance=b.height+low
             print("spread mm",b.name,length,span,"height mm",(high-low)*1000)
+            fflush(stdout)
             if b != .duck && b != .swallow {print("foot mm",clearance*1000)}
             precondition(high-low < b.form.lengthMM*0.001)
             if b != .duck && b != .swallow {precondition(abs(clearance)<0.001)}

@@ -52,7 +52,9 @@ extension Game {
         case "w":renderer.showWater.toggle()
         case "u":command(17)
         case "i":command(18)
-        case "\t":renderer.underground.branch.toggle()
+        case "\t","\u{19}":
+            if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
+            else {nextSparrow(reverse:event.modifierFlags.contains(.shift))}
         case "n":presentAtlas()
         case "b":command(19)
         case "v":command(20)
