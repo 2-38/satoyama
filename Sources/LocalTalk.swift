@@ -46,7 +46,7 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
             infer(prompt,false){ record in
                 guard let raw=record["line"] as? String else {end(nil);return}
                 if m.accepts(raw,first,agree) {done(raw,true);return}
-                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "ごめん、から始めて約束を断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? "17時に橋で会おう。で終える。":meal ? "「食事を分けてくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
                 infer(prompt+"短く20文字程度。"+correction,false){ revised in
                     guard let value=revised["line"] as? String else {end(nil);return}
                     done(value,m.accepts(value,first,agree))
