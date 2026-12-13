@@ -1,0 +1,83 @@
+import MetalKit
+import Darwin
+
+final class Measurements {
+    let lock=NSLock()
+    var gpu=[Double](), presented=[Double](), finished=[Double]()
+    func sample(_ command:MTLCommandBuffer,_ drawable:CAMetalDrawable){
+        command.addCompletedHandler { [self] cmd in
+            lock.lock(); gpu.append((cmd.gpuEndTime-cmd.gpuStartTime)*1000);finished.append(cmd.gpuEndTime);lock.unlock()
+        }
+        drawable.addPresentedHandler { [self] d in
+            let time=d.presentedTime
+            if time>0 { lock.lock();presented.append(time);lock.unlock() }
+        }
+    }
+    func summarize(_ label:String) {
+        lock.lock();defer {lock.unlock()}
+        let times=(presented.count>2 ? presented:finished).sorted()
+        guard times.count>1,!gpu.isEmpty else {print(label,"insufficient data",gpu.count,times.count);return}
+        let intervals=zip(times.dropFirst(),times).map{ ($0.0-$0.1)*1000 }.sorted()
+        let fps=Double(times.count-1)/(times.last!-times.first!)
+        func report(_ samples:[Double])->String {
+            let sorted=samples.sorted()
+            return [0.5,0.95,0.99].map{ String(format:"%.2f",sorted[Int(Double(sorted.count-1)*$0)]) }.joined(separator:"/")
+        }
+        print(label, presented.count>2 ? "presented":"completed",times.count,"fps",String(format:"%.2f",fps),"frame p50/95/99",report(intervals),"gpu",report(gpu),"rss MB",resident())
+        fflush(stdout)
+    }
+}
+func resident()->Int {
+    var info=mach_task_basic_info()
+    var count=mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size/MemoryLayout<natural_t>.size)
+    let status=withUnsafeMutablePointer(to:&info){ p in
+        p.withMemoryRebound(to:integer_t.self,capacity:Int(count)){ q in
+            task_info(mach_task_self_,task_flavor_t(MACH_TASK_BASIC_INFO),q,&count)
+        }
+    }
+    return status==KERN_SUCCESS ? Int(info.resident_size/1048576):0
+}
+
+extension Game {
+    // Record only this view. No desktop capture or screen-recording privileges.
+    func still(_ name:String) {
+        let size=drawableSize
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:Int(size.width),height:Int(size.height),mipmapped:false)
+        desc.storageMode = .shared;desc.usage=[.renderTarget,.shaderRead]
+        let output=device!.makeTexture(descriptor:desc)!
+        let cmd=renderer.draw(world,output);cmd.commit();cmd.waitUntilCompleted()
+        let space=CGColorSpace(name:CGColorSpace.sRGB)!
+        let bg=CIImage(mtlTexture:output,options:[.colorSpace:space])!.oriented(.downMirrored)
+        let context=CIContext(mtlDevice:device!)
+        hud.layoutSubtreeIfNeeded()
+        let image=hud.bitmapImageRepForCachingDisplay(in:hud.bounds)!
+        hud.cacheDisplay(in:hud.bounds,to:image)
+        let overlay=CIImage(cgImage:image.cgImage!).transformed(by:CGAffineTransform(scaleX:size.width/CGFloat(image.pixelsWide),y:size.height/CGFloat(image.pixelsHigh)))
+        let result=overlay.composited(over:bg)
+        try! context.writePNGRepresentation(of:result,to:URL(fileURLWithPath:name+".png"),format:.RGBA8,colorSpace:space)
+    }
+    func benchmark(){
+        func after(_ t:Double,_ action:@escaping ()->Void){DispatchQueue.main.asyncAfter(deadline:.now()+t,execute:action)}
+        func measure(_ name:String,_ duration:Double) {
+            let m=Measurements()
+            print(name,drawableSize,world.era,world.tick)
+            measurements=m
+            after(duration){ [self] in measurements=nil; after(0.18){ m.summarize(name) } }
+        }
+        after(1.5){ [self] in still("hud"); measure("village",5) }
+        after(7){ [self] in
+            for _ in 0..<7600 { archive.forward() }
+            command(9);say("街の灯り")
+        }
+        after(8){ measure("city",5) }
+        after(13.6){ [self] in
+            renderer.camera=Camera(center:V(6,3.8,-5),yaw:-0.49,pitch:0.46,radius:22)
+            archive.inject(4,lotCenter(0))
+            measure("impact",6)
+        }
+        after(20){ [self] in command(8); speed=3 }
+        after(23){ [self] in still("past");command(8);speed=4;command(9) }
+        after(24){ measure("accelerated",6) }
+        after(31){ [self] in print("end",world.tick,world.era,resident());NSApp.terminate(nil) }
+    }
+}

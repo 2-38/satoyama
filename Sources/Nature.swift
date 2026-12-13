@@ -70,7 +70,7 @@ extension Mesh {
     func cedar(_ p:V,_ h:Float,_ rng:inout RNG,_ far:Bool){
         let col=rgb(0x3f633b)*rng.r(0.62,1.28)
         rod(p-up*1,p+up*h,0.027*h,0.04,bark,2,6)
-        let count=far ? 43:115
+        let count=far ? 61:102
         for j in 0..<count {
             let t=Float(j)/Float(count), r=h*(1-t)*rng.r(0.16,0.29)+0.08
             let d=dir(Float(j)*2.4), root=p+up*(h*(0.23+0.77*t))
@@ -79,19 +79,12 @@ extension Mesh {
             let c=col*rng.r(0.68,1.18)*(0.78+0.38*t)
             let n=normalize(d+up)
             let k=start
-            add(root,n,c*0.6,4); add(tip,n,c,4,0.06)
-            add(root+w*0.47+d*r*0.36-up*r*0.36,n,c,4,0.03)
-            add(root-w*0.47+d*r*0.36-up*r*0.36,n,c,4,0.03)
-            face(k,k+2,k+1,k+3)
-            if !far {
-                for l in 1...5 {
-                    let f=Float(l)*0.16
-                    let o=root+(tip-root)*f
-                    for s:Float in [-1,1] {
-                        blade(o,o+w*(s*(1-f)*0.58)+(d-up*0.9)*r*0.24,d*r*0.18,c,0.055)
-                    }
-                }
-            }
+            let side=w*0.52
+            add(root-side,n,c*0.72,18,0,1)
+            add(root+side,n,c*0.72,18.4,0,1)
+            add(tip+side,n,c,18.4,0.065,0)
+            add(tip-side,n,c,18,0.065,0)
+            face(k,k+1,k+2,k+3)
         }
     }
     func grasses(_ p:P,_ h:Float,_ rng:inout RNG){

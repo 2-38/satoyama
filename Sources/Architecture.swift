@@ -120,10 +120,16 @@ extension Mesh {
                     let a=Float(x)*0.6
                     box(V(a,0,0),V(0.55,0.23,6.2),rgb(0x624931),3)
                     for z in -10...10 {
-                        let o=V(a,0.11,Float(z)*0.286)
+                        let o=V(a+rng.r(-0.104,0.104),0.11,Float(z)*0.286+rng.r(-0.09,0.09))
+                        let height=rng.r(0.29,0.67)
+                        let leafColor=rgb(0x98af39)*rng.r(0.68,1.2)
                         for _ in 0..<9 {
                             let d=dir(rng.r(0,tau))
-                            blade(o,o+d*0.23+up*rng.r(0.22,0.54),cross(d,up)*0.043,rgb(0xa5b636),0.035)
+                            let middle=o+d*0.084+up*height*0.64
+                            let end=o+d*rng.r(0.16,0.29)+up*height*rng.r(0.42,1.3)
+                            let u=cross(d,up)*0.026
+                            quad(o-u*0.45,o+u*0.45,middle+u,middle-u,leafColor*0.77,4,normalize(up-d))
+                            blade(middle,end,u,leafColor,0.028)
                         }
                     }
                 }
