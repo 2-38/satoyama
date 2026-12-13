@@ -41,7 +41,7 @@ int main(int argc,char **argv) {
     std::string header;
     while(std::getline(std::cin,header)) {
         unsigned mask=0, length=0;
-        if(sscanf(header.c_str(),"%u %u",&mask,&length)!=2 || length==0 || length>16384 || mask>8)return 4;
+        if(sscanf(header.c_str(),"%u %u",&mask,&length)!=2 || length==0 || length>16384 || mask>9)return 4;
         std::string prompt(length,0);
         if(!std::cin.read(prompt.data(),length))break;
         std::vector<llama_token> tokens(2048);
@@ -56,6 +56,13 @@ int main(int argc,char **argv) {
         }
         if(!decode(ctx,tokens.data()+shared,n-shared))return 5;
         cache=tokens;
+        // Prefill the shared instructions without generating a decision or
+        // sampling tokens. Wait for the Metal work before reporting readiness.
+        if(mask==9){
+            llama_synchronize(ctx);
+            std::cout<<R"({"primed":true})"<<std::endl;
+            continue;
+        }
         std::string grammar;
         if(mask==0)grammar=R"(root ::= "{\"line\":\"" [ぁ-んァ-ン一-龯ー々、。！？…0-9]{1,46} "\"}")";
         else if(mask==8)grammar=R"(root ::= "{\"choice\":" ("true" | "false") "}")";
