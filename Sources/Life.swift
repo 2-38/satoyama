@@ -71,7 +71,7 @@ extension Mesh {
             pose(pos(a.p),a.heading)
             let close=distance(base,eye)<7
             if a.species==0 { human(a,j,world.era>=3,time,close) }
-            else { mammal(a.species==1 ? "dog":"cat",a.species==1 ? 0.72:0.56,a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close) }
+            else { mammal(a.species==1 ? "dog":"cat",(a.species==1 ? 0.72:0.56)*(a.pet?.growth(world.tick) ?? 1),a.gait,a.pace,a.intent=="ごはん" || a.intent=="水飲み" ? 1:0,time,close) }
         }
         pose()
         for g in world.gifts {

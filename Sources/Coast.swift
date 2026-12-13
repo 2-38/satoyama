@@ -47,7 +47,12 @@ extension Mesh {
             let p=point(Int(rng.r(1,287)),Int(rng.r(1,143)))
             if p.y>0.5 { cedar(p,rng.r(0.37,1.01),&rng,true) }
         }
+        pier(false)
+    }
+    func pier(_ wide:Bool) {
+        var rng=RNG(seed:124)
         for q in [V(5,0,-31.5),V(-11,0,-48)]{
+            if wide && q.z < -40 {continue}
             let d:Float=q.z < -40 ? 1:-1
             for j in 0..<(d<0 ? 48:18) {
                 let o=q+south*Float(j)*0.16*d
@@ -57,6 +62,7 @@ extension Mesh {
                 }
             }
         }
+        if wide {return}
         for j in 0..<5 {
             let p=V(-14+Float(j)*1.48,0.27,-48.74)
             box(p-up*0.12,V(1.52,0.83,2.48),stone,3)

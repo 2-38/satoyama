@@ -45,7 +45,7 @@ struct Ecology:Codable {
         switch s {
         case .fish:return P(stream(z)+rng.r(-0.88,0.88),z)
         case .heron:return P(stream(z)-1.45,z)
-        case .hare,.fox:return P(rng.r(-25,-6),rng.r(30.7,33.2))
+        case .hare,.fox:return P(rng.r(-25,-6),rng.r(32.3,34.4))
         case .bat:return P(rng.r(29,32),rng.r(4,10))
         case .butterfly:return P(rng.r(4.7,11),rng.r(2.3,8))
         case .firefly:return P(stream(z)+rng.r(-2,2),z)
@@ -138,7 +138,7 @@ struct Ecology:Codable {
                 a.pace=s.speed*(a.state=="逃走" || a.state=="追跡" ? 1.6:1)
                 a.p+=normalize(d)*min(length(d),a.pace*0.1);a.phase+=a.pace*0.77
             } else {a.pace=0}
-            if s == .hare || s == .fox { a.p=simd_clamp(a.p,P(-30,30.5),P(-4,33.4)) }
+            if s == .hare || s == .fox { a.p=simd_clamp(a.p,P(-30,32.24),P(-4,34.6)) }
             if s == .fish || s == .heron {
                 a.p.y=max(2.3,min(28,a.p.y))
                 let edge:Float=s == .fish ? 1.16:1.62

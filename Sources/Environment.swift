@@ -38,9 +38,9 @@ struct Reservoir:Codable {
     var soil:Double=3, fast:Double=0, slow:Double=1, discharged:Double=0, evaporated:Double=0, flux:Double=0
     var wetTop:Float=0, wetMid:Float=0, wetDeep:Float=0, drops:Float=0
     var total:Double { soil+fast+slow+discharged+evaporated }
-    mutating func step(_ rain:Double) {
+    mutating func step(_ rain:Double,_ demand:Double=0.009) {
         soil+=rain
-        let loss=min(soil,0.009)
+        let loss=min(soil,demand)
         soil-=loss;evaporated+=loss
         let crack=max(0,soil-4)*0.27
         let seep=min(soil-crack,soil*0.006)
@@ -93,7 +93,7 @@ struct Hazard:Codable {
     }
     func ash(_ q:P)->Float {
         let d=q-p
-        return max(0,wind*d.x)*exp(-abs(d.y-0.24*d.x)*0.15)*0.026
+        return max(0,wind*d.x)*exp(-abs(d.y-0.035*d.x)*0.012)*0.0023
     }
 }
 extension World {
@@ -111,8 +111,13 @@ extension World {
     var tide:Float {0.139*sin(seconds*tau/124.2)+0.041*cos(seconds*tau/120)}
     var activeHazard:Bool { hazards.contains{ tick-$0.tick<275 } }
     mutating func environment(){
+        if let areas=districts {
+            for k in areas.indices where areas[k].repair>0 {districts![k].repair-=1}
+        }
         if tick%10==0 {
-            reservoir.step(rain ? 0.29:0)
+            var air=atmosphere ?? Atmosphere()
+            rain=air.step(&reservoir,hour,temperature,daylight,precipitation,seconds,habitat)
+            atmosphere=air
             water=min(220,water+Float(reservoir.flux)*0.16)
             if setting.coastline { ferry.partner=min(180,ferry.partner+0.07) }
         }
@@ -130,7 +135,15 @@ extension World {
         }
         let beginnings=hazards.filter{$0.displacement && tick-$0.tick==78}
         for event in beginnings { hazards.append(Hazard(tick:tick,kind:7,p:event.p,intensity:event.intensity,depth:0,wind:0)) }
-        for h in hazards where h.tick==tick || (h.kind==8 && tick-h.tick==150) || (h.kind==7 && [50,132,211].contains(tick-h.tick)) {
+        for h in hazards where h.tick==tick || (h.kind==8 && tick-h.tick==180) || (h.kind==7 && [50,132,211].contains(tick-h.tick)) {
+            if let areas=districts {
+                for k in areas.indices {
+                    let p=Trail.hubs[k]
+                    if (h.kind==8 && (Cone.hits(p) || h.ash(p)>0.95)) || (h.kind==6 && h.shake(p)>0.84) {
+                        districts![k].repair=610
+                    }
+                }
+            }
             var count=0
             for j in lots.indices where lots[j].use != .vacant {
                 let q=lotCenter(j)
@@ -150,10 +163,58 @@ extension World {
                 food=max(0,food-Float(count)*5);water=max(0,water-Float(count)*4)
                 habitat=max(0.06,habitat-Float(count)*0.035)
             }
-            for j in people.indices where distance(people[j].p,h.p)<(h.kind==8 ? 91:49) {
+            for j in people.indices where distance(people[j].p,h.p)<(h.kind==8 ? 778:49) {
                 people[j].flee=tick+85;people[j].next=tick
             }
         }
         hazards.removeAll{tick-$0.tick>1250}
+    }
+}
+
+// Closed model catchment. One model unit is a basin-equivalent water depth.
+// Drinking stocks are economic inventory, not a second physical reservoir.
+struct Atmosphere:Codable {
+    var sea=100.0, river=12.0, low=0.0, high=0.0, cloud=0.0
+    var returned=0.0, external=0.0, transpiration=0.0
+    var evaporation=0.0, wind=0.0, downpour=false, override=0
+    var taggedLow=0.0, taggedHigh=0.0, taggedCloud=0.0, fromSea=0.0
+    func balance(_ r:Reservoir)->Double {sea+river+low+high+cloud+r.soil+r.fast+r.slow-external}
+    mutating func step(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float)->Bool {
+        let sun=max(0,cos((Double(hour)-12)*Double.pi/max(0.01,Double(daylight))))
+        let heat=min(1.45,max(0.2,(Double(temp)+9)/32))
+        wind=0.5+0.27*sin(Double(t)*0.093)+0.2*cos(Double(t)*0.017)
+        let capacity=1.14+heat*1.84
+        let humidity=min(1,low/capacity)
+        let demand=(0.027+0.097*sun)*heat*(1-humidity*0.81)*(0.66+wind)
+        let marine=min(sea,demand*0.83),inland=min(river,demand*0.17)
+        sea-=marine;river-=inland
+        let plant=min(r.soil,demand*0.12*Double(green)*sun)
+        transpiration+=plant
+        let land=min(r.soil,plant+demand*0.09)
+        evaporation=marine+inland+land
+        low+=evaporation;taggedLow+=marine
+        let lift=low*(0.061+wind*0.14)
+        let tag=taggedLow*lift/max(low,1e-12)
+        low-=lift;taggedLow-=tag;high+=lift;taggedHigh+=tag
+        let cold=capacity*(0.81-0.37*wind-0.18*sun)
+        let condense=min(high,max(-cloud*0.13,(high-cold)*0.37))
+        let fraction=condense>0 ? taggedHigh/max(high,1e-12):taggedCloud/max(cloud,1e-12)
+        high-=condense;cloud+=condense;taggedHigh-=condense*fraction;taggedCloud+=condense*fraction
+        let threshold=max(3.7,6.1-Double(ppt)*0.01)
+        if cloud>threshold { downpour=true }
+        if cloud<0.14 { downpour=false }
+        let natural=override==0 && downpour ? min(cloud,0.29):0
+        let manual=override>0 ? 0.29:0
+        if override != 0 {override+=override>0 ? -1:1}
+        let marker=taggedCloud*natural/max(cloud,1e-12)
+        taggedCloud-=marker;fromSea+=marker
+        returned+=natural;cloud-=natural;external+=manual
+        let rain=manual+natural
+        let runoff=rain*max(0,min(0.26,(r.soil-4)*0.22))
+        r.step(rain-runoff,land)
+        river+=r.flux+runoff
+        let out=max(0,river-7)*0.051
+        river-=out;sea+=out
+        return rain>0
     }
 }

@@ -36,7 +36,7 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         } catch { NSLog("%@",String(describing:error));NSApp.terminate(nil) }
     }
     func applicationWillTerminate(_ notification:Notification) {
-        if let game { game.replay=nil;game.save() }
+        if let game { game.save() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }

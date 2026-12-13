@@ -33,8 +33,8 @@ struct Subsurface {
 import AppKit
 import MetalKit
 extension Renderer {
-    func scaleOverlay(_ w:Int,_ h:Int)->MTLTexture {
-        let depth=Int((underground.depth*10).rounded())
+    func scaleOverlay(_ w:Int,_ h:Int,_ world:World)->MTLTexture {
+        let depth = !caption.isEmpty ? caption.hashValue:showWater ? -world.tick/10-1:Int((underground.depth*10).rounded())
         if let (key,texture)=legend,key==depth && texture.width==w && texture.height==h {return texture}
         let ratio=CGFloat(h)/1080
         let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -53,19 +53,32 @@ extension Renderer {
             (text as NSString).draw(at:CGPoint(x:64,y:y-14),withAttributes:attrs)
         }
         let layers:[(Float,String)]=[(0,"地表　0 m"),(4,"岩盤と地下水　4 m"),(13,"13 m 以下は縮尺を圧縮"),(18,"地殻 → マントル　35 km"),(32,"外核・液体　2,900 km"),(42,"内核・固体　5,150 km"),(47,"地球中心　6,371 km")]
-        for (d,title) in layers {
-            let y=540-22.23*CGFloat(d-underground.depth)
+        for (d,title) in layers where caption.isEmpty {
+            let y=540-1155/CGFloat(camera.radius)*CGFloat(d-underground.depth)
             if y>74 && y<950 && abs(y-540)>39 {entry(title,y)}
         }
+        if !caption.isEmpty {
+            ctx.setFillColor(red:0.02,green:0.035,blue:0.05,alpha:0.71)
+            ctx.addPath(CGPath(roundedRect:CGRect(x:46,y:55,width:560,height:67),cornerWidth:12,cornerHeight:12,transform:nil));ctx.fillPath()
+            (caption as NSString).draw(at:CGPoint(x:72,y:74),withAttributes:attrs)
+        } else {
         let title=underground.label.components(separatedBy:"　").prefix(2).joined(separator:"　")
         entry(title,540,true)
         entry(underground.depth<13 ? "浅部　1 目盛り 約 1 m":"深部　区間ごとに縮尺を圧縮",1010)
         for j in 0..<47 {
-            let y=540-22.23*CGFloat(Float(j)-underground.depth)
+            let y=540-1155/CGFloat(camera.radius)*CGFloat(Float(j)-underground.depth)
             if y>80 && y<950 {
                 ctx.setFillColor(red:1,green:1,blue:1,alpha:0.67)
                 ctx.fill(CGRect(x:38,y:y,width:j%5==0 ? 11:5,height:2))
             }
+        }
+        if showWater {
+            let a=world.atmosphere ?? Atmosphere()
+            entry(String(format:"経過 %d 秒　蒸発散 %.3f",world.tick/10,a.evaporation),928)
+            entry(String(format:"水蒸気 %.2f　雲 %.2f",a.low+a.high,a.cloud),876)
+            entry(String(format:"土壌 %.2f　滴下 %.3f",world.reservoir.soil,world.reservoir.flux),824)
+            entry(String(format:"自然降水の海由来分 %.2f",a.fromSea),772)
+        }
         }
         NSGraphicsContext.restoreGraphicsState()
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)

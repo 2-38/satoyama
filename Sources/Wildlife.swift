@@ -8,7 +8,7 @@ extension Mesh {
             let phase=t*2+Float(a.id), active=a.state != "休息"
             let p=a.p
             var o=pos(p)
-            if s == .fish {o.y=0.026}
+            if s == .fish {o.y=0.004}
             if s == .heron {o.y=max(0.006,o.y)}
             if s == .firefly {if !active { continue }; o.y=0.87+0.29*sin(phase)}
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}

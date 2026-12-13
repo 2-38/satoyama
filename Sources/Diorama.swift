@@ -2,9 +2,10 @@ import simd
 import Foundation
 let overview=Camera(center:V(0,-4,0),yaw:-0.51,pitch:0.78,radius:124)
 extension Mesh {
-    func diorama(_ coastal:Bool=false){
+    func diorama(_ coastal:Bool=false,_ basin:Bool=false){
         var rng=RNG(seed:311)
         let walnut=rgb(0xae7849), brass=rgb(0xd4aa68)
+        if !basin {
         box(V(0,-2.25,0),V(72.72,2.76,72.72),walnut,2)
         for side in 0..<4 {
             pose(.zero,Float(side)*Float.pi/2)
@@ -26,6 +27,7 @@ extension Mesh {
                 if !(coastal && side==2) && rng.r()<0.48 { oval(o,V(0.27,0.15,0.21)*rng.r(0.62,1.6),stone*rng.r(0.45,0.84),3,7,0.25) }
             }
         }
+        }
         pose()
         let mouth=V(31,0.46,7)
         oval(mouth-up*0.23,V(1.41,0.085,1.43),rgb(0x100f0e))
@@ -33,6 +35,7 @@ extension Mesh {
             let d=dir(Float(j)*tau/22)
             oval(mouth+d*1.51,V(0.52,0.54,0.52)*rng.r(0.71,1.4),stone,3,10,0.23)
         }
+        if basin {return}
         for _ in 0..<66 {
             let z=rng.r(-34,34), s:Float=rng.r()<0.5 ? -1:1
             let p=P(rng.r(31.7,33.55)*s,z)

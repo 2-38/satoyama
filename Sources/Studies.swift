@@ -1,6 +1,27 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
+    if mode=="record" || mode=="relaunch" {try memoryStudy(r,mode=="record");return true}
+    if mode=="arrival" {try arrivals(r);return true}
+    if mode=="network" {try networkReport(r);return true}
+    if mode=="small" || mode=="large" {try rangeReport(r,mode=="large");return true}
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
+    if mode=="watch" {
+        var w=World()
+        try movie(r,"watch",420){i in
+            if i%210==0 {
+                let north=i>=210
+                let region=Region.japan(north)
+                w=World(setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1))
+                r.region(region,81)
+                r.caption=Watch.title(w)
+            }
+            if i%3==0 {w.step()}
+            r.fraction=Float(i%3)/3
+            r.camera=Watch.view(w,w.seconds+(r.fraction-1)*0.1)
+            return w
+        }
+        return true
+    }
     if mode=="quality" {
         var w=World()
         for _ in 0..<16 {w.step()}
@@ -25,14 +46,26 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         }
         return true
     }
+    if mode=="cycle" {
+        var w=World()
+        r.underground=Subsurface(mode:1,cut:2,depth:1)
+        r.camera=Camera(center:V(4,-0.3,2),yaw:0,pitch:0.01,radius:27);r.showWater=true
+        try movie(r,"cycle",480){i in
+            for _ in 0..<4 {w.step()}
+            return w
+        }
+        print("sea",w.atmosphere!.fromSea,"returned",w.atmosphere!.returned)
+        return true
+    }
     if mode=="rain" {
         var w=World()
         r.underground=Subsurface(mode:1,cut:2,depth:4.5)
-        r.camera=r.underground.camera;r.showWater=true
+        r.camera=Camera(center:V(4,-3.65,2),yaw:0,pitch:0.01,radius:14.8);r.showWater=true
         try movie(r,"rain",660){i in
             if i%330==0 {w=World();w.reservoir=Reservoir(soil:i==0 ? 0:3.95,slow:0)}
             w.rain=i%330<225
-            w.step()
+            w.tick+=1
+            if w.tick%10==0 {w.reservoir.step(w.rain ? 0.29:0)}
             return w
         }
         return true
@@ -47,39 +80,49 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 w=World(setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1))
                 r.region(region,81)
             }
-            if j<120 {r.camera=Camera(center:V(-8,1.73,31),yaw:0.33,pitch:0.34,radius:6)}
-            else {r.camera=Camera(center:V(7.12,1.02,1.74),yaw:0.1+Float(j-120)*0.002,pitch:0.38,radius:3.76)}
+            if j<120 {r.camera=Camera(center:V(-8,1.73,31),yaw:3.14,pitch:0.3,radius:5)}
+            else {r.camera=Camera(center:V(5.38+Float(j-120)*0.028,0.87,1.7),yaw:3.14,pitch:0.37,radius:1.47)}
             if i%3==0 {w.step()}
             return w
         }
         return true
     }
     if mode=="family" {
-        var w=World(), sample=[World](),birth=false,hunt=false
-        for _ in 0..<14500 {
-            sample.append(w)
-            if sample.count>36 { sample.removeFirst() }
-            w.step()
-            if w.ecology.animals.contains(where:{$0.species == .hare && $0.born==w.tick}) {birth=true;break}
+        var w=World(), hunt:World?,birth:World?,baby:Critter?
+        for seed:UInt64 in 1...45 {
+            w=World(seed:seed,setting:Setting(volcano:true))
+            var ring=[World]()
+            for _ in 0..<10400 {
+                ring.append(w)
+                if ring.count>32 { ring.removeFirst() }
+                w.step()
+                if w.hour<6.15 || w.hour>17.25 {continue}
+                if birth==nil,let a=w.ecology.animals.first(where:{$0.species == .hare && $0.mother>0 && w.tick-$0.born<1250 && $0.p.y<34.2}) {
+                    birth=w;baby=a
+                }
+                if hunt==nil && w.ecology.killTick==w.tick && (w.ecology.lastKill?.y ?? 0)>30 && (w.ecology.lastKill?.y ?? 0)<34.5 {
+                    hunt=ring[0]
+                }
+                if birth != nil && hunt != nil {break}
+            }
+            if birth != nil && hunt != nil {break}
         }
-        guard birth,let baby=w.ecology.animals.last(where:{$0.species == .hare && $0.born==w.tick}) else {print("no birth");return true}
-        let start=w
-        var huntSample=[World]()
-        var predator=World()
-        for _ in 0..<11000 {
-            huntSample.append(predator);if huntSample.count>38 {huntSample.removeFirst()}
-            predator.step()
-            if predator.ecology.killTick==predator.tick {hunt=true;break}
-        }
-        print("parent",baby.mother,"child",baby.id,"birth",start.tick,"hunt",hunt,predator.tick)
-        let victim=predator.ecology.lastKill ?? P(0,3)
-        var current=start
+        guard let birth,let hunt,let baby else {print("no sample",birth?.tick ?? -1,hunt?.tick ?? -1);return true}
+        var future=hunt
+        for _ in 0..<32 {future.step()}
+        let victim=future.ecology.lastKill!
+        print("birth",birth.tick,baby.p,baby.id,baby.mother,"hunt",hunt.tick,victim)
+        w=birth
+        var previous=w
         try movie(r,"family",420){i in
-            if i==210 { current=huntSample[0] }
-            if i%3==0 {current.step()}
-            let o=i<210 ? baby.p:victim
-            r.camera=Camera(center:pos(o)+up*0.31,yaw:0.62,pitch:0.55,radius:i<210 ? 3.2:4.1)
-            return current
+            if i==210 {w=hunt}
+            if i%3==0 {previous=w;w.step()}
+            r.fraction=Float(i%3)/3
+            let view=w.interpolated(from:previous,r.fraction)
+            let young=view.ecology.animals.first{$0.id==baby.id}?.p ?? baby.p
+            let o=i<210 ? young:victim
+            r.camera=Camera(center:pos(o)+up*0.21,yaw:0.08,pitch:0.69,radius:i<210 ? 2.17:3.16)
+            return view
         }
         return true
     }

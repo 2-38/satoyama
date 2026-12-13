@@ -95,9 +95,9 @@ extension Mesh {
             blade(o,o+(up*rng.r(0.4,1)+d*rng.r(0.05,0.55))*h,cross(up,d)*rng.r(0.009,0.022),color,0.05*h)
         }
     }
-    func nature(_ coastal:Bool=false){
+    func nature(_ coastal:Bool=false,_ basin:Bool=false){
         var rng=RNG()
-        diorama(coastal)
+        diorama(coastal,basin)
         var stones=RNG(seed:881)
         shore(&stones)
         for _ in 0..<1750 {

@@ -9,13 +9,13 @@ struct Camera {
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
     func vp(_ aspect:Float)->M {
-        let f:Float=2.14, z:Float = -360/(360-0.075)
-        return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*0.075,0)))
+        let f:Float=2.14, near=max(0.075,radius*0.001), z:Float = -13000/(13000-near)
+        return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*near,0)))
     }
 }
 struct Uniforms {
     var vp,light,mirror,inv:M
-    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip:F
+    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air:F
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -41,6 +41,8 @@ class Renderer {
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     var camera=overview
+    var caption=""
+    var reportHUD:MTLTexture?
     var showWater=false
     var legend:(Int,MTLTexture)?
     var showScale=true
@@ -49,6 +51,43 @@ class Renderer {
     var transition:Float=0
     var tile:MTLTexture?
     var volcanicView=false
+    var emptyGroves=Set<Int>()
+    var forests=[Int:Batch](), details=[Int:Batch]()
+    var ocean:Batch?
+    var outposts=[Int:(Int,Batch)]()
+    func basin(_ batches:inout [Batch]) {
+        if volcano==nil {
+            let m=Mesh();m.mountain();m.terrain(true);m.nature(true,true);m.pier(true)
+            volcano=Batch(m,device)
+            let water=Mesh()
+            water.quad(V(-1500,0,-1500),V(-1500,0,-31),V(1500,0,-31),V(1500,0,-1500),up,8)
+            ocean=Batch(water,device)
+        }
+        batches.append(volcano!)
+        for z in -6..<6 {
+            for x in -6..<6 {
+                let key=(z+6)*12+x+6
+                if emptyGroves.contains(key) {continue}
+                let center=V(Float(x)*250+125,50,Float(z)*250+125)
+                let d=distance(camera.eye,center)
+                if d>300 && dot(normalize(center-camera.eye),normalize(camera.center-camera.eye)) < 0.59-208/d {continue}
+                if d<200 {
+                    if details[key]==nil {
+                        if details.count>=7 {details.removeValue(forKey:details.keys.first!)}
+                        let trees=Mesh();trees.grove(x,z,true)
+                        if !trees.i.isEmpty {details[key]=Batch(trees,device)} else { emptyGroves.insert(key) }
+                    }
+                    if let nearby=details[key] {batches.append(nearby)}
+                } else {
+                    if forests[key]==nil {
+                        let trees=Mesh();trees.grove(x,z,false)
+                        if !trees.i.isEmpty {forests[key]=Batch(trees,device)} else { emptyGroves.insert(key) }
+                    }
+                    if let group=forests[key] { batches.append(group) }
+                }
+            }
+        }
+    }
     var coastalGround,coast,sea,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
         coast=nil;sea=nil;tile=nil
@@ -117,11 +156,18 @@ class Renderer {
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
         var batches=[coast==nil ? worldBatch:(coastalGround ?? worldBatch)]
-        if let coast {batches.append(coast)}
         if world.setting.volcano {
-            if volcano==nil {let m=Mesh();m.mountain();volcano=Batch(m,device)}
-            batches.append(volcano!)
-        }
+            batches.removeAll()
+            basin(&batches)
+            for k in Trail.hubs.indices {
+                let stage=world.districts?[k].key ?? 0
+                if outposts[k]?.0 != stage {
+                    let mesh=Mesh();mesh.hamlet(k,stage)
+                    outposts[k]=(stage,Batch(mesh,device))
+                }
+                batches.append(outposts[k]!.1)
+            }
+        } else if let coast {batches.append(coast)}
         for j in world.lots.indices {
             let lot=world.lots[j]
             if tiles[j]?.0 != lot.key {
@@ -152,11 +198,13 @@ class Renderer {
         let vp=proj*look(camera.eye+shake,camera.center+shake)
         let mirror=vp*M(diagonal:F(1,-1,1,1))
         matrix=vp
+        let weather=world.atmosphere ?? Atmosphere()
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
                        sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
-                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),showScale ? 1:0),
+                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
-                       drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)))
+                       drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
+                       air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)))
         let cmd=queue.makeCommandBuffer()!
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
@@ -190,7 +238,7 @@ class Renderer {
             e.setFragmentTexture(main ? ref:maps[0],index:22)
             for batch in batches { batch.draw(e) }
             if main {
-                river.draw(e);sea?.draw(e)
+                river.draw(e);(world.setting.volcano ? ocean:sea)?.draw(e)
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
                     e.setRenderPipelineState(section)
@@ -203,7 +251,7 @@ class Renderer {
         let e=encoder(output,nil)
         e.setRenderPipelineState(post)
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)
-        e.setFragmentTexture(underground.mode==1 && showScale ? scaleOverlay(w,h):maps[0],index:2)
+        e.setFragmentTexture(reportHUD ?? ((underground.mode==1 && showScale || !caption.isEmpty) ? scaleOverlay(w,h,world):maps[0]),index:2)
         e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         if globe != nil && transition<0.54 {
             e.setRenderPipelineState(planet)

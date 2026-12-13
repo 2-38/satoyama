@@ -1,5 +1,5 @@
 import MetalKit
-let mountainView=Camera(center:V(-28,1,-24),yaw:0.24,pitch:0.62,radius:192)
+let mountainView=Camera(center:V(0,0,0),yaw:0.23,pitch:0.69,radius:3920)
 func scaleStudy(_ r:Renderer,_ film:Bool)throws {
     r.region(Region.japan(false),81)
     var w=World(seed:81,setting:Setting(coastline:true,volcano:true))

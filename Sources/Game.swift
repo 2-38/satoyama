@@ -123,7 +123,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 7: speed=(speed+1)%rates.count
         case 8:
             if replay==nil {
-                replay=archive.past(0); speed=2; follow=nil;tool=0;renderer.preview = .zero
+                save();replay=archive.past(max(0,archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick); speed=2; follow=nil;tool=0;renderer.preview = .zero
                 say("過去を再生中　現在の世界は停止しています")
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world;resize()
@@ -225,7 +225,7 @@ final class Game:MTKView,MTKViewDelegate {
             if now-start>=10 {finishCreation()}
         }
         if creation==nil {advance(dt)}
-        if replay==nil && !testing {
+        if replay==nil && !testing && creation==nil {
             if now-drainedAt>6 {
                 let news=archive.drain(notices.categories)
                 if let e=news.last { say((news.count>1 ? "\(news.count)件　":"")+e.title) }
@@ -248,7 +248,7 @@ final class Game:MTKView,MTKViewDelegate {
             let target=pos(w.people[j].p)+up*(w.people[j].species==0 ? 0.95:0.39)
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
-        if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera}
+        if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
         guard let drawable=currentDrawable else { return }
         gate.wait()
         let cmd=renderer.draw(w,drawable.texture)

@@ -18,6 +18,7 @@ extension Mesh {
             let shell=rgb(0x78684f),stem=rgb(0x49712e)
             let first=self.v.count
             switch taxon.name {
+            case "Sitta europaea","Alcedo atthis":bird(w,t,v)
             case "Cervus nippon":
                 let p=P(-9+3*sin(t*0.29),31.23)
                 pose(pos(p),cos(t*0.29)>0 ? .pi/2:-Float.pi/2)

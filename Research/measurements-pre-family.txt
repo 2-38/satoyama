@@ -1,0 +1,38 @@
+era 1 450 5
+era 2 1530 9
+era 3 3050 14
+era 4 4970 20
+time 0.16465497016906738 era 4 2015.7787 32 180.0 178.49075
+OK 641874
+seed 1 era 4 population 32 towers 14
+seed 2 era 4 population 32 towers 14
+seed 5 era 4 population 32 towers 14
+seed 7 era 4 population 32 towers 14
+seed 13 era 4 population 32 towers 14
+seed 29 era 4 population 32 towers 15
+seed 79 era 4 population 32 towers 14
+seed 101 era 4 population 32 towers 14
+seed 321 era 4 population 32 towers 14
+seed 887 era 4 population 32 towers 14
+Stress, replay and notification filters OK
+cone 293.46838 25.130692 1.5550098 [SIMD2<Float>(76.44394, 24.48957), SIMD2<Float>(-261.1282, 177.22597), SIMD2<Float>(-145.70866, -82.12607), SIMD2<Float>(-274.90668, 100.722404), SIMD2<Float>(-309.56424, -140.03651)]
+vehicle clearance to centre 0.44499964 body overlap 0
+west -202.0 bridge peak 4 through 62 minimum centres 0.9514134 under45cm 0
+district visits [28, 28, 18, 12, 9, 7, 6, 5] development [5, 5, 5, 5, 5, 5, 5, 5]
+pets Kennel(serial: 24, births: 19, aged: 14, grandchildren: 9, rng: test.RNG(seed: 424045918988460805)) [8, 8] kingfisher Kingfisher(target: 0, start: 34253, point: SIMD2<Float>(0.88328755, 6.6168313), caught: 38, attempts: 70, escapes: 32, energy: 0.0, rng: test.RNG(seed: 7303513277668205202), lastMeal: 34264)
+catchment 5585 1583.8343498093984 1156.4887592534842 11.599999999999989 -3.552713678800501e-13
+geography 34.261 132.409 0.61241317
+geography -34.0 151.1 0.057291668
+geography 82.0 179.99 1.0
+geography -78.5 -179.99 0.0
+geography 90.0 12.0 1.0
+rain 0.0 lag 16 balance 3.552713678800501e-15 discharge 5.104065484861934
+rain 3.95 lag 2 balance -3.552713678800501e-15 discharge 9.010220419796559
+hazard run 11 4 32 115 3419
+hazard run 29 4 32 115 3349
+hazard run 74 4 32 115 3749
+natural quake wave eruption [32, 9, 21]
+ecology false false mean hares 4.753703703703704 births 880 kills 0 hunger 462 descendants 381
+ecology false true mean hares 17.07175925925926 births 1174 kills 0 hunger 512 descendants 501
+ecology true false mean hares 1.3972222222222221 births 762 kills 86 hunger 268 descendants 401
+ecology true true mean hares 1.9148148148148147 births 1153 kills 272 hunger 337 descendants 627
