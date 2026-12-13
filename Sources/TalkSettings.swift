@@ -1,20 +1,5 @@
 import MetalKit
 
-extension LocalTalk {
-    // Probe a fixed loopback endpoint only. There is deliberately no pull path.
-    func probe(_ completion:@escaping (Bool)->Void)->URLSessionTask {
-        let port=Array(CommandLine.arguments.suffix(2))==["--report","offline"] ? 1:11434
-        var r=URLRequest(url:URL(string:"http://127.0.0.1:\(port)/api/tags")!)
-        r.timeoutInterval=2
-        let task=session.dataTask(with:r){data,response,error in
-            guard error==nil,(response as? HTTPURLResponse)?.statusCode==200,
-                  let data,data.count<524288,let root=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-                  let models=root["models"] as? [[String:Any]] else {completion(false);return}
-            completion(models.contains{$0["name"] as? String==Self.model})
-        }
-        task.resume();return task
-    }
-}
 extension Game {
     var talkTitle:String {
         if scriptedConsultation {return "条件試験"}
@@ -30,15 +15,55 @@ extension Game {
         say(useTalk ? "端末内モデルを確認中　農村以降 A 会話 D 追跡":"相談を停止しました　通常の行動を継続")
         refresh()
     }
+    var modelFolder:URL {
+        if testing {return ResidentModel.trialFolder}
+        return FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("run.kan.satoyama/Residents")
+    }
+    func chooseModel(_ choice:ResidentModel){
+        guard replay==nil,creation==nil else {return}
+        stopTalk();residentChoice=choice
+        if !testing {UserDefaults.standard.set(choice.rawValue,forKey:"resident-choice")}
+        lookForModel(CACurrentMediaTime())
+    }
+    func removeModel(){
+        guard replay==nil,creation==nil,probeTask==nil else {return}
+        if useTalk {toggleTalk()}
+        do {
+            try WeightTransfer(residentChoice,modelFolder).remove()
+            modelStatus="削除済み"
+        } catch {modelStatus=error.localizedDescription}
+    }
     func lookForModel(_ now:Double){
-        guard useTalk,!modelReady,now>=nextProbe,probeTask==nil,replay==nil,creation==nil else {return}
-        let id=talkID
-        nextProbe=now+90
-        probeTask=LocalTalk.shared.probe{[weak self] ok in
+        guard useTalk,!modelReady,now>=nextProbe,probeTask==nil,replay==nil,creation==nil,!readonly else {return}
+        let id=talkID,choice=residentChoice,transfer=WeightTransfer(choice,modelFolder)
+        let online = !testing || CommandLine.arguments.contains("--fetch-resident")
+        nextProbe = .infinity
+        modelStatus="準備中"
+        transfer.progress={ [weak self] fraction,verify in
             DispatchQueue.main.async {
-                guard let self,self.talkID==id,self.useTalk else {return}
-                self.probeTask=nil;self.modelReady=ok
-                self.say(ok ? "端末内の会話が有効　農村から A 会話 D 追跡":"モデルが見つからず通常行動を続けます　C で切替")
+                guard let self,self.talkID==id,self.probeTask != nil else {return}
+                self.modelStatus=(verify ? "照合中 ":"取得中 ")+String(Int(fraction*100))+"%"
+                if self.preferences.window.isVisible {self.preferences.sync()}
+            }
+        }
+        probeTask=Task.detached(priority:.utility){ [weak self] in
+            let result:Result<URL,Error>
+            do {result = .success(try await transfer.prepare(network:online))}
+            catch {result = .failure(error)}
+            guard let self else {return}
+            await MainActor.run {
+                guard self.talkID==id,self.useTalk,self.replay==nil,self.creation==nil else {return}
+                self.probeTask=nil
+                switch result {
+                case .success(let file):
+                    ResidentEngine.shared.configure(choice,file)
+                    self.modelReady=true;self.modelStatus="使用可能"
+                case .failure(let error):
+                    self.modelStatus=error.localizedDescription
+                    self.say("住民の会話を準備できません。設定で再試行できます")
+                }
+                if self.testing {print("resident",choice.title,self.modelStatus,self.world.tick);fflush(stdout)}
+                self.preferences.sync()
                 self.refresh()
             }
         }
@@ -75,7 +100,7 @@ func firstConversations(_ r:Renderer,_ mode:String)throws {
     print("offline toggle and replay suppression OK")
 }
 
-// Negative integration test against an unavailable loopback service. Never change
+// Negative integration test with an empty offline cache. Never change
 // the running daemon, notification permissions, user defaults or the live store.
 func missingService(_ r:Renderer) {
     _=NSApplication.shared

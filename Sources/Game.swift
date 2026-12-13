@@ -16,7 +16,9 @@ final class Game:MTKView,MTKViewDelegate {
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
-    var modelReady=false,nextProbe=0.0,probeTask:URLSessionTask?
+    var modelReady=false,nextProbe=0.0,probeTask:Task<Void,Never>?
+    var residentChoice:ResidentModel = .gemma
+    var modelStatus=""
     var useTalk=false,showTalk=false,watchTalk=false,scriptedConsultation=false
     var talkID=UUID(),talkTask:TalkHandle?,nextTalk=0.0
     var guidePage=0
@@ -48,6 +50,7 @@ final class Game:MTKView,MTKViewDelegate {
     let gate=DispatchSemaphore(value:3)
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
+        residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Satoyama")
         store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))

@@ -1,46 +1,27 @@
 import MetalKit
 
-final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
+final class LocalTalk:@unchecked Sendable {
     static let shared=LocalTalk()
-    static let model="qwen3-vl:8b"
     static let rules="""
     日本の里山で暮らす住民ひとりを演じる。choiceは判断だけ。lineは実際に話す日本語の台詞全文のみ、35文字以内。人名、説明、引用符、絵文字、朝夕の景色、天候、距離、架空の思い出や仕事は禁止。相手と自分を取り違えない。20字程度で、普段の会話として自然な助詞を使う。話し相手への呼び掛けや代名詞は省く。隣人同士で穏やかな現代の会話。親しい相手に武士や店員のような言葉は使わない。
     別の場面での口調の例。普段なら「ちょっと庭を見ていかない？」「うん、見てみたいな。」。断るなら「ごめんね、今日はやめておくよ。」。庭の話はしない。
     """
-    lazy var session:URLSession = {
-        let cfg=URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary=[:];cfg.timeoutIntervalForResource=25
-        return URLSession(configuration:cfg,delegate:self,delegateQueue:nil)
-    }()
-    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void){ completionHandler(nil) }
     func request(_ m:Meeting,_ finish:@escaping (Answer?,Double)->Void)->TalkHandle {
-        let start=Date(),handle=TalkHandle()
+        let start=Date(),handle=TalkHandle(),model=ResidentEngine.shared.model
         guard !m.text.contains("<|"),!m.text.contains("|>"),m.text.count<1200 else {finish(nil,0);return handle}
         let walk=m.rendezvous != nil
         let item=m.item,meal=m.meal==true
-        func end(_ answer:Answer?){finish(answer,Date().timeIntervalSince(start))}
+        func end(_ answer:Answer?){var saved=answer;saved?.engine=model.title;finish(saved,Date().timeIntervalSince(start))}
         func infer(_ prompt:String,_ decision:Bool,_ hours:[Int]?=nil,_ done:@escaping (NSDictionary)->Void){
-            let key=decision ? "choice":"line"
-            var property:[String:Any]=decision ? ["type":"boolean"]:["type":"string"]
-            if let hours {property=["type":"integer","enum":[0]+hours]}
-            let schema:[String:Any]=["type":"object","properties":[key:property],"required":[key],"additionalProperties":false]
-            let full="<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
-            var options:[String:Any]=["temperature":decision ? 0.25:0.67,"num_predict":110,"num_ctx":2048]
-            let control=CommandLine.arguments.contains("--latency") && CommandLine.arguments.contains("--default-batch")
-            if !control {options["num_batch"]=32}
-            let body:[String:Any]=["model":Self.model,"stream":false,"format":schema,"raw":true,"prompt":full,"options":options,"keep_alive":"3m"]
-            var request=URLRequest(url:URL(string:"http://127.0.0.1:11434/api/generate")!)
-            request.httpMethod="POST";request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            request.httpBody=try? JSONSerialization.data(withJSONObject:body)
-            let task=self.session.dataTask(with:request){ data,response,error in
-                guard error==nil,let data,data.count<32768,(response as? HTTPURLResponse)?.statusCode==200,
-                      let dict=try? JSONSerialization.jsonObject(with:data) as? [String:Any],dict["done"] as? Bool==true,
-                      dict["model"] as? String==Self.model,let text=dict["response"] as? String,
-                      let line=try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? NSDictionary else {end(nil);return}
-                if CommandLine.arguments.last=="dialogue",let raw=line["line"] as? String {print("raw",raw)}
+            let mask=hours?.reduce(0){$0 | (1<<($1-16))} ?? (decision ? 8:0)
+            let full=model == .gemma ?
+                "<|turn>user\n"+Self.rules+"\n"+m.text+"\n"+prompt+"<turn|>\n<|turn>model\n":
+                "<|im_start|>system\n"+Self.rules+"<|im_end|>\n<|im_start|>user\n"+m.text+"\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"
+            ResidentEngine.shared.run(full,mask,handle){line in
+                guard let line else {end(nil);return}
+                if CommandLine.arguments.contains("--report") {print("raw",line["line"] ?? line["choice"] ?? "?")}
                 done(line)
             }
-            handle.run(task)
         }
         // A second wording attempt may change the sentence, never the decision.
         func phrase(_ prompt:String,_ first:Bool,_ agree:Bool,_ scene:Meeting=m,_ done:@escaping (String,Bool)->Void) {
@@ -116,15 +97,12 @@ final class LocalTalk:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
 final class TalkHandle:@unchecked Sendable {
     private let lock=NSLock()
     private var stopped=false
-    private var pending:URLSessionTask?
-    func run(_ task:URLSessionTask) {
-        lock.lock();defer {lock.unlock()}
-        if stopped {task.cancel()} else {pending=task;task.resume()}
-    }
-    func cancel(){lock.lock();stopped=true;pending?.cancel();pending=nil;lock.unlock()}
+    var cancelled:Bool {lock.lock();defer{lock.unlock()};return stopped}
+    func cancel(){lock.lock();stopped=true;lock.unlock()}
 }
 extension Game {
     func stopTalk(){
+        ResidentEngine.shared.stop();modelReady=false;nextProbe=0;modelStatus=""
         talkID=UUID();probeTask?.cancel();probeTask=nil;talkTask?.cancel();talkTask=nil;nextTalk=0
     }
     func consider(_ now:Double) {
@@ -138,6 +116,7 @@ extension Game {
             DispatchQueue.main.async {
                 guard let self,token==self.talkID,identity==self.archive.id else {return}
                 self.talkTask=nil
+                if self.preferences.window.isVisible {self.preferences.sync()}
                 guard self.useTalk,self.replay==nil,self.creation==nil,!self.frozen,self.speed<=1,!self.readonly else {return}
                 self.nextTalk=CACurrentMediaTime()+(answer==nil ? 65:8)
                 if let answer,self.archive.resolve(m,answer) {
@@ -147,6 +126,7 @@ extension Game {
                 } else {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
             }
         }
+        if preferences.window.isVisible {preferences.sync()}
     }
     func conversation(_ w:World)->String {
         guard let c=w.council,let family=w.lineage?.members,family.indices.contains(c.meeting.helper),family.indices.contains(c.meeting.receiver) else {
@@ -158,7 +138,7 @@ extension Game {
         let active=talking ? (c.confirming(w.tick) ? "● "+y.name+" が答えています":w.tick-c.at<24 ? "● "+y.name+" が話しています":"● "+x.name+" が答えています"):c.description
         return """
 
-        \(c.meeting.item)の相談　　端末内 Qwen3-VL
+        \(c.meeting.item)の相談　　端末内 \(c.answer.engine ?? "Qwen3-VL")
         \(y.name) → \(x.name)
         「\(c.answer.request)」
 

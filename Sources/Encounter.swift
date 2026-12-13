@@ -9,7 +9,7 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     if mode=="encounter" || mode=="schedule" || mode=="fourth" {
         g.archive=Archive(seed:13);g.previous=g.world;g.speed=4
         g.consider(CACurrentMediaTime())
-        let deadline=Date().addingTimeInterval(5)
+        let deadline=Date().addingTimeInterval(18)
         while g.probeTask != nil && Date()<deadline {RunLoop.current.run(until:Date().addingTimeInterval(0.005))}
         guard g.modelReady else {print("model absent");return}
         let begin=mode=="fourth" ? 7300:2530
@@ -106,7 +106,7 @@ func laterInvitation(_ r:Renderer)throws {
     let previous=g.world.council!.meeting
     let pair=Set([previous.receiver,previous.helper])
     g.consider(CACurrentMediaTime())
-    let until=Date().addingTimeInterval(4)
+    let until=Date().addingTimeInterval(18)
     while g.probeTask != nil && Date()<until {RunLoop.current.run(until:Date().addingTimeInterval(0.005))}
     guard g.modelReady else {return}
     var tries=0

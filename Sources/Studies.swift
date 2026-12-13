@@ -1,5 +1,6 @@
 import MetalKit
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
+    if ["choices","dialogue","council","meal","decline","natural","stroll","postpone","record","late","again"].contains(mode) {try ResidentEngine.shared.loadStudy()}
     if mode=="portraits" || mode=="light" {try familyReport(r,true);return true}
     if mode=="late" {try lateAppointment(r);return true}
     if mode=="streets" {try streetComparison(r);return true}

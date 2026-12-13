@@ -57,7 +57,7 @@ int main(int argc,char **argv) {
         if(!decode(ctx,tokens.data()+shared,n-shared))return 5;
         cache=tokens;
         std::string grammar;
-        if(mask==0)grammar=R"(root ::= "{\"line\":\"" [^"\\\n\r\t]{1,46} "\"}")";
+        if(mask==0)grammar=R"(root ::= "{\"line\":\"" [ぁ-んァ-ン一-龯ー々、。！？…0-9]{1,46} "\"}")";
         else if(mask==8)grammar=R"(root ::= "{\"choice\":" ("true" | "false") "}")";
         else {
             grammar=R"(root ::= "{\"choice\":" ("0")";

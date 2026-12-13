@@ -22,3 +22,7 @@
 ## 住民の仕事着
 
 [広島県の中世衣装資料](https://www.pref.hiroshima.lg.jp/uploaded/attachment/492128.pdf) の筒袖・括袴と、[岩手県立博物館の野良着](https://jmapps.ne.jp/iwtkhk/det.html?data_id=12729) の布と袖の構成を形状設計の参考にしました。地域や時代を正確に復元した衣装ではありません。資料画像や型紙の複製はありません。襟、帯、袖口、膝・肘の屈曲時の折れ、布地の反射を自作の頂点とシェーダーで表現します。布の物理シミュレーションは行わず、体型や強い動作によっては腕・掌と袖が干渉します。
+
+## 住民の端末内会話
+
+[モデルの出典](Assets/Residents.txt)と[Apache 2.0 全文](Assets/Apache-2.0.txt)を同梱。テキスト用 GGUF 本体は初回取得後にアプリ外で保持します。Google の公式 QAT 版と Qwen Team の Instruct 版のうち選択中の一つを取得します。後者の配布元は Ollama のレジストリです。[llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) は MIT。公式 macOS arm64 アーカイブの共有ライブラリを署名し、元の LICENSE を Resources/llama-license.txt に収録します。アーカイブとヘッダーは [ビルド手順](Bridge/Inference/build) で SHA-256 を照合します。
