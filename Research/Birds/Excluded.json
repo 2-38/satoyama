@@ -1,0 +1,44 @@
+{
+  "Anas poecilorhyncha": {
+    "colID": "DGP8",
+    "reason": "No exact Japanese checklist species. Never replace with A. zonorhyncha.",
+    "sites": [
+      "Hiroshima"
+    ]
+  },
+  "Emberiza personata": {
+    "colID": "9GD2V",
+    "reason": "No exact eBird row. Do not copy E. spodocephala.",
+    "sites": [
+      "Hiroshima"
+    ]
+  },
+  "Emberiza spodocephala": {
+    "colID": "39FTR",
+    "reason": "Concept differs with respect to E. personata.",
+    "sites": [
+      "Hiroshima"
+    ]
+  },
+  "Larus argentatus": {
+    "colID": "3SBPN",
+    "reason": "No exact Japanese checklist species. Never replace with L. vegae.",
+    "sites": [
+      "Hiroshima"
+    ]
+  },
+  "Larus vegae": {
+    "colID": "3SBRC",
+    "reason": "No exact eBird summary. Do not copy L. argentatus.",
+    "sites": [
+      "Hiroshima"
+    ]
+  },
+  "Parus cinereus": {
+    "colID": "764W5",
+    "reason": "The eBird table separates P. minor. Cannot treat P. cinereus as a local P. minor.",
+    "sites": [
+      "Hakodate"
+    ]
+  }
+}

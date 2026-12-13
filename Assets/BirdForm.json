@@ -1,0 +1,1848 @@
+{
+  "Acrocephalus orientalis": {
+    "avibase": "AVIBASE-9A6953ED",
+    "billDepthMM": 4.8,
+    "billWidthMM": 4.6,
+    "colID": "9L74",
+    "complete": 4,
+    "culmenMM": 20.8,
+    "ja": "オオヨシキリ",
+    "kippMM": 16.4,
+    "lengthBoundsMM": [
+      180,
+      180
+    ],
+    "lengthMM": 180.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 12.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      260,
+      260
+    ],
+    "spanMM": 260.0,
+    "specimens": 5,
+    "tailMM": 69.2,
+    "tarsusMM": 26.5,
+    "wingMM": 79
+  },
+  "Actitis hypoleucos": {
+    "avibase": "AVIBASE-8548B07E",
+    "billDepthMM": 4,
+    "billWidthMM": 3.1,
+    "colID": "64QTG",
+    "complete": 4,
+    "culmenMM": 30.1,
+    "ja": "イソシギ",
+    "kippMM": 51.1,
+    "lengthBoundsMM": [
+      200,
+      200
+    ],
+    "lengthMM": 200.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index360.htm",
+    "naresMM": 19.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      290,
+      290
+    ],
+    "spanMM": 290.0,
+    "specimens": 11,
+    "tailMM": 57.4,
+    "tarsusMM": 22.4,
+    "wingMM": 109.9
+  },
+  "Alauda arvensis": {
+    "avibase": "AVIBASE-ED2AC04E",
+    "billDepthMM": 4.7,
+    "billWidthMM": 4.4,
+    "colID": "BFFT",
+    "complete": 16,
+    "culmenMM": 14.6,
+    "ja": "ヒバリ",
+    "kippMM": 36,
+    "lengthBoundsMM": [
+      170,
+      170
+    ],
+    "lengthMM": 170.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index378.htm",
+    "naresMM": 8.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      320,
+      320
+    ],
+    "spanMM": 320.0,
+    "specimens": 34,
+    "tailMM": 67.6,
+    "tarsusMM": 23.6,
+    "wingMM": 106.7
+  },
+  "Alcedo atthis": {
+    "avibase": "AVIBASE-9505E03D",
+    "billDepthMM": 7.4,
+    "billWidthMM": 5.7,
+    "colID": "667V7",
+    "complete": 4,
+    "culmenMM": 42.2,
+    "ja": "カワセミ",
+    "kippMM": 19.3,
+    "lengthBoundsMM": [
+      170,
+      170
+    ],
+    "lengthMM": 170.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index374.htm",
+    "naresMM": 32.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      250,
+      250
+    ],
+    "spanMM": 250.0,
+    "specimens": 12,
+    "tailMM": 32.3,
+    "tarsusMM": 9.9,
+    "wingMM": 73.3
+  },
+  "Anas crecca": {
+    "avibase": "AVIBASE-BC6C3CCE",
+    "billDepthMM": 11.4,
+    "billWidthMM": 11.8,
+    "colID": "DGND",
+    "complete": 8,
+    "culmenMM": 36.2,
+    "ja": "コガモ",
+    "kippMM": 95.1,
+    "lengthBoundsMM": [
+      340,
+      410
+    ],
+    "lengthMM": 375.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 29.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      510,
+      640
+    ],
+    "spanMM": 575.0,
+    "specimens": 14,
+    "tailMM": 61.5,
+    "tarsusMM": 26.4,
+    "wingMM": 178.8
+  },
+  "Anas platyrhynchos": {
+    "avibase": "AVIBASE-85625D75",
+    "billDepthMM": 17.8,
+    "billWidthMM": 20.8,
+    "colID": "DGP6",
+    "complete": 4,
+    "culmenMM": 58.5,
+    "ja": "マガモ",
+    "kippMM": 133.5,
+    "lengthBoundsMM": [
+      530,
+      610
+    ],
+    "lengthMM": 570.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index340.htm",
+    "naresMM": 41,
+    "sexLengthMFMM": [
+      610,
+      530
+    ],
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      850,
+      990
+    ],
+    "spanMM": 920.0,
+    "specimens": 12,
+    "tailMM": 86.9,
+    "tarsusMM": 40.6,
+    "wingMM": 263.4
+  },
+  "Anas zonorhyncha": {
+    "avibase": "AVIBASE-E21470F9",
+    "billDepthMM": 15.8,
+    "billWidthMM": 20.9,
+    "colID": "DGPS",
+    "complete": 4,
+    "culmenMM": 59.9,
+    "ja": "カルガモ",
+    "kippMM": 132.2,
+    "lengthBoundsMM": [
+      530,
+      630
+    ],
+    "lengthMM": 580.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 41.3,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima",
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      830,
+      990
+    ],
+    "spanMM": 910.0,
+    "specimens": 4,
+    "tailMM": 87.2,
+    "tarsusMM": 39.8,
+    "wingMM": 268.2
+  },
+  "Ardea alba": {
+    "avibase": "AVIBASE-49D9148A",
+    "billDepthMM": 18.1,
+    "billWidthMM": 12,
+    "colID": "GCHR",
+    "complete": 8,
+    "culmenMM": 126.3,
+    "ja": "ダイサギ",
+    "kippMM": 120.7,
+    "lengthBoundsMM": [
+      900,
+      900
+    ],
+    "lengthMM": 900.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index332.htm",
+    "naresMM": 90.4,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1300,
+      1300
+    ],
+    "spanMM": 1300.0,
+    "specimens": 16,
+    "tailMM": 140.5,
+    "tarsusMM": 141.6,
+    "wingMM": 378.8
+  },
+  "Ardea cinerea": {
+    "avibase": "AVIBASE-6429024D",
+    "billDepthMM": 25.4,
+    "billWidthMM": 18.7,
+    "colID": "GCHS",
+    "complete": 4,
+    "culmenMM": 138.9,
+    "ja": "アオサギ",
+    "kippMM": 152.7,
+    "lengthBoundsMM": [
+      930,
+      930
+    ],
+    "lengthMM": 930.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index336.htm",
+    "naresMM": 95.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1600,
+      1600
+    ],
+    "spanMM": 1600.0,
+    "specimens": 13,
+    "tailMM": 169.1,
+    "tarsusMM": 137.9,
+    "wingMM": 441
+  },
+  "Aythya ferina": {
+    "avibase": "AVIBASE-A96692E0",
+    "billDepthMM": 13.7,
+    "billWidthMM": 17.9,
+    "colID": "K56T",
+    "complete": 4,
+    "culmenMM": 50.5,
+    "ja": "ホシハジロ",
+    "kippMM": 104.4,
+    "lengthBoundsMM": [
+      430,
+      480
+    ],
+    "lengthMM": 455.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 30.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      710,
+      800
+    ],
+    "spanMM": 755.0,
+    "specimens": 9,
+    "tailMM": 53.7,
+    "tarsusMM": 35,
+    "wingMM": 208.6
+  },
+  "Aythya fuligula": {
+    "avibase": "AVIBASE-67CEA1C1",
+    "billDepthMM": 13.2,
+    "billWidthMM": 19.5,
+    "colID": "5VYJV",
+    "complete": 4,
+    "culmenMM": 43.9,
+    "ja": "キンクロハジロ",
+    "kippMM": 99,
+    "lengthBoundsMM": [
+      410,
+      450
+    ],
+    "lengthMM": 430.0,
+    "lengthSource": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/tufted-duck",
+    "naresMM": 27.6,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      700,
+      700
+    ],
+    "spanMM": 700.0,
+    "specimens": 16,
+    "tailMM": 53.4,
+    "tarsusMM": 31.3,
+    "wingMM": 196.9
+  },
+  "Aythya marila": {
+    "avibase": "AVIBASE-25C94A8F",
+    "billDepthMM": 14.3,
+    "billWidthMM": 22.9,
+    "colID": "K56W",
+    "complete": 4,
+    "culmenMM": 47.8,
+    "ja": "スズガモ",
+    "kippMM": 104.1,
+    "lengthBoundsMM": [
+      420,
+      510
+    ],
+    "lengthMM": 465.0,
+    "lengthSource": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/scaup",
+    "naresMM": 29.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      710,
+      800
+    ],
+    "spanMM": 755.0,
+    "specimens": 10,
+    "tailMM": 53.5,
+    "tarsusMM": 34.2,
+    "wingMM": 213.5
+  },
+  "Carpodacus sibiricus": {
+    "avibase": "AVIBASE-463680BF",
+    "billDepthMM": 7.6,
+    "billWidthMM": 6.2,
+    "colID": "5XDQT",
+    "complete": 4,
+    "culmenMM": 10.7,
+    "ja": "ベニマシコ",
+    "kippMM": 16,
+    "lengthBoundsMM": [
+      150,
+      150
+    ],
+    "lengthMM": 150.0,
+    "lengthSource": "https://www.town.miharu.fukushima.jp/soshiki/12/tori33.html",
+    "naresMM": 6.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      210,
+      210
+    ],
+    "spanMM": 210.0,
+    "specimens": 4,
+    "tailMM": 86.8,
+    "tarsusMM": 15.4,
+    "wingMM": 71.2
+  },
+  "Charadrius alexandrinus": {
+    "avibase": "AVIBASE-AA4385A2",
+    "billDepthMM": 3.1,
+    "billWidthMM": 3.1,
+    "colID": "TMWL",
+    "complete": 4,
+    "culmenMM": 16.3,
+    "ja": "シロチドリ",
+    "kippMM": 59.2,
+    "lengthBoundsMM": [
+      150,
+      175
+    ],
+    "lengthMM": 162.5,
+    "lengthSource": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908742272.html",
+    "naresMM": 10.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      420,
+      450
+    ],
+    "spanMM": 435.0,
+    "specimens": 5,
+    "tailMM": 44.2,
+    "tarsusMM": 26.5,
+    "wingMM": 106.2
+  },
+  "Charadrius dubius": {
+    "avibase": "AVIBASE-35EC3BBF",
+    "billDepthMM": 3.1,
+    "billWidthMM": 2.6,
+    "colID": "5XPL5",
+    "complete": 4,
+    "culmenMM": 16.1,
+    "ja": "コチドリ",
+    "kippMM": 57.2,
+    "lengthBoundsMM": [
+      160,
+      160
+    ],
+    "lengthMM": 160.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 9.3,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      350,
+      350
+    ],
+    "spanMM": 350.0,
+    "specimens": 5,
+    "tailMM": 55.6,
+    "tarsusMM": 23.2,
+    "wingMM": 114.8
+  },
+  "Chloris sinica": {
+    "avibase": "AVIBASE-684A6610",
+    "billDepthMM": 7.8,
+    "billWidthMM": 6.4,
+    "colID": "5XWBX",
+    "complete": 2,
+    "culmenMM": 13.8,
+    "ja": "カワラヒワ",
+    "kippMM": 25.2,
+    "lengthBoundsMM": [
+      150,
+      150
+    ],
+    "lengthMM": 150.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index398.htm",
+    "naresMM": 8.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      240,
+      240
+    ],
+    "spanMM": 240.0,
+    "specimens": 5,
+    "tailMM": 48.3,
+    "tarsusMM": 14.5,
+    "wingMM": 76.1
+  },
+  "Cisticola juncidis": {
+    "avibase": "AVIBASE-AEE2063F",
+    "billDepthMM": 2.6,
+    "billWidthMM": 2.3,
+    "colID": "5Z8F6",
+    "complete": 4,
+    "culmenMM": 12.1,
+    "ja": "セッカ",
+    "kippMM": 6.7,
+    "lengthBoundsMM": [
+      120,
+      120
+    ],
+    "lengthMM": 120.0,
+    "lengthSource": "https://www.qsr.mlit.go.jp/osumi/river/ikimono/bird.htm",
+    "naresMM": 6.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      160,
+      160
+    ],
+    "spanMM": 160.0,
+    "specimens": 21,
+    "tailMM": 40.3,
+    "tarsusMM": 17.7,
+    "wingMM": 48.9
+  },
+  "Columba livia": {
+    "avibase": "AVIBASE-BBA263C2",
+    "billDepthMM": 5,
+    "billWidthMM": 4.3,
+    "colID": "XBFW",
+    "complete": 10,
+    "culmenMM": 23.2,
+    "ja": "カワラバト（ドバト）",
+    "kippMM": 98.8,
+    "lengthBoundsMM": [
+      310,
+      340
+    ],
+    "lengthMM": 325.0,
+    "lengthSource": "https://www.wildlifetrusts.org/wildlife-explorer/birds/pigeons-and-doves/rock-dove",
+    "naresMM": 12.1,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima",
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      660,
+      660
+    ],
+    "spanMM": 660.0,
+    "specimens": 12,
+    "tailMM": 105.5,
+    "tarsusMM": 26.5,
+    "wingMM": 219.6
+  },
+  "Corvus corone": {
+    "avibase": "AVIBASE-26FB62DA",
+    "billDepthMM": 18.6,
+    "billWidthMM": 13.7,
+    "colID": "YNHJ",
+    "complete": 0,
+    "culmenMM": 55.3,
+    "ja": "ハシボソガラス",
+    "kippMM": 119.3,
+    "lengthBoundsMM": [
+      500,
+      500
+    ],
+    "lengthMM": 500.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": null,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima",
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      990,
+      990
+    ],
+    "spanMM": 990.0,
+    "specimens": 9,
+    "tailMM": 192.9,
+    "tarsusMM": 59.1,
+    "wingMM": 333.5
+  },
+  "Corvus macrorhynchos": {
+    "avibase": "AVIBASE-F4C4F838",
+    "billDepthMM": 21.9,
+    "billWidthMM": 17.4,
+    "colID": "YNJ4",
+    "complete": 26,
+    "culmenMM": 62,
+    "ja": "ハシブトガラス",
+    "kippMM": 111.2,
+    "lengthBoundsMM": [
+      570,
+      570
+    ],
+    "lengthMM": 570.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 42.3,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1050,
+      1050
+    ],
+    "spanMM": 1050.0,
+    "specimens": 63,
+    "tailMM": 182.9,
+    "tarsusMM": 57,
+    "wingMM": 318.6
+  },
+  "Egretta garzetta": {
+    "avibase": "AVIBASE-F2858F9F",
+    "billDepthMM": 11.3,
+    "billWidthMM": 8.9,
+    "colID": "6DYRB",
+    "complete": 4,
+    "culmenMM": 94.6,
+    "ja": "コサギ",
+    "kippMM": 82.8,
+    "lengthBoundsMM": [
+      610,
+      610
+    ],
+    "lengthMM": 610.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index334.htm",
+    "naresMM": 68,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      980,
+      980
+    ],
+    "spanMM": 980.0,
+    "specimens": 6,
+    "tailMM": 94.2,
+    "tarsusMM": 98.8,
+    "wingMM": 252.5
+  },
+  "Emberiza cioides": {
+    "avibase": "AVIBASE-2D55EC45",
+    "billDepthMM": 5.7,
+    "billWidthMM": 4.5,
+    "colID": "39FSW",
+    "complete": 11,
+    "culmenMM": 12.8,
+    "ja": "ホオジロ",
+    "kippMM": 17.3,
+    "lengthBoundsMM": [
+      170,
+      170
+    ],
+    "lengthMM": 170.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index396.htm",
+    "naresMM": 7.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      240,
+      240
+    ],
+    "spanMM": 240.0,
+    "specimens": 12,
+    "tailMM": 74.1,
+    "tarsusMM": 18.9,
+    "wingMM": 78.3
+  },
+  "Emberiza fucata": {
+    "avibase": "AVIBASE-465C35EF",
+    "billDepthMM": 5.7,
+    "billWidthMM": 4.2,
+    "colID": "39FT4",
+    "complete": 4,
+    "culmenMM": 13.1,
+    "ja": "ホオアカ",
+    "kippMM": 14.3,
+    "lengthBoundsMM": [
+      160,
+      160
+    ],
+    "lengthMM": 160.0,
+    "lengthSource": "https://www.pref.gifu.lg.jp/page/4601.html",
+    "naresMM": 7.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": null,
+    "spanMM": null,
+    "specimens": 5,
+    "tailMM": 58,
+    "tarsusMM": 20.5,
+    "wingMM": 73.6
+  },
+  "Emberiza schoeniclus": {
+    "avibase": "AVIBASE-C0B97874",
+    "billDepthMM": 5.1,
+    "billWidthMM": 4,
+    "colID": "39FTN",
+    "complete": 11,
+    "culmenMM": 11.3,
+    "ja": "オオジュリン",
+    "kippMM": 16.4,
+    "lengthBoundsMM": [
+      160,
+      160
+    ],
+    "lengthMM": 160.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 6.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      250,
+      250
+    ],
+    "spanMM": 250.0,
+    "specimens": 25,
+    "tailMM": 63.6,
+    "tarsusMM": 19.3,
+    "wingMM": 77.9
+  },
+  "Falco peregrinus": {
+    "avibase": "AVIBASE-47E58408",
+    "billDepthMM": 15.4,
+    "billWidthMM": 13.7,
+    "colID": "3DTGL",
+    "complete": 8,
+    "culmenMM": 31.1,
+    "ja": "ハヤブサ",
+    "kippMM": 165,
+    "lengthBoundsMM": [
+      380,
+      510
+    ],
+    "lengthMM": 445.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index354.htm",
+    "naresMM": 18.4,
+    "sexLengthMFMM": [
+      380,
+      510
+    ],
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      840,
+      1200
+    ],
+    "spanMM": 1020.0,
+    "specimens": 18,
+    "tailMM": 143,
+    "tarsusMM": 45.1,
+    "wingMM": 314.7
+  },
+  "Fulica atra": {
+    "avibase": "AVIBASE-B682B2A9",
+    "billDepthMM": 10.5,
+    "billWidthMM": 5.6,
+    "colID": "6K3W6",
+    "complete": 4,
+    "culmenMM": 37.7,
+    "ja": "オオバン",
+    "kippMM": 78.6,
+    "lengthBoundsMM": [
+      390,
+      390
+    ],
+    "lengthMM": 390.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 16.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      740,
+      740
+    ],
+    "spanMM": 740.0,
+    "specimens": 9,
+    "tailMM": 53.9,
+    "tarsusMM": 57,
+    "wingMM": 198.2
+  },
+  "Gallinago gallinago": {
+    "avibase": "AVIBASE-9151E0BA",
+    "billDepthMM": 6,
+    "billWidthMM": 4.6,
+    "colID": "3F6V9",
+    "complete": 4,
+    "culmenMM": 69.7,
+    "ja": "タシギ",
+    "kippMM": 56.6,
+    "lengthBoundsMM": [
+      250,
+      270
+    ],
+    "lengthMM": 260.0,
+    "lengthSource": "https://www.wildlifetrusts.org/wildlife-explorer/birds/wading-birds/snipe",
+    "naresMM": 56.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      460,
+      460
+    ],
+    "spanMM": 460.0,
+    "specimens": 12,
+    "tailMM": 54,
+    "tarsusMM": 30,
+    "wingMM": 127.9
+  },
+  "Gallinula chloropus": {
+    "avibase": "AVIBASE-8F82FF8C",
+    "billDepthMM": 8.1,
+    "billWidthMM": 4.3,
+    "colID": "3F6VX",
+    "complete": 4,
+    "culmenMM": 33.9,
+    "ja": "バン",
+    "kippMM": 53,
+    "lengthBoundsMM": [
+      320,
+      320
+    ],
+    "lengthMM": 320.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 13.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      520,
+      520
+    ],
+    "spanMM": 520.0,
+    "specimens": 10,
+    "tailMM": 69,
+    "tarsusMM": 45.9,
+    "wingMM": 165.5
+  },
+  "Hirundo rustica": {
+    "avibase": "AVIBASE-58C502EA",
+    "billDepthMM": 2.7,
+    "billWidthMM": 4.5,
+    "colID": "3M4S7",
+    "complete": 10,
+    "culmenMM": 12.4,
+    "ja": "ツバメ",
+    "kippMM": 62.3,
+    "lengthBoundsMM": [
+      170,
+      170
+    ],
+    "lengthMM": 170.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index380.htm",
+    "naresMM": 6,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      320,
+      320
+    ],
+    "spanMM": 320.0,
+    "specimens": 68,
+    "tailMM": 70.4,
+    "tarsusMM": 11.7,
+    "wingMM": 115.8
+  },
+  "Horornis diphone": {
+    "avibase": "AVIBASE-7D1FD35D",
+    "billDepthMM": 4,
+    "billWidthMM": 3.4,
+    "colID": "3MQ76",
+    "complete": 4,
+    "culmenMM": 16.6,
+    "ja": "ウグイス",
+    "kippMM": 8.5,
+    "lengthBoundsMM": [
+      130,
+      160
+    ],
+    "lengthMM": 145.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 8.3,
+    "sexLengthMFMM": [
+      160,
+      130
+    ],
+    "sexSpanMFMM": [
+      210,
+      170
+    ],
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      170,
+      210
+    ],
+    "spanMM": 190.0,
+    "specimens": 5,
+    "tailMM": 59.8,
+    "tarsusMM": 25,
+    "wingMM": 60.6
+  },
+  "Hypsipetes amaurotis": {
+    "avibase": "AVIBASE-59BEAB80",
+    "billDepthMM": 6.4,
+    "billWidthMM": 5.3,
+    "colID": "3P46V",
+    "complete": 4,
+    "culmenMM": 29.8,
+    "ja": "ヒヨドリ",
+    "kippMM": 27,
+    "lengthBoundsMM": [
+      280,
+      280
+    ],
+    "lengthMM": 280.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index386.htm",
+    "naresMM": 16.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      400,
+      400
+    ],
+    "spanMM": 400.0,
+    "specimens": 5,
+    "tailMM": 120.6,
+    "tarsusMM": 21.6,
+    "wingMM": 128.3
+  },
+  "Lanius bucephalus": {
+    "avibase": "AVIBASE-A4C59A23",
+    "billDepthMM": 8.7,
+    "billWidthMM": 6,
+    "colID": "3S7BF",
+    "complete": 10,
+    "culmenMM": 20,
+    "ja": "モズ",
+    "kippMM": 19.3,
+    "lengthBoundsMM": [
+      200,
+      200
+    ],
+    "lengthMM": 200.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 11.6,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      270,
+      270
+    ],
+    "spanMM": 270.0,
+    "specimens": 16,
+    "tailMM": 87.3,
+    "tarsusMM": 25.5,
+    "wingMM": 84.1
+  },
+  "Larus crassirostris": {
+    "avibase": "AVIBASE-8C4CE60F",
+    "billDepthMM": 14.5,
+    "billWidthMM": 6.5,
+    "colID": "3SBQ3",
+    "complete": 4,
+    "culmenMM": 58.7,
+    "ja": "ウミネコ",
+    "kippMM": 217.2,
+    "lengthBoundsMM": [
+      470,
+      470
+    ],
+    "lengthMM": 470.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index366.htm",
+    "naresMM": 21.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima",
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      1200,
+      1200
+    ],
+    "spanMM": 1200.0,
+    "specimens": 5,
+    "tailMM": 135.4,
+    "tarsusMM": 53.4,
+    "wingMM": 364.2
+  },
+  "Larus schistisagus": {
+    "avibase": "AVIBASE-456C7FAE",
+    "billDepthMM": 19.6,
+    "billWidthMM": 9.2,
+    "colID": "3SBR4",
+    "complete": 4,
+    "culmenMM": 68.1,
+    "ja": "オオセグロカモメ",
+    "kippMM": 231,
+    "lengthBoundsMM": [
+      610,
+      610
+    ],
+    "lengthMM": 610.0,
+    "lengthSource": "https://www.hrr.mlit.go.jp/shinage/kaigan/seibutsu/zukan/bird08.html",
+    "naresMM": 24.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      1350,
+      1350
+    ],
+    "spanMM": 1350.0,
+    "specimens": 4,
+    "tailMM": 171.5,
+    "tarsusMM": 68.2,
+    "wingMM": 435
+  },
+  "Mareca penelope": {
+    "avibase": "AVIBASE-15EE0D36",
+    "billDepthMM": 12.4,
+    "billWidthMM": 15.5,
+    "colID": "9HJGS",
+    "complete": 4,
+    "culmenMM": 38.5,
+    "ja": "ヒドリガモ",
+    "kippMM": 143,
+    "lengthBoundsMM": [
+      430,
+      530
+    ],
+    "lengthMM": 480.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 26.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      680,
+      840
+    ],
+    "spanMM": 760.0,
+    "specimens": 10,
+    "tailMM": 89.7,
+    "tarsusMM": 35.5,
+    "wingMM": 250.6
+  },
+  "Mergus merganser": {
+    "avibase": "AVIBASE-407E2CA8",
+    "billDepthMM": 11.7,
+    "billWidthMM": 10.4,
+    "colID": "3ZTRN",
+    "complete": 4,
+    "culmenMM": 69.4,
+    "ja": "カワアイサ",
+    "kippMM": 123.8,
+    "lengthBoundsMM": [
+      580,
+      720
+    ],
+    "lengthMM": 650.0,
+    "lengthSource": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908739681.html",
+    "naresMM": 38.4,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      860,
+      1020
+    ],
+    "spanMM": 940.0,
+    "specimens": 13,
+    "tailMM": 107.2,
+    "tarsusMM": 50.9,
+    "wingMM": 270.8
+  },
+  "Mergus serrator": {
+    "avibase": "AVIBASE-8DB64266",
+    "billDepthMM": 10.6,
+    "billWidthMM": 8.2,
+    "colID": "3ZTRQ",
+    "complete": 4,
+    "culmenMM": 65,
+    "ja": "ウミアイサ",
+    "kippMM": 114.8,
+    "lengthBoundsMM": [
+      520,
+      580
+    ],
+    "lengthMM": 550.0,
+    "lengthSource": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908739767.html",
+    "naresMM": 42.8,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      700,
+      860
+    ],
+    "spanMM": 780.0,
+    "specimens": 9,
+    "tailMM": 76.2,
+    "tarsusMM": 45.5,
+    "wingMM": 233.6
+  },
+  "Milvus migrans": {
+    "avibase": "AVIBASE-06D9A2C8",
+    "billDepthMM": 17.4,
+    "billWidthMM": 13,
+    "colID": "43DZH",
+    "complete": 4,
+    "culmenMM": 40,
+    "ja": "トビ",
+    "kippMM": 219.9,
+    "lengthBoundsMM": [
+      590,
+      690
+    ],
+    "lengthMM": 640.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index348.htm",
+    "naresMM": 22.4,
+    "sexLengthMFMM": [
+      590,
+      690
+    ],
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1570,
+      1620
+    ],
+    "spanMM": 1595.0,
+    "specimens": 8,
+    "tailMM": 269.5,
+    "tarsusMM": 51.4,
+    "wingMM": 457.4
+  },
+  "Monticola solitarius": {
+    "avibase": "AVIBASE-41D76F4B",
+    "billDepthMM": 6,
+    "billWidthMM": 5.3,
+    "colID": "44B89",
+    "complete": 8,
+    "culmenMM": 28.1,
+    "ja": "イソヒヨドリ",
+    "kippMM": 35.8,
+    "lengthBoundsMM": [
+      250,
+      250
+    ],
+    "lengthMM": 250.0,
+    "lengthSource": "https://www.forest-akita.jp/data/bird/25-isoshigi/iso.html",
+    "naresMM": 15.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      380,
+      380
+    ],
+    "spanMM": 380.0,
+    "specimens": 31,
+    "tailMM": 84.6,
+    "tarsusMM": 28.3,
+    "wingMM": 121.1
+  },
+  "Motacilla alba": {
+    "avibase": "AVIBASE-400E032C",
+    "billDepthMM": 3.5,
+    "billWidthMM": 3.4,
+    "colID": "44G99",
+    "complete": 10,
+    "culmenMM": 16.1,
+    "ja": "ハクセキレイ",
+    "kippMM": 27.4,
+    "lengthBoundsMM": [
+      210,
+      210
+    ],
+    "lengthMM": 210.0,
+    "lengthSource": "https://wildlifecommons.jp/motacilla-alba/",
+    "naresMM": 9.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      300,
+      300
+    ],
+    "spanMM": 300.0,
+    "specimens": 27,
+    "tailMM": 86.8,
+    "tarsusMM": 23.4,
+    "wingMM": 87
+  },
+  "Motacilla grandis": {
+    "avibase": "AVIBASE-B9F2A8B6",
+    "billDepthMM": 3.7,
+    "billWidthMM": 2.9,
+    "colID": "44G9H",
+    "complete": 4,
+    "culmenMM": 17.9,
+    "ja": "セグロセキレイ",
+    "kippMM": 26.9,
+    "lengthBoundsMM": [
+      210,
+      210
+    ],
+    "lengthMM": 210.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index384.htm",
+    "naresMM": 11.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      300,
+      300
+    ],
+    "spanMM": 300.0,
+    "specimens": 5,
+    "tailMM": 99.6,
+    "tarsusMM": 25.5,
+    "wingMM": 93.9
+  },
+  "Numenius phaeopus": {
+    "avibase": "AVIBASE-F9305BAA",
+    "billDepthMM": 7.7,
+    "billWidthMM": 6.6,
+    "colID": "483T6",
+    "complete": 4,
+    "culmenMM": 92.1,
+    "ja": "チュウシャクシギ",
+    "kippMM": 123.4,
+    "lengthBoundsMM": [
+      420,
+      420
+    ],
+    "lengthMM": 420.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index362.htm",
+    "naresMM": 67.1,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      800,
+      800
+    ],
+    "spanMM": 800.0,
+    "specimens": 10,
+    "tailMM": 99.8,
+    "tarsusMM": 59.9,
+    "wingMM": 233
+  },
+  "Pandion haliaetus": {
+    "avibase": "AVIBASE-1327AC55",
+    "billDepthMM": 19.6,
+    "billWidthMM": 17.3,
+    "colID": "4CBTY",
+    "complete": 8,
+    "culmenMM": 47,
+    "ja": "ミサゴ",
+    "kippMM": 204.8,
+    "lengthBoundsMM": [
+      540,
+      640
+    ],
+    "lengthMM": 590.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index346.htm",
+    "naresMM": 27.7,
+    "sexLengthMFMM": [
+      540,
+      640
+    ],
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1550,
+      1750
+    ],
+    "spanMM": 1650.0,
+    "specimens": 12,
+    "tailMM": 201.3,
+    "tarsusMM": 49.8,
+    "wingMM": 468.4
+  },
+  "Passer montanus": {
+    "avibase": "AVIBASE-C22FBF8D",
+    "billDepthMM": 6.5,
+    "billWidthMM": 5.5,
+    "colID": "4DXY4",
+    "complete": 8,
+    "culmenMM": 13.2,
+    "ja": "スズメ",
+    "kippMM": 16.7,
+    "lengthBoundsMM": [
+      140,
+      140
+    ],
+    "lengthMM": 140.0,
+    "lengthSource": "https://wildlifecommons.jp/passer-montanus/",
+    "naresMM": 8.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima",
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      230,
+      230
+    ],
+    "spanMM": 230.0,
+    "specimens": 50,
+    "tailMM": 51,
+    "tarsusMM": 16.4,
+    "wingMM": 67.9
+  },
+  "Periparus ater": {
+    "avibase": "AVIBASE-166CD440",
+    "billDepthMM": 3.6,
+    "billWidthMM": 3,
+    "colID": "4F2VB",
+    "complete": 4,
+    "culmenMM": 10.7,
+    "ja": "ヒガラ",
+    "kippMM": 13.4,
+    "lengthBoundsMM": [
+      110,
+      110
+    ],
+    "lengthMM": 110.0,
+    "lengthSource": "https://www.forest-akita.jp/data/bird/43-higara/higara.html",
+    "naresMM": 6.3,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      170,
+      170
+    ],
+    "spanMM": 170.0,
+    "specimens": 26,
+    "tailMM": 46.4,
+    "tarsusMM": 15.1,
+    "wingMM": 61.1
+  },
+  "Phalacrocorax carbo": {
+    "avibase": "AVIBASE-3DF5C587",
+    "billDepthMM": 18.3,
+    "billWidthMM": 13.2,
+    "colID": "4FQQC",
+    "complete": 8,
+    "culmenMM": 82.7,
+    "ja": "カワウ",
+    "kippMM": 124.2,
+    "lengthBoundsMM": [
+      810,
+      810
+    ],
+    "lengthMM": 810.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index328.htm",
+    "naresMM": 57,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      1290,
+      1290
+    ],
+    "spanMM": 1290.0,
+    "specimens": 13,
+    "tailMM": 148.2,
+    "tarsusMM": 64.2,
+    "wingMM": 340.2
+  },
+  "Phoenicurus auroreus": {
+    "avibase": "AVIBASE-E859E499",
+    "billDepthMM": 3.4,
+    "billWidthMM": 3.2,
+    "colID": "4GKQM",
+    "complete": 8,
+    "culmenMM": 14,
+    "ja": "ジョウビタキ",
+    "kippMM": 14.8,
+    "lengthBoundsMM": [
+      140,
+      140
+    ],
+    "lengthMM": 140.0,
+    "lengthSource": "https://wildlifecommons.jp/phoenicurus-auroreus/",
+    "naresMM": 8.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      220,
+      220
+    ],
+    "spanMM": 220.0,
+    "specimens": 9,
+    "tailMM": 65.9,
+    "tarsusMM": 22.2,
+    "wingMM": 72.5
+  },
+  "Podiceps cristatus": {
+    "avibase": "AVIBASE-8F269702",
+    "billDepthMM": 10.6,
+    "billWidthMM": 6.6,
+    "colID": "782YB",
+    "complete": 4,
+    "culmenMM": 57.5,
+    "ja": "カンムリカイツブリ",
+    "kippMM": 79,
+    "lengthBoundsMM": [
+      560,
+      560
+    ],
+    "lengthMM": 560.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index326.htm",
+    "naresMM": 35.4,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      860,
+      860
+    ],
+    "spanMM": 860.0,
+    "specimens": 11,
+    "tailMM": 40.7,
+    "tarsusMM": 60.9,
+    "wingMM": 183.6
+  },
+  "Regulus regulus": {
+    "avibase": "AVIBASE-1C51C109",
+    "billDepthMM": 2.1,
+    "billWidthMM": 2.2,
+    "colID": "78SHD",
+    "complete": 6,
+    "culmenMM": 10.6,
+    "ja": "キクイタダキ",
+    "kippMM": 11.6,
+    "lengthBoundsMM": [
+      100,
+      100
+    ],
+    "lengthMM": 100.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 5.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      150,
+      150
+    ],
+    "spanMM": 150.0,
+    "specimens": 23,
+    "tailMM": 39.3,
+    "tarsusMM": 15,
+    "wingMM": 52.9
+  },
+  "Sitta europaea": {
+    "avibase": "AVIBASE-3C468678",
+    "billDepthMM": 4.4,
+    "billWidthMM": 4.4,
+    "colID": "6Z52Z",
+    "complete": 7,
+    "culmenMM": 20.8,
+    "ja": "ゴジュウカラ",
+    "kippMM": 20.1,
+    "lengthBoundsMM": [
+      140,
+      140
+    ],
+    "lengthMM": 140.0,
+    "lengthSource": "https://wildlifecommons.jp/sitta-europaea/",
+    "naresMM": 13.2,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hakodate"
+    ],
+    "spanBoundsMM": [
+      240,
+      240
+    ],
+    "spanMM": 240.0,
+    "specimens": 23,
+    "tailMM": 47.1,
+    "tarsusMM": 19.9,
+    "wingMM": 85.3
+  },
+  "Spatula clypeata": {
+    "avibase": "AVIBASE-ED4CE8E7",
+    "billDepthMM": 18.7,
+    "billWidthMM": 18.6,
+    "colID": "9HKHD",
+    "complete": 4,
+    "culmenMM": 68.8,
+    "ja": "ハシビロガモ",
+    "kippMM": 130.2,
+    "lengthBoundsMM": [
+      470,
+      530
+    ],
+    "lengthMM": 500.0,
+    "lengthSource": "https://www.wildlifetrusts.org/wildlife-explorer/birds/waterfowl/shoveler",
+    "naresMM": 47.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      770,
+      770
+    ],
+    "spanMM": 770.0,
+    "specimens": 8,
+    "tailMM": 75.1,
+    "tarsusMM": 33.8,
+    "wingMM": 226.4
+  },
+  "Spodiopsar cineraceus": {
+    "avibase": "AVIBASE-632ACC15",
+    "billDepthMM": 6,
+    "billWidthMM": 5.5,
+    "colID": "4Z9M3",
+    "complete": 4,
+    "culmenMM": 29.4,
+    "ja": "ムクドリ",
+    "kippMM": 45.9,
+    "lengthBoundsMM": [
+      240,
+      240
+    ],
+    "lengthMM": 240.0,
+    "lengthSource": "https://www.city.aizuwakamatsu.fukushima.jp/docs/2014070900021/",
+    "naresMM": 19,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      400,
+      400
+    ],
+    "spanMM": 400.0,
+    "specimens": 4,
+    "tailMM": 63.8,
+    "tarsusMM": 31.7,
+    "wingMM": 127.5
+  },
+  "Sternula albifrons": {
+    "avibase": "AVIBASE-17310BF0",
+    "billDepthMM": 5.8,
+    "billWidthMM": 3.2,
+    "colID": "52G25",
+    "complete": 4,
+    "culmenMM": 33.5,
+    "ja": "コアジサシ",
+    "kippMM": 117,
+    "lengthBoundsMM": [
+      280,
+      280
+    ],
+    "lengthMM": 280.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index368.htm",
+    "naresMM": 22.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      530,
+      530
+    ],
+    "spanMM": 530.0,
+    "specimens": 5,
+    "tailMM": 80,
+    "tarsusMM": 15.4,
+    "wingMM": 169.6
+  },
+  "Streptopelia orientalis": {
+    "avibase": "AVIBASE-6658BAC5",
+    "billDepthMM": 4,
+    "billWidthMM": 3.1,
+    "colID": "6ZXQ7",
+    "complete": 4,
+    "culmenMM": 21.9,
+    "ja": "キジバト",
+    "kippMM": 57.2,
+    "lengthBoundsMM": [
+      320,
+      350
+    ],
+    "lengthMM": 335.0,
+    "lengthSource": "https://www.pref.niigata.lg.jp/sec/kankyotaisaku/1356908740283.html",
+    "naresMM": 8.3,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      530,
+      600
+    ],
+    "spanMM": 565.0,
+    "specimens": 5,
+    "tailMM": 127.2,
+    "tarsusMM": 25.5,
+    "wingMM": 176.5
+  },
+  "Tachybaptus ruficollis": {
+    "avibase": "AVIBASE-215FEA89",
+    "billDepthMM": 6.7,
+    "billWidthMM": 4.4,
+    "colID": "54C7M",
+    "complete": 2,
+    "culmenMM": 23.9,
+    "ja": "カイツブリ",
+    "kippMM": 31.6,
+    "lengthBoundsMM": [
+      250,
+      290
+    ],
+    "lengthMM": 270.0,
+    "lengthSource": "https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index324.htm",
+    "naresMM": 11.5,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      400,
+      450
+    ],
+    "spanMM": 425.0,
+    "specimens": 12,
+    "tailMM": 29.1,
+    "tarsusMM": 35.4,
+    "wingMM": 100
+  },
+  "Turdus eunomus": {
+    "avibase": "AVIBASE-E3B69278",
+    "billDepthMM": 5.8,
+    "billWidthMM": 4.5,
+    "colID": "59PLD",
+    "complete": 4,
+    "culmenMM": 23.7,
+    "ja": "ツグミ",
+    "kippMM": 42.1,
+    "lengthBoundsMM": [
+      240,
+      240
+    ],
+    "lengthMM": 240.0,
+    "lengthSource": "https://www.forest-akita.jp/data/bird/45-tugumi/tugumi.html",
+    "naresMM": 12.7,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      390,
+      390
+    ],
+    "spanMM": 390.0,
+    "specimens": 8,
+    "tailMM": 87.3,
+    "tarsusMM": 30.7,
+    "wingMM": 127.1
+  },
+  "Turdus naumanni": {
+    "avibase": "AVIBASE-22761AD4",
+    "billDepthMM": 5.4,
+    "billWidthMM": 4.6,
+    "colID": "7CYW9",
+    "complete": 4,
+    "culmenMM": 22.9,
+    "ja": "ハチジョウツグミ",
+    "kippMM": 42,
+    "lengthBoundsMM": [
+      230,
+      250
+    ],
+    "lengthMM": 240.0,
+    "lengthSource": "https://avifauna.hkbws.org.hk/species/0390/047300",
+    "naresMM": 12.1,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": null,
+    "spanMM": null,
+    "specimens": 9,
+    "tailMM": 90.4,
+    "tarsusMM": 31.6,
+    "wingMM": 128.7
+  },
+  "Vanellus vanellus": {
+    "avibase": "AVIBASE-F029489A",
+    "billDepthMM": 5.5,
+    "billWidthMM": 4.6,
+    "colID": "7FFJL",
+    "complete": 4,
+    "culmenMM": 28.1,
+    "ja": "タゲリ",
+    "kippMM": 89.1,
+    "lengthBoundsMM": [
+      320,
+      320
+    ],
+    "lengthMM": 320.0,
+    "lengthSource": "https://www.city.niigata.lg.jp/kurashi/kankyo/hozen/shizenfureai/biodiversity/wild-bird/mizube.html",
+    "naresMM": 14.9,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      720,
+      720
+    ],
+    "spanMM": 720.0,
+    "specimens": 13,
+    "tailMM": 103.2,
+    "tarsusMM": 48.3,
+    "wingMM": 222.5
+  },
+  "Zosterops japonicus": {
+    "avibase": "AVIBASE-D0E2DCAD",
+    "billDepthMM": 2.9,
+    "billWidthMM": 2.8,
+    "colID": "5D8MR",
+    "complete": 12,
+    "culmenMM": 13.4,
+    "ja": "メジロ",
+    "kippMM": 11.3,
+    "lengthBoundsMM": [
+      120,
+      120
+    ],
+    "lengthMM": 120.0,
+    "lengthSource": "https://wildlifecommons.jp/zosterops-japonicus/",
+    "naresMM": 7.6,
+    "sexLengthMFMM": null,
+    "sexSpanMFMM": null,
+    "sites": [
+      "Hiroshima"
+    ],
+    "spanBoundsMM": [
+      180,
+      180
+    ],
+    "spanMM": 180.0,
+    "specimens": 13,
+    "tailMM": 41.6,
+    "tarsusMM": 17.1,
+    "wingMM": 56.8
+  }
+}
