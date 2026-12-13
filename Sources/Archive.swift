@@ -19,6 +19,10 @@ struct Archive:Codable {
         history.append(News(number:serial,tick:world.tick,category:type,title:title))
         if history.count>200 { history.removeFirst() }
     }
+    mutating func rename(_ name:String){
+        let e=Event(tick:world.tick,kind:9,p:.zero,name:name)
+        commands.append(e);world.act(e)
+    }
     mutating func inject(_ kind:Int,_ p:P) {
         let e=Event(tick:world.tick,kind:kind,p:p)
         commands.append(e); world.act(e)
@@ -34,6 +38,7 @@ struct Archive:Codable {
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         world.step()
+        if let b=world.ecology.divergence?.branch,b.born==world.tick {record(7,"架空種「"+b.name+"」が西岸で分岐")}
         if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
         for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }
         if era != world.era { record(1,"「"+eras[world.era]+"」の時代へ") }

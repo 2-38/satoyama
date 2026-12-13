@@ -13,7 +13,7 @@ extension Mesh {
             if s == .firefly {if !active { continue }; o.y=0.87+0.29*sin(phase)}
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}
             if s == .sparrow && active { o.y+=a.pace>0 ? 1.6+sin(phase):0.02 }
-            if s == .butterfly && active { o.y+=0.76+0.19*sin(phase*1.9) }
+            if s == .butterfly {o=a.focus(t)}
             if s == .hare {o.y+=max(0,sin(a.phase*1.6))*0.085*sat(a.pace)}
             pose(o,a.heading)
             let startIndex=v.count
@@ -36,11 +36,7 @@ extension Mesh {
                 for side:Float in [-1,1] {oval(V(0.058*side,0.03,0.368)*k,V(repeating:0.008*scale),bark,7,6)}
             case .firefly:
                 oval(.zero,V(0.0023,0.0025,0.008)*scale,rgb(0xcced47)*(0.61+0.36*sin(phase)),12,6)
-            case .butterfly:
-                for side:Float in [-1,1] {
-                    let tip=V(0.044*side,0.039*sin(phase*13),0)*scale
-                    quad(.zero,tip+south*0.018*scale,tip*0.9-south*0.019*scale,-south*0.018*scale,rgb(0xf5d385),4,up)
-                }
+            case .butterfly:butterfly(a,scale,phase,distance(eye,o)<1.8)
             case .heron:
                 let white=rgb(0xdce4dc), k=scale
                 for side:Float in [-1,1] {

@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -71,6 +71,7 @@ struct World:Codable {
         people.append(Person(species:species,p:p,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==9,let n=e.name {ecology.divergence?.branch?.name=n;return}
         if e.kind==5 { rain.toggle();atmosphere?.override=rain ? 48:-48; return }
         effects.append(e)
         if e.kind<=2 {
@@ -224,6 +225,7 @@ struct World:Codable {
         for j in people.indices {
             var a=people[j]
             a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
+            let strideScale=resident(a)?.stature(tick) ?? 1
             if commute(&a,j) {people[j]=a;continue}
             if let sign=a.crossing {
                 let line=0.51*sign
@@ -231,11 +233,11 @@ struct World:Codable {
                     let dx=(people[k].p.x-a.p.x)*sign
                     return k != j && dx>0 && people[k].crossing==sign ? min(gap,dx):gap
                 }
-                let speed=min(1.36,max(0,(available-0.83)*10))
+                let speed=min(1.36*sqrt(strideScale),max(0,(available-0.83)*10))
                 a.p.x+=sign*speed*0.1
                 a.p.y+=min(0.12,max(-0.12,line-a.p.y))
                 a.heading=sign*Float.pi/2;a.pace=speed
-                a.gait+=speed*(a.species==0 ? 0.55:a.species==1 ? 1.32:1.70)
+                a.gait+=speed*(a.species==0 ? 0.524/strideScale:a.species==1 ? 1.32:1.70)
                 if a.p.x*sign>4.72 {a.crossing=nil}
                 people[j]=a
                 continue
@@ -266,9 +268,9 @@ struct World:Codable {
                 d=motion/max(0.01,length(motion))
                 let target=atan2(d.x,d.y)
                 a.heading+=atan2(sin(target-a.heading),cos(target-a.heading))*0.46
-                a.pace+=(min(length(dest-a.p)*5,a.flee>tick ? 2.65:a.species==1 ? 1.58:1.08)-a.pace)*0.55
+                a.pace+=(min(length(dest-a.p)*5,a.flee>tick ? 2.65:a.species==1 ? 1.58:1.08*sqrt(strideScale))-a.pace)*0.55
                 a.p+=d*a.pace*0.1
-                a.gait+=a.pace*(a.species==0 ? 0.55:a.species==1 ? 1.32:1.70)
+                a.gait+=a.pace*(a.species==0 ? 0.524/strideScale:a.species==1 ? 1.32:1.70)
             } else {
                 a.pace=0
                 if let g=gifts.last, distance(g.p,a.p)<2.4 {

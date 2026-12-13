@@ -31,6 +31,7 @@ for sex in ('male','female'):
     head=trimesh.Trimesh(q,body[mask[body].all(axis=1)])
     head=max(head.split(only_watertight=False),key=lambda x:len(x.faces))
     head=head.subdivide()
+    trimesh.smoothing.filter_laplacian(head,lamb=.48,iterations=3,volume_constraint=False)
     x,y,z=head.vertices.T
     x=np.abs(x)
     c=np.tile([.82,.602,.474],(len(x),1))
@@ -39,9 +40,11 @@ for sex in ('male','female'):
     c=mix(c,[.62,.29,.243],smooth(.025,.013,x)*smooth(.009,.003,abs(y+(.075 if sex=='male' else .068)))*front)
     c=mix(c,[.30,.12,.104],(z<.018)*front*smooth(.024,.012,x)*smooth(.008,.003,abs(y+.075)))
     c=mix(c,[.38,.17,.12],front*smooth(.021,.013,abs(x-.031))*smooth(.011,.002,abs(y+.001))*.48)
-    brow=front*smooth(.0038,.001,abs(y-.015+.37*abs(x-.037)))*smooth(.024,.016,abs(x-.034))
+    brow=.47*front*smooth(.0038,.001,abs(y-.015+.37*abs(x-.037)))*smooth(.024,.016,abs(x-.034))
     c=mix(c,[.125,.093,.07],brow)
-    c*=1-.3*(smooth(.019,.01,abs(y+.032))*smooth(.012,.006,x)*front)[:,None]
+    # Gradual shadow under the nose with two tiny nostril recesses.
+    c*=1-(.09*np.exp(-((y+.044)/.009)**2-(x/.016)**2)*front)[:,None]
+    c=mix(c,[.25,.112,.085],front*np.exp(-((x-.009)/.0036)**2-((y+.046)/.0028)**2)*.8)
     export(sex,head,c,20)
     def reduced(mesh,colors,name,material):
         from scipy.spatial import cKDTree
