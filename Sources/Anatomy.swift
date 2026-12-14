@@ -256,7 +256,7 @@ extension Mesh {
                 let z:Float=hare ? (j<2 ? 0.222 : -0.138):fox ? (j<2 ? 0.233 : -0.236):(j<2 ? 0.258 : -0.247)
                 return base+rotate((V(x,0,z)+d)*size)
             }
-            footprints.append(Footprint(center:base,direction:forward,size:size,paws:pads))
+            footprints.append(Footprint(center:base,direction:forward,size:size,paws:pads,owner:identity))
         }
         for a in surface.vertices {
             var p=a.p.xyz
@@ -419,7 +419,7 @@ extension Mesh {
         )
 
         if detail {
-            footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld))
+            footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld,owner: identity))
         }
 
         let jaw=Pant(isDog && detail && waterHeight == nil,t+phase,sat(daylight),pace,eat)

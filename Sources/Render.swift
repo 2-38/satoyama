@@ -88,6 +88,10 @@ class Renderer {
     private var animalWorld:UInt64?
     private var previousTick:Int?
     let water:WaterSheet, currents,gauze:MTLRenderPipelineState
+    private let pool:RainPool,film,splash:MTLRenderPipelineState
+    #if DETAIL_STUDY
+    var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
+    #endif
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
     private func updatePaving(_ world:World) {
@@ -244,7 +248,7 @@ class Renderer {
             throw CocoaError(.fileNoSuchFile)
         }
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
-        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl"]+(meshShading ? ["Groom.msl"]:[])
+        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl"]:[])
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func function(_ name:String) throws -> MTLFunction {
@@ -289,6 +293,9 @@ class Renderer {
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
                                    pipeline("instanceVS","sceneFS",kind:-2))
         currents=try pipeline("streamVS","streamFS")
+        pool=try RainPool(d)
+        film=try pipeline("poolVS","poolFS")
+        splash=try pipeline("splashVS","splashFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
@@ -577,6 +584,26 @@ class Renderer {
                 }
             }
         }
+        // Share the extra planar pass with the basin. When a basin fills
+        // the view it wins and puddles fall back to the overcast sky.
+        var pools=underground.mode==0 && compareLineage==nil ?
+            RainPool.pools(world,lensView,footpaths):[]
+        #if DETAIL_STUDY
+        if hidePools {pools=[]}
+        poolSites=pools
+        let poolMirror = !hideLivePool
+        #else
+        let poolMirror=true
+        #endif
+        let pressure=poses.pressure.sample(u.time.x,dynamic.footprints,pools)
+        #if DETAIL_STUDY
+        poolRings=pressure
+        #endif
+        if poolMirror,u.wash.w==0,let site=pools.min(by:{distance_squared($0.xyz,lensView.eye)<distance_squared($1.xyz,lensView.eye)}) {
+            let distance=length(site.xyz-lensView.eye)
+            let size=lensView.scale*0.54/max(0.033,distance)
+            u.wash=F(site.xyz,site.w*smooth(90,216,size))
+        }
         if u.wash.w>0 {
             if waterMirror?.width != w/3 || waterMirror?.height != h/3 {
                 waterMirror=texture(max(1,w/3),max(1,h/3),.rgba16Float)
@@ -720,6 +747,12 @@ class Renderer {
             }
             fittings.encode(e,primary:main,cut:u.cave.x==1)
             if main {
+                if !pools.isEmpty {
+                    e.setRenderPipelineState(film)
+                    e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                    pool.draw(e,pools,pressure)
+                    if pressure.count>1 {pool.splash(e,splash,pools,pressure)}
+                }
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)

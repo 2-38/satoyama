@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -499,6 +499,33 @@ final class StageClock {
             if name=="hareProfile" {renderer.camera=Camera(center:site+V(0,0.302,0.191),yaw:1.579,pitch:0.034,radius:0.303)}
             if name=="hareFace" {renderer.camera=Camera(center:site+V(0,0.298,0.206),yaw:0.77,pitch:0.10,radius:0.39)}
             if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
+        case "byway":
+            world=early()
+            world.era=1
+            for j in [1,2,3] {world.lots[j]=Lot(use:.home)}
+            let paths=Footpaths(world,Study.value(Footpaths.Layout(world)))
+            var site=pos(P(3.93,0))
+            var best=Float.greatestFiniteMagnitude
+            for j in -10...10 {
+                for k in -18...19 where (k+j) & 1 == 0 {
+                    let p=P(Float.pi*(Float(k)*0.5-0.25),Float(j)*Float.pi/1.1)
+                    if abs(p.x)<3.54 || bank(p)<2.93 || !paths.removesPlant(p,-0.09){continue}
+                    let d=length(p-P(5.5,0))
+                    if d<best {site=pos(p);best=d}
+                }
+            }
+            print("byway",site,best)
+            renderer.camera=Camera(center:site,yaw:site.x>0 ? 1.116:-0.88,pitch:0.26,radius:1.62)
+        case "wetDog","puddle","rimLow","wetPaws","wetRoad":
+            let focus=P(1.75*Float.pi,0)
+            let actor=Person(species:name=="wetPaws" ? 2:1,p:focus-P(0,0.42),goal:focus)
+            if name=="wetPaws" || name=="wetDog" {world.people=[actor]}
+            let center=pos(focus)
+            renderer.camera=Camera(center:center,yaw:1.77,pitch:0.207,radius:0.92)
+            if name=="rimLow" {renderer.camera=Camera(center:center+V(0.185,0,0.02),yaw:1.52,pitch:0.153,radius:0.302)}
+            if name=="wetDog" {renderer.camera=Camera(center:center+up*0.109,yaw:0.718,pitch:0.19,radius:0.898)}
+            if name=="wetPaws" {renderer.camera=Camera(center:center+up*0.087,yaw:0.53,pitch:0.187,radius:0.658)}
+            if name=="wetRoad" {renderer.camera=Camera(center:center,yaw:1.281,pitch:0.61,radius:2.68)}
         case "grit":
             renderer.camera=Camera(center:pos(P(6.32,0.24)),yaw:1.437,pitch:0.232,radius:0.39)
         case "patina":
@@ -1363,6 +1390,59 @@ final class StageClock {
         Study.require(cmd.status == .completed)
         return out
     }
+    static func testPools(){
+        let center=pos(P(1.75 * Float.pi,0))
+        let view=ViewCone(Camera(center:center,yaw:1.288,pitch:0.38,radius:2),3840,2160,.zero)
+        var w=World(seed:81)
+        Study.require(RainPool.pools(w,view,nil).isEmpty)
+        w.rain=true
+        let low=Study.value(RainPool.pools(w,view,nil).min{distance_squared($0.xyz,center)<distance_squared($1.xyz,center)})
+        w.reservoir.wetTop=1;w.reservoir.fast=0.49
+        let high=RainPool.pools(w,view,nil)
+        let pool=Study.value(high.min{distance_squared($0.xyz,center)<distance_squared($1.xyz,center)})
+        Study.require(pool.y>low.y && low.y>0.533 && abs(pool.x-center.x)<0.0001)
+        w.rain=false
+        let drying=Study.value(RainPool.pools(w,view,nil).min{distance_squared($0.xyz,center)<distance_squared($1.xyz,center)})
+        Study.require(drying.y<pool.y && drying.y>0.533)
+        w.setting.volcano=true
+        Study.require(RainPool.pools(w,view,nil).isEmpty)
+        w.setting.volcano=false;w.era=3
+        Study.require(RainPool.pools(w,view,nil).isEmpty)
+        var civil=early()
+        civil.rain=true
+        Study.require(RainPool.pools(civil,view,nil).isEmpty)
+        civil.lots[0]=Lot();civil.season?.camp=nil;civil.season?.settled=nil
+        Study.require(Footpaths.Layout(civil)==nil && RainPool.pools(civil,view,nil).isEmpty)
+
+        var eventCount=0
+        for rate:Float in [12,24,30,60,120] {
+            var history=PressureWaves()
+            func paw(_ h:Float,_ id:Int=4)->Footprint {
+                Footprint(center:center,direction:south,size:0.84,paws:[center+up*h],owner:id)
+            }
+            let dt=1/rate
+            Study.require(history.sample(0,[paw(0.03)],high).count==1)
+            let hits=history.sample(dt,[paw(0.0001)],high)
+            Study.require(hits.count==2 && hits[1].z>0 && hits[1].z<dt && hits[1].x==center.x)
+            for _ in 0..<4 {Study.require(history.sample(dt,[paw(0)],high)==hits)}
+            for f in 2...Int(rate) {
+                let probe=history.sample(Float(f)*dt,[paw(0)],high)
+                Study.require(probe.count<=2)
+                if f==Int(rate) {Study.require(probe.count==1)}
+            }
+            Study.require(history.sample(0,[paw(0.03)],high).count==1)
+            Study.require(history.sample(dt,[paw(0),paw(0.03,3)],high).count==2)
+            Study.require(history.sample(dt*2,[paw(0),paw(0,3)],high).count==3)
+            Study.require(history.sample(dt*1.5,[paw(0)],high).count==1)
+            Study.require(history.sample(dt*2,[paw(0.035)],high).count==1)
+            Study.require(history.sample(dt*2.5,[paw(0,3)],high).count==1)
+            Study.require(history.sample(dt*3,[paw(0.03,3)],high).count==1)
+            Study.require(history.sample(dt*3+1,[paw(0,3)],high).count==1)
+            eventCount+=3
+        }
+        print("pools height mm",(low.y-center.y)*1000,(pool.y-center.y)*1000,(drying.y-center.y)*1000,
+              "landings",eventCount,"paused, held, rewind, switch and seek passed")
+    }
     static func seams(_ r:Renderer,_ view:String,_ world:World,_ out:MTLTexture) {
         let bed=r.topsoil
         defer {bed.disabled=false;bed.flat=false}
@@ -1555,6 +1635,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--pool-test"] {testPools();return}
         if args==["--pad-test"] {soleTest();return}
         if args==["--pant"] {mouthTest();return}
         if args==["--traffic"] {trafficTest();return}
@@ -1581,6 +1662,8 @@ final class StageClock {
         let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
+        let hidePools=args.contains("--dry-pools"),noGlass=args.contains("--cloud-mirror")
+        let saturated=args.contains("--runoff"),drying=args.contains("--drying")
         let flatSoil=args.contains("--flat-soil"),terrainAudit=args.contains("--terrain-test")
         if terrainAudit {gridRanges()}
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
@@ -1599,6 +1682,7 @@ final class StageClock {
         renderer.farShadowsOnly=farOnly;renderer.allCasters=allCasters
         renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
+        renderer.hidePools=hidePools;renderer.hideLivePool=noGlass
         renderer.topsoil.disabled=flatSoil
         renderer.topsoil.inspect = !measure && !movie
         renderer.groom?.measure = !measure && !movie
@@ -1614,6 +1698,10 @@ final class StageClock {
             var base=setup(key,renderer)
             if dark {renderer.studySunHour=20.5}
             if wet {base.rain=true}
+            if saturated || drying {
+                base.reservoir.wetTop=drying ? 0.986:1
+                base.reservoir.fast=drying ? 0.037:0.49
+            }
             if ebb {base.tick+=621}
             let member=track ?? 0
             if portrait {
@@ -1698,7 +1786,18 @@ final class StageClock {
                             renderer.camera=Camera(center:aim,yaw:heading+Float(angle)+0.19*sin(1.27*t),
                                 pitch:high ? 0.074:0.113,radius:(high ? 2.34:0.821)*size)
                         }
-                        if strideTest {
+                        if strideTest && (key=="wetPaws" || key=="wetDog") {
+                            let t=Float(step)/30, dog=key=="wetDog"
+                            let speed:Float=dog ? 0.71:0.643
+                            let p=P(1.75*Float.pi,speed*(t-2.18))
+                            let lateral:Float=dog ? 0.236:0.173
+                            w.people[0].p=p
+                            w.people[0].goal=P(p.x,1.91)
+                            w.people[0].heading=0
+                            w.people[0].pace=speed
+                            w.people[0].gait=(dog ? 13.2:17)*t*speed
+                            renderer.camera=Camera(center:w.footing(p)+V(0,0.083,lateral),yaw:1.138+0.076*cos(t),pitch:0.226,radius:dog ? 0.662:0.525)
+                        } else if strideTest {
                             // Move down an uncrowded section of the path at constant
                             // speed. The lighting, shadows and terrain stay in place.
                             Study.require(["hare","fox","dogSide","catSide","dogPaws","catPaws","dogHeel","catHeel"].contains(key))
@@ -1790,9 +1889,13 @@ final class StageClock {
                     cmd.commit();cmd.waitUntilCompleted()
                     let done=ProcessInfo.processInfo.systemUptime
                     if j>=0 {try renderer.stageClock?.finish()}
+                    if strideTest && renderer.poolRings.count>1 {
+                        print("press",key,j,renderer.poolRings.count-1,renderer.poolRings.last!)
+                    }
                     if let e=cmd.error {throw e}
                     Study.require(cmd.status == .completed)
                     if j==0 {
+                        print("pools",key,renderer.poolSites.count,"submitted",renderer.poolSites.count*RainPool.count/3,"wetTop",w.reservoir.wetTop,"fast",w.reservoir.fast)
                         let bed=renderer.topsoil.summary
                         print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)
                         if let g=renderer.groom,g.measure {

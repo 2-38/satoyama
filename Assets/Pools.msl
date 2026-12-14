@@ -1,0 +1,160 @@
+struct PoolPoint {
+    float4 position [[position]];
+    float3 p;
+    float4 site [[flat]];
+};
+// A drop depresses the film, then lifts a ring with a smaller wake.
+// Differentiating its radial section keeps moving reflections attached
+// to the surface even when it spans only a few millimetres in depth.
+float3 rainTrace(float2 q,float time) {
+    const float pitch=.247;
+    float2 base=floor(q/pitch-.5);
+    float3 value=0.;
+    for(int j=0;j<4;j++) {
+        float2 cell=base+float2(j&1,j>>1);
+        float phase=time*(1.72+.88*hash(cell+11.279))+hash(cell+.744);
+        float age=fract(phase);
+        float2 id=cell+floor(phase)*float2(8.05,-5.28);
+        float2 center=(cell+.17+.66*float2(hash(id),hash(id+12.883)))*pitch;
+        float2 offset=q-center;
+        float r=sqrt(dot(offset,offset)+.000001);
+        float front=.124*age;
+        float x=(r-front)*120.;
+        float gain=(.00029+.000388*hash(id+17.10))*smoothstep(0.,.069,age)*(1.-smoothstep(.095,.955,age));
+        float h=exp(-.49*x*x)*gain;
+        float wake=x+1.74;
+        float tail=exp(-.43*wake*wake)*gain*.62;
+        value+=float3(h-tail,(tail*.86*wake-.98*x*h)*120.*offset/r);
+    }
+    return value;
+}
+float3 pawWave(float2 q,constant float4 *events) {
+    float3 v=0.;
+    for(int i=0;i<int(events[0].x);i++) {
+        float4 a=events[1+i];
+        float2 d=q-a.xy;
+        float r=sqrt(dot(d,d)+.000001);
+        float gain=.00192*a.w*smoothstep(0.,.036,a.z)*(1.-smoothstep(.027,.47,a.z));
+        float front=.037+.517*a.z;
+        float x=(r-front)*61.;
+        float crest=exp(-.52*x*x)*gain;
+        float wake=x+1.92;
+        float tail=exp(-.27*wake*wake)*gain*.59;
+        v+=float3(crest-tail,(tail*.54*wake-1.04*x*crest)*61.*d/r);
+    }
+    return v;
+}
+vertex PoolPoint poolVS(uint id [[vertex_id]],uint k [[instance_id]],
+                          constant float4 *sites [[buffer(0)]],constant U& u [[buffer(1)]],constant float4 *events [[buffer(2)]]) {
+    float4 site=sites[k];
+    float2 grid=float2(id%65u,id/65u)/float2(64.,108.);
+    float2 q=site.xz+(grid-.5)*float2(1.06,1.87);
+    float y=site.y+pawWave(q,events).x;
+    if(u.time.y>0.) y+=rainTrace(q,u.time.x).x;
+    float3 p=float3(q.x,y,q.y);
+    return {surfacePosition(p,u),p,site};
+}
+
+fragment half4 poolFS(PoolPoint in [[stage_in]],half4 gravel [[color(0)]],
+                      constant U& u [[buffer(1)]],constant float4 *events [[buffer(3)]],
+                      texture2d<float> parcel [[texture(29)]],texture2d<float> glass [[texture(30)]]) {
+    float3 p=in.p;
+    float2 q=p.xz;
+    float4 wear=roadSurface(q,u,parcel);
+    float distanceBank=abs(q.x-flowCenter(q.y))+.13*sin(q.y*1.7);
+    if(wear.w<=.44 || abs(q.x)<3.43 || distanceBank<2.58)discard_fragment();
+    float rise=p.y-.56-.026*sin(2.*q.x)*cos(1.1*q.y);
+    float shoal=.0047*(noise(5.8*q+7.2)-.43)+.0025*(noise(19.*q)-.42);
+    float puddleDepth=rise+min(0.,shoal)+.0014*(wear.y-.5)+.0012*(noise(47.*q)-.5);
+    puddleDepth-=.006*(1.-smoothstep(2.58,2.9,distanceBank));
+    float puddle=smoothstep(.45,.86,wear.w)*smoothstep(-.00132,.00047,puddleDepth)*in.site.w;
+    if(puddle<.006) discard_fragment();
+    float3 view=u.eye.xyz-p;
+    float dist=length(view);
+    view/=max(.001,dist);
+    float t=u.time.x;
+    float2 slope=pawWave(q,events).yz;
+    if(u.time.y>0.)slope+=rainTrace(q,t).yz;
+    float2 breeze=float2(.0024,-.0018)*sin(dot(float2(88.,-53.),q)+3.142*t);
+    slope=(slope+breeze)*smoothstep(.00001,.0016,rise);
+    float3 n=normalize(float3(-slope.x,1.,-slope.y));
+    float3 ray=reflect(-view,n);
+    float3 reflected=sky(ray,u);
+    float surface=1.-saturate(dot(n,view));
+    float f=.022+.978*pow(surface,4.67);
+    if(u.wash.w>0. && abs(u.wash.y-in.site.y)<.002) {
+        // Use the pass reflected about this local grade. Project the
+        // perturbed ray toward the trees and windows in front of us.
+        float3 dr=ray-reflect(-view,float3(0,1,0));
+        float4 uvw=u.vp*float4(float3(q.x,u.wash.y,q.y)+float3(dr.x,-dr.y,dr.z)*min(.94,dist*.895),1.);
+        float2 uv=.5+float2(.5,-.5)*uvw.xy/max(.002,uvw.w);
+        float2 fade=min(uv,1.-uv);
+        // The undisturbed projection covers the full image, including
+        // its border. Fade only when a moving ripple bends a ray outside it.
+        float w=u.wash.w*smoothstep(-.086,-.008,min(fade.x,fade.y));
+        float2 px=float2(.684/float(glass.get_width()),.684/float(glass.get_height()));
+        float3 live=glass.sample(linearS,uv+px,level(0.)).rgb;
+        live+=glass.sample(linearS,uv-px,level(0.)).rgb;
+        live+=glass.sample(linearS,uv+float2(-px.x,px.y),level(0.)).rgb;
+        live+=glass.sample(linearS,uv+float2(px.x,-px.y),level(0.)).rgb;
+        reflected=mix(reflected,.25*live,w);
+    }
+    float rim=1.-smoothstep(-.00015,.00171,puddleDepth);
+    float3 bed=float3(gravel.rgb)*float3(.62,.676,.693);
+    float3 result=mix(bed,reflected,saturate(.04+f*(.82-.07*rim)));
+    result+=float3(.037,.042,.047)*(u.sun.w+.034)*rim*(.33+.67*surface);
+    return half4(half3(mix(float3(gravel.rgb),result,puddle)),mix(gravel.a,.38h,half(puddle)));
+}
+
+struct Bead {
+    float4 position [[position]];
+    float3 p;
+    float3 n;
+    float2 origin [[flat]];
+};
+// A brief fan of droplets follows a sufficiently energetic contact.
+// The mesh follows a ballistic arc in world metres. Replay or pause
+// changes its age through the same clock as the pressure front.
+vertex Bead splashVS(uint id [[vertex_id]],uint particle [[instance_id]],
+                     constant U& u [[buffer(1)]],constant float4 *sheets [[buffer(0)]]) {
+    constexpr uint rays=13;
+    float4 hit=sheets[2u*(particle/rays)];
+    float pressure=hit.w;
+    float base=sheets[2u*(particle/rays)+1u].x;
+    float2 key=floor(241.*hit.xy)+float(particle%rays)*float2(2.107,4.5);
+    float scatter=hash(key+.2),scale=hash(key+14.78);
+    float turn=6.2831853*(float(particle%rays)+.76*hash(key))/float(rays);
+    float3 d=float3(cos(turn),0,sin(turn));
+    float r=(.00043+.00124*scale)*(.67+.6*pressure);
+    float vy=(.296+.728*scatter)*(.45+.82*pressure);
+    float t=hit.z-.016*hash(key+32.1);
+    if(t<0. || t>vy*.20387)return {float4(0,0,2,1),float3(0),float3(0,1,0),hit.xy};
+    float3 offset=d*(.013+.035*pressure);
+    float3 velocity=d*(.12+.39*hash(key-16.1))+float3(0,vy,0);
+    float3 pos=float3(hit.x,base,hit.y)+offset+(velocity-float3(0,4.903*t,0))*t;
+    float theta=6.2831853*float(id%13u)/12.;
+    float phi=3.14159265*float(id/13u)/8.;
+    float3 local=float3(cos(theta)*sin(phi),cos(phi),sin(theta)*sin(phi));
+    float3 axis=normalize(velocity-float3(0,9.806*t,0));
+    float elongate=.4-.32*smoothstep(.01,.112,t);
+    float3 p=pos+(local+axis*dot(local,axis)*elongate)*r;
+    float3 normal=normalize(local-axis*dot(local,axis)*(elongate/(1.+elongate)));
+    return {surfacePosition(p,u),p,normal,hit.xy};
+}
+fragment half4 splashFS(Bead in [[stage_in]],half4 backdrop [[color(0)]],
+                         constant U& u [[buffer(1)]],texture2d<float> paths [[texture(29)]]) {
+    float2 source=in.origin;
+    float margin=abs(source.x-flowCenter(source.y))+.13*sin(source.y*1.7);
+    if(margin<2.62 || abs(source.x)<3.46 || roadSurface(source,u,paths).w<.58)discard_fragment();
+    float3 view=normalize(u.eye.xyz-in.p);
+    float3 n=normalize(in.n);
+    float v=dot(n,view);
+    if(v<0.)discard_fragment();
+    float day=u.sun.w;
+    float3 reflected=sky(reflect(-view,n),u);
+    float3 glint=reflected*(.12+.31*smoothstep(.07,.88,n.y))*(.17+.83*day);
+    float power=pow(saturate(dot(n,normalize(u.sun.xyz+view))),55.);
+    float3 bed=float3(backdrop.rgb)*float3(.44,.54,.61);
+    float3 droplet=bed+glint+.59*power*day;
+    return half4(half3(mix(float3(backdrop.rgb),droplet,.49+.43*(1.-v))),.38h);
+}

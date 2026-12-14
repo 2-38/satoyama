@@ -9,6 +9,7 @@ struct Footprint {
     let center:V, direction:V
     let size:Float
     let paws:[V]
+    var owner=0
     func write(_ packed:inout [F], _ amount:Float) {
         packed.append(F(center,size))
         packed.append(F(direction.x,direction.z,Float(paws.count),amount))
@@ -16,6 +17,7 @@ struct Footprint {
     }
 }
 final class PoseHistory {
+    var pressure=PressureWaves()
     let mammals=QuadMotionCache()
     let birds=AvianMotion()
     var strides=[Int:(time:Float,point:P,speed:Float)]()

@@ -467,7 +467,7 @@ extension Mesh {
         }
         if detail && !seated {
             let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
-            footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet))
+            footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet,owner:j))
         }
     }
     static func passing(_ world:World,_ fraction:Float)->V? {
