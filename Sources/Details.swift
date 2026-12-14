@@ -9,6 +9,8 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case carrier,hatch,minibus,carrierGlass,hatchGlass,busGlass
+    case castWheel,piercedWheel
     case upperTeeth,lowerTeeth
     case limb
     case undergrass,trefoil,clover
@@ -40,9 +42,18 @@ enum Piece:Int,CaseIterable {
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
     // Three breakpoints in projected pixels for the representative feature.
+    var glazing:Bool { self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .carrier:return V(204,405,872)
+        case .hatch:return V(204,405,872)
+        case .minibus:return V(204,405,872)
+        case .carrierGlass:return V(204,405,872)
+        case .hatchGlass:return V(204,405,872)
+        case .busGlass:return V(204,405,872)
+        case .castWheel:return V(79,169,258)
+        case .piercedWheel:return V(79,169,258)
         case .upperTeeth:return V(93,234,510)
         case .lowerTeeth:return V(93,234,510)
         case .limb:return V(28,127,448)
@@ -117,6 +128,14 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .carrier:m.coach(level,0,false)
+        case .hatch:m.coach(level,1,false)
+        case .minibus:m.coach(level,2,false)
+        case .carrierGlass:m.coach(level,0,true)
+        case .hatchGlass:m.coach(level,1,true)
+        case .busGlass:m.coach(level,2,true)
+        case .castWheel:m.roadWheel(level,false)
+        case .piercedWheel:m.roadWheel(level,true)
         case .upperTeeth:m.incisors(level,true)
         case .lowerTeeth:m.incisors(level,false)
         case .limb:m.twigMesh(level)
@@ -338,6 +357,16 @@ final class DetailLibrary {
     private var hasShelf=false
     private var droplets:Batch?
     private(set) var rainTriangles=0
+    func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState) {
+        var ready=false
+        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing {
+            if !ready {e.setRenderPipelineState(state);ready=true}
+            e.setVertexBuffer(model.verts,offset:0,index:0)
+            e.setVertexBuffer(buffer,offset:0,index:3)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:model.count,indexType:.uint32,
+                indexBuffer:model.indices,indexBufferOffset:0,instanceCount:n)
+        }
+    }
     func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Bool) {
         rainTriangles=0
         if !rain {return}
@@ -509,7 +538,7 @@ final class DetailLibrary {
         }
         if primary {
             var current=surface
-            for (model,buffer,n,index) in main {
+            for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
                           (index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}

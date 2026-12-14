@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -292,6 +292,14 @@ final class StageClock {
         default:r.camera=coastalView
         }
         return w
+    }
+    static let carViews=["motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle"]
+    static func laneFor(_ name:String)->Int {
+        switch name {
+        case "truck","bed","flatDeck":return 6
+        case "shuttle":return 11
+        default:return 7
+        }
     }
     static func setup(_ name:String,_ renderer:Renderer)->World {
         var world=World()
@@ -667,6 +675,46 @@ final class StageClock {
             let q=world.site(0)
             renderer.camera=Camera(center:pos(q)+up*2.3,yaw:-0.46,pitch:0.29,radius:9.65)
             if name=="reeds" {renderer.camera=Camera(center:pos(q)+V(-1.5,3.06,2.429),yaw:-0.68,pitch:0.19,radius:2.01)}
+        case "motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","lampHead","socket","grating","gutter","road","wetTurn":
+            world.era=4
+            world.lots[0].use = .tower
+            world.lots[1].use = .flat
+            let j=Self.laneFor(name)
+            let car=Car(j,world.seconds)
+            let yaw=car.yaw
+            let origin=V(car.p.x,0.597,car.p.y)
+            let forward=dir(yaw),right=cross(up,forward)
+            func carView(_ x:Float,_ y:Float,_ z:Float,_ a:Float,_ h:Float,_ r:Float)->Camera {
+                let center=origin+right*x+up*y+forward*z
+                return Camera(center:center,yaw:yaw+a,pitch:h,radius:r)
+            }
+            switch name {
+            case "motor":renderer.camera=carView(0,0.734,0.146,-0.679,0.189,3.28)
+            case "tailgate":renderer.camera=carView(0,0.768,-0.19,2.51,0.163,2.891)
+            case "mirrorAuto":renderer.camera=carView(0.804,1.022,0.638,2.148,0.11,0.528)
+            case "sideGlass":renderer.camera=carView(-0.593,1.121,0.128,-1.77,0.145,1.498)
+            case "tire":renderer.camera=carView(0.686,0.308,1.096,1.216,0.175,0.804)
+            case "brake":renderer.camera=carView(0.504,0.672,-1.474,2.616,0.24,0.629)
+            case "hub":renderer.camera=carView(-0.734,0.281,1.096,-1.444,-0.054,0.399)
+            case "rimCam":renderer.camera=carView(-0.711,0.155,-1.14,-1.091,0.307,0.328)
+            case "motorDoor":renderer.camera=carView(0.73,0.825,0.043,1.976,0.306,0.523)
+            case "motorSeat":renderer.camera=carView(0.252,1.203,0.438,0.512,-0.002,1.607)
+            case "wipers":renderer.camera=carView(-0.174,0.913,0.958,-0.482,0.471,0.756)
+            case "motorLamp":renderer.camera=carView(-0.492,0.615,1.537,-0.474,0.157,0.539)
+            case "bonnet":renderer.camera=carView(-0.051,0.573,1.67,0.318,0.146,1.265)
+            case "truck":renderer.camera=carView(0,0.751,0,0.824,0.211,3.44)
+            case "bed":renderer.camera=carView(0,0.793,-0.267,2.338,0.328,2.927)
+            case "flatDeck":renderer.camera=carView(-0.256,0.879,-0.73,-1.918,0.57,1.487)
+            case "shuttle":renderer.camera=carView(0,0.781,0.106,0.958,0.149,3.538)
+            case "passing":renderer.camera=Camera(center:V(14,1.23,-0.25),yaw:-1.001,pitch:0.159,radius:3.74)
+            case "roadCurve":renderer.camera=Camera(center:V(16,1.89,0),yaw:1.451,pitch:0.384,radius:6.39)
+            case "lampHead":renderer.camera=Camera(center:V(13,4.24,1.164),yaw:-2.303,pitch:-0.323,radius:1.307)
+            case "socket":renderer.camera=Camera(center:V(13,0.759,1.937),yaw:-2.392,pitch:0.24,radius:0.501)
+            case "gutter":renderer.camera=Camera(center:V(16.58,0.648,1.457),yaw:-2.114,pitch:0.255,radius:1.023)
+            case "grating":renderer.camera=Camera(center:V(9.48,0.611,1.461),yaw:2.907,pitch:0.743,radius:0.674)
+            case "wetTurn":renderer.camera=Camera(center:V(24.5,0.981,-0.425),yaw:-1.07,pitch:0.038,radius:4.196)
+            default:renderer.camera=Camera(center:V(15.723,0.626,-0.88),yaw:-1.084,pitch:0.372,radius:0.894)
+            }
         case "urban","tower","stair","terrace","rooftop":
             world.era=4
             world.lots[0].use = .tower
@@ -2043,8 +2091,147 @@ final class StageClock {
                   "over12",large,"one",value(Double(neighbour)/m),"eight",value(Double(contrast)/m))
         }
     }
+    /// Clip triangles to the full width of each rolling envelope before
+    /// projecting onto the wheel plane. Testing just vertices will miss
+    /// a floor or a seat base spanning the middle of a moving tyre.
+    static func wheelBore(_ body:Mesh,_ model:Int)->Float {
+        let truck=model==0
+        let axles=MotorPose.axles(model)
+        let height=RoadWheel.loaded(truck)
+        let radius=height+0.0055
+        let reach:Float=truck ? 0.644:0.646
+        let half:Float=truck ? 0.079:0.084
+        var clearance:Float=20
+        var location=V.zero
+        var atMaterial:Float=0
+        func clip(_ poly:[V],_ dir:Float,_ edge:Float)->[V] {
+            guard var last=poly.last else {return []}
+            var result=[V]()
+            var d=dir*(last.x-edge)
+            for p in poly {
+                let next=dir*(p.x-edge)
+                if (d>0) != (next>0) {
+                    result.append(last+(p-last)*(d/(d-next)))
+                }
+                if next>=0 {result.append(p)}
+                last=p;d=next
+            }
+            return result
+        }
+        for i in stride(from:0,to:body.i.count,by:3) {
+            let first=body.v[Int(body.i[i])]
+            let a=first.p.xyz,b=body.v[Int(body.i[i+1])].p.xyz,c=body.v[Int(body.i[i+2])].p.xyz
+            let axis=first.n.w
+            if axis==160 || min(a.y,b.y,c.y)>height+radius+0.05 {continue}
+            let lo=min(a.x,b.x,c.x),hi=max(a.x,b.x,c.x)
+            if lo > reach+half || hi < -reach-half || (lo > -reach+half && hi < reach-half) {continue}
+            for s:Float in [-1,1] {
+                let x=reach*s
+                if hi<x-half || lo>x+half {continue}
+                let poly=clip(clip([a,b,c],1,x-half),-1,x+half)
+                if poly.isEmpty {continue}
+                for z in [axles.x,axles.y] {
+                    if min(a.z,b.z,c.z)>z+0.41 || max(a.z,b.z,c.z)<z-0.41 {continue}
+                    var signs=0,area:Float=0,r:Float=10
+                    let center=P(height,z)
+                    var u=P(poly.last!.y,poly.last!.z)-center
+                    for p in poly {
+                        let v=P(p.y,p.z)-center
+                        let gap=v-u
+                        let t=sat(-dot(u,gap)/max(1e-20,dot(gap,gap)))
+                        r=min(r,length(u+t*gap))
+                        let wedge=u.x*v.y-u.y*v.x
+                        if wedge>1e-9 {signs |= 1}
+                        if wedge < -1e-9 {signs |= 2}
+                        area+=wedge
+                        u=v
+                    }
+                    if signs != 3 && abs(area)>1e-8 {r=0}
+                    if r-radius<clearance {
+                        clearance=r-radius;location=a;atMaterial=axis
+                    }
+                }
+            }
+        }
+        print("wheel well",model,"mm",clearance*1000,"nearest",location,atMaterial)
+        return clearance
+    }
+    static func vehicleTest() {
+        wheelTest()
+        var roles=[Piece:Int]()
+        for (j,shape) in [Piece.carrier,.hatch,.minibus].enumerated() {
+            let truck=j==0
+            let wheel:Piece=truck ? .piercedWheel:.castWheel
+            let glass=[Piece.carrierGlass,.hatchGlass,.busGlass][j]
+            for l in 0...3 {
+                let body=shape.shape(l),windshield=glass.shape(l)
+                validate(body)
+                validate(windshield)
+                let w=wheel.shape(l).i.count/3
+                let total=(body.i.count+windshield.i.count)/3+w*4
+                print("auto",shape,l,"chassis",body.i.count/3,"panes",windshield.i.count/3,"wheel",w,"total",total)
+                if l==3 {roles[shape]=total}
+                Study.require(windshield.v.allSatisfy{Int($0.n.w+0.5)==152 || Int($0.n.w+0.5)==159})
+                let room=wheelBore(body,j)
+                Study.require(room>0.002 && room<0.08)
+            }
+        }
+        var peakLag:Float=0,step:Float=0,slip:Float=0
+        var count=0
+        for j in 0..<14 {
+            let loaded=RoadWheel.loaded(j%3==0)
+            var previous=MotorPose(j,0)
+            for frame in 1...1200 {
+                let t=Float(frame)/60
+                let p=MotorPose(j,t),q=Car(j,t)
+                let move=abs(p.p.x)-abs(previous.p.x)
+                slip=max(slip,abs((p.turn-previous.turn)*loaded-move))
+                step=max(step,abs(move))
+                peakLag=max(peakLag,distance(p.p,q.p))
+                Study.require(p.yaw==previous.yaw && p.p.y==q.p.y)
+                previous=p
+                count+=1
+            }
+        }
+        print("traffic frames",count,"max change mm",step*1000,"lag from archive mm",peakLag*1000,"linear mismatch mm",slip*1000,"full",roles)
+        Study.require(step<0.084 && peakLag<0.168 && slip<0.00001)
+    }
+    static func wheelTest() {
+        for kind:Piece in [.castWheel,.piercedWheel] {
+            let truck=kind == .piercedWheel
+            let scale=RoadWheel.scale(truck)
+            for level in 0...3 {
+                let m=kind.shape(level)
+                validate(m)
+                var extent:Float=0,radius:Float=0
+                // Convex hull of the *road* surface only. We measure the
+                // loaded gap again at 720 alignments, not just the sides.
+                var profile=[P]()
+                for v in m.v {
+                    let p=v.p.xyz*scale
+                    let r=length(P(p.y,p.z))
+                    extent=max(extent,abs(p.x))
+                    radius=max(radius,r)
+                    if r>RoadWheel.loaded(truck)-0.005 {profile.append(P(p.y,p.z))}
+                }
+                Study.require(!profile.isEmpty)
+                var gap:Float=0
+                for j in 0..<720 {
+                    let a=Float(j)*tau/720
+                    let dir=P(cos(a),sin(a))
+                    var reach:Float=0
+                    for v in profile {reach=max(reach,dot(v,dir))}
+                    gap=max(gap,RoadWheel.loaded(truck)-reach)
+                }
+                print("tyre",kind,level,m.i.count/3,"radius",radius,"width",extent*2,"gap mm",1000*gap)
+                Study.require(extent<=0.089 && radius<=0.279 && gap<(level==0 ? 0.003:0.0003))
+            }
+        }
+    }
     static func run() throws {
-        var args=Array(CommandLine.arguments.dropFirst())
+        var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--motor-fit"] {vehicleTest();return}
+        if args==["--wheels"] {wheelTest();return}
         if args==["--comb-fit"] {combTest();return}
         if args==["--lashes"] {lashTest();return}
         if args==["--collars"] {collarTest();return}
@@ -2109,8 +2296,10 @@ final class StageClock {
         d.usage=[.renderTarget,.shaderRead];d.storageMode = .shared
         let out=Study.value(device.makeTexture(descriptor:d))
         print("detail",device.name,width,height)
-        countModels()
-        census()
+        if !CommandLine.arguments.contains("--lens-only") {
+            countModels()
+            census()
+        }
         for key in args {
             var base=setup(key,renderer)
             if dark {renderer.studySunHour=20.5}
@@ -2282,6 +2471,12 @@ final class StageClock {
                                 renderer.camera=Camera(center:center,yaw:cam.yaw+(u-0.5)*0.65,
                                     pitch:cam.pitch+0.33*(1-glide),radius:r)
                             }
+                        }
+                        if carViews.contains(key) {
+                            let i=laneFor(key)
+                            let q=Car(i,w.seconds+(renderer.fraction-1)*0.1).p
+                            let d=q-Car(i,base.seconds).p
+                            renderer.camera.center=cam.center+V(d.x,0,d.y)
                         }
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))

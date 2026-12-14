@@ -7,6 +7,7 @@ struct U {
     float4 wash;
     float4x4 spot;
     float4 penumbra;
+    float4x4 cars;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -172,6 +173,32 @@ float3 sky(float3 d,constant U& u) {
     color+=float3(1,.8,.52)*(pow(g,24.)*.74+pow(g,650.)*5.)*(1.-rain);
     return mix(float3(.021,.039,.084)*(1.-h*.7),color,day);
 }
+
+// A nearby grove, a luminous sky and a broad horizon. The approximate
+// lower hemisphere is made coarser for paint than for the window glass.
+// Intersect a local cylinder so the highlight follows both the observer
+// and the moving door rather than freezing on the model.
+float3 laneDome(float3 p,float3 r,constant U& u,float blur) {
+    float2 x=r.xz*rsqrt(max(.0001,dot(r.xz,r.xz)));
+    float2 world=p.xz*.145+x;
+    float2 q=world*4.;
+    float ridge=.228+.52*(noise(q)-.5)+.13*(noise(4.*q)-.5);
+    float y=r.y+(p.y-1.8)*.073;
+    float sun=u.sun.w;
+    float3 field=mix(float3(.083,.065,.049),float3(.178,.218,.114),smoothstep(-.44,-.07,y));
+    float3 dark=mix(float3(.032,.044,.047),field,.52*noise(q*2.57));
+    float tree=smoothstep(-.18,.231,y+.25*noise(q*1.9));
+    float3 under=mix(field,dark,tree)*(.065+.61*sun);
+    float wall=step(.61,hash(floor(q*1.16)));
+    float tower=.28+.51*hash(floor(q*1.16)+21.83);
+    float edge=mix(ridge,tower,wall);
+    float2 pane=fract(float2((q.x+q.y)*4.64,y*9.8));
+    float glass=wall*step(.24,pane.x)*step(.45,pane.y);
+    under+=glass*mix(float3(.21,.12,.029),float3(.051,.071,.083),sun)*.61;
+    float silhouette=smoothstep(edge-blur,edge+blur,y);
+    return mix(under,sky(r,u),silhouette);
+}
+
 struct Screen { float4 p [[position]]; float2 uv; };
 vertex Screen screenVS(uint i [[vertex_id]]){
     float2 q=float2((i<<1)&2,i&2);
@@ -1948,6 +1975,22 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         n=normalize(n+float3(.035*(papilla-.5),0.,.041*(cells-.5)));
         rough=.34-.081*papilla;
     }
+    if(m==148 || m==149 || m==150 || m==156) {
+        float on=1.-day;
+        float3 tint=base;
+        if(m==149)on=.16+on*.51+2.37*in.c.w;
+        if(m==156)on=in.c.w*1.29;
+        if(m==150)on=.18*on;
+        if(m==148)on=on*3.61+.035+.51*rain;
+        rough=.198;
+        ao=.89;
+        emission=pow(tint,float3(2.26))*on;
+    }
+    if(m==145)rough=.228;
+    if(m==146)rough=.312;
+    if(m==147)rough=.812;
+    if(m==154)rough=.578;
+    if(m==152 || m==159){ ao=1.; rough=.13; base=base*.5+sky(reflect(-view,n),u)*.32; }
     if(m==28){ rough=.13; base=base*.5+sky(reflect(-view,n),u)*.32; }
     if(m==11){
         rough=.19;
@@ -2326,6 +2369,31 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=world*day*glare*ao;
         }
     }
+    if(m==145 || m==146 || m==154 || m==157) {
+        bool metal=m==146;
+        bool trim=m==154;
+        float3 ray=reflect(-view,n);
+        float grazing=pow(1.-nv,4.6);
+        float glint=metal ? .57+.31*grazing:trim ? .048+.12*grazing:.088+.51*grazing;
+        float weight=(metal ? .53:.42)+.48*sun;
+        float3 env=laneDome(p,ray,u,metal ? .084:.167);
+        if(m==157) {glint=.86;weight=.97;}
+        color=color*(metal ? .49:m==157 ? .12:.979)+env*weight*glint;
+        if(m==145) {
+            // Coarse silhouette of the reflected ground in the rocker
+            // panels, fading into a narrow glossy streak along the belt.
+            float dust=(1.-smoothstep(.71,1.21,p.y))*(1.-.94*rain);
+            float2 a=float2(in.local.x*3.+in.local.y,in.local.y*2.);
+            color=mix(color,float3(.082,.061,.045)*day,.113*dust);
+            color*=1.-.046*(noise(a*59.)-.5)*(1.-smoothstep(.001,.007,grainPitch));
+        }
+    }
+    if(m==147) {
+        float3 ray=reflect(-view,n);
+        float k=.16+.39*rain+pow(1.-nv,3.)*.53;
+        color+=float3(.089,.098,.117)*smoothstep(-.4,.68,ray.y)*(.031+day)*k;
+        color*=.45+.55*smoothstep(.597,.674,p.y);
+    }
     if(m==125 || m==128 || m==129) {
         float3 ray=reflect(-view,n);
         float3 glint=mix(float3(.027,.021,.011),float3(.321,.39,.44),smoothstep(-.26,.57,ray.y));
@@ -2394,6 +2462,34 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float2 lantern=float2(min(abs(abs(p.x)-5.),abs(abs(p.x)-10.8)),p.z+1.95);
         float glow=(.13+.96*exp(-.104*dot(lantern,lantern)))*(1.-day);
         color+=albedo*glow*float3(.98,.71,.44)*(.69+.31*max(0.,n.y));
+    }
+    if(u.screen.w==4. && p.y>.51 && p.y<.637 && n.y>.58 && abs(p.x)>3.21 && abs(p.x)<30.2) {
+        int row=clamp(int(round(p.z*.1)),-3,3);
+        int index=(row+3)*2+int(p.x>0.);
+        float center=u.cars[index>>2][index&3];
+        float reach=abs(p.x)-abs(center);
+        float flank=abs(p.z-float(row)*10.);
+        if(center!=0. && reach>-3.3 && reach<10. && flank<2.31) {
+            // Tuck the tyre beneath a soft patch, keeping it attached even
+            // when the sun points along the lane at dusk.
+            float2 q=float2(reach,flank);
+            float2 edge=max(abs(q)-float2(1.32,.425),0.);
+            float under=1.-smoothstep(.06,.633,length(edge));
+            float rear=index%3==0 ? -.808:-1.096;
+            float tyre=min(abs(reach-rear),abs(reach-1.096));
+            float2 dark=float2(tyre*4.85,(flank-.65)*6.27);
+            color*=1.-.53*under;
+            color*=1.-.87*exp(-dot(dark,dark)*.88);
+            if(day<1. || rain>.0) {
+                float falloff=max(0.,reach-1.634);
+                float beam=exp(-1.56*pow(abs(flank-.45)/(.193+.217*falloff),2.));
+                beam*=smoothstep(.07,1.59,falloff)*(1.-smoothstep(4.61,8.,falloff));
+                float2 tail=float2((reach+1.96)*1.92,(flank-.53)*4.1);
+                float back=exp(-dot(tail,tail));
+                float3 projected=beam*float3(1.,.864,.571)+back*float3(.275,.021,.003);
+                color+=projected*(.064+albedo*.88)*(.17*rain+1.-day);
+            }
+        }
     }
     if(u.screen.w>=3. && p.y<4.4 && abs(p.z)<32. && m!=8) {
         int row=clamp(int(round(p.z*.1)),-3,3);

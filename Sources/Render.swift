@@ -19,6 +19,7 @@ struct Uniforms {
     var lights=SIMD4<UInt32>(repeating:0x3fff)
     var wash=F.zero
     var spot=matrix_identity_float4x4,penumbra=F.zero
+    var cars=M(diagonal:.zero)
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -87,7 +88,7 @@ class Renderer {
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
-    let water:WaterSheet, currents,gauze,dewdrop:MTLRenderPipelineState
+    let water:WaterSheet, currents,gauze,dewdrop,windshield:MTLRenderPipelineState
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
     var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
@@ -302,6 +303,7 @@ class Renderer {
         film=try pipeline("poolVS","poolFS")
         splash=try pipeline("splashVS","splashFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
+        windshield=try pipeline("instanceVS","windscreenFS")
         dewdrop=try pipeline("instanceVS","dropFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
@@ -540,6 +542,11 @@ class Renderer {
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
         if let paving {u.lights=paving.lights}
+        if world.era==4 && compareLineage==nil {
+            for i in 0..<14 where paving?.permitsCar(i) != false {
+                u.cars[i/4,i%4]=MotorPose(i,u.time.x).p.x
+            }
+        }
         let cmd=queue.makeCommandBuffer()!
         if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
             if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}
@@ -766,6 +773,7 @@ class Renderer {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
+                if world.era==4 {fittings.glaze(e,windshield)}
                 fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
