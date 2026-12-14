@@ -1,7 +1,7 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
@@ -12,8 +12,11 @@ extension Mesh {
         let identity=Float(j)*4.71
         let amp=sat(a.pace*1.25), g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
-        let work=a.intent=="普請" && a.pace<0.1 && !turn.engaged
-        let atSource=a.pace<0.08 && (a.atCup != nil || !turn.engaged)
+        // A new intent may already be present on the first frame out of
+        // a conversation. Do not act it out while still across the street.
+        let arrived = !turn.engaged && distance(a.p,a.goal)<0.30
+        let work=a.intent=="普請" && a.pace<0.1 && arrived
+        let atSource=a.pace<0.08 && (a.atCup != nil || arrived)
         let hold=max(0,Float(a.atCup?.hold ?? 0)+fraction-1)
         let release=a.atCup?.leaving.map{Float($0)+fraction} ?? 0
         let approach=smooth(0,6,hold)
@@ -59,6 +62,7 @@ extension Mesh {
             let joint=shaped(shoulder)+motion.upper*0.296
             var elbow=unshaped(joint)
             var wrist=unshaped(joint+motion.forearm*0.268)
+            let relaxed=wrist
             var vessel:V?
             if atSource && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
@@ -80,29 +84,30 @@ extension Mesh {
                     if a.atCup==nil || (a.atCup?.hold ?? 0)>0 {vessel=center}
                 }
             }
-            if !turn.engaged && s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
-                wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)
-                if let handoff {
-                    let local=(handoff-base)/(member?.stature(tick) ?? 1)
-                    let goal=V(dot(local,right),local.y,dot(local,forward))
-                    let axis=normalize(goal-shoulder)
-                    let middle=(goal+shoulder)*0.5
-                    elbow=middle+normalize(V(0.18,-0.36,-0.14)-axis*dot(V(0.18,-0.36,-0.14),axis))*sqrt(max(0.0002,0.29*0.29-length_squared(goal-shoulder)*0.205))
-                    wrist=goal-normalize(goal-elbow)*0.084
+            let portion=(s>0 && !turn.engaged && a.atCup==nil) ? service:nil
+            var plate:V?
+            let relative=ServicePose.scale/(member?.stature(tick) ?? 1)
+            if let portion {
+                let localGoal:V
+                if let handoff,portion.phase==3 || portion.phase==4 {
+                    let d=(handoff-base)/(member?.stature(tick) ?? 1)
+                    localGoal=V(dot(d,right),d.y,dot(d,forward))
+                } else {
+                    localGoal=ServicePose.carrying
                 }
-                if a.intent=="取り分け" {
-                    wrist=shoulder+V(-0.13,-0.45+0.144*sin(t*5),0.36)
-                } else if a.intent.hasPrefix("食事") {
-                    let dish=wrist+normalize(wrist-elbow)*0.084+up*0.013
-                    rod(dish,dish+up*0.069,0.056,0.129,rgb(0xae3a22),7,18)
-                    oval(dish+up*0.068,V(0.117,0.042,0.118),rgb(0xfff7df),9,15)
-                    for j in 0...3 {oval(dish+up*0.106+dir(Float(j)*1.57)*0.041,V(0.034,0.025,0.024),j%2==0 ? rgb(0xf19c43):rgb(0x628437),4)}
-                } else if a.intent != "受け取る" {
-                    let bucket=wrist+normalize(wrist-elbow)*0.084-up*0.079
-                    rod(bucket,bucket+up*0.16,0.081,0.095,rgb(0x995e33),2,22)
-                    rod(bucket+up*0.154,bucket+up*0.158,0.087,0.087,rgb(0x319fbb),7,20)
-                    rod(bucket+up*0.073,bucket+up*0.11,0.098,0.098,rgb(0xd5bf8a),7,22)
-                    for h:Float in [0.033,0.126] {rod(bucket+up*h,bucket+up*(h+0.012),0.096,0.096,bark,7,18)}
+                let reach:Float=portion.phase==8 ? smooth(0,5,portion.elapsed)*(1-smooth(5,12,portion.elapsed)):0
+                let position=localGoal+V(-0.04,-0.106,0.119)*reach
+                let anchor=portion.offset(relative)
+                let desired=position+anchor
+                let take=portion.taking
+                let target=shaped(wrist+(desired-wrist)*take)
+                let natural=shaped(elbow)-shaped(shoulder)
+                let arm=armPose(shaped(shoulder),target,s,natural: natural,blend:take)
+                elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
+                if portion.showDish {
+                    let center=wrist-anchor
+                    plate=center
+                    servingDish(center,portion,relative)
                 }
             }
             if a.atCup != nil {
@@ -118,7 +123,8 @@ extension Mesh {
                     vessel=cup
                 }
             } else if atSource && s>0 && (a.intent=="水飲み" || a.intent=="ごはん") {
-                let arm=armPose(shaped(shoulder),shaped(wrist),s)
+                let target=shaped(relaxed+(wrist-relaxed)*readiness)
+                let arm=armPose(shaped(shoulder),target,s,natural:motion.upper*0.296,blend:readiness)
                 elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
                 if vessel != nil {
                     let cup=wrist+V(-0.068,0.033,0.018)
@@ -126,19 +132,25 @@ extension Mesh {
                     vessel=cup
                 }
             }
-            handTrace?(s,shoulder,elbow,wrist,vessel,tilt,body)
+            handTrace?(s,shoulder,elbow,wrist,plate ?? vessel,portion?.tilt ?? tilt,body)
             sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
             let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
-            let carry=s>0 && (handoff != nil || a.intent.hasSuffix("を運ぶ") || a.intent=="取り分け")
+            let carry=portion != nil
             if detail {
                 rod(wrist-hand*0.024,wrist+hand*0.018,0.031,0.027,skin,20,12)
             }
             if detail && atSource && a.intent=="水飲み" && s>0 {
                 grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand)
+            } else if detail,let portion,!portion.meal {
+                let ready=normalize(V(-0.42,0.13,0.94))
+                let reach=normalize(hand+(ready-hand)*portion.taking)
+                grip(name,wrist,portion.tilt,portion.grip,reach,relative)
             } else if detail {
-                let curl:Float=carry ? 0.38:0.71+0.085*sin(identity+t*2+s)-0.33*motion.spread
-                relaxedHand(name,wrist,hand,s,curl,carry,motion.spread)
+                let curl:Float=carry ? 0.25:0.71+0.085*sin(identity+t*2+s)-0.33*motion.spread
+                let support=normalize(V(-0.198,0.04,0.98))
+                let palm:V=carry ? normalize(hand+(support-hand)*(portion?.taking ?? 0)):hand
+                relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
@@ -247,23 +259,32 @@ extension Mesh {
         rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
     }
     static func passing(_ world:World,_ fraction:Float)->V? {
-        var exchange:V?
-        if let job=world.council,(job.phase==3 || job.phase==4 && world.tick-job.at<24),
-           let from=world.people.first(where:{$0.identity==job.meeting.helper}),
-           let to=world.people.first(where:{$0.identity==job.meeting.receiver}) {
-            let u:Float=job.phase==4 ? 1:smooth(0,21,Float(world.tick-job.at)+fraction)
-            let x=world.footing(from.p),y=world.footing(to.p)
-            exchange=(x+y)*0.5+up*(1.008+0.042*sin(u*3.14))+(y-x)*(u-0.5)*0.09
-            if job.phase==4 {
-                let elapsed=Float(world.tick-job.at)+fraction
-                let raise=smooth(0,10,elapsed)*(1-smooth(17,24,elapsed))
-                let lip=y+up*(world.resident(to)?.stature(world.tick) ?? 1)*(job.meeting.meal==true ? 1.388:1.44)+dir(to.heading)*0.194
-                exchange=exchange!+(lip-exchange!)*raise
-            }
+        guard let c=world.council,
+              c.phase==3 || c.phase==4 && world.tick-c.at<24,
+              let from=world.people.first(where:{$0.identity==c.meeting.helper}),
+              let to=world.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}
+        let elapsed=Float(world.tick-c.at)+fraction
+        let x=world.footing(from.p),y=world.footing(to.p)
+        let carrier=world.resident(from)?.stature(world.tick) ?? 1
+        let size=world.resident(to)?.stature(world.tick) ?? 1
+        let origin=ServicePose.localHold(from,world)
+        let shared=(x+y)*0.5+up*(1.225*min(carrier,size))
+        if c.phase==3 {
+            // The giver advances from a carrying pose and allows the
+            // receiver to make contact before either person lets go.
+            let out=smooth(0,9,elapsed)
+            return origin+(shared-origin)*out
         }
-        return exchange
+        let meal=c.meeting.meal==true
+        let d=dir(to.heading)
+        let lift=smooth(3,10.5,elapsed)
+        let lower=smooth(16,22,elapsed)
+        let taste=y+(up*(meal ? 1.446:1.558)+d*(meal ? 0.205:0.164))*size
+        let drink=shared+(taste-shared)*lift+up*(0.022*lift*(1-lift))
+        return drink+(ServicePose.localHold(to,world)-drink)*lower
     }
-    func life(_ world:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil,_ picture:Scenery?=nil) {
+    func life(_ input:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil,_ picture:Scenery?=nil,_ motion:DeliveryMotion?=nil) {
+        let world=motion?.sample(input,fraction) ?? input
         let time=world.seconds+(fraction-1)*0.1
         fauna(world,eye,time)
         regional(world,time)
@@ -281,9 +302,12 @@ extension Mesh {
                 }
                 let figure=picture?.figure(j)
                 let turn=figure?.expression ?? ConversationPose(world,a,fraction,glance)
-                let receive=a.intent=="受け取る" || a.intent.hasSuffix("を渡す") || a.intent=="食事を味わう" || a.intent=="水を飲む"
+                let serve:ServicePose?
+                if let figure {
+                    serve=figure.service ?? ServicePose(legacy:a.intent,point:exchange)
+                } else {serve=ServicePose(world,a,fraction)}
                 human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,
-                      receive ? exchange:nil,turn,figure==nil ? fraction:1,dock,figure?.working)
+                      exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1)
             }
             else {
                 let begin=v.count
