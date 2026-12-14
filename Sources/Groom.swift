@@ -180,7 +180,7 @@ final class Groom {
                 e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
                 let relative=patch.roots.lowerBound-patch.guideStart
                 let bundles=patch.roots.count/14
-                let hairs=min(13,max(2,Int(span/142)))
+                let hairs=min(27,max(2,Int(span/85)))
                 // Send the exact fan-out used by this dispatch. The shader
                 // must not recover an array index by rounding projected size.
                 var strand=F(patch.width/0.22,span,Float(relative),recording>0 ? Float(hairs):-Float(hairs))
@@ -212,7 +212,7 @@ final class Groom {
                 }
                 e.setMeshBuffer(batch.verts,offset:0,index:0)
                 e.setMeshBuffer(batch.indices,offset:patch.start*4,index:2)
-                let layers=locks ? (span<675 ? 1:span<1060 ? 2:span<1510 ? 3:4):(span<910 ? 1:span<1610 ? 2:3)
+                let layers=locks ? (span<751 ? 1:span<1090 ? 2:3):(span<910 ? 1:span<1610 ? 2:3)
                 let data=[patch.root,patch.direction,F(Float(patch.kind),meter,0,0)]
                 data.withUnsafeBytes{b in e.setMeshBytes(b.baseAddress!,length:b.count,index:3)}
                 e.drawMeshThreadgroups(MTLSize(width:patch.faces,height:layers,depth:1),

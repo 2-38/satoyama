@@ -32,7 +32,7 @@ struct Surface {
         // Accept only complete 7-station ribbons at the very end.
         // Previous assets (and any other topology) retain all their faces.
         var guides=0
-        if name=="maleComb" || name=="femaleComb" {
+        if name.hasSuffix("Comb") || name.hasSuffix("Spring") {
             func guide(_ v:Vertex)->Bool {v.c.w > -0.125 && v.c.w < -0.075}
             if let root=vertices.firstIndex(where:guide) {
                 let n=(vertices.count-root)/14
@@ -83,14 +83,14 @@ extension Mesh {
         }
         faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool)->Int? {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String)->Int? {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
         if close {express(name,origin,nod,turn,t,eyes)}
         else {asset(name+lod,origin,nod)}
-        let hair=Surface.get(name+"Comb"+lod)
+        let hair=Surface.get(name+part+lod)
         let offset=start
         let reflection=V(mirror ? -1:1,1,1)
         v.append(contentsOf:hair.vertices)
@@ -98,7 +98,9 @@ extension Mesh {
             for j in Int(offset)..<points.count {
                 let x=points[j]
                 var p=x.p.xyz
-                if youth>0 && x.c.w>0.30 {
+                // The coil uses the high V island. Its fine guides have
+                // their own high U island and move with the same knot.
+                if youth>0 && (x.c.w>0.30 || x.p.w>0.30) {
                     let anchor=V(-0.006,0.036,-0.173)
                     p+=(anchor-p)*(0.46*youth)
                 }

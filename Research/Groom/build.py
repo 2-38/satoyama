@@ -191,55 +191,6 @@ class Groom:
         for j in range(count):
             self.patch(p[j],d[j],side[0]*.55+83*a[j],t[0]*34-60,self.rng.uniform(.99,1.42))
 
-    def fringe(self):
-        # The direction of each lock changes continuously from the part to
-        # the temple. All transverse offsets (including height) must taper
-        # together or a strand ends in a flat chisel across the forehead.
-        t = np.linspace(0,1,20)[:,None]
-        s = np.linspace(-1,1,4)[None,:]
-        part = self.skin.part
-        for side in (-1,1):
-            for i in range(35):
-                across = (i+self.rng.random())/35
-                peak = (0.76+.43*across if self.skin.female else .696+.53*across)
-                terminal = part + side*(across*1.53+.084)
-                radius = (.061 if self.skin.female else .066)*self.rng.uniform(.72,1.26)
-                # Groups of varying length, denser toward the temples.
-                drop = self.rng.uniform(-.057,.10)+.036*np.sin(19*across+side)
-                drop -= .056*np.exp(-(across/.25)**2)
-                drop += .092*np.exp(-((across-.54)/.28)**2)
-                if self.skin.female:
-                    drop = .615*drop-.119+.14*across**4
-                root = part + side*(.026+.39*across**2)
-                u = .35*t + .65*ramp(t)
-                lon = root+(terminal-root)*u
-                lon += side*t**1.4*(.18-.19*across)
-                if not self.skin.female:
-                    lon += .136*t**2*(1.-across)
-                lon += .023*side*np.sin(4*t+.28*i)
-                sign = -1 if self.skin.female else 1
-                lon += .062*side*sign*np.sin(PI*t)
-                crest = np.maximum(.001,1-t*t)**1.35
-                radius_t = radius*(.75+t)*crest
-                lon = lon+s*radius_t
-                # Filter out high angular frequencies of the root line.
-                # A swept lock can cross them without following each nick.
-                lip = sum(self.skin.line(terminal+step) for step in (-.055,0,.055))/3.
-                theta = peak+(lip-drop-peak)*(.5*ramp(t)+.5*t)
-                theta = theta+s*radius_t*(.54+.34*t)
-                d = direction(lon,theta)
-                rise = ramp((theta-self.skin.line(lon)+.062)*5.1)
-                lifted = self.rng.uniform(4.3,8.8)
-                wave = 1+.11*np.sin(8*t+side*across*2.6)
-                arch = (lifted + 2.2*(1-s*s))*np.maximum(.0001,np.sin(PI*t))**.92
-                h = self.skin.volume(d)*rise + arch*wave + (-2.25+3.07*t)
-                # The tips of neighbouring locks end at slightly different
-                # depths; some disappear under a neighbouring lock.
-                p = self.skin.scalp(d,h+self.rng.uniform(.6,2.3)*t**2)
-                across_uv = 83*terminal + s*(101*radius) + .4*np.cos(7*t+i)
-                shade = (.97+.186*(1-s*s)) * self.rng.uniform(1.03,1.42)
-                self.patch(p,d,across_uv,-310+132*t,shade)
-
     def tendrils(self,count):
         # Wisps leaving a curl: spread towards the end, with each pair of
         # edges still forming a usable thin fallback ribbon.
@@ -267,47 +218,321 @@ class Groom:
             self.patch(p[j],d[j],s[0]*.31+81*a[j],t[0]*34-123,self.rng.uniform(1.15,1.54))
 
     def knot(self):
-        # The tied length coils around the back of the head. Indent the
-        # centre and vary the section rather than attaching a sphere.
-        rows,cols = (16,46) if self.near else (7,18)
-        a = np.linspace(-PI,PI,cols+1)[None,:]
-        t = np.linspace(-PI/2,PI/2,rows+1)[:,None]
-        b = a+t*1.18
-        wave = np.sin(8*b+1.22*np.cos(3*b))
-        r = np.cos(t)*(1+.064*wave)
-        p = np.stack(np.broadcast_arrays(48*np.sin(a)*r-6,46*np.cos(a)*r+36,
-                         -182+35*np.sin(t)-8*np.exp(-10*r*r)*np.sin(t)),axis=-1)
-        d = unit(p-np.array([-6.,36.,-182.]))
-        # Keep this island away from the scalp's root band. The vertex
-        # loader also uses the island to shorten a child's tied hair.
-        self.patch(p,d,b*45,t*42+410,.85+.10*wave,True)
+        # Lift two adjacent coils over one another. Parameter s runs
+        # along each fibre and q goes around the lock. Deliberately
+        # stagger the creases to avoid a radially pinched pole.
+        rng = np.random.default_rng(531)
+        def form(s,q,offset):
+            q = q + s*2. + .167*np.sin(3*s)-.223
+            r = 25.1 + 2.41*np.cos(2*s-.38)+1.17*np.cos(4*s+1.)
+            amp = .81*np.sin(13*q+1.45*np.sin(4*q))+.49*np.cos(23*q+3*s)
+            thickness = 19.5+amp+1.3*np.sin(2*s+.73)+offset
+            distance = r+thickness*np.cos(q)
+            x = distance*np.sin(s)-6 - 1.84*np.cos(q)
+            y = 1.034*distance*np.cos(s)+36-2.9*np.sin(s)
+            z = -183.+23.8*np.sin(q)+2.*np.sin(3*s)+(offset+amp)*np.sin(q)
+            normal = unit(np.stack([np.sin(s)*np.cos(q),np.cos(s)*np.cos(q),np.sin(q)],axis=-1))
+            p = np.stack([x,y,z],axis=-1)
+            return p,normal
+        # Integral winding makes the longitude cut close both in
+        # position and in pigment. Wrap UVs at the seam itself.
+        n,m = (96,66) if self.near else (42,24)
+        s = np.linspace(0,TAU,n+1)[:,None]
+        q = np.linspace(0,TAU,m+1)[None,:]
+        p,normals = form(s,q,0.)
+        # Use a transverse coordinate for widthwise specular response.
+        self.patch(p,normals,19.2*q,400.+25.*s,1.06+.135*np.cos(23*q+3*s),True)
+        if not self.near:
+            return
+        for i in range(228):
+            u = np.linspace(0,1,7)
+            angle = TAU*(i+rng.uniform(-.41,.41))/228.
+            bend = .22*rng.uniform(-1.,1.)
+            q = angle+(1.-u[:,None])*bend+np.array([-.01,.01])[None,:]
+            a = TAU*((i%5)/5+rng.uniform(-.12,.12))
+            s = (a+u*rng.uniform(1.17,1.76))[:,None]
+            h = (-1.81+rng.uniform(2.56,4.2)*np.sin(PI*u)**.79)[:,None]
+            p,normal = form(s,q,h)
+            self.strips.append((p,normal,401.+q*23.,u[:,None]*26.-104.,rng.uniform(1.17,1.43)))
+
+
+# The narrow guides are embedded at the *end* of the same mesh that
+# supplies the solid locks. The fallback renderer can still draw ribbons.
+# Near and far levels consume the identical guide layout and random draws.
+class Locks(Groom):
+    def __init__(self, scalp, near, alternate):
+        super().__init__(scalp,near)
+        self.alternate = alternate
+        self.short = not scalp.female and not alternate
+        self.bob = scalp.female and alternate
+        self.strips = []
+        self.rnd = np.random.default_rng(1701 + int(scalp.female) + 17*alternate)
+
+    def lock(self, line, normal, width, gain, quills=5, lift=1.4, droop=.3, bangs=False):
+        """Sweep a rounded ribbon along a centreline in mm."""
+        rng = self.rnd
+        delta = np.gradient(line, axis=0)
+        side = unit(np.cross(normal, delta))
+        # Avoid reversing the strip where a small curl turns up.
+        for row in range(1,len(line)):
+            if np.dot(side[row],side[row-1]) < 0:
+                side[row] *= -1
+        t = np.linspace(0,1,len(line))
+        root = .68+.46*np.sin(PI*t)
+        tip = np.maximum(.018,1-t**2.05)**.94
+        span = width*root*tip
+        midpoint = line - normal*(2.5*(1.-ramp(7.*t)))[:,None]
+        widthwise = span[:,None]*side
+        half = self.near
+        s = np.linspace(-1,1,4 if half else 3)[None,:,None]
+        inset = np.sin(t*PI)**.6
+        roll = (.91+rng.uniform(-.3,.25))*np.sin(3*PI*t+rng.uniform(0,6.28))
+        lift_profile = lift*inset[:,None]*normal
+        face = midpoint[:,None,:]+widthwise[:,None,:]*s
+        face += lift_profile[:,None,:]*(.98-1.2*s*s+roll[:,None,None]*s)
+        # Keep the guide tails varied and individually tapered. The
+        # centreline is shared, including at the point where it leaves
+        # the scalp and where the individual filaments become visible.
+        if bangs or droop > .5:
+            # End the solid part under the fringe. Only fibres extend
+            # across the brow. Use the same break at both distances.
+            length = (.748+.151*rng.random()) if bangs else (.861+.068*rng.random())
+            target = t*length*18.
+            ix = np.minimum(target.astype(int),17)
+            face = face[ix]+(face[ix+1]-face[ix])*(target-ix)[:,None,None]
+            cap = (1-t*t)**.82
+            mid = midpoint+.98*lift_profile
+            axis = (mid[ix]+(mid[ix+1]-mid[ix])*(target-ix)[:,None])[:,None,:]
+            face = axis+(face-axis)*(.06+.94*cap)[:,None,None]
+        u0 = rng.uniform(-180,180)
+        take = slice(None,None,1 if half else 3)
+        brightness = gain*(.874+.219*(1.-s[...,0]**2))*(1.0+.122*t[:,None])
+        self.patch(face[take],normal[take,None,:],u0+s[...,0]*width,
+                   -72+49*t[take,None],brightness[take])
+        if bangs:
+            quills += 9
+        for j in range(quills):
+            a = (2*(j+rng.random())/quills-1)
+            u = np.linspace(0,1,7)
+            shift = rng.uniform(-.10,.10)+rng.uniform(-.19,.19)*u
+            r = a+shift+.066*np.cos(7*u+rng.random()*6.)
+            h = slice(None,None,3)
+            root = midpoint[h]+widthwise[h]*r[:,None]
+            root += lift_profile[h]*(1.14-1.16*r*r+roll[h]*r)[:,None]
+            extension = rng.uniform(.41,2.11)*width
+            rattle = rng.uniform(-1.07,1.064)
+            spread = side[h]*rattle - np.array([0.,droop,0.])
+            root += (u**2)[:,None]*(.56*unit(delta[h])+spread)*extension
+            root += normal[h]*(rng.uniform(.1,.94)+rng.uniform(.66,2.26)*u)[:,None]
+            root += (0.6*inset[h])[:,None]*side[h]*np.sin(u*6.+a)[:,None]
+            diameter = (.27+.69*np.sin(PI*u)**.74)*min(.59,width/quills*.673)
+            bar = diameter[:,None]*side[h]
+            p = np.stack([root-bar,root+bar],axis=1)
+            self.strips.append((p,normal[h,None,:],u0+a*width+np.array([-.2,.2]),
+                                u[:,None]*26.-104.,gain*rng.uniform(1.01,1.55)))
+
+    def crown(self):
+        # Overlapping sections radiate from a whorl near the crown.
+        skin,rng = self.skin,self.rnd
+        t = np.linspace(0,1,19)
+        v = t*(1.5-.5*t)
+        curl = np.sin(PI*t)
+        rings = (44,47,38) if self.short else (42,40,32)
+        for layer,num in enumerate(rings):
+            for i in range(num):
+                a = (i+rng.random()*.64)*TAU/num-PI
+                rear = np.clip(-np.cos(a),0,1)
+                s = np.tanh(4*(a-skin.part))
+                low = skin.line(a)+.096
+                if layer==0:
+                    end = min(1.21,low+rng.uniform(.42,.87))
+                elif layer==1:
+                    end = low+rng.uniform(.065,.42)
+                else:
+                    end = low+rng.uniform(.012,.25)+(abs(a)<1.14)*.094
+                start = (1.548,1.25,.861)[layer]+rng.uniform(-.092,.124)
+                start = max(start,end+.39)
+                drift = (.54,.41,.22)[layer]
+                long = a-drift*(1-v)*s - .194*(1-t)*np.cos(a)*(.86+layer*.12)
+                long += (.208*s+.132*np.cos(2*a)+rng.uniform(-.098,.098))*curl
+                if self.short:
+                    long += .132*curl*np.sin(5*t+3*a)
+                theta = start+(end-start)*v
+                d = direction(long,theta)
+                g = skin.volume(d)
+                rise = ramp((theta-skin.line(long)+.06)*5)
+                h = g*rise+rng.uniform(4.1,7.8)*curl
+                h += (-3.4+3.1*t)+.4*curl*np.sin(5*t+a*6.)
+                if self.short:
+                    # Tousled locks rise off the bed and turn over at
+                    # the tips, exposing overlapping layers in profile.
+                    h += curl*rng.uniform(3.9,8.6)+t*t*rng.uniform(2.1,7.8)
+                    h += 1.82*np.sin(9*t+3*a)*t*t
+                else:
+                    h += 1.84*curl*rear + t*t*rng.uniform(.51,2.7)
+                    if skin.female:
+                        h -= 5.3*ramp((theta-.69)*3.6)
+                p = skin.scalp(d,h)
+                self.lock(p,d,rng.uniform(3.84,9.7),rng.uniform(.86,1.23),
+                          6 if self.short else 5,rng.uniform(1.25,2.6))
+
+    def forelock(self):
+        # Parting to eyebrow. Move the tips to a separate length field
+        # rather than trimming all bundles along one horizontal plane.
+        skin,rng = self.skin,self.rnd
+        t = np.linspace(0,1,19)
+        wave = np.sin(t*PI)
+        tied = skin.female and not self.bob
+        count = 63 if self.short or self.bob else 53
+        for i in range(count):
+            u = ((i+rng.random()*.87)/count)*2-1
+            crease = np.tanh((u+.041)*5)
+            a = skin.part*.37+1.057*u
+            lat = skin.line(a)
+            lobe = .5*np.sin(12*u+.74)+.5*np.cos(7*u+.58)
+            if self.short or self.bob:
+                end = .113+.05*lobe+.12*abs(u)**4+rng.uniform(-.054,.086)
+                if self.bob:
+                    end += .043+.049*np.exp(-((u-.03)/.21)**2)
+                end = np.clip(end,.067,.31)
+                root = .414+.647*u if self.short else .041+.675*u
+                bend = .087*crease+.044*np.sin(u*6)+.1 if self.short else .042*crease-.005
+            else:
+                end = (lat-.132 if tied else lat-.097)-.072*np.cos(8*u)+rng.uniform(-.101,.078)
+                if tied:
+                    end -= .111*np.exp(-((u+.591)/.26)**2)
+                    end += .135*np.exp(-((u+.045)/.287)**2)
+                end += (.019 if tied else .026)*np.exp(-((a-skin.part)/.37)**2)
+                root = (skin.part-.273 if tied else skin.part)+u*.392
+                bend = .071*crease-(.099 if not tied else -.086)
+            start = .879+.098*abs(u)+rng.uniform(-.071,.24)
+            lon = root+(a-root)*t + wave*(bend+.045*np.sin(t*5+u*6))
+            lon += rng.uniform(-.092,.136)*t**3
+            tip = np.clip((t-.58)/.42,0,1)
+            lon += tip**2*(crease*.043-.027+.025*lobe)
+            if tied:
+                lon += .144*crease*wave + .049*wave*np.sin(7*a)
+            theta = start+(end-start)*(.737*t+.263*ramp(t))
+            d = direction(lon,theta)
+            rise = ramp((theta-skin.line(lon)+.036)*6.)
+            thick = self.short or self.bob
+            arch = rng.uniform(8.,16.8) if thick else rng.uniform(6.8,12.2)
+            h = skin.volume(d)*(.56+.44*rise if thick else rise)
+            if tied:
+                h += ramp((t-.4)/.45)*2.8
+            h += -3.1+arch*wave+t*rng.uniform(3.7,6.5)
+            h += (1.44+1.16*lobe)*np.sin(2*PI*t+1.32)*t
+            p = skin.scalp(d,h)
+            self.lock(p,d,rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2),
+                      rng.uniform(.96,1.45),7 if thick else 5,1.077,.21,True)
+
+    def hem(self):
+        # Taper below the temple in front of each ear. A few loose,
+        # irregularly paired wisps run down to the cheek in a tied style.
+        skin,rng = self.skin,self.rnd
+        t = np.linspace(0,1,19)
+        for side in (-1,1):
+            if self.bob:
+                continue
+            for i in range(12):
+                phase = rng.random()
+                edge = side*(.997+.16*(i+phase)/12)
+                end = -.139 if not skin.female else -.57
+                lat = rng.uniform(.61,.912)*(1.-t)+(end+rng.uniform(-.125,.132))*t
+                a = edge - .124*side*np.sin(t*PI)
+                a += side*t*t*(.062*np.sin(7*t+1.)-.041)
+                d = direction(a,lat)
+                h = skin.volume(d)*ramp((lat-skin.line(a)+.084)*6.)
+                h += 6.1*np.sin(t*PI)-3.+t*7
+                p = skin.scalp(d,h)
+                if skin.female:
+                    p[:,0]+=side*(11.+4*np.cos(10*t+phase))*t**1.9
+                    p[:,2]+=4.9*t*np.sin(t*7.+phase)
+                self.lock(p,d,rng.uniform(.258,.895),rng.uniform(.96,1.46),3,.395,.15,True)
+
+            if skin.female:
+                # A small lock escapes on either side. The tip turns
+                # back below the temple before the cheek recedes.
+                for i in range(4):
+                    a = .81+.042*i
+                    lat = .649-.981*t
+                    d = direction(side*a,lat)
+                    p = skin.scalp(d,skin.volume(d)+np.sin(PI*t)*3.-3.)
+                    tip = np.stack((side*(69.6+1.22*i+5.*np.sin(7*t+.81)),
+                                    55.-(100.+6*i+5*side)*t,
+                                    -4.-i*3.4+6.9*np.sin(t*7.-.84)),axis=-1)
+                    p += (tip-p)*ramp((t-.079)/.43)[:,None]
+                    self.lock(p,d,rng.uniform(.421,1.16),rng.uniform(.97,1.21),4,.61,.26,True)
+
+    def tail(self):
+        # Curved layers down to the nape with a tucked lower edge.
+        # The lateral clearance accounts for the pinna, excluded by
+        # the radial fit. Keep the ends above the shoulder line.
+        rng,skin=self.rnd,self.skin
+        t = np.linspace(0,1,19)
+        # Fill the shadow under the longer layers. This shorter, darker
+        # veil runs continuously behind the ears, well inside the loose tips.
+        theta=np.linspace(1.202,TAU-1.202,109 if self.near else 51)[None,:]
+        u = t[:,None]
+        low = -.69+.036*np.cos(12*theta)
+        d = direction(theta,1.01+(low-1.01)*u)
+        a = direction(theta,.122)
+        hem = skin.scalp(a,6.6+np.cos(13*theta)+.56*np.sin(36*theta))
+        p = skin.scalp(d,skin.volume(d)-3.7)
+        l = ramp((u-.25)/.52)
+        p[...,0] += l*(hem[...,0]-p[...,0]-2*u**6*np.sin(theta))
+        p[...,2] += l*(hem[...,2]-p[...,2]+3*u**6)
+        p[...,1] += (-74+6*np.sin(8*theta)+2*np.sin(42*theta)-p[...,1])*u**2
+        self.patch(p,d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
+        for i in range(87):
+            a=1.026+(TAU-2.052)*(i+.5+rng.uniform(-.46,.46))/87
+            side = np.sin(a)
+            phase = rng.uniform(-1.,1.)
+            lon = a - .204*side*(1.-t)+.149*np.sin(a*2+1.1)*t**2
+            lat = (1.282+rng.uniform(-.24,.153))*(1.-t)-.95*t
+            d = direction(lon,lat)
+            h = skin.volume(d)+12.5*np.sin(PI*t)*(.82+.29*phase)+4.*t-3.
+            p = skin.scalp(d,h)
+            base = direction(a+.082*side,.156)
+            edge = skin.scalp(base[None],np.array([12.4+phase*4.15]))[0]
+            flare = ramp((t-.29)/.48)
+            roll = ramp((t-.541)/.459)
+            p[:,0]+=(edge[0]-p[:,0]-side*11.2*roll+4*phase*roll)*flare
+            p[:,2]+=(edge[2]-p[:,2]+8*roll+5*np.cos(4*a))*flare
+            p[:,1]+=(-93+rng.uniform(-13,9)+9.*np.cos(2.*a)-p[:,1])*t**3
+            n = unit(d+np.array([0,1,0])*(np.maximum(-lat,0)*.79)[:,None])
+            self.lock(p,n,rng.uniform(4.5,9.52),rng.uniform(1.03,1.38),10,1.38,.79)
 
     def build(self, name):
         self.cap()
-        if self.skin.female:
+        if self.skin.female and not self.bob:
             self.knot()
+        self.crown()
+        self.forelock()
+        self.hem()
+        if self.bob:
+            self.tail()
         if self.near:
-            self.fringe()
             self.nape()
-            # Material coordinates -113..-79 mm identify the last strips as
-            # 7-station, two-vertex guides for analytic subpixel rasterisation.
-            # Also include their faces for non-mesh-shader rendering.
             tail = len(self.indices)
             self.roots(584)
             self.tendrils(146)
+            for args in self.strips:
+                self.patch(*args)
             for patch,verts in zip(self.indices[tail:],self.vertices[tail:]):
                 assert len(verts)==14 and len(patch)==12
                 assert np.all((verts[:,-1]>-.125)&(verts[:,-1]<-.075))
         v = np.concatenate(self.vertices).astype('<f4')
         i = np.concatenate(self.indices).astype('<u4')
         assert i.max()<len(v) and v.shape[1]==12
-        dst = ASSETS / (name+('Comb' if self.near else 'CombLow')+'.mesh')
+        dst = ASSETS / (name+('Spring' if not self.alternate else 'Comb')+('' if self.near else 'Low')+'.mesh')
         dst.write_bytes(struct.pack('<II',len(v),i.size)+v.tobytes()+i.tobytes())
-        print(dst.name,len(v),'vertices',len(i),'triangles')
+        print(dst.name,len(v),'vertices',len(i),'triangles',len(self.strips),'silk tufts')
 
 
 if __name__=='__main__':
     for label in ('male','female'):
         scalp = Scalp(label)
-        for close in [False,True]:
-            Groom(scalp,close).build(label)
+        for variant in (False, True):
+            for close in (False,True):
+                Locks(scalp,close,variant).build(label)

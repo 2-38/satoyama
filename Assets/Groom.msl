@@ -193,21 +193,32 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float t=float(tid)/15.,r=1.-t;
     float3 pos,tangent,color;
     float width;
+    float sheen=-2.;
     if(scalp) {
         uint count=uint(abs(settings.w));
         uint strand=tile.x-534u,first=uint(settings.z)+14u*(strand/count);
-        uint id=(strand/count)*16u+(strand%count);
+        // The first k strands keep the same noise when admission
+        // changes with projected size. Never reuse a neighbouring seed.
+        uint id=(strand/count)*32u+(strand%count);
         variation=strandPair(strandBits(id*43u+311u));
         float2 variant=strandPair(strandBits(133u+id*7u));
         bool loose=v[first].c.w<-.118;
+        bool longLock=v[first].c.w>-.108;
+        loose=loose || longLock;
         float3 n=v[first+4u].n.xyz;
         float3 root=v[first+4u].p.xyz;
-        if(dot(n,normalize(u.eye.xyz-root))<-.37) {
+        float3 sight=normalize(u.eye.xyz-root);
+        bool hidden=dot(n,sight)<-.37;
+        if(hidden && longLock) {
+            float3 end=v[first+12u].p.xyz;
+            hidden=dot(v[first+12u].n.xyz,normalize(u.eye.xyz-end))<-.27;
+        }
+        if(hidden) {
             if(tid==0u)out.set_primitive_count(0u);
             return;
         }
-        float across=(variant.x-.5)*(loose ? 5.3:3.6)+.5;
-        float a=min(5.99999,t*6.*(loose ? .84+.16*variation.y:1.));
+        float across=(variant.x-.5)*(longLock ? 4.08:loose ? 5.3:3.6)+.5;
+        float a=min(5.99999,t*6.*(longLock ? .881+.119*variation.y:loose ? .84+.16*variation.y:1.));
         int row=int(a);
         float x=a-float(row);
         float3 h0=hairPoint(v,first,row-1,across),h1=hairPoint(v,first,row,across);
@@ -215,14 +226,26 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float3 ca=(h2-h0)*.5,cb=h0-2.5*h1+2.*h2-.5*h3,cc=1.5*(h1-h2)+.5*(h3-h0);
         pos=h1+x*(ca+x*(cb+x*cc));
         tangent=gentle(ca+x*(2.*cb+3.*x*cc),float3(0,1,0));
+        if(longLock) {
+            // Compute diffuse exposure along the curve, not once at the root.
+            n=gentle(mix(v[first+2u*uint(row)].n.xyz,v[first+2u*uint(row)+2u].n.xyz,x),n);
+            sheen=dot(n,u.sun.xyz);
+        }
         float3 side=gentle(cross(tangent,n),float3(1,0,0));
         float wobble=(variation.x-.5)*sin(8.*t+variation.y*2.);
-        float spread=loose ? .00167*t:.00054*sin(3.14159*t);
+        float spread=longLock ? .00084*sin(3.14159*t)+.00174*t*t:loose ? .00167*t:.00054*sin(3.14159*t);
         pos+=settings.x*spread*(side*wobble*1.73+n*(variant.y-.42)*2.);
         width=settings.x*(loose ? .000036:.000041)*(.71+.62*variation.y);
         width*=loose ? (1.-.94*t*t):.72+.28*smoothstep(.0,.23,t);
         width*=smoothstep(306.,538.,settings.y);
+        if(longLock)width*=1.392*(1.+.417*t);
         color=v[first].c.xyz*(.81+.4*variation.x);
+        if(longLock) {
+            float grey=smoothstep(.36,.53,color.y);
+            color*=mix(float3(.65,.745,.828)+.287*variant.y,float3(.84+.311*variant.y),grey);
+            float pale=smoothstep(.215,.525,color.y);
+            color+=float3(.218,.214,.211)*pale*(variation.y-.37);
+        }
     } else {
         bool pair=tile.x>=494u;
         uint hair=brow ? tile.x:tile.x-(pair ? 494u:263u);
@@ -263,7 +286,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float extent=(i==0u ? -1.:1.)*(radius+.72);
         float4 p=center;
         p.xy+=axis*extent*(2.*p.w)/u.screen.xy;
-        Out q={p,pos,tangent,float4(color,.81),98.,float2(extent,radius)};
+        Out q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),sheen< -1. ? 98.:144.,float2(extent,radius)};
         out.set_vertex(2u*tid+i,q);
     }
     if(tid==15u)return;
@@ -297,11 +320,11 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     bool cat=kind==1u, fox=kind==2u, hare=kind==3u, passer=kind==4u, locks=kind==5u;
     float2 shift=strandPair(seed);
     float factor=clamp(sqrt(area*18000.),.44,1.39);
-    float density=locks ? .053:kind==9u ? .047:(passer ? .038:.022);
-    float target=min(locks ? 64.:48.,max(0.,(metric-278.)*density)*factor);
+    float density=locks ? .034:kind==9u ? .047:(passer ? .038:.022);
+    float target=min(48.,max(0.,(metric-278.)*density)*factor);
     if(locks) {
         float y=(a.c.w+b.c.w+c.c.w)/3.;
-        target*=y<-.14 ? .51:y<0. ? .096:.14+.86*smoothstep(.003,.016,y+shift.x*.003);
+        target*=y<-.14 ? .51:y<0. ? .366:.14+.86*smoothstep(.003,.016,y+shift.x*.003);
     }
     uint count=uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
     uint rings=locks && metric>1670. ? 7:metric>1200. ? 5:(metric>620. ? 3:2);

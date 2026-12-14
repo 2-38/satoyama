@@ -269,7 +269,10 @@ extension Mesh {
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
         let eyes=EyeMotion(t,j,turn,service)
-        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
+        // Use the persistent figure number even in a compacted lineage.
+        // Both distances and both passes must pick the same layout.
+        let part=((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
+        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0,part)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member {
             let genes=member.inherited
@@ -294,6 +297,11 @@ extension Mesh {
             let swept=maturity*0.011+(genes[1]-0.5)*0.0074
             let side:Float=(j & 2)==0 ? 1:-1
             let crest=0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5)
+            let fringe=0.014*(genes[2]-0.5)+0.004*maturity
+            let windX=0.0023*sin(2.43*t+identity)+0.00083*cos(4.36*t+identity)
+            let windZ=0.0014*cos(1.86*t+identity)
+            let ageing=0.32*smooth(36,61,Float(age))*(1-grey)
+            let dye=V(1.28,1.137,1.062)+V(0.76,0.54,0.38)*(genes[3]-0.5)
             let right=self.right,forward=self.forward,base=self.base
             @Sendable func rotate(_ q:V)->V {right*q.x+up*q.y+forward*q.z}
             @Sendable func reshape(_ k:Int,_ source:Vertex)->Vertex {
@@ -354,17 +362,29 @@ extension Mesh {
                 if y<0 {p.y*=1-0.23*youth}
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
-                if vertex.n.w==38 && y>0.005 && vertex.c.w < -0.14 {
-                    let f=smooth(-0.306,-0.174,vertex.c.w)
-                    let rim=1-smooth(0.043,0.076,a)
-                    p.y+=f*rim*(swept-0.0047*youth)
-                    p.z-=f*rim*swept*0.43
-                    p.x+=side*f*rim*(0.015*(genes[2]-0.5)+0.006*maturity)
-                    p.x+=f*f*0.0018*sin(t*2.2+identity+p.x*18)
-                }
-                if vertex.n.w==38 && y>0.028 {
-                    p.y-=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
-                    p.x+=smooth(0.028,0.104,y)*crest
+                if vertex.n.w==38 {
+                    let crown=smooth(0.028,0.119,y)
+                    let windswept=smooth(-0.041,0.013,p.z)*(1-smooth(0.065,0.115,y))
+                    let low=smooth(0.007,-0.058,y)
+                    let sideburn=smooth(0.048,0.079,a)*low
+                    let tip=vertex.c.w
+                    let fall:Float=tip > -0.074 && tip < -0.020 ? (tip+0.072)/0.049:
+                        tip > -0.105 && tip < -0.075 ? (tip+0.104)/0.026:0
+                    let release=vertex.p.w>0.30 ? 0:fall*fall
+                    // The cap, its rounded locks and all guide points share
+                    // this velocity field. Let the tips lag behind the roots.
+                    let veil=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
+                    p.y-=veil
+                    let breeze=windX*(1+0.53*sin(39*p.x+23*y+t*0.63))+windZ*(0.41-p.x*5.7)
+                    let offset=breeze*(1.3*sideburn+0.76*windswept+0.47*crown)*release
+                    p.x+=crown*crest+windswept*release*side*fringe+offset
+                    p.y+=release*(windswept*swept-0.0016*sideburn)+0.31*offset
+                    p.z+=0.47*offset+0.002*(genes[4]-0.36)*windswept*release
+                    // Vary the chestnut tones with inherited pigment. Grey
+                    // begins at the temples in a mottled band and spreads.
+                    let silver=sat(grey+ageing*sideburn+ageing*0.22*smooth(0.054,0.081,a))
+                    vertex.c*=F(dye,1)
+                    vertex.c+=F(0.34,0.337,0.32,0)*silver
                 }
                 // A child's skull grows around the atlas. Do not enlarge
                 // the nape and the throat as if they were part of the jaw.
@@ -375,7 +395,6 @@ extension Mesh {
                 p.y+=p.y*growth+0.007*youth*(1-under)
                 p.z+=under*0.006
                 if vertex.n.w==21 {vertex.c+=F(0.11,0.103,0.096,0)*grey}
-                if vertex.n.w==38 {vertex.c+=F(0.32,0.317,0.3,0)*grey}
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
                     let turned=rotation*(p-pivot)+pivot
@@ -451,7 +470,7 @@ extension Mesh {
         if let speechRoot {mountMouth(speechRoot,female,turn,youth)}
         if detail && (strands || measuringFace) {
             let key=female ? "female":"male", head=Surface.get(key)
-            let comb=Surface.get(key+"Comb"), lashes=Surface.get(key+"Lids")
+            let comb=Surface.get(key+part), lashes=Surface.get(key+"Lids")
             let skinEnd=skinStart+head.indices.count
             let scalp=skinEnd+lashes.indices.count
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
@@ -483,8 +502,13 @@ extension Mesh {
                 // factor equal across the shared row below the jaw.
                 patches.append(Relief(range:neckStart..<i.count,center:focus,width:diameter,
                                       guideStart:0,guideCount:0,roots:0..<0))
-                pelts.append(Pelt(start:scalp,faces:comb.indices.count/3-12*roots,root:F(focus,diameter*2.45),
-                                  direction:F(forward,0),kind:5))
+                // Full-length, coverage-filtered strands replace the
+                // short opaque fibres over the whole head. Keep the
+                // short coat only as a fallback for an older pipeline.
+                if roots==0 {
+                    pelts.append(Pelt(start:scalp,faces:comb.indices.count/3,root:F(focus,diameter*2.45),
+                                      direction:F(forward,0),kind:5))
+                }
             }
         }
         if detail && !seated {

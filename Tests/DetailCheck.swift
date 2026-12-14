@@ -1584,12 +1584,83 @@ final class StageClock {
         print("eyelashes",views,samples,"root inset mm",low,high,"chord mm",shortest,longest)
         Study.require(views==192 && low>0 && high<0.22 && shortest>0.58 && longest<15)
     }
+    // All solid locks have the same centreline at both distances.
+    // Sample their two boundary curves before and after posing. The
+    // small loose strips are only emitted for a close observer.
+    static func combTest() {
+        let w=World()
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=family.register(w.familyTime,0,"来訪")}
+        var n=0,poses=0
+        var delta:Float=0,bend:Float=0
+        for id in 0..<4 {
+            let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+            var person=family.members[id]
+            let spring=id<2
+            let name=(person.female ? "female":"male")+(spring ? "Spring":"Comb")
+            let tied=spring && person.female
+            let crown=spring && !person.female ? 129:114
+            let fringe=spring == person.female ? 53:63
+            let count=crown+fringe+(person.female ? (spring ? 32:87):24)
+            let near=Surface.get(name),far=Surface.get(name+"Low")
+            let a=36*192+(tied ? 97*67:0),b=10*57+(tied ? 43*25:0)
+            // The bob has an additional underlying layer after the crown.
+            let partition=person.female && !spring ? crown+fringe:count
+            Study.require(near.hairGuides>2000 && far.hairGuides==0)
+            Study.require(far.vertices.count==b+count*21+(partition<count ? 19*51:0))
+            for age in [4,12,27,74] {
+                person.born=w.familyTime-yearTicks*age
+                for k in -1...1 {
+                    var turn=ConversationPose()
+                    turn.looking=true;turn.yaw=Float(k)*0.61;turn.pitch=Float(k)*0.13
+                    func body(_ level:Bool,_ roots:Bool)->Mesh {
+                        let m=Mesh(instanced:true,strands:true)
+                        m.fineRoots=roots
+                        m.pose(V(4,0.57,-6),0.82)
+                        m.human(p,id,true,2.32+Float(k)*1.02,level,person,w.familyTime,nil,turn)
+                        validate(m)
+                        return m
+                    }
+                    let hi=body(true,true),lo=body(false,false)
+                    let x=Study.value(hi.v.firstIndex{$0.n.w==38})
+                    let y=Study.value(lo.v.firstIndex{$0.n.w==38})
+                    let patch=Study.value(hi.patches.first{$0.guideCount>0})
+                    Study.require(patch.roots.count==14*near.hairGuides)
+                    Study.require(patch.roots.upperBound==x+near.vertices.count)
+                    Study.require(hi.v[patch.roots.upperBound].n.w==30)
+                    Study.require(lo.v[y+far.vertices.count].n.w==30)
+                    for j in 0..<count {
+                        let high=x+a+76*j+(j<partition ? 0:19*109)
+                        let low=y+b+21*j+(j<partition ? 0:19*51)
+                        for r in 0..<7 {
+                            for edge in 0...1 {
+                                let u=hi.v[high+12*r+3*edge],v=lo.v[low+3*r+2*edge]
+                                delta=max(delta,distance(u.p.xyz,v.p.xyz)*1000)
+                                n+=1
+                            }
+                        }
+                    }
+                    if k==0 {
+                        let fallback=body(true,false)
+                        Study.require(fallback.v.count==hi.v.count && fallback.i.count==hi.i.count+near.hairGuides*36)
+                        for i in patch.roots {
+                            bend=max(bend,distance(hi.v[i].p.xyz,fallback.v[i].p.xyz)*1000)
+                        }
+                    }
+                    poses+=1
+                }
+            }
+            print("comb",name,"solids",count,"guide groups",near.hairGuides)
+        }
+        print("hair poses",poses,"paired points",n,"max mm",delta,"fallback mm",bend)
+        Study.require(poses==48 && delta<0.04 && bend<0.005)
+    }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
-        for name in ["maleComb","femaleComb"] {
+        for (name,lines) in [("maleComb",1600),("femaleComb",2448),("maleSpring",2070),("femaleSpring",1932)] {
             let comb=Surface.get(name)
-            Study.require(comb.hairGuides==730 && Surface.get(name+"Low").hairGuides==0)
+            Study.require(comb.hairGuides==730+lines && Surface.get(name+"Low").hairGuides==0)
             let start=comb.vertices.count-14*comb.hairGuides
             for i in 0..<comb.hairGuides {
                 let first=start+14*i
@@ -1974,6 +2045,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--comb-fit"] {combTest();return}
         if args==["--lashes"] {lashTest();return}
         if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}
