@@ -31,10 +31,16 @@ struct Batch {
         // Dynamic geometry changes on every frame. Check any other batch
         // just once so static props can opt into a detailed material too.
         figures=dynamic || mesh.v.contains{$0.n.w>=29.5}
+        if count==0 {
+            verts=device.makeBuffer(length:MemoryLayout<Vertex>.stride,options:[])!
+            indices=verts
+            return
+        }
         verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
         indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
     }
     func draw(_ encoder:MTLRenderCommandEncoder){
+        guard count>0 else {return}
         encoder.setVertexBuffer(verts,offset:0,index:0)
         encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint32,indexBuffer:indices,indexBufferOffset:0)
     }
@@ -335,7 +341,7 @@ class Renderer {
         }
         let fixedStreets=world.season == nil ? world.era>0:world.era>=3
         if fixedStreets && road?.0 != world.era {
-            let roads=Mesh(); roads.streets(world.era,paving)
+            let roads=Mesh(instanced:true); roads.streets(world.era,paving)
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }

@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -62,9 +62,13 @@ class SaverSurface:NSObject {
                 let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
                 renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
             }
-        case "human":
+        case "human","gaze","hat","front","hem":
             world.people=[Person(species:0,p:p,goal:p)]
             renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
+            if name=="gaze" {renderer.camera=Camera(center:site+V(0,1.546,0.08),yaw:0.38,pitch:0.014,radius:0.219)}
+            if name=="hat" {renderer.camera=Camera(center:site+up*1.7,yaw:0.34,pitch:0.56,radius:0.46)}
+            if name=="front" {renderer.camera=Camera(center:site+up*1.437,yaw:-0.024,pitch:0.065,radius:1.08)}
+            if name=="hem" {renderer.camera=Camera(center:site+up*0.93,yaw:0.93,pitch:0.39,radius:0.72)}
         case "fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow":
             let s:Species=name.hasPrefix("fox") ? .fox:name.hasPrefix("hare") ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
             let a:Critter=Study.value(World().ecology.animals.first{$0.species==s})
@@ -92,6 +96,24 @@ class SaverSurface:NSObject {
             world.rain=name=="rain"
         case "maple":
             renderer.camera=Camera(center:V(-2.58,3.75,-4.26),yaw:1.28,pitch:0.07,radius:2.95)
+        case "lobes":
+            renderer.camera=Camera(center:V(-1.41,3.63,-4.32),yaw:1.28,pitch:0.07,radius:1.17)
+        case "stem":
+            renderer.camera=Camera(center:V(-1.34,4.56,-4.31),yaw:2.07,pitch:0.34,radius:0.77)
+        case "sugi":
+            renderer.camera=Camera(center:V(31.75,3.95,1.4),yaw:-1.47,pitch:0.23,radius:3.22)
+        case "sprig":
+            renderer.camera=Camera(center:V(30.95,3.48,1.51),yaw:-1.38,pitch:0.25,radius:1.04)
+        case "bark":
+            renderer.camera=Camera(center:pos(P(-3.3,-4.5))+V(0.13,0.61,0),yaw:0.81,pitch:0.31,radius:1.44)
+        case "grass":
+            renderer.camera=Camera(center:pos(P(-3.07,-2.3))+up*0.19,yaw:1.54,pitch:0.12,radius:0.91)
+        case "needles":
+            renderer.camera=Camera(center:V(30.77,3.291,1.291),yaw:-1.12,pitch:0.14,radius:0.43)
+        case "field":
+            renderer.camera=Camera(center:V(7.62,0.937,1.477),yaw:1.007,pitch:0.284,radius:1.448)
+        case "brook":
+            renderer.camera=Camera(center:pos(P(2.77,13.2))+up*0.189,yaw:-1.63,pitch:0.31,radius:1.24)
         case "cedar":
             renderer.camera=Camera(center:V(32.4,3.6,0.38),yaw:-1.47,pitch:0.2,radius:4.2)
         case "house":

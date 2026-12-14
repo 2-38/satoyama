@@ -9,6 +9,10 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case sward,oat
+    case bole,trunk
+    case sugi,bough
+    case spray
     case windowBay,blindBay,balustrade,outdoor,cistern
     case reedBundle,reedEaves
     case screen,light,firewood,splitLog
@@ -17,6 +21,13 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .sward:return V(30,147,427)
+        case .oat:return V(29,109,389)
+        case .bole:return V(23,112,373)
+        case .trunk:return V(23,112,373)
+        case .sugi:return V(154,505,1120)
+        case .bough:return V(154,505,1120)
+        case .spray:return V(85,222,640)
         case .windowBay:return V(40,132,281)
         case .blindBay:return V(40,132,281)
         case .balustrade:return V(39,108,291)
@@ -37,6 +48,13 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .sward:m.sward(level,false)
+        case .oat:m.sward(level,true)
+        case .bole:m.bole(level,false)
+        case .trunk:m.bole(level,true)
+        case .sugi:m.branchFan(level,false)
+        case .bough:m.branchFan(level,true)
+        case .spray:m.mapleSpray(level)
         case .windowBay:m.windowUnit(level,false)
         case .blindBay:m.windowUnit(level,true)
         case .balustrade:m.balconyUnit(level)
@@ -209,7 +227,15 @@ final class DetailLibrary {
                     let d=item.transform.anchor.xyz-view.eye
                     let z=dot(d,view.direction)
                     if !view.sees(d,z,item.radius) {continue}
-                    let pixels=view.scale*item.size/max(0.05,z)
+                    // A branch may extend a whole metre toward the lens.
+                    // Its terminal growth gets the same detail as its stem.
+                    let along:Float
+                    switch item.shape {
+                    case .spray,.sugi,.bough:
+                        along=min(0,dot(item.transform.z.xyz,view.direction))*0.74
+                    default:along=0
+                    }
+                    let pixels=view.scale*item.size/max(0.05,z+along)
                     let lod=item.shape.limits
                     let level=pixels<lod.x ? 0:pixels<lod.y ? 1:pixels<lod.z ? 2:3
                     let j=item.shape.rawValue*4+level

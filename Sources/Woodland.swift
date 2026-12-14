@@ -13,7 +13,8 @@ extension Mesh {
             if paving?.removesPlant(p,distance)==true {return true}
             return paths?.removesPlant(p,distance) ?? false
         }
-        func clip(_ v0:Int,_ i0:Int) {
+        func clip(_ v0:Int,_ i0:Int,_ p0:Int) {
+            parts.removeSubrange(p0...)
             v.removeSubrange(v0...)
             i.removeSubrange(i0...)
         }
@@ -46,7 +47,7 @@ extension Mesh {
         for _ in 0..<19 {
             let p=center+P(rng.r(-w,w),rng.r(-4.95,4.95))
             guard abs(p.x)>3.9,bank(p)>2.81 else {continue}
-            let v0=v.count,i0=i.count
+            let v0=v.count,i0=i.count,p0=parts.count
             let unit=rng.r(0.19,0.56),q=floor(p)
             if rng.r()<0.45 {
                 let col=moss*rng.r(0.76,1.14)
@@ -54,12 +55,12 @@ extension Mesh {
             } else if rng.r()<0.54 {
                 oval(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.6,0.99),3,6,0.23)
             }
-            if clear(p,unit*0.81) {clip(v0,i0)}
+            if clear(p,unit*0.81) {clip(v0,i0,p0)}
         }
         for _ in 0..<235 {
             let p=center+P(rng.r(-w,w),rng.r(-5,5))
             guard abs(p.x)>3.72,bank(p)>2.65 else {continue}
-            let v0=v.count,i0=i.count
+            let v0=v.count,i0=i.count,p0=parts.count
             let bankGrass=sin(p.x*0.8+p.y*1.3)+sin(p.y*2.1-pattern)
             if rng.r()<0.21-0.2*bankGrass {continue}
             let h=rng.r(0.1,0.36)*(1+0.21*bankGrass)
@@ -73,7 +74,7 @@ extension Mesh {
                     oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)
                 }
             }
-            if clear(p,0.08) {clip(v0,i0)}
+            if clear(p,0.08) {clip(v0,i0,p0)}
         }
         return roots
     }

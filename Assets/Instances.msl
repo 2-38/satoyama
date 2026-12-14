@@ -3,6 +3,21 @@ struct Placement {
 };
 float3 piecePoint(V a,Placement b,constant U &u) {
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==69. && a.p.y>1.) p.xz-=b.y.xz*(a.p.y-1.);
+    if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66.) {
+        p=sway(float4(p,b.y.w+b.x.w*saturate(a.p.z)),u);
+    }
+    if((a.n.w>=18. && a.n.w<18.5) || a.n.w==67. || a.n.w==68.) {
+        float z=saturate(a.p.z);
+        float flex=b.z.w==21. ? z:(z<.34 ? z*(.173944/.34):
+                    (z<.72 ? .173944+(z-.34)*(.396872/.38):.570816+(z-.72)*(.429184/.28)));
+        p=sway(float4(p,b.y.w+b.x.w*flex),u);
+    }
+    if(a.n.w==71. || a.n.w==72.) {
+        float h=max(0.,a.p.y);
+        float gust=sin(p.x*1.25+p.z*.61+u.time.x*2.1)+.35*cos(u.time.x*3.1+b.anchor.w+p.x*4.);
+        p+=float3(1.,-.086,.34)*(gust*b.x.w*(1.+.74*u.time.y)*h*h);
+    }
     if(a.n.w==61.) {
         float wave=sin(a.p.w*23.71+b.anchor.w);
         float taper=1.-a.c.w;
@@ -41,10 +56,15 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         float s=.53+.63*sin(breeze+st.x)+.49*sin(.52*breeze+st.y*3.8);
         n=normalize(n-x*(b.x.w*st.y*st.y*c/.364)+y*(b.x.w*st.y*(s*2.+3.8*d*st.y)/.803));
     }
+    if(a.n.w==69. || a.n.w==70.) {
+        st=float2(a.p.w*max(1.,round(6.28318*b.x.w)),a.c.w*b.y.w);
+        c.w=a.c.w;
+    }
     if(a.n.w==61.)c.xyz*=.93+.13*fract(12.44*b.anchor.w+78.92*a.p.w);
     if(a.n.w>=62. && a.n.w<=64.)c=a.c;
     if(a.n.w==62.)c.xyz=b.tint.xyz;
     if(a.n.w==59. || a.n.w==60. || a.n.w==62.)c.w=b.anchor.w;
+    if(a.n.w==68. || a.n.w==66.) c.xyz=a.c.xyz;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
 }
