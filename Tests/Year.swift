@@ -6,6 +6,7 @@ func yearTest(_ many: Bool) throws {
     let zone=TimeZone(secondsFromGMT:9*3600)!
     try openingTest(start)
     try clockTest(start,zone)
+    try householdTest(start,zone)
     try closedConversationTest(start,zone)
     var classic=Archive(seed:81)
     Study.require(classic.resume(at:now+Season.year)==0 && classic.world.people.count==9)
@@ -191,6 +192,7 @@ func closedConversationTest(_ start:Date,_ zone:TimeZone)throws {
         guard let proposal=chosen,let slot=proposal.slots?.first(where:{Meeting.label($0)=="17時"}) else {continue}
         let answer=Answer(ask:true,agree:true,request:"夕方、散歩しようよ。",reply:"17時に橋で会おう。",proposed:slot,confirmed:true)
         Study.require(a.resolve(proposal,answer))
+        let startFrame=a.world.tick
         let remaining=a.world.untilAppointment(slot)
         Study.require(remaining>0 && remaining<4*Season.hour)
         let reopen=Study.value(a.lastWall)+remaining
@@ -204,6 +206,21 @@ func closedConversationTest(_ start:Date,_ zone:TimeZone)throws {
         Study.require([6,14].contains(outcome.phase))
         a.snapshots=[]
         try Test.same(a.past(a.world.tick).world,a.world)
+        let first=ReplayJump(a,startFrame,conversation:true)
+        let player=Study.value(first.result(in:a.id,wait:true))
+        Study.require(first.conversation && player.world.council?.phase==10)
+        let beforeMeeting=a.past(startFrame+100).world
+        if outcome.phase==14 {
+            Study.require(beforeMeeting.council?.phase==11)
+            let preview=Study.value(a.beforeRendezvous(beforeMeeting))
+            let jump=ReplayJump(a,preview,conversation:true)
+            let scene=Study.value(jump.result(in:a.id,wait:true))
+            let left=scene.world.untilAppointment(slot)
+            Study.require(left==120 && a.beforeRendezvous(scene.world)==nil)
+            var playback=scene
+            playback.seek(outcome.at,a.commands)
+            Study.require(playback.world.council?.phase==14)
+        }
         let c=Study.value(Conversation(a.world,a.commands))
         Study.require(c.startClock==before && c.day==a.world.day)
         print("closed appointment",seed,c.startClock,Meeting.label(slot),outcome.phase,outcome.receipt,c.endClock ?? "")
@@ -271,10 +288,25 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         Study.require(Set(tree.members.filter{$0.alive}.map{$0.id})==Set(alive))
         Study.require(w.people.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
         Study.require(w.ecology.animals.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
+        let pets=w.people.compactMap{$0.pet}
+        Study.require(pets.count==w.people.count-w.population && Set(pets.map{$0.id}).count==pets.count)
+        Study.require(pets.count<=16 && a.dynamics==8)
+        if let book=w.kennel {
+            let families=Study.value(book.stock).family
+            Study.require(families.count==4+book.births+(book.adoptions ?? 0))
+            for child in families.values where child.mother>0 {
+                let dam=Study.value(families[child.mother]),sire=Study.value(families[child.father])
+                let x=Companion(id:dam.id,born:dam.born,mother:dam.mother,father:dam.father,female:true)
+                let y=Companion(id:sire.id,born:sire.born,mother:sire.mother,father:sire.father,female:false)
+                Study.require(!book.closeKin(x,y) && dam.kind==sire.kind && child.kind==dam.kind)
+            }
+        }
         let tally=Species.allCases.map{s in w.ecology.animals.filter{$0.species==s}.count}
         let clock=Date().timeIntervalSince(begin)
         print("annual",seed,year,"people",w.population,"born",tree.members.filter{!$0.parents.isEmpty}.count,
               "gen",tree.members.map{$0.generation}.max() ?? 0,"pets",w.people.count-w.population,w.kennel?.births ?? -1,
+              "dog",w.people.filter{$0.species==1}.count,"cat",w.people.filter{$0.species==2}.count,
+              "adopt",w.kennel?.adoptions ?? 0,"pet-gen",w.kennel?.stock?.family.values.map{$0.generation}.max() ?? 0,
               "wild",tally,w.ecology.count.births,w.ecology.count.aged,w.ecology.count.starved,w.ecology.count.caught,
               "arrived",w.ecology.count.arrivals ?? 0,"mutations",w.ecology.stock?.mutations ?? -1,"branches",w.ecology.lineages.count,"runtime",clock)
         fflush(stdout)
@@ -294,7 +326,164 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         }
     }
     let final=a.world
-    if years<=12 {a.snapshots=[]}
+    if years<=12 || CommandLine.arguments.contains("--from-zero") {a.snapshots=[]}
     try Test.same(a.past(final.tick).world,final)
     print("years OK",seed,years,"from zero",a.snapshots.isEmpty)
+}
+
+// Each fixture is produced with the previous release in a temporary study
+// folder. Never migrate the input itself. Playback must cross the transition
+// even if it starts from tick zero after loading the upgraded copy.
+func formerCalendar(_ root:URL)throws {
+    let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer{try? FileManager.default.removeItem(at:dir)}
+    for days in [0,15,141,370,1437] {
+        let file=root.appendingPathComponent("test-\(days).plist")
+        let before=try Data(contentsOf:file)
+        var a=try Store(url:file).load()
+        let old=a.world
+        Study.require(a.dynamics==7 && a.validClock && old.season?.households==nil)
+        a.snapshots=[]
+        try Test.same(a.past(old.tick).world,old)
+        let count=a.commands.count
+        let wall=Study.value(a.lastWall)
+        let delta=Season.day*90
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==8)
+        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.world.season?.households==1)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
+        try FileManager.default.copyItem(at:file,to:other.url)
+        let earlier=other.earlierWorld(a)
+        try other.save(&a)
+        let copy=try Data(contentsOf:earlier)
+        Study.require(before==copy)
+        let savedVersion=try Store(url:earlier).load()
+        Study.require(savedVersion.dynamics==7)
+        try Test.same(savedVersion.world,old)
+        var b=try other.load()
+        b.snapshots=[]
+        let now=b.world
+        var prefix=b
+        prefix.commands=Array(prefix.commands.prefix(count))
+        try Test.same(prefix.past(old.tick).world,old)
+        try Test.same(b.past(now.tick).world,now)
+        try other.save(&b)
+        let after=try Data(contentsOf:file)
+        let untouched=try Data(contentsOf:earlier)
+        Study.require(before==after && untouched==copy)
+        print("from v7",days,old.tick,"to",now.day,now.tick,"original and replay match")
+        fflush(stdout)
+    }
+}
+
+// A closed game advances ordinary household routines without simulating a
+// walk at 10 Hz for each waking hour. Audit every six hours, including nights.
+private struct HouseholdCheck {
+    var count=0, hungry=0, dry=0, urgent=0,stocked=0,waiting=0
+    mutating func add(_ person:Person,_ enough:Bool) {
+        count+=1
+        if person.hunger>=0.9 {hungry+=1}
+        if person.thirst>=0.9 {dry+=1}
+        let deprived=max(person.hunger,person.thirst)>=0.9
+        if deprived {urgent+=1}
+        if enough {
+            stocked+=1
+            if deprived {waiting+=1}
+        }
+    }
+    func report(_ group:String) {
+        let pc=Double(waiting)*100/Double(max(1,stocked))
+        print(group,"samples",count,"hungry",hungry,"thirsty",dry,"either",urgent,
+              "adequate",stocked,"urgent despite stock",waiting,String(format:"%.2f%%",pc))
+    }
+}
+func careYears(_ years:Int)throws {
+    let start=Date(timeIntervalSince1970:1_797_224_400)
+    let zone=Study.value(TimeZone(secondsFromGMT:32400))
+    for seed:UInt64 in [81,37,13] {
+        var setting=Setting()
+        setting.coastline=true;setting.terrain=seed==37 ? 2:1
+        if seed==37 {setting.latitude=41.775}
+        var a=Archive.natural(seed:seed,setting:setting,at:start,zone:zone)
+        for year in 1...years {
+            var human=HouseholdCheck(), pet=HouseholdCheck()
+            var low=0
+            for _ in 0..<(365*4) {
+                a.advanceCalendar(6*Season.hour,reset:false)
+                let w=a.world
+                if w.day<65 {continue}
+                let enough=w.water>4 && w.food>4 && !w.activeHazard
+                if !enough {low+=1}
+                for person in w.people {
+                    if person.species==0 {human.add(person,enough)}
+                    else {pet.add(person,enough)}
+                }
+            }
+            let w=a.world
+            print("care",seed,year,"low samples",low,"people",w.population,"pets",w.people.count-w.population,
+                  "born",w.kennel?.births ?? 0,"welcomed",w.kennel?.adoptions ?? 0,
+                  "food",w.food,"water",w.water)
+            human.report("residents")
+            pet.report("companions")
+            fflush(stdout)
+        }
+        Study.require(a.world.sips?.isEmpty != false && a.world.council==nil)
+        try Test.same(a.past(a.world.tick).world,a.world)
+    }
+}
+
+// A correction for coarse clocks must never resolve a player interaction.
+// Also exercise the food -> repair -> food feedback after a shortage.
+func householdTest(_ start:Date,_ zone:TimeZone)throws {
+    var a=Archive.natural(seed:81,at:start,zone:zone)
+    let first=CivilOrigin.instant(start)
+    Study.require(a.resume(at:first+Season.day*360)==360*Season.day)
+    Study.require(a.resume(at:first+Season.day*420)==60*Season.day)
+    var w=a.world
+    Study.require(w.population>=20)
+    w.hazards=[]
+    let person=Study.value(w.people.first{$0.species==0 && ($0.identity ?? -1)>=0})
+    let resident=Study.value(w.resident(person))
+    let offset=(resident.household*19+Int(w.setting.seed%61))%61-30
+    let origin=Study.value(w.setting.origin)
+    var clock=Study.value(w.season)
+    clock.elapsed=421*Season.day+7*Season.hour+offset*600-origin.time
+    clock.span=Season.pulse
+    var actor=person
+    actor.flee=0;actor.assignment=nil;actor.waterSource=nil
+    actor.atCup=nil;actor.hunger=1;actor.thirst=1
+    w.food=0;w.water=0
+    w.householdMeal(&actor,clock)
+    Study.require(actor.hunger==1 && actor.thirst==1)
+    w.food=30;w.water=30
+    let full=actor
+    clock.span=1
+    w.householdMeal(&actor,clock)
+    Study.require(actor.hunger==1)
+    clock.span=Season.pulse
+    actor.flee=w.tick+180
+    w.householdMeal(&actor,clock)
+    Study.require(actor.hunger==1)
+    actor=full
+    w.householdMeal(&actor,clock)
+    Study.require(actor.hunger<0.1 && actor.thirst==1)
+    clock.elapsed+=4*Season.hour
+    actor.waterSource="test"
+    w.householdMeal(&actor,clock)
+    Study.require(actor.thirst==1)
+    actor.waterSource=nil
+    w.householdMeal(&actor,clock)
+    Study.require(actor.thirst<0.1 && w.sips?.isEmpty != false && w.food==30 && w.water==30)
+    var farms=0
+    for j in w.lots.indices where w.lots[j].use == .farm {
+        w.lots[j]=Lot(plan:.farm,damage:180)
+        farms+=1
+    }
+    Study.require(farms>=3)
+    w.food=0;w.water=0;w.season?.span=Season.pulse
+    for _ in 0..<(80*5) {w.step()}
+    Study.require(w.lots.filter{$0.use == .farm}.isEmpty && w.food<4)
+    for _ in 0..<(80*24) {w.step()}
+    Study.require(w.lots.filter{$0.use == .farm}.count>=farms && w.food>4 && w.water>4)
+    print("households: meal hours, no stock, active speed, flight, gift isolation and emergency field repairs OK")
 }

@@ -5,6 +5,8 @@ private func studySpan(_ positions: [Float]) -> Float {
 }
 
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
+    if mode=="homecoming" {try replayReturn(r);return true}
+    if mode=="daytalk" {try responseStudy();return true}
     if mode=="scenery-audit" {try inspectScenery(r);return true}
     if ["recall","choices","dialogue","council","meal","decline","natural","stroll","postpone","record","late","again"].contains(mode) {try ResidentEngine.shared.loadStudy()}
     if mode=="portraits" || mode=="light" {try familyReport(r,true);return true}

@@ -107,6 +107,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==14 {season?.households=1;return}
         if e.kind==13 {
             if let n=e.span,(1...Season.pulse).contains(n) {season?.span=n}
             return
@@ -209,7 +210,8 @@ struct World:Codable {
         a.waterSource=nil
         let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
         let human=resident(a)
-        let home=human?.home ?? (houses.isEmpty ? 0:houses[j%houses.count])
+        let assigned=a.pet?.home.flatMap{houses.contains($0) ? $0:nil}
+        let home=human?.home ?? assigned ?? (houses.isEmpty ? 0:houses[j%houses.count])
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
         let gift=gifts.last(where:{$0.rim != true && distance($0.p,a.p)<15})
@@ -244,7 +246,10 @@ struct World:Codable {
             a.intent="普請"; a.goal=entrance(j)
         } else if a.species != 0 && choice==4 {
             a.intent="ついて行く"
-            if city {
+            if let keeper=a.pet?.keeper,let owner=people.first(where:{$0.identity==keeper}),
+               !busyWalking(owner),owner.crossing==nil,abs(owner.p.x)>5.5 {
+                a.goal=owner.p+P(0.7,0.1)
+            } else if city {
                 let nearby=people.filter{$0.species==0 && !busyWalking($0) && abs($0.p.x)>6 && $0.p.x*a.p.x>0}
                 a.goal=nearby.isEmpty ? refuge:nearby[j%nearby.count].p+P(a.trait-0.5,0)
             } else {a.goal=people.first(where:{$0.species==0 && distance(a.p,$0.p)>1})?.p ?? refuge}
@@ -305,8 +310,11 @@ struct World:Codable {
             if let clock=season {
                 let amount=Float(clock.span)/Float(Season.day)
                 a.hunger=min(1,a.hunger+amount*1.65);a.thirst=min(1,a.thirst+amount*2.15)
+                if clock.span>=600 {householdMeal(&a,clock)}
             } else {a.hunger=min(1,a.hunger+0.00065);a.thirst=min(1,a.thirst+0.00082)}
             if visitBowl(&a) {people[j]=a;continue}
+            if season?.households != nil && a.intent=="求愛" && a.pet != nil &&
+               (activeHazard || a.hunger>0.91 || a.thirst>0.91) {a.next=tick}
             let strideScale=resident(a)?.stature(familyTime) ?? 1
             // Keep both feet planted while the other pedestrians walk around the pair.
             if let job=council,(job.phase==3 || (job.phase==4 && tick-job.at<24)),

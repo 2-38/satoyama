@@ -101,3 +101,69 @@ private func returnVisits(_ r:Renderer,_ a:inout Archive,_ date:Date,_ river:Cam
     Study.require(direct==replay && a.validClock)
     print("visits timeline matches",a.world.tick,a.world.season?.highRise ?? -1)
 }
+
+// Re-play an agreement created by --report daytalk --save-replay.
+// Only use the isolated working directory and the recorded responses.
+// Skip the wait using the exact same target as the conversation panel.
+func replayReturn(_ r:Renderer) throws {
+    let file=URL(fileURLWithPath:"homecoming.plist")
+    var a=try Store(url:file).load()
+    a.snapshots=[]
+    let end=Study.value(a.world.council)
+    let text=Study.value(Conversation(a.world,a.commands))
+    Study.require(end.complete && !text.silent)
+    let start=Study.value(text.start)
+    let clock=Study.value(SeasonTimeline(a.world,a.commands))
+    let stop=end.at
+    let after=min(stop,start+end.talkTicks)
+    let waiting=a.past(after).world
+    var cuts=[start...stop]
+    if let jump=a.beforeRendezvous(waiting) {
+        cuts=[start...after,jump...stop]
+    }
+    let duration=cuts.reduce(0){$0+$1.count}
+    Study.require(duration>0 && duration<=3600)
+    let frames=cuts.flatMap{Array($0)}
+    var p=a.past(start)
+    var before=p.world
+    let lens=ConversationLens(renderer:r,bounds:CGRect(x:0,y:0,width:1600,height:900),
+                              testing:false,reduceMotion:false)
+    r.region(a.region,a.origin)
+    r.showScale=false
+    for line in text.lines {print("said",line.name,line.origin,line.text)}
+    print("homecoming",a.origin,text.day,text.startClock,text.endClock ?? "-",text.status,end.receipt,cuts)
+    var synth=Ambience(),sound=[Float]()
+    var previousPhase = -1
+    try movie(r,"homecoming",frames.count*3) { i in
+        let frame=frames[i/3]
+        let fresh=i==0 || frame>p.world.tick+1
+        if frame>p.world.tick {
+            before=p.world
+            p.seek(frame,a.commands)
+            if fresh {before=p.world}
+        }
+        let u=Float(i%3+1)/3
+        let w=p.world.interpolated(from:before,u)
+        r.fraction=u
+        if fresh {
+            let focus=Study.value(lens.observeDelivery(w))
+            r.camera=focus
+            // Start the cut with a stable view, without touching the world.
+            for _ in 0..<60 {r.camera=lens.followConversation(w,r.camera,1.0/30)}
+        } else {r.camera=lens.followConversation(w,r.camera,1.0/30)}
+        let phase=w.council?.phase ?? -1
+        if fresh || previousPhase != phase || (i<201 && i%72==0) {
+            print("frame",i,frame,clock.clock(frame),phase,"eyes",r.camera.eye)
+            previousPhase=phase
+        }
+        let (levels,coast)=Soundscape.mix(w,r.camera.eye)
+        for _ in 0..<1600 {sound.append(synth.sample(levels,coast))}
+        return w
+    }
+    try sound.withUnsafeBytes{try Data($0).write(to:URL(fileURLWithPath:"homecoming.f32le"))}
+    p.seek(a.world.tick,a.commands)
+    let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
+    let reloaded=try encoder.encode(a.world),played=try encoder.encode(p.world)
+    Study.require(reloaded==played)
+    print("whole replay matches",a.world.tick,"frames",frames.count*3)
+}

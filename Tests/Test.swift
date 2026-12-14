@@ -29,8 +29,20 @@ import Foundation
         Study.require(Study.launch(["--movie-frames"]) == .movieFrames)
         Study.require(Study.launch(["--saver-fixture",fixtureID.uuidString,"south"]) == .fixture(fixtureID,"south"))
         Study.require(Study.launch(["--qwen","--report","choices"]) == .report("choices"))
+        if CommandLine.arguments.contains("--care-years") {
+            guard let years=Int(CommandLine.arguments.last ?? ""),(1...50).contains(years) else {
+                Study.fail("--care-years 1-50")
+            }
+            try careYears(years)
+            return
+        }
+        if let i=CommandLine.arguments.firstIndex(of:"--calendar-v7") {
+            guard CommandLine.arguments.indices.contains(i+1) else {Study.fail("expected a fixture directory")}
+            try formerCalendar(URL(fileURLWithPath:CommandLine.arguments[i+1]))
+            return
+        }
         if let i=CommandLine.arguments.firstIndex(of:"--lifetimes") {
-            let args=CommandLine.arguments.dropFirst(i+1)
+            let args=CommandLine.arguments.dropFirst(i+1).filter{$0 != "--from-zero"}
             guard args.count==2,let seed=UInt64(args.first ?? ""),let years=Int(args.last ?? ""),(1...200).contains(years)
             else {Study.fail("--lifetimes seed 1-200")}
             try lifetimes(seed,years)
