@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case forewing,hindwing
     case kasa
     case board,newel,handrail
     case toro
@@ -26,6 +27,8 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .forewing:return V(32,104,361)
+        case .hindwing:return V(32,104,361)
         case .kasa:return V(233,639,1265)
         case .board:return V(36,121,305)
         case .newel:return V(23,110,256)
@@ -62,6 +65,8 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .forewing:m.scales(true,level)
+        case .hindwing:m.scales(false,level)
         case .kasa:m.weaveHat(level)
         case .board:m.bridgePlank(level)
         case .newel:m.bridgeNewel(level)

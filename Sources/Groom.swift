@@ -13,7 +13,7 @@ struct Pelt {
 extension Mesh {
     func pelt(_ first:Int,_ type:String,_ size:Float,_ tail:Bool=false) {
         guard strands,i.count>first else {return}
-        let kind=type=="dog" ? 0:type=="cat" ? 1:type=="fox" ? 2:type=="hare" ? 3:4
+        let kind=type=="dog" ? 0:type=="cat" ? 1:type=="fox" ? 2:type=="hare" ? 3:type=="bat" ? 8:4
         pelts.append(Pelt(start:first,faces:(i.count-first)/3,root:F(base,size),
                           direction:F(forward,tail ? 1:0),kind:kind))
     }

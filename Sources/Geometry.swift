@@ -19,6 +19,7 @@ class Mesh {
     let instanced:Bool,strands:Bool
     var parts=[Fitting]()
     var pelts=[Pelt]()
+    var gauze:Mesh?
     var patches=[Relief]()
     init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
     var paving:Paving.Plan?

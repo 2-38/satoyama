@@ -252,6 +252,14 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         stretch=(.74+.39*breast-.21*crown)*(.71+.48*tuft)*(1.-.957*mask);
         puff=.61-.25*crown;
         base*=.968+.136*tuft;
+    } else if(kind==8u) {
+        float z=dot(root-patch[0].xyz,forward)/size;
+        float head=smoothstep(.088,.23,z);
+        float side=dot(n,right);
+        comb=-forward-vertical*(.11+abs(side)*.27)+right*head*side;
+        stretch=mix(1.84,.16,head*(1.-smoothstep(.024,.066,(root.y-patch[0].y)/size-.222)));
+        puff=.86-.51*head+.32*smoothstep(.27,.3,(root.y-patch[0].y)/size);
+        base*=.79+.46*r2.x;
     } else if(tail) {
         float da=a.c.w,db=b.c.w,dc=c.c.w;
         float u0=dot(w,float3(da,db,dc));

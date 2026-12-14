@@ -643,7 +643,7 @@ extension Mesh {
                 }
                 v[j].p=F(base+rotate(q*size),v[j].p.w)
             }
-            if v[j].n.w==22 || v[j].n.w==12 || (v[j].n.w>=52.5 && v[j].n.w<54.5) {continue}
+            if v[j].n.w==22 || v[j].n.w==12 || v[j].n.w==55 || v[j].n.w==89 || (v[j].n.w>=52.5 && v[j].n.w<54.5) {continue}
             let patch=sin(q.z*scale+q.y*11)*cos(q.x*scale+q.y*19)
             let factor=tone*(1-0.36*smooth(spot,spot+0.18,patch))
             var c=v[j].c.xyz*factor

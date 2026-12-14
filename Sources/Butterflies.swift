@@ -1,58 +1,198 @@
 import MetalKit
 extension Critter {
+    var canObserve:Bool {state != "休息" || (species != .firefly && species != .bat)}
+    var tracksInFlight:Bool {
+        species == .firefly || species == .bat || species == .butterfly || species == .sparrow
+    }
+    var closestLens:Float {
+        switch species {
+        case .firefly:return 0.041
+        case .butterfly:return 0.079
+        case .bat:return 0.153
+        case .sparrow:return 0.16
+        case .fish:return 0.13
+        default:return 0.24
+        }
+    }
+    func inspection(_ w:World,_ t:Float,_ roots:[P]=[],_ cover:[F]=[])->Camera {
+        let f=size(w.wildTime)
+        let preset:V
+        switch species {
+        case .firefly:preset=V(1.24,0.19,0.074)
+        case .bat:preset=V(0.63,0.36,0.365)
+        case .butterfly:preset=V(0.45,0.96,0.154)
+        case .fish:preset=V(1.01,1.14,0.296)
+        case .heron:preset=V(0.86,0.13,1.83)
+        case .sparrow:preset=V(0.87,0.23,0.333)
+        case .fox:preset=V(0.93,0.22,1.64)
+        case .hare:preset=V(0.97,0.24,0.865)
+        }
+        let center=focus(t,in:w)
+        var view=Camera(center:center,yaw:heading+preset.x,pitch:preset.y,radius:max(closestLens,f*preset.z))
+        // Evaluate only on entry. Subsequent orbit and scroll gestures belong
+        // to the player, even if an animal overtakes the subject later.
+        if species == .hare || species == .fox || species == .sparrow || species == .heron {
+            let here=P(center.x,center.z)
+            let neighbors=w.ecology.animals.filter{$0.id != id && $0.canObserve && distance_squared(here,$0.p)<9}
+            let trees=roots.filter{distance_squared(here,$0)<9}
+            func score(_ c:Camera)->Float {
+                let axis=(c.eye-center)/c.radius
+                let ray=P(axis.x,axis.z)
+                var penalty:Float=0
+                for tree in trees {
+                    let diff=tree-here
+                    let d=dot(ray,diff)/max(0.01,dot(ray,ray))
+                    if d>0 {penalty+=36*(1-smooth(0.16,0.41,distance(here+ray*min(d,c.radius),tree)))}
+                }
+                func blocker(_ mid:V,_ r:Float) {
+                    let d=dot(axis,mid-center)
+                    guard d > -r*0.6 && d<c.radius+r else {return}
+                    let clear=distance(mid,center+axis*max(0,min(d,c.radius)))
+                    penalty+=(0.75+2.5*sat(d/c.radius))*(1-smooth(r*0.8,r+c.radius*0.36,clear))
+                }
+                for section in cover { blocker(section.xyz,section.w) }
+                for a in neighbors {
+                    switch a.species {
+                    case .hare,.fox:
+                        let k:Float=a.size(w.wildTime)*(a.species == .hare ? 0.125:0.194)
+                        let mid=a.focus(t,in:w)
+                        blocker(mid,k)
+                        blocker(mid+dir(a.heading)*k,k*0.77)
+                        blocker(mid-dir(a.heading)*k,k*0.84)
+                    case .heron:blocker(a.focus(t,in:w),0.24)
+                    default:break
+                    }
+                }
+                for a in w.people where distance_squared(here,a.p)<9 {
+                    let h:Float=a.species==0 ? 1.65:0.56
+                    let base=pos(a.p)
+                    for k:Float in [0.19,0.50,0.84] {blocker(base+up*(h*k),0.24)}
+                }
+                for u:Float in [0.27,0.61,1] {
+                    let p=center+axis*(c.radius*u)
+                    if p.y<ground(P(p.x,p.z))+0.02 {penalty+=25}
+                }
+                return penalty
+            }
+            var best=score(view)
+            for add:Float in [0,0.29,0.53] where best>0.01 {
+                for yaw in [-preset.x,0.43,-0.43,1.41,-1.41,preset.x] {
+                    let trial=Camera(center:center,yaw:heading+yaw,pitch:preset.y+add,radius:view.radius)
+                    let value=score(trial)+0.27*add+0.2*abs(abs(yaw)-preset.x)
+                    if value<best {best=value;view=trial}
+                }
+            }
+        }
+        return view
+    }
+    func wadingPoint(_ w:World,_ scale:Float,_ paving:Paving.Plan?=nil)->V {
+        var o=w.footing(p,paving)
+        let edge=p.x-stream(p.y)
+        let water=1-smooth(1.64,1.86,abs(edge))
+        o.x-=edge*(0.343*water*smooth(0.44,1.57,abs(edge)))
+        o.y=max(-0.118*scale,ground(P(o.x,o.z))) * water + o.y*(1-water)
+        return o
+    }
     func focus(_ t:Float, in w:World?=nil)->V {
         let phase=t*2+Float(id)
         var o=pos(p)
         switch species {
-        case .fish:o.y=0.004
-        case .heron:o.y=max(0.006,o.y)+0.38
+        case .fish:o.y=w.map{-0.038*size($0.wildTime)+0.004*sin(t*2.52+Float(id))} ?? 0.004
+        case .heron:
+            if let w {
+                let k=size(w.wildTime)
+                return wadingPoint(w,k)+up*(0.524*k)+dir(heading)*(0.052*k)
+            }
+            o.y=max(0.006,o.y)+0.38
         case .firefly:o.y=0.87+0.29*sin(phase)
-        case .bat:o.y=3.85+0.78*cos(phase)
+        case .bat:o.y=3.85+0.78*cos(phase)+0.022*(w.map{size($0.wildTime)} ?? 0)
         case .sparrow:
             if let w { return FieldBird.sparrowCenter(w,self,t,size(w.wildTime)) }
             o.y += (flight?.height ?? (state != "休息" && pace>0 ? 1.6+sin(phase):0)) + FieldBird.sparrow.height
         case .butterfly:o.y+=state != "休息" ? 0.76+0.19*sin(phase*1.9):0.035
-        case .hare,.fox:o.y+=species == .hare ? 0.18:0.32
+        case .hare,.fox:
+            let k=w.map{size($0.wildTime)} ?? 1
+            o.y+=(species == .hare ? 0.149:0.279)*k
+            if w != nil {o+=dir(heading)*(species == .hare ? 0.039:0.064)*k}
         }
         return o
     }
 }
-extension Mesh {
-    func butterfly(_ a:Critter,_ size:Float,_ phase:Float,_ near:Bool){
-        let d=Divergence.traits(a)
-        let amber=rgb(0xc55d0e)*(1-d.x)+rgb(0xd6e9ff)*d.x
-        let edge=rgb(0x392727)
-        let flap=a.state=="休息" ? 1.23:0.38+0.91*sin(phase*13)
-        if near {oval(.zero,V(0.002,0.002,0.014)*size,edge,9,8)}
-        for s:Float in [-1,1] {
-            let x=V(s*cos(flap),sin(flap),0)*size
-            let n=V(-s*sin(flap),cos(flap),0)
-            let z=south*size
-            if near {rod(z*0.009,z*0.024+x*0.008,0.00033,0.00018,edge,9,4)}
-            for front in [true,false] {
-                func ray(_ i:Int)->V {
-                    let u=Float(i)/(near ? 22:7)
-                    let h=sin(u*3.14159)
-                    let w:Float=front ? 0.041:0.028
-                    let l:Float=front ? 0.025:-0.021
-                    return x*(w*pow(max(0,h),0.5))+z*(l*u+(front ? 0.013:-0.006)*h)
-                }
-                for k in 0..<(near ? 22:7) {
-                    let l=ray(k),r=ray(k+1)
-                    let band=0.52+0.42*d.y
-                    quad(.zero,l*band,r*band,.zero,amber,9,n)
-                    quad(l*band,l,r,r*band,edge,9,n)
-                    if near && k%3==0 {
-                        let p=(l+r)*0.5
-                        rod(.zero,p*band,0.00022,0.00009,edge,9,3)
-                        oval(p*((1+band)*0.5)+n*0.0001,V(repeating:0.0007+0.00065*d.y)*size,rgb(0xffecd1),9,5)
+#if !SAVER
+extension Renderer {
+    func wildlifeLens(_ a:Critter,_ w:World)->Camera {
+        let mid=a.focus(w.seconds,in:w)
+        var objects=[F]()
+        let range:Float=a.species == .fox || a.species == .heron ? 2.1:1.0
+        if a.species == .fox || a.species == .hare || a.species == .sparrow || a.species == .heron {
+            for j in w.lots.indices where distance_squared(w.site(j),a.p)<121 {
+                guard let parts=tiles[j]?.1.parts else {continue}
+                for section in parts.chunks where distance(mid,section.center)<section.radius+range {
+                    for i in section.start..<section.end {
+                        let item=parts.items[i],p=item.transform.anchor.xyz
+                        guard distance(p,mid)<item.radius+range else {continue}
+                        switch item.shape {
+                        case .pebble:objects.append(F(p,item.radius*0.81))
+                        case .bough,.sugi,.spray:
+                            objects.append(F(p+item.transform.z.xyz*0.5,item.size*0.53))
+                        default:break
+                        }
                     }
                 }
             }
         }
+        return a.inspection(w,w.seconds,groveRoots,objects)
+    }
+    // Check the same attached foliage that is actually in the scene. Tree
+    // bases alone cannot distinguish a bare trunk from a bat inside a crown.
+    func wildlifeEntry(_ choices:[Critter],_ w:World)->Int {
+        guard let kind=choices.first?.species, choices.count>1,
+              kind == .bat || kind == .fox || kind == .hare || kind == .sparrow else {return 0}
+        let roots=groveRoots
+        func obstruction(_ a:Critter)->Float {
+            let r=a.size(w.wildTime)*(kind == .fox ? 0.41:kind == .hare ? 0.29:0.16)
+            var cost:Float=0
+            for q in roots {
+                let d=distance(a.p,q)
+                cost+=2*(1-smooth(r+0.16,r+0.65,d))
+                if kind == .bat {cost+=0.4*(1-smooth(0,3.1,d))}
+            }
+            if kind != .bat {
+                for b in w.ecology.animals where b.id != a.id && (b.species == .fox || b.species == .hare) {
+                    let margin:Float=r+(b.species == .fox ? 0.57:0.36)
+                    cost+=2*(1-smooth(margin*0.55,margin,distance(a.p,b.p)))
+                }
+            }
+            let mid=a.focus(w.seconds,in:w)
+            for j in w.lots.indices where distance_squared(w.site(j),a.p)<100 {
+                guard let parts=tiles[j]?.1.parts else {continue}
+                for section in parts.chunks where distance(mid,section.center)<section.radius+r+0.37 {
+                    for k in section.start..<section.end {
+                        let item=parts.items[k]
+                        let p=item.transform.anchor.xyz
+                        switch item.shape {
+                        case .pebble:
+                            cost+=1.5*(1-smooth(0,r+item.radius*0.88,distance(mid,p)))
+                        case .bough,.sugi,.spray:
+                            let tip=p+item.transform.z.xyz*0.5
+                            let span=item.size*0.65+r
+                            cost+=0.6*(1-smooth(span*0.24,span+0.15,distance(tip,mid)))
+                        default:continue
+                        }
+                    }
+                }
+            }
+            return cost
+        }
+        var index=0,least=Float.infinity
+        for (k,a) in choices.enumerated() {
+            let cost=obstruction(a)
+            if cost<least {least=cost;index=k}
+            if cost==0 {break}
+        }
+        return index
     }
 }
-#if !SAVER
 extension Game {
     func selectedBranch(_ w:World)->Branch? {
         let entries=w.ecology.lineages
@@ -151,9 +291,9 @@ extension Mesh {
         first.state="比較";second.state="比較"
         pose()
         box(V(0,0.96,0),V(1,0.015,1),rgb(0x898575),9)
-        for (a,x) in [(first,Float(-0.083)),(second,Float(0.017))] {
+        for (a,x) in [(first,Float(-0.053)),(second,Float(0.053))] {
             pose(V(x,1,0),Float.pi)
-            butterfly(a,1,-0.033,true)
+            fritillary(a,1,-0.033,0.187)
         }
         pose()
         return true

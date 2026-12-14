@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -61,6 +61,35 @@ class SaverSurface:NSObject {
             } else {
                 let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
                 renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
+            }
+        case "wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary":
+            let kind:Species=["wings","fritillary","wingPlate","moorwing"].contains(name) ? .butterfly:
+                ["lanternfly","glow","summerGlow","fireBelly","glowOverWater"].contains(name) ? .firefly:.bat
+            let id=kind == .bat ? 62:kind == .firefly ? 53:42
+            var a=Critter(id:id,species:kind,female:name=="glow",p:p,goal:p,born: -kind.maturity-600)
+            a.pace=0.77
+            if ["wingPlate","moorwing","glowOverWater","batWatch","summerGlow","fireBelly"].contains(name) {
+                a.p=P(stream(0.24),0.24)
+                var rng=RNG(seed:name=="wingPlate" ? 227:13)
+                a.genes=Inheritance(&rng)
+                if name=="wingPlate" {a.state="比較"}
+            }
+            world.ecology.animals=[a]
+            let t=world.seconds
+            let o=a.focus(t)
+            if kind != .butterfly {renderer.studySunHour=17.42}
+            switch name {
+            case "wingPlate":renderer.camera=Camera(center:o,yaw:0.023,pitch:1.553,radius:0.105)
+            case "moorwing","batWatch","summerGlow":renderer.camera=a.inspection(world,t)
+            case "glowOverWater":renderer.camera=Camera(center:o,yaw:0.336,pitch:0.705,radius:0.052)
+            case "fireBelly":renderer.camera=Camera(center:o,yaw:2.457,pitch:-0.62,radius:0.047)
+            case "nightwing":renderer.camera=Camera(center:o+up*0.022,yaw:0.41,pitch:0.29,radius:0.35)
+            case "membrane":renderer.camera=Camera(center:o+up*0.022,yaw:-0.51,pitch:0.98,radius:0.295)
+            case "bankBat":renderer.camera=Camera(center:o+up*0.021+south*0.015,yaw:0.97,pitch:-0.11,radius:0.152)
+            case "lanternfly":renderer.camera=Camera(center:o,yaw:0.57,pitch:0.84,radius:0.107)
+            case "glow":renderer.camera=Camera(center:o,yaw:2.23,pitch:-0.53,radius:0.103)
+            case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
+            default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
         case "townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand":
             var family=Lineage(rng:RNG(seed:3522))
@@ -205,7 +234,7 @@ class SaverSurface:NSObject {
             }
             print("assembly",shape,counts[shape] ?? [])
         }
-        for name in ["dog","cat","fox","hare","fish","heron","sparrow","human","cabin","home","tower","cedar","maple"] {
+        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple"] {
             let m=Mesh(instanced:true,strands:true)
             var rng=RNG()
             switch name {
@@ -214,14 +243,20 @@ class SaverSurface:NSObject {
             case "cedar":m.cedar(.zero,5.7,&rng,false)
             case "maple":m.maple(.zero,1,rgb(0x829d42),&rng)
             case "human":m.human(Person(species:0,p:.zero,goal:.zero),0,false,8.8,true)
-            case "fish","heron","sparrow":
+            case "fish","heron","sparrow","bat","firefly","butterfly":
                 var w=World()
-                let species:Species=name=="fish" ? .fish:name=="heron" ? .heron:.sparrow
+                let species:Species=Study.value(Species.allCases.first {String(describing:$0)==name})
                 w.ecology.animals=[Critter(id:3,species:species,female:true,p:.zero,goal:.zero,born: -species.maturity-800)]
-                m.fauna(w,.zero,8.8)
+                let insect=species == .bat || species == .butterfly || species == .firefly
+                if insect {w.ecology.animals[0].pace=0.77}
+                m.fauna(w,insect ? w.ecology.animals[0].focus(8.8):.zero,8.8)
             default:m.mammal(name,1,0,0,0,8.8,true)
             }
             validate(m)
+            if let g=m.gauze {
+                validate(g)
+                print("diaphanous",name,"triangles",g.i.count/3)
+            }
             let expanded=(0..<4).map{ level in
                 m.parts.reduce(m.i.count/3){sum,x in sum+(counts[x.shape]?[level] ?? 0)}
             }
@@ -290,6 +325,10 @@ class SaverSurface:NSObject {
                         renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
                         renderer.fraction=1+Float(step%3)/3
                         w.tick+=step/3
+                        if let a=base.ecology.animals.first,["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary"].contains(key) {
+                            let dt=Float(step)/30
+                            renderer.camera.center=cam.center+(a.focus(base.seconds+dt)-a.focus(base.seconds))
+                        }
                         if key=="strike" {w.ecology.animals[0].next=base.wildTime+52}
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
@@ -316,7 +355,7 @@ class SaverSurface:NSObject {
                     if j==0 {
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

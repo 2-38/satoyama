@@ -53,7 +53,7 @@ extension Mesh {
                 let col=moss*rng.r(0.76,1.14)
                 foliage(q+up*unit*0.64,V(unit,unit*0.74,unit)*1.36,col,15,&rng)
             } else if rng.r()<0.54 {
-                oval(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.6,0.99),3,6,0.23)
+                rock(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.76,1.14),0.45,3)
             }
             if clear(p,unit*0.81) {clip(v0,i0,p0)}
         }
@@ -70,8 +70,11 @@ extension Mesh {
                 let root=floor(p)
                 for _ in 0..<3 {
                     let tip=root+V(rng.r(-0.15,0.15),rng.r(0.24,0.48),rng.r(-0.15,0.15))
-                    rod(root,tip,0.009,0.004,moss,4,3)
-                    oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)
+                    let stem=tip-root
+                    let angle=atan2(stem.x,stem.z)
+                    rod(root,tip,0.0034,0.0016,moss,4,5)
+                    if instanced {blossom(tip,0.032,angle,0.65,c)}
+                    else {oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)}
                 }
             }
             if clear(p,0.08) {clip(v0,i0,p0)}
@@ -98,7 +101,7 @@ extension Mesh {
         rod(V(0,1.85,-1.52),V(0,1.85,1.49),0.081,0.075,bark,23)
         for k in 0..<9 {
             let loc=south*2.34+dir(Float(k)*tau/9)*0.42+east*1.87
-            oval(loc,V(0.16,0.13,0.13),stone*rng.r(0.61,1.14),3,6,0.18)
+            rock(loc,V(0.16,0.13,0.13),stone*rng.r(0.61,1.14),0.27,3)
         }
         for k in 0..<6 {
             let p=south*2.34+east*1.87

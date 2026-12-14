@@ -9,7 +9,7 @@ struct Camera: Codable {
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
     func vp(_ aspect:Float)->M {
-        let f:Float=2.14, near=max(0.075,radius*0.001), z:Float = -13000/(13000-near)
+        let f:Float=2.14, near=max(0.004,min(0.075,0.3125*radius),radius*0.001), z:Float = -13000/(13000-near)
         return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*near,0)))
     }
 }
@@ -55,7 +55,7 @@ class Renderer {
     var worldBatch:Batch
     let fittings:DetailLibrary
     let groom:Groom?
-    let water:WaterSheet, currents:MTLRenderPipelineState
+    let water:WaterSheet, currents,gauze:MTLRenderPipelineState
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
     private func updatePaving(_ world:World) {
@@ -243,6 +243,7 @@ class Renderer {
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86))
         currents=try pipeline("streamVS","streamFS")
+        gauze=try pipeline("sceneVS","gauzeFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
         shadow=try pipeline("depthVS","depthFS",.invalid)
@@ -361,10 +362,10 @@ class Renderer {
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
         if let id=compareLineage {
-            let plate=Mesh()
+            let plate=Mesh(instanced:true)
             if plate.specimens(world,id) {
                 batches=[Batch(plate,device)]
-                camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.209)
+                camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.156)
             }
         }
         let a=((studySunHour ?? (steadyDaylight ? 13:world.hour))-6)*tau/24, altitude=sin(a)+((picture?.sunlight ?? world.daylight)-12)*0.068
@@ -467,6 +468,12 @@ class Renderer {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 water.draw(e,world,camera,coast != nil)
+                if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
+                    e.setRenderPipelineState(gauze)
+                    // Water and all opaque subjects are present in the HDR
+                    // attachment. Copy the translucent wings in one batch.
+                    Batch(a,device).draw(e)
+                }
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
                     e.setRenderPipelineState(section)

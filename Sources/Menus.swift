@@ -3,6 +3,16 @@ import AppKit
 extension Game:NSMenuItemValidation,NSMenuDelegate {
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
+        if menu.title=="野生動物を選ぶ" {
+            for kind in Species.allCases {
+                let group=world.ecology.animals.filter{$0.species==kind}
+                let count=group.filter(\.canObserve).count
+                let reason=count>0 ? "　"+String(count):group.isEmpty ? "　不在":"　休息中"
+                let item=menu.addItem(withTitle:kind.name+reason,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.target=self;item.tag=120+kind.rawValue
+            }
+            return
+        }
         let slots=Watch.slots(world)
         if slots.isEmpty {menu.addItem(withTitle:"現在観察できる地域の鳥はいません",action:nil,keyEquivalent:"")}
         for slot in slots {
@@ -56,6 +66,9 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let birds=NSMenu(title:"野鳥を選ぶ")
         birds.delegate=self
         observe.insertItem(withTitle:birds.title,action:nil,keyEquivalent:"",at:5).submenu=birds
+        let animals=NSMenu(title:"野生動物を選ぶ")
+        animals.delegate=self
+        observe.insertItem(withTitle:animals.title,action:nil,keyEquivalent:"",at:4).submenu=animals
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -73,6 +86,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             let ongoing = activeMovie?.job != nil
             item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"
             return ongoing || (creation==nil && watchPanel==nil && world.tick > (archive.migration?.world.tick ?? 0))
+        }
+        if let kind=Species(rawValue:id-120) {
+            let a=world.ecology.animals.filter{$0.species==kind && $0.canObserve}
+            item.state=a.contains{$0.id==wildlifeID} ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !a.isEmpty
         }
         if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
         if (100...109).contains(id) {

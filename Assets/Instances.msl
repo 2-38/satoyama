@@ -87,7 +87,7 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==84.) c.xyz=a.c.xyz;
     if(a.n.w==73.)a.n.w=50.;
     if(a.n.w==76. || a.n.w==78.)c=a.c;
-    if(a.n.w==77.)c.w=b.anchor.w;
+    if(a.n.w==77. || a.n.w==95. || a.n.w==96.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
 }

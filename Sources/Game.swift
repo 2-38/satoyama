@@ -359,12 +359,20 @@ final class Game:MTKView,MTKViewDelegate {
             tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
         case 19:census.toggle()
-        case 20:
-            let animals=world.ecology.animals
+        case 20,120...127:
+            let kind=Species(rawValue:j-120)
+            let animals=world.ecology.animals.filter{ $0.canObserve && (kind==nil || $0.species==kind) }
             if !animals.isEmpty {
-                let index=animals.firstIndex{$0.id==wildlifeID} ?? -1
-                wildlifeID=animals[(index+1)%animals.count].id;follow=nil;renderer.camera.radius=4
-            }
+                let next:Critter
+                if let index=animals.firstIndex(where:{$0.id==wildlifeID}) {
+                    next=animals[(index+1)%animals.count]
+                } else if kind != nil {
+                    next=animals[renderer.wildlifeEntry(animals,world)]
+                } else {next=animals[0]}
+                command(10)
+                wildlifeID=next.id
+                renderer.camera=renderer.wildlifeLens(next,world)
+            } else {say("いま観察できる個体はいません")}
         case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero
         default: break
         }
@@ -606,10 +614,16 @@ final class Game:MTKView,MTKViewDelegate {
             }
             else {watchBird=false;say("野鳥が視界から離れました")}
         }
-        if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
-            let location = a.focus(w.seconds+(t-1)*0.1, in:w)
-            if a.species == .butterfly || a.species == .sparrow {renderer.camera.center=location}
-            else { renderer.camera.center+=(location-renderer.camera.center)*min(1,Float(dt)*8) }
+        if let id=wildlifeID {
+            if let a=w.ecology.animals.first(where:{$0.id==id}),a.canObserve {
+                let location=a.focus(w.seconds+(t-1)*0.1,in:w)
+                if a.tracksInFlight || renderer.camera.radius<0.58 {renderer.camera.center=location}
+                else {renderer.camera.center+=(location-renderer.camera.center)*min(1,Float(dt)*8)}
+            } else {
+                wildlifeID=nil
+                renderer.camera.radius=max(2,renderer.camera.radius)
+                say("追跡していた生き物が視界から離れました")
+            }
         }
         if let j=follow,j<w.people.count {
             let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.familyTime) ?? 0.39)
