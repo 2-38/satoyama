@@ -8,6 +8,8 @@ struct WaterSheet {
     #if DETAIL_STUDY
     static var wholeSheet=false,fullMirror=false
     #endif
+    let ripples:Capillary
+    let regular:MTLRenderPipelineState
     let indices:MTLBuffer
     let rapids:MTLTexture
     let all:MTLBuffer
@@ -17,7 +19,9 @@ struct WaterSheet {
         (8*(volcano || bay ? 65:68),volcano ? 96*20:bay ? 72*53:0)
     }
 
-    init(_ device:MTLDevice,_ stones:[F]) throws {
+    init(_ device:MTLDevice,_ stones:[F],_ library:MTLLibrary,_ regular:MTLRenderPipelineState) throws {
+        ripples=try Capillary(device,library)
+        self.regular=regular
         var ix=[UInt16]()
         for row in 0..<edge {
             for col in 0..<edge {
@@ -132,9 +136,8 @@ struct WaterSheet {
         return MTLScissorRect(x:x,y:y,width:x1-x,height:y1-y)
     }
 
-    // The entire bay, including the distant side of a close-up, uses
-    // the same 6.25 cm grid as the river. Reject only whole metre cells
-    // outside the colour frustum. Reflections do not render the water.
+    // The fixed grid and the finer patches share the same visible
+    // metre cells. Reflections do not render the water.
     func selected(_ view:ViewCone,_ sea:Bool,_ count:Int)->[UInt16] {
         #if DETAIL_STUDY
         if Self.wholeSheet {return (0..<count).map(UInt16.init)}
@@ -197,29 +200,153 @@ struct WaterSheet {
         encoder.setVertexTexture(rapids,index:0)
         encoder.setFragmentTexture(rapids,index:30)
         encoder.setFragmentTexture(bed ?? rapids,index:29)
+        var refine=abs(view.eye.y)<2.57 && (!volcano || view.eye.z > -27.4)
+        if view.eye.z > -27.4 && abs(view.eye.x)>6.57 {refine=false}
+        #if DETAIL_STUDY
+        ripples.stats=(0,0,0,0)
+        if ripples.disabled {refine=false}
+        #endif
         func surface(_ sea:Bool,_ patches:Int)->Int {
             guard patches>0 else {return 0}
-            var instances=patches
+            var instances=patches,high=0
+            packet[0].x=sea ? 1:0
+            packet.withUnsafeBytes {b in
+                encoder.setVertexBytes(b.baseAddress!,length:b.count,index:2)
+                encoder.setFragmentBytes(b.baseAddress!,length:b.count,index:3)
+            }
             if !sea || !volcano {
-                let ids=selected(view,sea,patches)
+                var ids=selected(view,sea,patches)
                 if ids.isEmpty {return 0}
+                if refine {
+                    let zone=sea ? 1:0
+                    let near=ids.filter{Capillary.close($0,view.eye,zone)}
+                    if ripples.draw(encoder,near,sea,view) {
+                        high=near.count
+                        encoder.setRenderPipelineState(regular)
+                        ids.removeAll{Capillary.close($0,view.eye,zone)}
+                        if ids.isEmpty {return high}
+                    }
+                }
                 if ids.count<=2048 {
                     ids.withUnsafeBytes {encoder.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
                     instances=ids.count
                 } else if ids.count<patches,let subset=indices.device.makeBuffer(bytes:ids,length:ids.count*2) {
                     encoder.setVertexBuffer(subset,offset:0,index:0)
                     instances=ids.count
+                } else if high>0 {
+                    // Keep the two surfaces disjoint under memory pressure.
+                    for i in stride(from:0,to:ids.count,by:2048) {
+                        let page=ids[i..<min(i+2048,ids.count)]
+                        page.withUnsafeBytes{encoder.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
+                        encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint16,
+                            indexBuffer:indices,indexBufferOffset:0,instanceCount:page.count)
+                    }
+                    return high+ids.count
                 } else {encoder.setVertexBuffer(all,offset:0,index:0)}
             } else {encoder.setVertexBuffer(all,offset:0,index:0)}
-            packet[0].x=sea ? 1:0
-            packet.withUnsafeBytes {b in
-                encoder.setVertexBytes(b.baseAddress!,length:b.count,index:2)
-                encoder.setFragmentBytes(b.baseAddress!,length:b.count,index:3)
-            }
             encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint16,indexBuffer:indices,indexBufferOffset:0,instanceCount:instances)
-            return instances
+            return instances+high
         }
         let areas=patches(volcano:volcano,bay:bay)
         return (surface(false,areas.river),surface(true,areas.sea))
+    }
+}
+
+// One patch for each original 62.5 mm square near the viewer. Pairs
+// of half-grid coordinates identify shared edges across metre tiles.
+// Factor 1 on the perimeter meets the ordinary river exactly. The
+// height function stays the same on both sides and at all distances.
+final class Capillary {
+    let pipeline:MTLRenderPipelineState
+    #if DETAIL_STUDY
+    var stats=(tiles:0,patches:0,estimate:0,peak:0)
+    var measure=false
+    var disabled=false,flat=false
+    #endif
+    init(_ d:MTLDevice,_ library:MTLLibrary) throws {
+        let desc=MTLRenderPipelineDescriptor()
+        desc.vertexFunction=library.makeFunction(name:"rippleVS")
+        desc.fragmentFunction=library.makeFunction(name:"streamFS")
+        desc.colorAttachments[0].pixelFormat = .rgba16Float
+        desc.depthAttachmentPixelFormat = .depth32Float
+        desc.tessellationPartitionMode = .fractionalOdd
+        desc.tessellationFactorFormat = .half
+        desc.tessellationFactorStepFunction = .perPatch
+        desc.tessellationControlPointIndexType = .none
+        desc.tessellationOutputWindingOrder = .clockwise
+        desc.isTessellationFactorScaleEnabled=false
+        desc.maxTessellationFactor=32
+        pipeline=try d.makeRenderPipelineState(descriptor:desc)
+    }
+
+    static func close(_ id:UInt16,_ eye:V,_ sector:Int)->Bool {
+        let n=sector==0 ? 8:72
+        let x=Float(Int(id)%n-n/2)+0.5
+        let z=Float((sector==0 ? 34:-31)-Int(id)/n)-0.5
+        let d=V(x,0,z)-eye
+        return length_squared(d)<3.46*3.46
+    }
+
+    static func demand(_ x:Int,_ z:Int,_ eye:V,_ scale:Float)->UInt16 {
+        let a=Float(x)*(1/32 as Float)-eye.x,b=Float(z)*(1/32 as Float)-eye.z
+        let distance=sqrt(a*a+b*b+eye.y*eye.y)
+        let segments=min(31,scale/max(0.073,distance))
+        let f=1+max(0,segments-1)*(1-smooth(1.19,2.57,distance))
+        return Float16(f).bitPattern
+    }
+
+    // The arrays of tile IDs fit in a Metal page. Vertex buffer 0
+    // contains only indices in the current sector, ordered as on land.
+    func draw(_ encoder:MTLRenderCommandEncoder,_ ids:[UInt16],_ sea:Bool,_ view:ViewCone)->Bool {
+        let count=ids.count*256
+        guard count>0,let buffer=encoder.device.makeBuffer(length:count*12,options:.storageModeShared) else {return false}
+        let data=buffer.contents().bindMemory(to:UInt16.self,capacity:6*count)
+        let columns=sea ? 72:8
+        let eye=view.eye
+        let reach=min(1,view.scale/(2160*1.07))
+        let gain:Float=2.84*max(0.52,reach)
+        for (j,id) in ids.enumerated() {
+            let x0=32*(Int(id)%columns-columns/2)
+            let z0=32*((sea ? -31:34)-Int(id)/columns)
+            for k in 0..<256 {
+                let x=x0+2*(k%16),z=z0-2*(k/16)
+                let dx=Float(x+1)/32-eye.x,dz=Float(z-1)/32-eye.z
+                let offset=6*(j*256+k)
+                #if DETAIL_STUDY
+                let trim = !WaterSheet.wholeSheet
+                #else
+                let trim=true
+                #endif
+                let ray=V(dx,-eye.y,dz)
+                if trim && !view.sees(ray,dot(ray,view.direction),sea || z < -928 ? 0.49:0.156) {
+                    for i in 0..<6 {data[offset+i]=0}
+                    continue
+                }
+                let a=Self.demand(x,z-1,eye,gain),b=Self.demand(x+1,z,eye,gain)
+                let c=Self.demand(x+2,z-1,eye,gain),d=Self.demand(x+1,z-2,eye,gain)
+                let inner=max(max(a,b),max(c,d))
+                data[offset]=a;data[offset+1]=b
+                data[offset+2]=c;data[offset+3]=d
+                data[offset+4]=inner;data[offset+5]=inner
+                #if DETAIL_STUDY
+                if measure {
+                    func odd(_ bits:UInt16)->Int {Int(ceil(Float(Float16(bitPattern:bits))))|1}
+                    let n=odd(inner)
+                    stats.patches+=1
+                    stats.estimate+=2*(n-1)*(n-1)+odd(a)+odd(b)+odd(c)+odd(d)-2
+                    stats.peak=max(stats.peak,n)
+                }
+                #endif
+            }
+        }
+        #if DETAIL_STUDY
+        stats.tiles+=ids.count
+        #endif
+        encoder.setRenderPipelineState(pipeline)
+        ids.withUnsafeBytes{encoder.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
+        encoder.setTessellationFactorBuffer(buffer,offset:0,instanceStride:0)
+        encoder.drawPatches(numberOfPatchControlPoints:4,patchStart:0,patchCount:count,patchIndexBuffer:nil,
+                            patchIndexBufferOffset:0,instanceCount:1,baseInstance:0)
+        return true
     }
 }

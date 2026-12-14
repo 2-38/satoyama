@@ -98,11 +98,7 @@ float4 sternWave(float2 p,constant float4 *packet,float t,bool fine) {
     }
     return float4(result,wash);
 }
-vertex FlowPoint streamVS(uint i [[vertex_id]],uint cell [[instance_id]],constant U& u [[buffer(1)]],
-                           device const ushort *order [[buffer(0)]],
-                           constant float4 *patch [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
-    uint j=uint(order[cell]);
-    float2 grid=float2(i%17,i/17)*(1./16.);
+inline FlowPoint currentPoint(uint j,float2 grid,constant U& u,constant float4 *patch,texture2d<float> rapids) {
     bool cone=(uint(patch[0].w)&1u)!=0u;
     float2 q;
     if(patch[0].x==0.) {
@@ -158,8 +154,43 @@ vertex FlowPoint streamVS(uint i [[vertex_id]],uint cell [[instance_id]],constan
     if(patch[0].w>=2. && mixSea>.1) a+=sternWave(q,patch,t,false).xyz;
     if(patch[0].y>0.) a+=paddle(q,patch,false);
     float tide=meanLevel(q.y,u);
-    float3 p=float3(q.x,a.y+tide,q.y);
+    // Short waves on the stream ride the current. Angular frequency
+    // in the moving frame is sqrt(g k + sigma/rho k^3). Dissolve
+    // each octave before the projected spacing loses the oscillation.
+    float close=length(float3(q.x-u.eye.x,tide-u.eye.y,q.y-u.eye.z));
+    if(close<1.79) {
+        float3 ripples=0.;
+        float amount=1.-smoothstep(.52,1.79,close);
+        float2 place=q+float2(.037,.144)*t*current;
+        float phase=sin(q.x*5.6+q.y*4.4+t*1.92);
+        float2 k=float2(38.7,51.42);
+        float f=length(k);
+        addCrest(ripples,place,k,-sqrt(9.81*f+.000073*f*f*f)*t+.57*phase,.00067);
+        k=float2(54.,-83.);
+        f=length(k);
+        addCrest(ripples,place,k,-sqrt(9.81*f+.000073*f*f*f)*t-.44*phase,.00029);
+        float inner=1.-smoothstep(.19,.81,close);
+        k=float2(-157.,46.41);
+        f=length(k);
+        addCrest(ripples,place,k,-sqrt(9.81*f+.000073*f*f*f)*t-.21*phase,.00011*inner);
+        float amplitude=amount*(.62+.42*u.time.y+.46*lee.x+.98*lee.y+.48*mixSea);
+        a+=ripples*amplitude;
+    }
+    float3 p=float3(q.x,u.dive.z>0. ? 0.:a.y+tide,q.y);
     return {u.vp*float4(p,1.),p,a.xz,float2(mixSea,impact)};
+}
+vertex FlowPoint streamVS(uint i [[vertex_id]],uint cell [[instance_id]],constant U& u [[buffer(1)]],
+                           device const ushort *order [[buffer(0)]],
+                           constant float4 *patch [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
+    return currentPoint(uint(order[cell]),float2(i%17,i/17)*(1./16.),u,patch,rapids);
+}
+[[patch(quad,4)]]
+vertex FlowPoint rippleVS(uint id [[patch_id]],float2 uv [[position_in_patch]],constant U& u [[buffer(1)]],
+                           device const ushort *order [[buffer(0)]],
+                           constant float4 *patch [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
+    uint cell=id/256;
+    float2 f=(float2(id%16,(id/16)%16)+uv)*(1./16.);
+    return currentPoint(uint(order[cell]),f,u,patch,rapids);
 }
 float3 rainCircle(float2 coord,float t) {
     float2 cell=floor(coord);

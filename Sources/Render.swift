@@ -342,7 +342,7 @@ class Renderer {
                                              options:[.SRGB:false,.generateMipmaps:true]))
         let m=Mesh(instanced:true); m.terrain(); m.nature()
         worldBatch=Batch(m,d)
-        water=try WaterSheet(d,m.riffles)
+        water=try WaterSheet(d,m.riffles,lib,currents)
         shade=texture(4096,4096,.depth32Float)
     }
     func texture(_ w:Int,_ h:Int,_ format:MTLPixelFormat)->MTLTexture {
@@ -568,6 +568,9 @@ class Renderer {
             u.vp=M(diagonal:F(angle,angle,1,1))*mirror
             u.mirror=u.vp;u.inv=u.vp.inverse
         }
+        #if DETAIL_STUDY
+        if water.ripples.flat {u.dive.z=1}
+        #endif
         if let paving {u.lights=paving.lights}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {

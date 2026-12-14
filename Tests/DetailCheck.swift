@@ -2598,6 +2598,7 @@ final class StageClock {
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
         let hidePools=args.contains("--dry-pools"),noGlass=args.contains("--cloud-mirror")
         let saturated=args.contains("--runoff"),drying=args.contains("--drying")
+        let ribbon=args.contains("--ripple-test"),plain=args.contains("--plain-water")
         let flatSoil=args.contains("--flat-soil"),terrainAudit=args.contains("--terrain-test")
         if terrainAudit {gridRanges()}
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
@@ -2617,6 +2618,8 @@ final class StageClock {
         renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
         renderer.hidePools=hidePools;renderer.hideLivePool=noGlass
+        renderer.water.ripples.disabled=plain
+        renderer.water.ripples.measure = !measure && !movie
         renderer.topsoil.disabled=flatSoil
         renderer.topsoil.inspect = !measure && !movie
         renderer.groom?.measure = !measure && !movie
@@ -2870,7 +2873,11 @@ final class StageClock {
                         let areas=renderer.water.patches(volcano:w.setting.volcano,bay:renderer.coast != nil)
                         let faces=renderer.water.count/3
                         print("reflection-percent",key,renderer.mirrorPercent)
-                        print("visible-water",key,renderer.waterPatches.river*faces,renderer.waterPatches.sea*faces)
+                        let crest=renderer.water.ripples.stats
+                        print("ripple",key,"tiles",crest.tiles,"patches",crest.patches,"edge",crest.peak,
+                              "base",crest.tiles*faces,"estimate",crest.estimate)
+                        let regular=(renderer.waterPatches.river+renderer.waterPatches.sea-crest.tiles)*faces
+                        print("visible-water",key,"fixed",regular,"plus tessellation estimate",crest.estimate)
                         print("river",areas.river*faces,"sea",areas.sea*faces,"tiles",(renderer.tiles[0]?.1.count ?? 0)/3)
                     }
                     if j>=0 {
@@ -2882,6 +2889,30 @@ final class StageClock {
                         try printout.sample(key,j,out)
                     } else if crawl {
                         history.sample(key,j,out)
+                    } else if ribbon {
+                        let sheet=renderer.water.ripples
+                        func plane(_ coarse:Bool)->MTLBuffer {
+                            sheet.flat=true;sheet.disabled=coarse
+                            let c=renderer.draw(w,out)
+                            c.commit();c.waitUntilCompleted()
+                            Study.require(c.status == .completed)
+                            sheet.flat=false;sheet.disabled=false
+                            return bufferDepth(renderer)
+                        }
+                        let a=plane(true),b=plane(false),n=width*height
+                        var holes=0,gaps=0,peak:Float=0
+                        withExtendedLifetime((a,b)) {
+                            let v=a.contents().bindMemory(to:Float.self,capacity:n)
+                            let q=b.contents().bindMemory(to:Float.self,capacity:n)
+                            for i in 0..<n where v[i] != q[i] {
+                                if v[i]<1 && q[i]==1 {holes+=1}
+                                let delta=abs(q[i]-v[i])
+                                peak=max(peak,delta)
+                                if delta>0.00001 {gaps+=1}
+                            }
+                        }
+                        print("water-grid",key,"lost",holes,"depth>1e-5",gaps,"peak",peak)
+                        Study.require(holes==0 && gaps==0)
                     } else if terrainAudit {
                         seams(renderer,key,w,out)
                     } else if depthAudit {
