@@ -11,6 +11,66 @@ class SaverSurface:NSObject {
     init(width:Int,height:Int) {bounds=CGRect(x:0,y:0,width:width,height:height);super.init()}
 }
 
+// Optional stage timestamps for the serial study. Convert durations
+// between two CPU/GPU calibration pairs. Passes can overlap on Apple
+// silicon. Never add these numbers to infer the displayed frame time.
+final class StageClock {
+    private let device:MTLDevice
+    private let sample:MTLCounterSampleBuffer
+    private var marks=[String]()
+    private var history=[String:[Double]]()
+    private var cpu:Double=0,gpu:Double=0
+    init(_ device:MTLDevice) throws {
+        self.device=device
+        guard device.supportsCounterSampling(.atStageBoundary),
+              let set=device.counterSets?.first(where:{$0.name==MTLCommonCounterSet.timestamp.rawValue})
+        else {throw CocoaError(.featureUnsupported)}
+        let d=MTLCounterSampleBufferDescriptor()
+        d.counterSet=set
+        d.sampleCount=40
+        d.storageMode = .shared
+        sample=try device.makeCounterSampleBuffer(descriptor:d)
+    }
+    func begin() {
+        marks.removeAll(keepingCapacity:true)
+        let t=device.sampleTimestamps()
+        cpu=Double(t.cpu);gpu=Double(t.gpu)
+    }
+    func mark(_ key:String,_ descriptor:MTLRenderPassDescriptor) {
+        guard marks.count*4+4<=sample.sampleCount,let q=descriptor.sampleBufferAttachments[0] else {return}
+        let n=marks.count*4
+        q.sampleBuffer=sample
+        q.startOfVertexSampleIndex=n;q.endOfVertexSampleIndex=n+1
+        q.startOfFragmentSampleIndex=n+2;q.endOfFragmentSampleIndex=n+3
+        marks.append(key)
+    }
+    func finish() throws {
+        let t=device.sampleTimestamps()
+        guard Double(t.gpu)>gpu,Double(t.cpu)>cpu,!marks.isEmpty else {return}
+        let unit=(Double(t.cpu)-cpu)/(Double(t.gpu)-gpu)/1.0e6
+        guard let data=try sample.resolveCounterRange(0..<(marks.count*4)) else {return}
+        data.withUnsafeBytes{ ptr in
+            let results=ptr.bindMemory(to:MTLCounterResultTimestamp.self)
+            guard results.count>=marks.count*4 else {return}
+            for (n,key) in marks.enumerated() {
+                for (offset,stage) in [(0,"geometry"),(2,"fragments")] {
+                    let begin=results[n*4+offset].timestamp,end=results[n*4+offset+1].timestamp
+                    if begin==0 || end==UInt64.max || begin>=end {continue}
+                    history[key+"."+stage,default:[]].append(Double(end-begin)*unit)
+                }
+            }
+        }
+    }
+    func report(_ scene:String) {
+        for key in history.keys.sorted() {
+            guard let samples=history[key]?.sorted(),!samples.isEmpty else {continue}
+            print("phase",scene,key,samples.count,String(format:"%.3f",samples[samples.count/2]),
+                  String(format:"%.3f",samples[(samples.count-1)*95/100]))
+        }
+        history.removeAll()
+    }
+}
+
 @main struct DetailCheck {
     static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
@@ -1154,7 +1214,8 @@ class SaverSurface:NSObject {
         let blinkTest=args.contains("--blink")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
-        let measure=args.contains("--cost"),movie=args.contains("--movie") || film
+        let stages=args.contains("--stages")
+        let measure=args.contains("--cost") || stages,movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
         args.removeAll{$0.hasPrefix("--")}
@@ -1165,6 +1226,7 @@ class SaverSurface:NSObject {
         if device.supportsFamily(.apple7) && device.supportsFamily(.metal3) && renderer.groom==nil {
             Study.fail("Metal mesh pipeline failed to initialize")
         }
+        if stages {renderer.stageClock=try StageClock(device)}
         renderer.groom?.measure = !measure && !movie
         let context=CIContext(mtlDevice:device)
         let color=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
@@ -1322,6 +1384,7 @@ class SaverSurface:NSObject {
                             }
                         }
                     }
+                    if j>=0 {renderer.stageClock?.begin()}
                     let t=ProcessInfo.processInfo.systemUptime
                     if track != nil && j>=0 {
                         if j%3==0 {prev=live;live.step()}
@@ -1341,6 +1404,7 @@ class SaverSurface:NSObject {
                     let encoded=ProcessInfo.processInfo.systemUptime
                     cmd.commit();cmd.waitUntilCompleted()
                     let done=ProcessInfo.processInfo.systemUptime
+                    if j>=0 {try renderer.stageClock?.finish()}
                     if let e=cmd.error {throw e}
                     Study.require(cmd.status == .completed)
                     if j==0 {
@@ -1414,6 +1478,7 @@ class SaverSurface:NSObject {
                 let sorted=a.sorted()
                 return [50,95,99].map{String(format:"%.2f",sorted[($0*sorted.count+99)/100-1])}.joined(separator:"/")
             }
+            renderer.stageClock?.report(key)
             print("time",key,frames,"cpu",stats(cpu),"gpu",stats(gpu),"serial",stats(wall))
             fflush(stdout)
         }

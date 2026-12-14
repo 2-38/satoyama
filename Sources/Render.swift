@@ -49,6 +49,9 @@ struct Batch {
     }
 }
 class Renderer {
+    #if DETAIL_STUDY
+    var stageClock:StageClock?
+    #endif
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume:MTLTexture
     let scene,figures,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
@@ -474,6 +477,21 @@ class Renderer {
             if let z {
                 p.depthAttachment.texture=z; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .store
             }
+            #if DETAIL_STUDY
+            if let clock=stageClock {
+                let name:String
+                switch target {
+                case nil:name="shadow"
+                case let q where q === ref:name="reflection"
+                case let q where q === waterMirror:name="basin"
+                case let q where q === color:name="main"
+                case let q where q === farColor:name="split"
+                case let q where q === farBlur:name="blur"
+                default:name="display"
+                }
+                clock.mark(name,p)
+            }
+            #endif
             let e=cmd.makeRenderCommandEncoder(descriptor:p)!
             e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
