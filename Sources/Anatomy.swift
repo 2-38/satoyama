@@ -72,18 +72,22 @@ extension Mesh {
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
             let gaze=eyes.gaze
-            let rings=close ? 12:6,segments=close ? 32:16
+            let rings=close ? Eyelid.rings:6,segments=close ? Eyelid.sectors:16
             let start=v.count
             for ring in 0...rings {
                 let theta=Float(ring)*1.49/Float(rings)
                 for sector in 0..<segments {
                     let angle=tau*Float(sector)/Float(segments)
                     let offset=P(cos(angle),sin(angle))*sin(theta)
-                    let iris=(offset*0.014-gaze-P(0,0.00054))/0.00543
+                    let iris=(offset*0.014-gaze+P(0,female ? 0.00015:0.00045))/0.00555
                     let lens=1-smooth(0.2,1.16,length(iris))
                     let coord=V(offset.x*0.0142,offset.y*0.0139,0.0141*cos(theta)+lens*0.00032)
                     let normal=normalize(V(offset.x+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
-                    add(p+nod*coord,nod*normal,rotate(nod*south),30,iris.x,iris.y)
+                    let gap=Eyelid.gap(P(coord.x*s,coord.y)*1000,female,eyes.lids)
+                    // Store the two lid clearances in the lengths of the
+                    // normal and gaze axis. Both undergo rigid rotations.
+                    let axis=rotate(nod*south)*(1+gap.x/32)
+                    add(p+nod*coord,nod*normal*(1+gap.y/32),axis,30,iris.x,iris.y)
                     if ring>0 {
                         let a=UInt32(start+(ring-1)*segments+sector),b=UInt32(start+(ring-1)*segments+(sector+1)%segments)
                         face(a,a+UInt32(segments),b+UInt32(segments),b)

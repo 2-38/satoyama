@@ -17,7 +17,9 @@ extension Mesh {
         let arrived = !turn.engaged && distance(a.p,a.goal)<0.30
         let work=a.intent=="普請" && a.pace<0.1 && arrived
         let atSource=a.pace<0.08 && (a.atCup != nil || arrived)
-        let hold=max(0,Float(a.atCup?.hold ?? 0)+fraction-1)
+        // A still scene can advance its ambient clock by more than a
+        // tick. Only a person assigned to a basin has a reach or a sip.
+        let hold=a.atCup.map{max(0,Float($0.hold)+fraction-1)} ?? 0
         let release=a.atCup?.leaving.map{Float($0)+fraction} ?? 0
         let approach=smooth(0,6,hold)
         let gradual=a.atCup?.cupReturn==true
@@ -302,6 +304,10 @@ extension Mesh {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz
                 v[k].p=F(base+rotate(lean*V(dot(d,right),d.y,dot(d,forward))),v[k].p.w)
                 v[k].n=F(rotate(lean*V(dot(n,right),n.y,dot(n,forward))),v[k].n.w)
+                if v[k].n.w==30 {
+                    let axis=v[k].c.xyz
+                    v[k].c=F(rotate(lean*V(dot(axis,right),axis.y,dot(axis,forward))),v[k].c.w)
+                }
             }
         }
         base=old
@@ -324,7 +330,7 @@ extension Mesh {
             let scalp=skinEnd+lashes.indices.count
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
             let diameter=0.22*renderedSize*(1+0.77*youth)
-            let focus=(v[eye].p.xyz+v[eye+13*32].p.xyz)*0.5-forward*diameter*0.285
+            let focus=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5-forward*diameter*0.285
             patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                   guideStart:facial+head.vertices.count,
                                   guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0))

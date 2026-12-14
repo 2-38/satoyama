@@ -133,12 +133,15 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float t=float(tid)/15.,r=1.-t;
     float3 pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
     float3 tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
-    float3 eye=normalize(u.eye.xyz-pos);
-    float3 side=gentle(cross(eye,tangent),float3(1,0,0));
-    float3 n=cross(tangent,side);
-    float sub=clamp(1000./settings.y,.18,1.);
-    float radius=settings.x*mix(.000054,.000099,sub)*(.74+.46*variation.y)*(1.-.91*t*t);
-    float3 color=v[g].c.xyz*(.85+.46*variation.x)+(brow ? .09:.032)+.107*sub;
+    float4 center=u.vp*float4(pos,1.);
+    float4 line=u.vp*float4(tangent,0.);
+    float2 dp=(line.xy*center.w-center.xy*line.w)*u.screen.xy;
+    float2 axis=float2(-dp.y,dp.x)*rsqrt(max(dot(dp,dp),1.e-15));
+    float sub=clamp(700./settings.y,.18,1.);
+    float fy=length(float3(u.vp[0].y,u.vp[1].y,u.vp[2].y));
+    float width=settings.x*(brow ? .000057:.000043)*(.83+.61*variation.y)*(1.-.92*t*t);
+    float radius=width*fy*.5*u.screen.y/max(.015,center.w);
+    float3 color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:.025)+.026*sub;
     if(tid==0u){
         out.set_primitive_count(30u);
         if(settings.w>0.) {
@@ -147,8 +150,10 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         }
     }
     for(uint i=0;i<2;i++) {
-        float3 p=pos+(i==0u ? -side:side)*radius;
-        Out q={u.vp*float4(p,1.),p,n,float4(color,.78),32.28,float2(variation.x,t)};
+        float extent=(i==0u ? -1.:1.)*(radius+.72);
+        float4 p=center;
+        p.xy+=axis*extent*(2.*p.w)/u.screen.xy;
+        Out q={p,pos,tangent,float4(color,.81),98.,float2(extent,radius)};
         out.set_vertex(2u*tid+i,q);
     }
     if(tid==15u)return;

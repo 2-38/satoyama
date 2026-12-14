@@ -30,6 +30,7 @@ final class Groom {
     let pipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
     let brows:MTLRenderPipelineState?
+    let overSkin:MTLDepthStencilState
     let scratch:MTLBuffer
     #if DETAIL_STUDY
     var measure=false
@@ -58,9 +59,12 @@ final class Groom {
             portrait=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
             #endif
         } else {portrait=nil}
-        kind=32
-        constants.setConstantValue(&kind,type:.int,index:1)
-        desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
+        let depth=MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled=false
+        guard let state=device.makeDepthStencilState(descriptor:depth) else {throw CocoaError(.coderValueNotFound)}
+        overSkin=state
+        desc.fragmentFunction=library.makeFunction(name:"gauzeFS")
         desc.meshFunction=library.makeFunction(name:"lashMS")
         if desc.meshFunction != nil,desc.fragmentFunction != nil {
             #if DETAIL_STUDY
@@ -105,19 +109,37 @@ final class Groom {
             index=patch.range.upperBound
             // Both CC0 eyelid assets use 263 brow and 231 lash guides.
             // A future asset with another topology keeps its base mesh.
-            if span>306,patch.guideCount==8892*3,let brows {
-                e.setRenderPipelineState(brows)
+            if span>306,patch.guideCount==8892*3,brows != nil { index+=patch.guideCount }
+            e.setRenderPipelineState(usual)
+        }
+        batch.draw(e,index..<batch.count)
+    }
+    // Resolve subpixel fibres after the cornea, any opaque occluders,
+    // and the water behind them. Do not let a nearly transparent fragment
+    // block its neighbours or set the lens' circle of confusion.
+    func lashes(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone) {
+        guard u.cave.x != 1,portrait != nil,let brows else {return}
+        var bound=false
+        for batch in batches where !batch.patches.isEmpty {
+            for patch in batch.patches where patch.guideCount==8892*3 {
+                let delta=patch.center-view.eye
+                let span=patch.width*view.scale/max(0.068,length(delta)-patch.width*0.27)
+                guard span>306,view.sees(delta,dot(delta,view.direction),patch.width) else {continue}
+                if !bound {
+                    e.setDepthStencilState(overSkin)
+                    e.setRenderPipelineState(brows)
+                    e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                    e.setMeshBuffer(scratch,offset:0,index:4)
+                    bound=true
+                }
                 e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
                 var strand=F(patch.width/0.22,span,0,recording)
                 e.setMeshBytes(&strand,length:MemoryLayout<F>.stride,index:3)
                 e.drawMeshThreadgroups(MTLSize(width:494,height:1,depth:1),
                     threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                     threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
-                index+=patch.guideCount
             }
-            e.setRenderPipelineState(usual)
         }
-        batch.draw(e,index..<batch.count)
     }
     func encode(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone) {
         var bound=false

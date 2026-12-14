@@ -2,11 +2,63 @@ import Foundation
 import simd
 
 // Sparse positional and normal differences in the neutral head's local frame.
+
+// The two height profiles are measured from the intersection of the posed
+// lid and the cornea at 2 mm stations, starting 12 mm nasal to the pupil.
+// They remain in the eye socket when the pigment moves in a saccade.
+enum Eyelid {
+    static let rings=26,sectors=72
+    static let vertices=(rings+1)*sectors
+    static let male:[P]=[P(-2.9,-2.9),P(-3.2,-1.8),P(-3.8,0.5),P(-4.2,1.6),P(-4.5,2.2),P(-4.7,2.5),
+        P(-4.7,2.7),P(-4.7,2.7),P(-4.5,2.5),P(-4.1,2),P(-3.1,1.2),P(-2.3,-0.1),P(-1.6,-1.6)]
+    static let female:[P]=[P(-3,-2),P(-3.2,1),P(-3.6,2.3),P(-3.9,3.1),P(-4.2,3.5),P(-4.4,3.7),
+        P(-4.4,3.8),P(-4.4,3.8),P(-4.3,3.5),P(-3.7,2.9),P(-3,2),P(-2.1,-0.8),P(-1.68,-1.68)]
+    static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
+        let curve=woman ? female:male
+        let h=min(12,max(0,local.x*0.5+6))
+        let i=min(11,Int(h))
+        let p=curve[i]+(curve[i+1]-curve[i])*(h-Float(i))
+        let lower=p.x+blink*(0.43-0.74*smooth(6,10,local.x))
+        let upper=p.y+(lower-p.y)*min(1,1.077*blink)
+        return P(upper-local.y,local.y-lower)
+    }
+    struct Offset {
+        let index:Int
+        let lifted,travel:Float
+    }
+    fileprivate static func shape(_ name:String,_ blink:[Expression.Delta])->[Offset] {
+        let vertices=Surface.get(name).vertices+Surface.get(name+"Lids").vertices
+        var closing=Array(repeating:Float(0),count:vertices.count)
+        let amount:Float=name=="male" ? 615:649
+        for d in blink {closing[d.index] = -d.position.y*amount}
+        // Round the lower waterline. Close the remaining nasal slit while
+        // relieving excess travel on the opposite side. Move the lash
+        // guides through the very same field as the surrounding skin.
+        var offsets=[Offset]()
+        for (i,v) in vertices.enumerated() {
+            let x=abs(v.p.x)*1000-(name=="male" ? 31.7:31.5)
+            let y=v.p.y*1000-0.15,z=v.p.z*1000-(name=="male" ? 2.19:1.19)
+            let front=smooth(5,11,z)*(1-smooth(10.5,14.5,abs(x)))
+            if front<=0 || y < -14 || y>10 {continue}
+            let low=(1-smooth(-5,-2,y))*smooth(-13,-7,y)
+            let rim:Float=0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x)
+            let aperture=(1-low)*smooth(-3,-1.4,y)*(1-smooth(3,9,y))*(0.59-0.29*smooth(1,9,x))
+            let seal=smooth(0.35,1.7,closing[i])*smooth(5,11,z)*(0.9*smooth(0,7,x)-0.4*smooth(0,10,-x))
+            let open=front*(low*rim+aperture),closed=front*low*(rim+0.43)+seal
+            if abs(open)+abs(closed)>0.001 {
+                offsets.append(Offset(index:i,lifted:open*0.001,travel:(closed-open)*0.001))
+            }
+        }
+        return offsets
+    }
+}
+
 private struct Expression {
     struct Delta {
         let index:Int, position:V, normal:V
     }
     let channels:[[Delta]]
+    let eyelid:[Eyelid.Offset]
     init(_ name:String) {
         let url=satoyamaBundle.url(forResource:name,withExtension:"pose",subdirectory:"Assets")!
         let data=try! Data(contentsOf:url)
@@ -26,6 +78,7 @@ private struct Expression {
             precondition(i==words.count)
             return result
         }
+        eyelid=Eyelid.shape(name,channels[0])
     }
     static let male=Expression("male"),female=Expression("female")
 }
@@ -108,6 +161,9 @@ extension Mesh {
                 let rim=sqrt(cover)+(name=="male" ? 0.00219:0.00119)
                 v[k].p+=F(axes.columns.2*max(0,rim-local.z),0)
             }
+        }
+        for d in pose.eyelid {
+            v[Int(first)+d.index].p+=F(axes.columns.1*(d.lifted+d.travel*eyes.lids),0)
         }
         assert(v.count==Int(first)+head.vertices.count+strands.vertices.count)
     }

@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -276,10 +276,10 @@ class SaverSurface:NSObject {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
-        case "townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand":
+        case "waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand":
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
-            let id=["woman","braid"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
+            let id=["woman","womanEye","braid"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
             let age=name=="child" ? 8:name=="elder" ? 74:27
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
@@ -292,6 +292,11 @@ class SaverSurface:NSObject {
             if name=="braid" {renderer.camera=Camera(center:origin-south*0.093,yaw:2.58,pitch:0.164,radius:0.34)}
             if name=="collar" {renderer.camera=Camera(center:origin-up*0.198,yaw:0.548,pitch:0.216,radius:0.431)}
             if name=="detailEye" {renderer.camera=Camera(center:origin+V(0.016,0.001,0.001),yaw:0.106,pitch:0.104,radius:0.119)}
+            if ["waterline","lightEye","lookAside","womanEye"].contains(name) {
+                let angle:Float=name=="lookAside" ? 1.018:name=="lightEye" ? -0.149:0.097
+                let center=origin+V(0.033,0.024,0.012)*standing
+                renderer.camera=Camera(center:center,yaw:angle,pitch:0.031,radius:0.103)
+            }
             if name=="hand" {renderer.camera=Camera(center:site+V(0.288,0.788,0.082),yaw:1.321,pitch:0.038,radius:0.37)}
         case "human","gaze","hat","front","hem":
             world.people=[Person(species:0,p:p,goal:p)]
@@ -629,8 +634,75 @@ class SaverSurface:NSObject {
         }
         print("detail heron repeatable pause over the strike")
     }
+    // Measure the opening on the two actual posed meshes before optional
+    // GPU smoothing. A separate sequence captures those same poses on Metal.
+    static func visibleIris(_ head:Mesh,_ theta:Float)->Float {
+        let optical=Study.value(head.v.firstIndex{$0.n.w==30})
+        let center=(head.v[optical].p.xyz+head.v[optical+Eyelid.vertices].p.xyz)*0.5
+        let axis=dir(theta),right=cross(up,axis)
+        let wide=1740,high=337
+        let scale:Float=16000
+        let vertices=head.v.map {x->V in
+            let p=x.p.xyz-center
+            return V(dot(p,right)*scale+Float(wide/2),p.y*scale+Float(high/2),dot(p,axis))
+        }
+        var depth=[Float](repeating:-1,count:wide*high)
+        var lid=[Bool](repeating:false,count:wide*high)
+        for k in stride(from:0,to:head.i.count,by:3) {
+            let index=Int(head.i[k])
+            let mat=Int(head.v[index].n.w.rounded())
+            if mat != 31 && mat != 20 && mat != 30 {continue}
+            let p=vertices[index],q=vertices[Int(head.i[k+1])],r=vertices[Int(head.i[k+2])]
+            let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
+            let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
+            if minY>maxY || minX>maxX {continue}
+            let u=q-p,v=r-p
+            let det=u.x*v.y-v.x*u.y
+            if abs(det)<0.000001 {continue}
+            for y in minY...maxY {
+                let py=Float(y)+0.5-p.y
+                for x in minX...maxX {
+                    let px=Float(x)+0.5-p.x
+                    let j=(px*v.y-py*v.x)/det,h=(py*u.x-px*u.y)/det
+                    if h<0 || j<0 || j+h>1 {continue}
+                    let z=p.z+j*u.z+h*v.z,idx=y*wide+x
+                    if z>depth[idx] {depth[idx]=z;lid[idx]=mat==30}
+                }
+            }
+        }
+        return Float(lid.filter{$0}.count)/256
+    }
+    static func shutterTest() {
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<5 {_=family.register(0,0,"来訪")}
+        var worst:Float=0,checked=0
+        for id in 0..<4 {
+            let first=Study.value((0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999})
+            let a=Person(species:0,p:.zero,goal:.zero,identity:id)
+            for age in [8,27,74] {
+                family.members[id].born = -yearTicks*age
+                func model(_ t:Float,_ fraction:Float)->Mesh {
+                    let m=Mesh()
+                    m.human(a,id,true,t,true,family.members[id],0,nil,ConversationPose(),fraction)
+                    return m
+                }
+                let neutral=model(0.14,1),later=model(0.14,6.8)
+                Study.require(neutral.v.count==later.v.count && zip(neutral.v,later.v).allSatisfy{$0.p==$1.p})
+                let face=model(Float(first+12)*0.001,1)
+                let open=visibleIris(neutral,0)
+                Study.require(open>25)
+                let areas:[Float]=[-0.94,-0.48,0,0.48,0.94].map{visibleIris(face,$0)}
+                worst=max(worst,areas.max() ?? 0)
+                checked+=areas.count
+                print("closure",family.members[id].female,id,age,"open mm²",open,"closed",areas)
+            }
+        }
+        Study.require(worst==0)
+        print("closure",checked,"directions, max residual mm²",worst)
+    }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
@@ -640,6 +712,7 @@ class SaverSurface:NSObject {
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
+        let blinkTest=args.contains("--blink")
         let strideTest=args.contains("--trail")
         let measure=args.contains("--cost"),movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
@@ -669,7 +742,7 @@ class SaverSurface:NSObject {
             let cam=renderer.camera
             print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
             var gpu=[Double](),cpu=[Double](),wall=[Double]()
-            let frames=testSheet ? 1:measure || movie ? count:1
+            let frames=testSheet ? 1:measure || movie ? count:blinkTest ? 7:1
             var buffer=Data(count:movie ? width*height*4:0)
             let output=URL(fileURLWithPath:key+(film ? ".mp4":movie ? ".bgra":".png"))
             if !measure {Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new folder")}
@@ -694,6 +767,15 @@ class SaverSurface:NSObject {
             for j in (measure ? -12:0)..<frames {
                 try autoreleasepool {
                     var w=base
+                    if blinkTest && !movie && !measure {
+                        let id=Study.value(w.people.first?.identity)
+                        let time=(0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999}
+                        let k=Study.value(time)+[-110,-68,-41,12,82,140,195][j]
+                        w.tick=k/100
+                        renderer.fraction=1+Float(k%100)*0.01
+                        let pose=EyeMotion(Float(k)*0.001,id,ConversationPose(),nil)
+                        print("shutter",key,id,k,pose.lids,pose.gaze)
+                    }
                     if movie || measure {
                         let step=max(0,j)
                         let u=Float(step)/Float(frames)
@@ -819,7 +901,8 @@ class SaverSurface:NSObject {
                         try raw.write(contentsOf:buffer)
                     } else if !measure {
                         let image=Study.value(CIImage(mtlTexture:out,options:[.colorSpace:color])).oriented(.downMirrored)
-                        try context.writePNGRepresentation(of:image,to:output,format:.RGBA8,colorSpace:color)
+                        let path=blinkTest ? URL(fileURLWithPath:key+"-"+String(j)+".png"):output
+                        try context.writePNGRepresentation(of:image,to:path,format:.RGBA8,colorSpace:color)
                     }
                 }
             }

@@ -504,6 +504,7 @@ class Renderer {
                     // attachment. Resolve wings and whiskers in one batch.
                     Batch(a,device).draw(e)
                 }
+                groom?.lashes(e,batches,&u,lensView)
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
                     e.setRenderPipelineState(section)
