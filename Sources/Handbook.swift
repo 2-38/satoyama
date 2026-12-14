@@ -10,7 +10,7 @@ final class Handbook: NSObject, NSToolbarDelegate, NSTextViewDelegate {
         ("Qwen の利用条件", "Assets/Qwen-registry-license.txt"),
         ("llama.cpp のライセンス", "llama-license.txt"),
         ("両湾の地形資料", "Assets/RegionalNotice.txt"),
-        ("野鳥の寸法資料", "Assets/BirdCredits.txt")
+        ("野鳥の寸法・鳴き声資料", "Assets/BirdCredits.txt")
     ]
     private let selectorID = NSToolbarItem.Identifier("section")
     private lazy var picker: NSPopUpButton = {

@@ -4,4 +4,78 @@ Morphological fields, sample counts and Avibase concept IDs adapted from Joseph 
 
 Japanese names were cross-checked against the Ornithological Society of Japan, [Check-list of Japanese Birds, 8th edition, 2024, list v1](https://ornithology.jp/checklist.html), [workbook](https://ornithology.jp/materials/checklist/jpbirdlist8ed_ver1.xlsx), species rows only. The society allows secondary processing at the user's responsibility.
 
-`proportions.json` is a curated factual lookup. Each record contains its reference URL. Sources include Japan's MLIT Ota River and other regional offices, Niigata City, the Niigata Prefecture bird collection, Aizuwakamatsu City, Gifu Prefecture, Miharu Town, the Akita Forest Support Center, Wildlife Commons, the Hong Kong Bird Watching Society and The Wildlife Trusts. No illustrations, species accounts or sound recordings were copied. Lengths given in cm were converted to mm. Keep these references with the adapted table. The screen labels and models are original game material.
+`proportions.json` is a curated factual lookup. Each record contains its reference URL. Sources include Japan's MLIT Ota River and other regional offices, Niigata City, the Niigata Prefecture bird collection, Aizuwakamatsu City, Gifu Prefecture, Miharu Town, the Akita Forest Support Center, Wildlife Commons, the Hong Kong Bird Watching Society and The Wildlife Trusts. No illustrations or species accounts were copied into `proportions.json`. Lengths given in cm were converted to mm. Keep these references with the adapted table. The screen labels and models are original game material.
+
+## Wild bird call recordings (`Assets/Audio/`)
+
+All bundled bird vocalizations are derived from research-grade field recordings published on iNaturalist under CC0 1.0 or CC BY 4.0. Common processing applied to every clip via FFmpeg: trimmed to a clean vocalization phrase, downmixed to mono, resampled to 48 kHz, band-filtered to suppress wind and low-frequency ambient rumble, 35 ms fade-in / 45 ms fade-out (quarter-sine) to prevent clicks, loudness-balanced with peak limiting, and encoded as 96 kbps AAC (`.m4a`).
+
+1. **スズメ / Eurasian Tree Sparrow (*Passer montanus*)**
+   - `Assets/Audio/sparrow_01.m4a`
+     - Recordist: Elizabeth (`@quercus_e`)
+     - Source file / ID: iNaturalist Observation `356654974`, Sound `1913285` (`1913285.wav`)
+     - Source URL: https://www.inaturalist.org/observations/356654974
+     - License: CC0 1.0 Universal (Public Domain Dedication) — https://creativecommons.org/publicdomain/zero/1.0/
+     - Modifications: Trimmed 3.30–5.40 s (2.10 s), 900 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +17.4 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+   - `Assets/Audio/sparrow_02.m4a`
+     - Recordist: E. A. (`@kupferglucke`)
+     - Source file / ID: iNaturalist Observation `119622783`, Sound `459030` (`459030.mp3`)
+     - Source URL: https://www.inaturalist.org/observations/119622783
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 4.70–6.55 s (1.85 s), 900 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +22.1 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+
+2. **メジロ / Warbling White-eye (*Zosterops japonicus*)**
+   - `Assets/Audio/white_eye_01.m4a`
+     - Recordist: Elizabeth (`@quercus_e`)
+     - Source file / ID: iNaturalist Observation `356956047`, Sound `1915711` (`1915711.wav`)
+     - Source URL: https://www.inaturalist.org/observations/356956047
+     - License: CC0 1.0 Universal (Public Domain Dedication) — https://creativecommons.org/publicdomain/zero/1.0/
+     - Modifications: Trimmed 3.15–6.15 s (3.00 s), 1000 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +24.0 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+   - `Assets/Audio/white_eye_02.m4a`
+     - Recordist: WATANABE Hitoshi 渡辺仁 (`@tbc_watanabe`)
+     - Source file / ID: iNaturalist Observation `348876617`, Sound `1851873` (`1851873.wav`)
+     - Source URL: https://www.inaturalist.org/observations/348876617
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 2.15–5.35 s (3.20 s), 1000 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +15.3 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+
+3. **ハクセキレイ / White Wagtail (*Motacilla alba*)**
+   - `Assets/Audio/white_wagtail_01.m4a`
+     - Recordist: Christoph Moning (`@christoph_moning`)
+     - Source file / ID: iNaturalist Observation `106031250`, Sound `352899` (`352899.mp3`)
+     - Source URL: https://www.inaturalist.org/observations/106031250
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 7.75–9.60 s (1.85 s), 1100 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +17.2 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+   - `Assets/Audio/white_wagtail_02.m4a`
+     - Recordist: Евгений Маринкин (`@evgeniy_marinkin`)
+     - Source file / ID: iNaturalist Observation `349791122`, Sound `1859009` (`1859009.mp3`)
+     - Source URL: https://www.inaturalist.org/observations/349791122
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 18.45–21.45 s (3.00 s), 1100 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +30.5 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+
+4. **カワセミ / Common Kingfisher (*Alcedo atthis*)**
+   - `Assets/Audio/kingfisher_01.m4a`
+     - Recordist: Andrejus Gaidamavičius (`@andrejus`)
+     - Source file / ID: iNaturalist Observation `321935736`, Sound `1672369` (`1672369.mp3`)
+     - Source URL: https://www.inaturalist.org/observations/321935736
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 0.85–1.90 s (1.05 s), 1800 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +2.5 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+   - `Assets/Audio/kingfisher_02.m4a`
+     - Recordist: S.R. (`@grysumi`)
+     - Source file / ID: iNaturalist Observation `399304287`, Sound `2155134` (`2155134.wav`)
+     - Source URL: https://www.inaturalist.org/observations/399304287
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 2.30–4.85 s (2.55 s), 2800 Hz high-pass / 13 kHz low-pass, light spectral denoise (`afftdn`), 35 ms fade-in / 45 ms fade-out, +32.0 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+
+5. **ツバメ / Barn Swallow (*Hirundo rustica*)**
+   - `Assets/Audio/swallow_01.m4a`
+     - Recordist: Paweł Sadkowski (`@sadyfox`)
+     - Source file / ID: iNaturalist Observation `230499305`, Sound `1138004` (`1138004.wav`)
+     - Source URL: https://www.inaturalist.org/observations/230499305
+     - License: CC0 1.0 Universal (Public Domain Dedication) — https://creativecommons.org/publicdomain/zero/1.0/
+     - Modifications: Trimmed 15.70–18.30 s (2.60 s), 1000 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +10.8 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
+   - `Assets/Audio/swallow_02.m4a`
+     - Recordist: Kieran Roy Powell (`@biocelt`)
+     - Source file / ID: iNaturalist Observation `306704982`, Sound `1606281` (`1606281.wav`)
+     - Source URL: https://www.inaturalist.org/observations/306704982
+     - License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+     - Modifications: Trimmed 1.20–4.30 s (3.10 s), 1000 Hz high-pass / 15 kHz low-pass, 35 ms fade-in / 45 ms fade-out, +29.7 dB loudness normalization, peak limiting, resampled to 48 kHz mono AAC.
