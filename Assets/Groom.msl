@@ -58,7 +58,7 @@ float cutaneous(float2 st,float age,float front) {
                   && dot(geom*side,toLens)<gate*length(geom);
     // Eyelids, nostrils and the inside of the lip can be visible from
     // both sides. Never use the back-face shortcut in this band.
-    bool digits=settings.z<0.;
+    bool digits=settings.z<0.,fabric=settings.z>3.;
     hidden=hidden && !digits && max(a.n.w,max(b.n.w,c.n.w))<30.979;
     if(hidden || clip.w+padding<.072 || any(abs(clip.xy)>clip.ww+padding)){
         if(tid==0)out.set_primitive_count(0);
@@ -67,7 +67,7 @@ float cutaneous(float2 st,float age,float front) {
     if(tid==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
-            uint slot=digits ? 44:24;
+            uint slot=fabric ? 48:digits ? 44:24;
             atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
             atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
@@ -97,7 +97,23 @@ float cutaneous(float2 st,float age,float front) {
         q.n=float4(n,dot(float3(v0.n.w,v1.n.w,v2.n.w),w));
         q.c=v0.c*w.x+v1.c*w.y+v2.c*w.z;
         float u0=dot(float3(v0.p.w,v1.p.w,v2.p.w),w);
-        if(digits) {
+        if(fabric) {
+            // Project onto the local tangent planes before adding fine
+            // creasing. The ring cut uses exactly 2*pi radians in either
+            // gauge: wrap an integer number of waves around a closed seam.
+            float material=q.n.w-33.;
+            float lengthwise=q.c.w;
+            float gauge=material>.018 && material<.098 ? .18:.072;
+            float freq=material>.018 && material<.098 ? 34.:15.;
+            float a=u0/gauge;
+            float roll=sin(freq*a+21.*lengthwise+.84*sin(4.*a+55.*lengthwise));
+            float pull=sin(lengthwise*261.+sin(5.*a-34.*lengthwise)*3.4+3.*sin(8.*a));
+            float strength=material>.175 ? .12:.45;
+            float m=settings.z-4.;
+            float3 curve=offset*min(.505,.00168*m/max(.00001,length(offset)));
+            float rise=(.00048*roll+.00071*pull)*strength*m;
+            q.p=float4(p+settings.y*(curve+n*rise),u0);
+        } else if(digits) {
             float4 shape=palmar(float2(u0,q.c.w),q.n.w-118.);
             float plate=smoothstep(.23,.68,q.c.x);
             float outer=smoothstep(-.17,.81,q.c.z);

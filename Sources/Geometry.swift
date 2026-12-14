@@ -28,6 +28,7 @@ class Mesh {
     var pelts=[Pelt]()
     var gauze:Mesh?
     var patches=[Relief]()
+    var bolts=[(i:Range<Int>,v:Range<Int>)]()
     var fineRoots=false
     // Only the requested person or pet records an optical centre.
     var occluders=[(index:Int,span:Range<Int>)]()

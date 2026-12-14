@@ -54,6 +54,7 @@ extension Mesh {
     // normals so the inside of each fold responds to the sun and ambient sky.
     private func cotton(_ first:UInt32,_ segments:Int,_ rows:Int,_ outward:V?=nil) {
         let stride=segments+1
+        let firstIndex=i.count
         for r in 0..<rows {
             let line=Int(first)+stride*r
             for j in 0...segments {
@@ -64,7 +65,7 @@ extension Mesh {
                 let b=v[k+(r==rows-1 ? 0:stride)].p.xyz-v[k-(r==0 ? 0:stride)].p.xyz
                 let n=cross(a,b)
                 if length_squared(n)>1e-13 {
-                    let reference=outward.map{rotate($0)} ?? v[k].n.xyz
+                    let reference=outward==nil || outward == .zero ? v[k].n.xyz:rotate(outward!)
                     v[k].n=F(normalize(n)*(dot(n,reference)>0 ? 1:-1),v[k].n.w)
                 }
                 if r>0 && j>0 {
@@ -73,12 +74,15 @@ extension Mesh {
                 }
             }
         }
+        if strands && rows*stride>=6 {
+            bolts.append((firstIndex..<i.count,Int(first)..<(Int(first)+stride*rows)))
+        }
     }
-    func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float) {
+    func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float,_ roll:Bool=false) {
         let upper=joint-root,lower=end-joint
         let flex=sat((1-dot(normalize(upper),normalize(lower)))*0.72)
-        let n=detail ? 20:10
-        let count=detail ? 26:12
+        let n=detail ? 28:10
+        let count=detail ? 40:12
         let begin=start
         var transverse=abs(normalize(upper).x)>0.94 ? south:east
         for i in 0...count {
@@ -91,41 +95,53 @@ extension Mesh {
             let radial=cross(transverse,axial)
             let cuff=smooth(0.84,0.94,t)
             let cap=1-smooth(0,leg ? 0.125:0.165,t)
-            var radius:Float=leg ? 0.095-0.027*t:0.074-0.025*t
+            var radius:Float=leg ? 0.095-0.027*t:0.069-0.020*t
             if leg {
                 radius+=0.009*sin(t*tau)-0.013*cuff
                 // Tuck the trousers under the side of the jacket at the hip.
                 radius*=0.81+0.19*smooth(0,0.165,t)
             }
-            else {radius+=0.002*sin(t*3.14)-0.006*cuff+0.008*exp(-pow(7*(t-0.19),2))}
-            if !outfit.modern {radius+=0.010*smooth(0.34,0.70,t)*(1-cuff)}
+            else {radius+=0.002*sin(t*3.14)-0.006*cuff+0.004*exp(-pow(7*(t-0.19),2))}
+            if !outfit.modern && leg {radius+=0.010*smooth(0.34,0.70,t)*(1-cuff)}
+            let gathers=exp(-pow(10*(t-0.835),2))
             if !leg {
-                radius*=0.2+0.8*sqrt(max(0,1-cap*cap))
-                if outfit.modern {radius*=0.89}
+                // A dropped seam at the shoulder, a fuller lower sleeve
+                // for field work and a narrow return at the wrist.
+                let fall=sin(2.24*t+0.125)
+                let wide:Float=roll ? 0:outfit.modern ? 0.0045:0.0135
+                radius+=wide*fall*(1-cuff)+0.005*gathers*(1-cuff)
+                if roll {radius-=0.0086*smooth(0.65,0.84,t)*(1-cuff)}
+                radius*=0.17+0.83*sqrt(max(0,1-cap*cap))
+                if outfit.modern {radius*=0.882}
             }
             let pinch=exp(-pow((t-0.51)*6,2))
-            let gathers=exp(-pow(10*(t-0.835),2))
             let gravity=up-axial*axial.y
             let carry=length(gravity)
             let outer=normalize(lower)-normalize(upper)
             let col=leg ? outfit.trousers:outfit.coat
             for j in 0...n {
-                let a=Float(j)*tau/Float(n)
+                let a=j==n ? 0:Float(j)*tau/Float(n)
                 let direction=cos(a)*transverse+sin(a)*radial
                 let inside=dot(direction,outer)
                 let compression=max(0,inside)
                 // Slack collects at the elbow and cuff. The outside stays
                 // taut as the inner sleeve buckles around a bent joint.
                 let slack:Float=pinch*(0.18+flex*compression)
-                let ripple=sin(67*t+side*2.75*cos(a)+outfit.phase)
-                let fold=(0.001+0.007*slack+0.004*gathers)*ripple
-                let drape:Float=0.0032*cos(5*a+4*t+outfit.phase)+0.002*sin(3*a-7*t)
-                let gather=fold+drape*(1-cap)*(1-cuff)*(1-0.55*pinch)
+                let bend=sin(43*t+3.65*cos(a+0.76*side)+outfit.phase)
+                let pinchZone:Float=0.00091+0.0081*slack
+                let ridge:Float=exp(-pow(75*(t-0.693)-4.6*sin(a+side)+0.53*side,2))
+                let tension:Float=0.0049*ridge+0.00169*pinch*bend
+                let ripple=sin(61*t+side*3.75*cos(a+0.6*side)+outfit.phase+0.318*sin(4*a+t)+0.89*bend)
+                let fold=(pinchZone+0.003*gathers)*ripple
+                let drag:Float=0.0032*cos(5*a+4*t+outfit.phase)+0.0024*sin(3*a-7*t)
+                let crease:Float=0.00165*cos(8*a-5*t+0.18*outfit.phase)
+                let furrow:Float=(drag+crease)*(1-0.55*pinch)
+                let gather=(tension+fold+furrow)*(1-cap)*(1-0.96*cuff)
                 var p=at+direction*(radius+gather)
                 if leg {
                     p.y-=0.007*(1-cuff)*(1-cap)*(1-direction.y)
                 } else {
-                    let sag:Float=outfit.modern ? 0.012:0.033
+                    let sag:Float=outfit.modern || roll ? 0.012:0.033
                     let weight:Float=(1-cap)*(1-cuff)*(0.36+0.64*t)
                     p-=gravity*weight*sag*(1-direction.y)
                     // The top of the sleeve is set into the shoulder seam.
@@ -136,17 +152,18 @@ extension Mesh {
                 let inner:Float=leg ? 0:0.20*smooth(0.30,0.92,-side*direction.x)*(1-smooth(0.35,0.60,t))
                 let shade:Float=1-inner-0.20*slack-0.04*cap+gather*8
                 let fabric=(!leg && cuff>0.75) ? outfit.trim:col
-                add(p,direction,fabric*shade,leg ? 33:33.125,a*0.072,t*(leg ? 0.83:0.56))
+                let u=j==n ? tau:Float(j)*tau/Float(n)
+                add(p,direction,fabric*shade,leg ? 33:outfit.modern ? 33.125:33.155,u*0.072,t*(leg ? 0.83:0.56))
             }
         }
         cotton(begin,n,count+1)
         let axis=normalize(lower)
-        let radius:Float=leg ? 0.056:(outfit.modern ? 0.038:0.042)
+        let radius:Float=leg ? 0.056:(outfit.modern ? 0.038:roll ? 0.039:0.042)
         rod(end-axis*0.013,end+axis*0.002,radius+0.004,radius,leg ? outfit.trousers:outfit.trim,9,n)
     }
     func jacket(_ suit:Outfit,_ detail:Bool,_ swing:Float,_ crouch:Float,_ breath:Float) {
-        let n=detail ? 38:16
-        let rows=detail ? 26:12
+        let n=detail ? 54:16
+        let rows=detail ? 42:12
         let hem:Float=suit.modern ? -0.044:suit.child ? -0.092:-0.132
         func cut(_ a:Float,_ y:Float,_ ease:Float=0)->V {
             let shoulder=smooth(0.30,0.488,y),neck=smooth(0.467,0.582,y)
@@ -156,139 +173,246 @@ extension Mesh {
             let tuck=abs(sin(a))
             let slack=exp(-pow((y-0.204)*9,2))
             let crease=sin(y*64+2.4*cos(3*a)+suit.phase)*0.006*slack
-            let bias=0.12*tuck+0.035*cos(3*a+suit.phase)+0.024*sin(a)*swing
+            let bias=0.128*tuck+0.035*cos(3*a+suit.phase)+0.024*sin(a)*swing
             let ridge=exp(-pow((y-0.259-bias)*32,2))
             let valley=exp(-pow((y-0.235-bias)*36,2))
             let tension=(0.007*ridge-0.005*valley)*(0.46+tuck*0.54)
-            let pleat=(fold*(1-0.62*chest)+crease+tension)*(1-neck)
-            let w:Float=0.157+0.046*shoulder-0.129*neck+0.053*lap
-            let z:Float=0.108+0.022*chest-0.010*shoulder-0.047*neck+0.052*lap
+            let draw=sin(21*a-7*y+suit.phase)*0.0027*slack
+            let free:Float=0.0031*sin(a*8+5*y+0.361*suit.phase)*lap
+            let fall=0.0023*sin(a*5+6.81*y+suit.phase)*smooth(0.3,0.414,y)
+            let pleat=(fold*(1-0.52*chest)+crease+tension+draw+free+fall)*(1-neck)
+            let w:Float=0.183+0.026*shoulder-0.139*neck+0.032*lap
+            let z:Float=0.122+0.012*chest-0.014*shoulder-0.047*neck+0.042*lap
             let x=sin(a),front=cos(a)
             let drape=lap*(0.014*sin(a*3+suit.phase)+0.021*swing*x)
             let depth=front*(z+ease+pleat)*(1+0.22*x*x)
             let step=0.038*lap*swing*x
             return V(x*(w+ease+pleat),y+drape+neck*(breath-0.017*front),depth+step+0.014*lap+crouch*lap*0.065)
         }
+        let blouse=suit.modern && !suit.worker
+        let weave:Float=suit.modern ? (blouse ? 33.069:33.04):33.093
         let begin=start
         for i in 0...rows {
             let y=hem+(0.576-hem)*Float(i)/Float(rows)
             for j in 0...n {
-                let a=Float(j)*tau/Float(n)
+                let a=j==n ? 0:Float(j)*tau/Float(n)
                 let underarm=pow(abs(sin(a)),6)*exp(-pow((y-0.38)*9,2))
-                let shade=1-0.29*underarm-0.14*exp(-pow((y-0.154)*22,2))
-                add(cut(a,y),dir(a),suit.coat*shade,33,0.18*a,y)
+                let shade=1-0.32*underarm-0.12*exp(-pow((y-0.154)*22,2))
+                add(cut(a,y),dir(a),suit.coat*shade,weave,0.18*(j==n ? tau:a),y)
             }
         }
         cotton(begin,n,rows+1)
-        func band(_ bottom:Float,_ top:Float,_ inset:Float,_ color:V){
-            let k=start
-            for row in 0...4 {
-                let u=Float(row)/4
-                for j in 0...n {
-                    let a=Float(j)*tau/Float(n)
-                    let h=bottom+(top-bottom)*u+(top>0.5 ? 0.0015:0.006)*sin(2*a+suit.phase)
-                    let p=cut(a,h,inset+0.003*sin(u*3.14))
-                    add(p,dir(a),color*(row==0 ? 0.66:row==4 ? 1.11:1),33,a*0.18,h)
-                }
+        // Stand collar or under-kimono. Follow the complete neck, then
+        // turn in over the edge all the way to the skin at the opening.
+        let base:Float=suit.modern ? 0.536:0.551
+        let startBand=start
+        let inner=suit.modern ? suit.coat*0.91:rgb(0xc3baa3)
+        let width:Float=suit.modern ? 0.0052:0.0045
+        let profile=[P(base-0.004,0),P(base,Float(width)),P(0.566,0.009),
+                     P(0.58,0.008),P(0.583,0.006),P(0.583,0.003),P(0.581,-0.006),
+                     P(0.567,-0.021),P(0.547,-0.045)]
+        for (j,q) in profile.enumerated() {
+            for k in 0...n {
+                let a=k==n ? 0:Float(k)*tau/Float(n)
+                let e=Float(min(j,6))/6
+                let y=q.x+sin(a*3)*0.0013
+                let point=cut(a,y,q.y)
+                let shape=dir(a)*(1-2*e)+up*sin(.pi*e)
+                let shade:Float=j>5 ? 0.61:j==4 ? 1.091:j==0 ? 0.61:1
+                add(point,shape,inner*shade,33.04,0.18*(k==n ? tau:a),q.x)
             }
-            cotton(k,n,5)
         }
-        func lapel(_ s:Float,_ end:Float,_ startAngle:Float,_ finish:Float,_ width:Float,_ offset:Float,_ dye:V) {
-            let k=start,m=detail ? 26:10
-            for i in 0...m {
-                let u=Float(i)/Float(m),h=0.576+(end-0.576)*u
-                // Transfer more of the facing's width onto the chest, rather
-                // than following a constant angle over the clavicle.
-                let v:Float=end<0.4 ? u+0.095*sin(Float.pi*u)*(1-u):u
-                let a=startAngle+(finish-startAngle)*v
-                for j in 0...4 {
-                    let f=Float(j)/4
-                    let underlap:Float=end>0.3 && startAngle>0 ? 1-0.52*smooth(0.80,1,u):1
-                    let angle=s*(a+(f-0.5)*width*underlap)
-                    let p=cut(angle,h,offset+sin(f*3.14)*0.005)
-                    let c=j==0 ? dye*0.50:j==4 ? dye*1.14:dye
-                    add(p,dir(angle),c,33.25,f*0.046,h)
+        cotton(startBand,n,profile.count)
+
+        func band(_ bottom:Float,_ top:Float,_ inset:Float,_ color:V,_ obi:Bool=false) {
+            let k=start
+            let layers=detail ? 12:6
+            for row in 0...layers {
+                let u=Float(row)/Float(layers)
+                for j in 0...n {
+                    let a=j==n ? 0:Float(j)*tau/Float(n)
+                    let w=0.004*sin(2*a+suit.phase)+0.002*sin(a*3-suit.phase)
+                    let h=bottom+(top-bottom)*u+w
+                    let edge=pow(abs(u*2-1),6)
+                    let wrinkle=sin(u*13+1.4*sin(a*3))*0.0019
+                    let ease:Float=obi ? inset+wrinkle-0.005*edge:inset+0.003*sin(u*3.14)
+                    let p=cut(a,h,ease)
+                    let shade:Float=row==0 ? 0.59:row==layers ? 1.09:1
+                    add(p,dir(a),color*shade,obi ? 33.402:33.04,0.18*(j==n ? tau:a),obi ? u*0.09:h)
                 }
             }
-            cotton(k,4,m+1,south)
+            cotton(k,n,layers+1)
+        }
+
+        // Give the edges of each facing a radius and a tucked-under
+        // return. Calls use centimetre-scale pattern coordinates in metres.
+        func panel(_ rows:Int,_ cols:Int,_ fabric:V,_ tag:Float,_ size:P,
+                   _ at:(Float,Float)->V) {
+            let k=start
+            for j in 0...rows {
+                let t=Float(j)/Float(rows)
+                for i in 0...cols {
+                    let s=Float(i)/Float(cols)
+                    let p=at(s,t)
+                    let edge:Float=i==0 || i==cols ? 0.65:1
+                    let shade:Float=j==0 ? 0.81:j==rows ? 0.98:1
+                    let d=normalize(V(p.x,0,p.z))
+                    add(p,d,fabric*(edge*shade),tag,s*size.x,t*size.y)
+                }
+            }
+            cotton(k,cols,rows+1,.zero)
+        }
+        func button(_ point:V,_ along:V,_ norm:V,_ tint:V,_ size:Float=1) {
+            let n=normalize(norm)
+            let x=normalize(cross(along,n)),y=cross(n,x)
+            if instanced {
+                fit(.fastener,point,x*size,y*size,n*size,tint,size:0.013*size,bounds:0.009*size)
+            } else {
+                oval(point+n*0.002,V(0.006,0.006,0.003)*size,tint,7,8)
+            }
         }
         if suit.modern {
-            band(suit.collar==1 ? 0.535:0.55,0.578,0.007,suit.trim)
-            band(hem+0.004,hem+0.03,0.005,suit.trim)
+            band(hem+0.002,hem+0.026,0.004,suit.trim)
+            let stop:Float=suit.worker ? 0.004:0.396
+            let buttons=suit.worker ? 6:2
+            let depth:Float=0.484-stop
+            let pitch=depth/Float(buttons-1)
+            func tape(_ s:Float,_ y:Float)->V {
+                let edge=abs(s*2-1)
+                let h=0.00661-0.0053*pow(edge,8)+0.00116*sin(.pi*s)
+                return cut((s-0.5)*(suit.worker ? 0.206:0.163),y,h)
+            }
+            panel(detail ? 42:14,detail ? 10:4,suit.worker ? suit.coat:suit.trim,
+                  33.356,P(0.036,depth+0.087)) {s,t in
+                tape(s,0.554-t*(depth+0.087))
+            }
+            if detail {
+                let tint=suit.worker ? suit.belt*0.94:rgb(0xb29f7d)
+                for j in 0..<buttons {
+                    let h:Float=0.484-Float(j)*pitch
+                    let p=tape(0.5,h)
+                    let axis=tape(0.5,h+0.003)-tape(0.5,h-0.003)
+                    let norm=cross(tape(0.68,h)-tape(0.32,h),axis)
+                    button(p+normalize(norm)*0.00023,axis,norm,tint)
+                }
+            }
             if suit.worker {
-                lapel(1,hem+0.009,0,0,0.14,0.008,suit.coat)
                 if detail {
-                    let button=suit.collar==1 ? suit.belt*1.36:suit.trim
-                    for j in 0...5 {
-                        oval(cut(0,0.51-Float(j)*0.096,0.016),V(0.006,0.006,0.003),button,7,8)
+                    // Gusset, hem and a flap. The darker inside surface is
+                    // exposed when looking down behind the top of the pocket.
+                    func pocket(_ s:Float,_ u:Float,_ room:Float=0)->V {
+                        let a = -0.824+0.662*s
+                        let z=sin(Float.pi*s)
+                        let point=1-abs(2*s-1)
+                        let y=0.277+u*0.131-0.015*point*(1-smooth(0,0.189,u))
+                        let cup=smooth(0,0.19,u)
+                        let relief:Float=0.007*z*cup+0.0017*sin(10*s+1.91*u)*z*cup
+                        return cut(a,y,0.0022+relief+room)
+                    }
+                    panel(18,16,suit.coat*0.978,33.181,P(0.113,0.131)) {s,u in
+                        pocket(s,u)
+                    }
+                    panel(5,16,suit.trim,33.218,P(0.113,0.016)) {s,u in
+                        let tuck=sin(.pi*u)
+                        return pocket(s,0.889+0.11*u,0.00083+0.0027*tuck)
+                    }
+                    panel(4,16,suit.trim*0.52,33.26,P(0.113,0.024)) {s,u in
+                        pocket(s,0.998-0.19*u,0.00089-0.002*u)
+                    }
+                    func flap(_ s:Float,_ u:Float)->V {
+                        let a = -0.83+0.668*s
+                        let bite=1-abs(2*s-1)
+                        let y=0.428-u*(0.035+0.017*bite)
+                        let wrap=sin(Float.pi*s)*0.0081+0.0039
+                        let flip=smooth(0,0.355,u)
+                        let ease=0.0029+wrap*flip+0.002*sin(u*4)
+                        return cut(a,y,ease)
+                    }
+                    panel(12,20,suit.coat*1.044,33.215,P(0.115,0.048),flap)
+                    let axis=flap(0.5,0.58)-flap(0.5,0.74)
+                    let norm=cross(flap(0.553,0.66)-flap(0.452,0.66),axis)
+                    button(flap(0.5,0.66),axis,norm,suit.belt*0.92,0.885)
+                }
+                let drop:Float=suit.collar==0 ? 0.455:0.466
+                let gap:Float=suit.collar==2 ? 0.317:0.133
+                for sign:Float in [-1,1] {
+                    // A single collar folds around the back. Both halves
+                    // meet there, with the points turned down at the front.
+                    panel(detail ? 14:6,detail ? 40:12,suit.coat*1.035,33.316,P(0.316,0.087)) {u,f in
+                        let tuck=pow(max(0,cos(u*Float.pi*0.5)),6)
+                        let front=gap+(Float.pi-gap)*u
+                        let end=0.224+(Float.pi-0.224)*u
+                        let a=sign*(front+(end-front)*f)
+                        let tip:Float=drop+0.074*pow(max(0,sin(.pi*u*0.5)),0.713)
+                        let y=0.58+(tip-0.58)*f+0.00095*cos(a*4.6)*sin(f * .pi)
+                        let curl=0.0047*sin(f*3.1416)
+                        let edge:Float=0.005+0.0032*f*tuck
+                        let offset:Float=0.003+edge+curl+0.004*sin(f*6.28)*tuck
+                        return cut(a,y,offset)
                     }
                 }
-                if detail {
-                    let k=start
-                    for i in 0...8 {
-                        let h=0.288+Float(i)*0.016
-                        for j in 0...8 {
-                            let angle = -0.73+Float(j)*0.065
-                            let point=1-abs(Float(j-4))*0.25
-                            let bottom=h-point*0.011*(1-smooth(0.29,0.31,h))
-                            let fill=0.003+0.005*point
-                            let lip:Float=i==7 ? 0.006:0
-                            let edge:Float=i==8 ? 1.085:i==7 ? 0.85:i==0 ? 0.72:0.96
-                            add(cut(angle,bottom,fill+lip),dir(angle),suit.coat*edge,33,angle*0.18,h)
-                        }
-                    }
-                    cotton(k,8,9,south)
-                }
-                // Folded shirt points stand off the chest and turn over the
-                // neck band. A pointed tip and the outer edge share the fold.
-                let drop:Float=suit.collar==0 ? 0.464:0.478
-                let opening:Float=suit.collar==2 ? 0.42:0.33
-                for side:Float in [-1,1] {
-                    let k=start,m=detail ? 12:6
-                    for i in 0...5 {
-                        let u=Float(i)/5
-                        for j in 0...m {
-                            let f=Float(j)/Float(m)
-                            let a0=opening+(1.92-opening)*f
-                            let a1=0.41+1.19*f
-                            let angle=side*(a0+(a1-a0)*u)
-                            let y1=drop+0.064*sqrt(f)
-                            let h=0.578+(y1-0.578)*u
-                            let turn=0.008*sin(3.14*u)+0.003*sin(3.14*f)
-                            let clearance=0.013+turn+0.005*(1-f)*u
-                            let color=suit.coat*(i==5 ? 0.88:j==0 ? 1.18:1.06)
-                            add(cut(angle,h,clearance),dir(angle),color,33.25,0.046*u,f*0.17)
-                        }
-                    }
-                    cotton(k,m,6,south)
-                }
-            } else if suit.collar==1 {
-                lapel(1,0.44,0,0,0.097,0.009,suit.trim)
-                if detail {oval(cut(0,0.475,0.018),V(0.006,0.006,0.003),suit.belt,7,8)}
             }
         } else {
             band(hem+0.003,hem+0.019,0.006,suit.trim)
-            band(0.552,0.58,0.004,suit.trim)
-            lapel(1,0.388,0.77,0.063,0.31,0.009,suit.trim)
-            lapel(-1,0.111,0.77,-1.05,0.32,0.019,suit.trim)
-            lapel(-1,0.126,0.91,-0.91,0.048,0.026,suit.coat*1.34)
-            band(0.073,suit.worker ? 0.148:0.177,0.034,suit.belt)
-            band(0.099,0.112,0.043,suit.belt*1.19)
-            if detail {
-                // The waist tie ends under the outside layer, off centre.
-                let tied=cut(-1.08,0.106,0.043)
-                oval(tied,V(0.022,0.021,0.029),suit.belt,9,10)
-                for j in 0...1 {
-                    let k=start
-                    for i in 0...8 {
-                        let u=Float(i)/8
-                        for b in 0...3 {
-                            let a = -1.08+u*(j==0 ? -0.09:0.25)+Float(b-1)*0.033
-                            let y=0.108-u*(j==0 ? 0.134:0.157)
-                            add(cut(a,y,0.046-0.018*u),dir(a),suit.belt*1.13,33,a*0.18,y)
-                        }
+            // Two full-width strips. Start behind the neck on each side;
+            // the inner one turns under the outside flap on the chest.
+            for sign:Float in [1,-1] {
+                let outside=sign<0
+                let end:Float=outside ? 0.111:0.351
+                let startA:Float=outside ? 0.937:0.998
+                let endA:Float=outside ? -1.02:-0.248
+                let lift:Float=outside ? 0.0093:0.004
+                func facing(_ w:Float,_ t:Float)->V {
+                    let v=t+0.092*sin(.pi*t)*(1-t)
+                    let mid=startA+(endA-startA)*v
+                    let wrap=0.341+0.21*(1-smooth(0,0.235,t))
+                    let underlap:Float=outside ? 1:1-0.83*smooth(0.671,1,t)
+                    let a=sign*(mid+(w-0.5)*wrap*underlap)
+                    let h=0.577+(end-0.577)*t
+                    let border=abs(2*w-1)
+                    let inward:Float=outside ? 0:0.009*smooth(0.80,1,t)
+                    let rise:Float=0.0037*sin(w * .pi)-0.00396*pow(border,4)
+                    return cut(a,h,lift+rise+0.003-inward)
+                }
+                panel(detail ? 40:13,detail ? 12:5,suit.trim,33.27,P(0.048,0.576-end),facing)
+                if detail {
+                    panel(38,4,suit.coat*1.32,33.261,P(0.007,0.576-end)) {s,t in
+                        let p=facing(0.051+0.128*s,t)
+                        let out=normalize(V(p.x,0,p.z))
+                        return p+out*(0.0016+0.00144*sin(s*Float.pi))
                     }
-                    cotton(k,3,9,south)
+                }
+            }
+            // Tied sash with a rounded doubled-over knot. Each strip is a
+            // folded face rather than a sphere or a mark in the texture.
+            band(0.073,suit.worker ? 0.151:0.177,0.024,suit.belt,true)
+            band(0.096,0.111,0.029,suit.belt*1.17)
+            if detail {
+                let tied=cut(-1.056,0.105,0.029)
+                let y=up,x=dir(-1.056 + .pi*0.5),z=dir(-1.056)
+                for j:Float in [-1,1] {
+                    func strip(_ u:Float,_ t:Float)->V {
+                        let b=u-0.5
+                        let a = -1.056+t*(j<0 ? -0.164:0.248)+b*0.13
+                        let y=0.104-t*(j<0 ? 0.134:0.153)+0.0047*t*b
+                        let relief:Float=0.037-0.018*t+0.011*sin(.pi*t)+0.008*b*b
+                        return cut(a,y,relief)
+                    }
+                    panel(19,7,suit.belt,33.264,P(0.028,0.143),strip)
+                    panel(17,12,suit.belt*1.045,33.25,P(0.043,0.092)) {u,t in
+                        let arc=sin(t*Float.pi)
+                        let lateral=j*(0.008+0.034*arc)
+                        let h=0.022*j*arc+(u-0.5)*(0.028+0.016*arc)
+                        let rise:Float=0.011-0.027*cos(t*Float.pi)*arc+0.0021*sin(6.283*u)
+                        return tied+x*lateral+y*h+z*rise
+                    }
+                }
+                panel(19,11,suit.belt*1.13,33.254,P(0.031,0.091)) {u,t in
+                    let arc=Float.pi*(t-0.5)
+                    let across=0.028*(u-0.5)+0.009*sin(arc)
+                    let h=0.023*sin(arc)
+                    let rise:Float=0.001+(0.033+0.0022*sin(u*6.283))*cos(arc)
+                    return tied+x*across+y*h+z*rise
                 }
             }
         }
@@ -492,5 +616,33 @@ extension Mesh {
             let k=start+offset
             v[k].p.w=item.p.w;v[k].n.w=item.n.w;v[k].c=item.c
         }
+    }
+}
+
+extension Mesh {
+    // Bind adjacent cloth panels into one draw without consuming the
+    // intervening hand/eye geometry. At this point wrists, the leaning
+    // torso and youth proportions are already in the final world pose.
+    func settleFabric(_ start:Int,_ stop:Int,_ size:Float) {
+        guard stop>start else {return}
+        var first=start
+        while first<stop {
+            var last=first+1
+            while last<stop && bolts[last-1].i.upperBound==bolts[last].i.lowerBound {last+=1}
+            var low=V(repeating:Float.greatestFiniteMagnitude),high = -low
+            for k in first..<last {
+                for vertex in v[bolts[k].v] {
+                    let p=vertex.p.xyz
+                    low=simd_min(low,p);high=simd_max(high,p)
+                }
+            }
+            let range=bolts[first].i.lowerBound..<bolts[last-1].i.upperBound
+            let center=0.5*(low+high)
+            let width=max(0.008,length(high-low))
+            patches.append(Relief(range:range,center:center,width:width,
+                                  guideStart:0,guideCount:0,roots:0..<0,kind:33,scale:size))
+            first=last
+        }
+        bolts.removeSubrange(start..<stop)
     }
 }

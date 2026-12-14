@@ -989,19 +989,98 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float slub=(noise(uv*float2(85.,390.))-.5)*(1.-smoothstep(.2,.85,footprint.y*390.));
         float2 cycles=float2(857.,773.);
         float2 threads=(1.-smoothstep(.14,.51,footprint*cycles))*cos(6.283*(uv*cycles+slub));
-        base*=.973+.068*coarse+.117*slub+.023*(threads.x+threads.y);
-        // Stitch only along the facing and around the wrist.
-        if(in.m>33.08){
-            bool edge=in.m>33.20;
-            float distanceToSeam=edge ? abs(abs(uv.x-.023)-.018):abs(uv.y-.526);
-            float along=edge ? uv.y:uv.x;
-            float pixel=edge ? footprint.x:footprint.y;
-            float span=edge ? footprint.y:footprint.x;
-            float seamWidth=1.-smoothstep(.00037,.00072+pixel*.6,distanceToSeam);
-            float dash=.56+.44*cos(6.283*along*198.)*(1.-smoothstep(.001,.003,span));
-            base*=1.+seamWidth*dash*.48*(1.-smoothstep(.001,.005,pixel));
+        float tag=in.m-33.;
+        float angle=6.283*(uv.x*556.-uv.y*384.+.223*sin(567.*uv.y));
+        float across=1.-smoothstep(.25,.664,length(footprint*float2(556.,384.)));
+        float twill=cos(angle)*across;
+        float top=noise(uv*float2(734.,263.))-.5;
+        float pile=(1.-smoothstep(.00027,.00126,max(footprint.x,footprint.y)))*top;
+        base*=.974+.081*coarse+.138*slub+.048*(threads.x+threads.y)+.059*twill+.168*pile;
+        n=normalize(n+.049*float3(threads.x+pile,twill,threads.y-pile));
+        float seam=0.;
+        if(tag<.018 || (tag>.1 && tag<.158)){
+            // Inside and outside felled seams turn round the cuffs.
+            float x=abs(fract(uv.x/(.072*3.14159)+.5)-.5)*.072*3.14159;
+            float end=tag>.1 ? .526:.782;
+            float fold=min(abs(uv.y-end),abs(x-.0041));
+            float dash=.58+.42*cos(6.283*(x<.012 ? uv.y:uv.x)*198.)*(1.-smoothstep(.001,.003,max(footprint.x,footprint.y)));
+            seam=dash*(1.-smoothstep(.00026,.0007+min(.001,length(footprint)),fold));
+            base*=1.-.155*(1.-smoothstep(.0003,.0028,x));
+        } else if(tag>.169 && tag<.38) {
+            float width=.046;
+            float line=min(abs(uv.x-.0044),abs(uv.x-(width-.0044)));
+            float along=uv.y;
+            if(tag<.232) {
+                // The pocket and its downturned flap, stitched to both sides.
+                float2 across=abs(uv-float2(.004,.0051));
+                float farEdge=tag<.2 ? .109:.111;
+                float y=tag<.2 ? across.y:abs(uv.y-.044);
+                float side=min(across.x,abs(uv.x-farEdge));
+                line=min(side,y);
+                along=side<y ? uv.y:uv.x;
+                float tack=smoothstep(.111,.122,uv.y)*(1.-smoothstep(.003,.005,side));
+                base*=1.+.38*tack;
+            }
+            if(tag>.302 && tag<.333) {
+                float edge=min(abs(uv.x-.004),abs(uv.y-.083));
+                along=abs(uv.x-.004)<abs(uv.y-.083) ? uv.y:uv.x;
+                line=edge;
+                float band=1.-smoothstep(.00031,.00088+footprint.y,abs(uv.y-.0798));
+                seam+=.46*band;
+            }
+            if(tag>.342) {
+                line=abs(abs(uv.x-.018)-.0138);
+                float y=(fract((uv.y-.07)/.096+.5)-.5)*.096;
+                float r=length(float2(uv.x-.018,y-clamp(y,-.006,.006)));
+                float slit=1.-smoothstep(.00069,.0011+footprint.x,r);
+                float stitch=1.-smoothstep(.00031,.001+footprint.x,abs(r-.0015));
+                base*=(1.-.41*slit+.26*stitch);
+            }
+            float dash=1.-smoothstep(.23,.44,abs(fract(along*229.)-.5));
+            float weight=.6+(dash-.6)*(1.-smoothstep(.00087,.003,length(footprint)));
+            seam+=weight*(1.-smoothstep(.00029,.00058+.52*length(footprint),line));
+        } else if(tag>.39 || (tag>.052 && tag<.088)) {
+            // Diagonal rows of short running stitches. Diamond ends line
+            // up at the centre front and the seam at the back of the sash.
+            float2 a=uv;
+            a.y+=.001*sin(uv.x*53.);
+            float2 rows=(a.xx+float2(-1.,1.)*a.y)*(tag>.39 ? 54.:28.);
+            float2 lines=abs(fract(rows)-.5);
+            float stitch=(lines.x<lines.y ? rows.y:rows.x);
+            float dash=1.-smoothstep(.24,.4,abs(fract(stitch*3.)-.5));
+            float stitchWidth=min(lines.x,lines.y);
+            float light=1.-smoothstep(.014,.031+12.*length(footprint),stitchWidth);
+            float runningStitch=light*(.14+.86*dash)*(1.-smoothstep(.0008,.0026,length(footprint)));
+            base=mix(base,tag>.39 ? float3(.797,.651,.487):float3(.89,.84,.75),runningStitch*(tag>.39 ? .45:.436));
+            if(tag>.39)base*=1.+.163*step(.2,cos(345.*uv.y));
         }
-        ao=.96; rough=.89;
+        // On the indigo work coat, glimpses of undyed weft show
+        // through the darker warp. Restrict the running stitch to
+        // narrow bands at the waist and on the turned-up lower sleeve.
+        if((tag>.083 && tag<.1) || (tag>.15 && tag<.164)){
+            bool arm=tag>.15;
+            float stripe=(arm ? .072:.18);
+            float ratio=arm ? 35.:82.;
+            float2 bias=uv*float2(ratio/stripe,246.);
+            float warp=noise(float2(uv.x*48.,uv.y*821.))-.5;
+            float row=sin(uv.y*636.+.733*warp);
+            float crossFade=1.-smoothstep(.00035,.00163,length(footprint));
+            float line=1.-smoothstep(.16,.39,abs(fract(uv.y*111.07+.17*warp)-.5));
+            float fill=.936+.085*line+(.141*warp+.064*row)*crossFade;
+            float plank=arm ? .487:.18;
+            float hem=uv.y-plank;
+            float band=1.-smoothstep(.008,.009+footprint.y,abs(hem));
+            float2 checker=(bias.xx+float2(-1.,1.)*hem*437.)/6.283;
+            float2 stitch=abs(fract(checker)-.5);
+            float bright=1.-smoothstep(.061,.122+29.*length(footprint),min(stitch.x,stitch.y));
+            float faded=1.-smoothstep(.0008,.0037,length(footprint));
+            float trap=.5+.5*sin(uv.y*325.+1.27*warp);
+            float bar=1.-smoothstep(.0006,.0016+footprint.y,abs(abs(hem)-.012));
+            float tint=band*bright*.584+.625*bar;
+            base=mix(base*fill,float3(.743,.787,.802),faded*(.16+.56*trap)*tint);
+        }
+        base*=1.+seam*.57*(1.-smoothstep(.00087,.004,length(footprint)));
+        ao=.97;rough=.84+.047*coarse;
     }
     if(m==9){
         float2 uv=float2(p.x+p.z,p.y);
@@ -1113,6 +1192,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base=mix(base,float3(.24,.218,.191)*(.82+.29*grain),iron);
         rough=.67-.35*iron;
         ao=.68+.32*smoothstep(0.,.053,in.local.y);
+    }
+    if(m==129) {
+        float2 uv=in.local;
+        float r=length(uv);
+        float horn=noise(uv*float2(1.83,.42)+.414*sin(2.9*r));
+        base*=.84+.29*horn+.06*noise(uv*7.8);
+        rough=.259+.12*horn;
+        ao=.84+.13*smoothstep(3.9,5.8,r);
+    }
+    if(m==130) {
+        base=mix(base,float3(.91,.862,.79),.68);
+        rough=.69;
     }
     if(m>=123 && m<=128) {
         float2 q=in.local;
@@ -1894,7 +1985,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=world*day*glare*ao;
         }
     }
-    if(m==125 || m==128) {
+    if(m==125 || m==128 || m==129) {
         float3 ray=reflect(-view,n);
         float3 glint=mix(float3(.027,.021,.011),float3(.321,.39,.44),smoothstep(-.26,.57,ray.y));
         float grazing=1.-abs(dot(n,view));

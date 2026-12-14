@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -316,7 +316,7 @@ class SaverSurface:NSObject {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
-        case "rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
+        case "rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
             let id=["woman","womanEye","braid","blouse"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
@@ -324,7 +324,7 @@ class SaverSurface:NSObject {
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
             world.people=[Person(species:0,p:p,goal:p,identity:id)]
-            world.era=["resident","summer","tunic","sash","sandal","handFront","rush","thong","flank","tabi"].contains(name) ? 1:3
+            world.era=["resident","summer","tunic","sash","sandal","lapel","wovenBand","sashKnot","handFront","rush","thong","flank","tabi"].contains(name) ? 1:3
             let standing=family.members[id].stature(world.familyTime)
             let origin=site+V(0,name=="child" ? 1.566:1.631,0.087)*standing
             renderer.camera=Camera(center:origin-up*0.027,yaw:0.222,pitch:0.054,radius:0.461)
@@ -350,6 +350,12 @@ class SaverSurface:NSObject {
             case "elbow":renderer.camera=Camera(center:site+V(0.216,1.147,0),yaw:1.84,pitch:0.14,radius:0.613)
             case "lining":renderer.camera=Camera(center:origin+V(0,-0.172,-0.074),yaw:2.8,pitch:0.611,radius:0.391)
             case "shoulder":renderer.camera=Camera(center:origin+V(-0.13,-0.25,0),yaw:-0.57,pitch:0.366,radius:0.341)
+            case "shirtButton":renderer.camera=Camera(center:site+V(0.007,1.345,0.139)*standing,yaw:-0.223,pitch:0.106,radius:0.126)
+            case "neck":renderer.camera=Camera(center:origin+V(0,-0.149,-0.049),yaw:-0.425,pitch:0.921,radius:0.264)
+            case "wovenBand":renderer.camera=Camera(center:site+V(0.043,1.047,0.113),yaw:0.17,pitch:0.376,radius:0.317)
+            case "sashKnot":renderer.camera=Camera(center:site+V(-0.175,0.984,0.071),yaw:-0.582,pitch:0.026,radius:0.216)
+            case "lapel":renderer.camera=Camera(center:origin+V(-0.056,-0.23,0.031),yaw:-0.231,pitch:0.196,radius:0.237)
+            case "back":renderer.camera=Camera(center:site+V(0.096,1.264,-0.104),yaw:2.8,pitch:0.142,radius:0.833)
             case "pocket":renderer.camera=Camera(center:site+V(-0.056,1.24,0.121),yaw:-0.512,pitch:0.026,radius:0.344)
             case "rush","tread":renderer.camera=Camera(center:site+V(0.079,0.051,0.077),yaw:0.036,pitch:1.141,radius:0.326)
             case "thong","laces":renderer.camera=Camera(center:site+V(0.086,0.049,0.139),yaw:0.384,pitch:0.667,radius:0.169)
@@ -815,6 +821,64 @@ class SaverSurface:NSObject {
     }
     // Skim water with the fingertips, not with the sleeve. Include both
     // approaches across the rim and the entire hand-opening interval.
+    static func textileTest() {
+        // Function constants in the mesh pipeline assume every index
+        // in a submitted range uses its declared material. The camera
+        // can change which of these ranges is substituted at any time.
+        var fabric=0,posed=0,buttons=0,linings=0
+        for modern in [true,false] {
+            var family=Lineage(rng:RNG(seed:3522))
+            for id in 0..<6 {
+                _=family.register(0,0,"来訪")
+                for age in [8,27,74] {
+                    var person=family.members[id]
+                    person.born = -age*yearTicks
+                    for k in 0..<8 {
+                        let speed:Float=k==0 ? 0:1.08
+                        let step=Float(k)*tau/8
+                        var a=Person(species:0,p:.zero,goal:P(1,0),identity:id)
+                        a.pace=speed;a.gait=step
+                        let m=Mesh(instanced:true,strands:true)
+                        m.pose(pos(.zero),step)
+                        m.human(a,id,modern,48.8+step,true,person,0)
+                        Study.require(m.bolts.isEmpty)
+                        var previous=0,count=0
+                        var tags=Set<Int>()
+                        for piece in m.patches {
+                            let first=piece.range.lowerBound,last=piece.range.upperBound
+                            Study.require(first>=previous && first%3==0 && last%3==0 && last<=m.i.count)
+                            previous=last
+                            tags.insert(piece.kind)
+                            guard piece.kind==33 else {continue}
+                            var reach:Float=0
+                            for idx in m.i[piece.range] {
+                                let v=m.v[Int(idx)]
+                                Study.require(Int(v.n.w+0.5)==33 && length_squared(v.n.xyz).isFinite)
+                                let d=distance_squared(piece.center,v.p.xyz)
+                                Study.require(d.isFinite)
+                                reach=max(reach,d)
+                            }
+                            Study.require(reach<=0.251*piece.width*piece.width)
+                            fabric+=piece.range.count/3
+                            count+=1
+                        }
+                        Study.require(count==5 && tags==[31,33,118])
+                        let studs=m.parts.filter{$0.shape == .fastener}
+                        Study.require(studs.count==(modern ? Outfit(id,age,modern,false).worker ? 7:2:0))
+                        for piece in studs {
+                            let q=piece.transform
+                            let volume=dot(cross(q.x.xyz,q.y.xyz),q.z.xyz)
+                            Study.require(volume.isFinite && volume>0.02)
+                        }
+                        buttons+=studs.count
+                        linings+=count
+                        posed+=1
+                    }
+                }
+            }
+        }
+        print("stats tailoring",posed,"poses",linings,"groups",fabric,"faces",buttons,"buttons")
+    }
     static func shoeTest(){
         // Verify performance at the skin rather than by ankle height. A
         // longitudinally moving lab fixture, with the same stride as World.
@@ -939,7 +1003,7 @@ class SaverSurface:NSObject {
                         if r<0.174 && distance(hand,p)<0.18 && delta.y<low {
                             low=delta.y;lowFrame=frame
                         }
-                        let k=vertex.n.w==33 ? 0:vertex.n.w==33.125 || vertex.n.w==9 ? 1:2
+                        let k=vertex.n.w==33 ? 0:(vertex.n.w>33.12 && vertex.n.w<33.16) || vertex.n.w==9 ? 1:2
                         let q=p-vessel.anchor.xyz
                         let h=dot(q,vessel.y.xyz)/length_squared(vessel.y.xyz)
                         let dx=dot(q,vessel.x.xyz)/length_squared(vessel.x.xyz)
@@ -961,10 +1025,10 @@ class SaverSurface:NSObject {
                 }
             }
             print("separation",id,age,"trousers cuff other mm",garb*1000,when)
-            Study.require(garb.x>0.002 && garb.y>0.002)
-            Study.require(low>0.005 && low<0.12 && deep<0.0005 && worst<0.0001)
             print("cuff",id,age,"low",low*1000,lowFrame,"hand",peak*1000,maxFrame,
                   "ceramic",deep*1000,deepFrame,"wood",worst*1000,edgeFrame)
+            Study.require(garb.x>0.002 && garb.y>0.002)
+            Study.require(low>0.005 && low<0.12 && deep<0.0005 && worst<0.0001)
         }}
     }
     // Compare skin with the cup profile in the neutral hand scale.
@@ -1071,6 +1135,7 @@ class SaverSurface:NSObject {
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--traffic"] {trafficTest();return}
+        if args.contains("--tailor"){textileTest();if args.count==1{return}}
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
@@ -1281,7 +1346,7 @@ class SaverSurface:NSObject {
                     if j==0 {
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

@@ -54,6 +54,7 @@ extension Mesh {
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1) {
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
+        let firstBolt=bolts.count,firstPatch=patches.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
         let linen=rgb(0xebe2c8)
@@ -217,7 +218,7 @@ extension Mesh {
             // continues 34 mm into the sleeve on the same forearm axis.
             let cuff=holdsCup && detail ? wrist-hand*0.016:wrist
             let sleeveStart=v.count
-            sleeve(shoulder,elbow,cuff,clothes,detail,false,s)
+            sleeve(shoulder,elbow,cuff,clothes,detail,false,s,holdsCup)
             if detail,holdsCup,let center=plate ?? vessel {
                 let angle=portion?.tilt ?? tilt
                 let scale:Float=portion==nil ? 1:relative
@@ -393,6 +394,14 @@ extension Mesh {
             let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
             patches.append(Relief(range:range,center:center,width:0.177*renderedSize,
                                   guideStart:0,guideCount:0,roots:0..<0,kind:118))
+        }
+        if detail && strands {
+            settleFabric(firstBolt,bolts.count,renderedSize)
+            if hands.count>0 {
+                patches[firstPatch...].sort{$0.range.lowerBound<$1.range.lowerBound}
+            }
+        } else if bolts.count>firstBolt {
+            bolts.removeSubrange(firstBolt...)
         }
         if detail,instanced,let hatBase {mountKasa(hatBase)}
         if detail && (strands || measuringFace) {
