@@ -90,3 +90,21 @@ struct Conversation {
         detail=speaking ? "":c.receipt
     }
 }
+
+extension Archive {
+    // A meeting can be several real hours after the invitation, with one
+    // or more compressed segments in between. Seek by the recorded clock,
+    // not by assuming that every replay frame is a tenth of a civil second.
+    func beforeRendezvous(_ seen:World)->Int? {
+        guard let job=seen.council,job.phase==11,let slot=job.meeting.rendezvous,
+              let end=world.council,end.complete,end.meeting.started==job.meeting.started,
+              let timeline=SeasonTimeline(world,commands),
+              slot>=0,slot<=Season.year*10_000/360+4800 else {return nil}
+        let moment=slot*360-16*Season.hour-timeline.start
+        // A task can end early because of rain or an evacuation. Do not
+        // skip the event that explains why the residents did not meet.
+        let target=min(end.at-26,timeline.frame(at:moment-120))
+        guard target>seen.tick+30 && target<world.tick else {return nil}
+        return target
+    }
+}

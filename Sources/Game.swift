@@ -561,8 +561,12 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.descend(g,Float(now-start))
             if now-start>=10 {finishCreation()}
         }
-        if let completed=jump?.result(in:archive.id) {
+        if let seek=jump,let completed=seek.result(in:archive.id) {
             replay=completed;previous=world;carry=0
+            if seek.conversation && showTalk {
+                speed=0;frozen=false;watchTalk=true;autoTalkEnd=nil
+                if let focus=observeDelivery(world) {renderer.camera=focus}
+            }
             refresh()
         }
         liveFrame(dt)

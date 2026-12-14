@@ -124,6 +124,8 @@ final class ConversationPanel:NSView {
             }
             if game.canReview(c) {
                 button(play,"会話を見返す","arrow.counterclockwise","会話の始まりから等速で再生")
+            } else if past && game.jump==nil && game.archive.beforeRendezvous(w) != nil {
+                button(play,"約束の頃へ","forward.end","記録を待ち合わせか中止の直前まで進める")
             }
         } else {
             y+=9
@@ -212,6 +214,7 @@ extension Game {
     func canReview(_ c:Conversation)->Bool {
         guard replay==nil,creation==nil,!c.silent,c.active==nil,let start=c.start,
               start>=0,start<archive.world.tick,start>=(archive.migration?.world.tick ?? 0) else {return false}
+        if archive.world.season != nil {return true}
         let nearest=archive.snapshots.last(where:{$0.world.tick<=start})?.world.tick ?? archive.migration?.world.tick ?? 0
         return start-nearest<=1200
     }
@@ -224,18 +227,32 @@ extension Game {
         }
     }
     func reviewConversation() {
-        guard showTalk,let c=Conversation(world,archive.commands),canReview(c),let start=c.start else {return}
-        let player=archive.past(start)
-        guard let first=Conversation(player.world,archive.commands),first.start==start,!first.silent else {return}
+        guard showTalk,jump==nil else {return}
+        if replay != nil {
+            guard let target=archive.beforeRendezvous(world) else {return}
+            jump=ReplayJump(archive,target,conversation:true)
+            autoTalkEnd=nil
+            refresh()
+            return
+        }
+        guard let c=Conversation(world,archive.commands),canReview(c),let start=c.start else {return}
+        let nearest=archive.snapshots.last(where:{$0.world.tick<=start})?.world.tick ?? 0
+        let distant=archive.world.season != nil && start-nearest>1200
+        var player=Playback(world:archive.world,index:archive.commands.count)
+        if !distant {
+            player=archive.past(start)
+            guard let first=Conversation(player.world,archive.commands),first.start==start,!first.silent else {return}
+        }
         stopTalk()
-        save()
+        guard testing || readonly || save() else {return}
         autoTalkEnd=nil
         conversationReturn=ConversationReturn(self)
         replay=player
+        if distant {jump=ReplayJump(archive,start,conversation:true)}
         speed=0;frozen=false;carry=0;previous=world
         follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
         tool=0;renderer.preview = .zero
-        until=0;watchTalk=true
+        until=0;watchTalk = !distant
         resize()
     }
 }

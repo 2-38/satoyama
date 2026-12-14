@@ -272,6 +272,15 @@ struct TalkRecovery {
     private var missed:Meeting?
     private var until=0.0
 
+    // Shared by live play and the isolated model study. A candidate is
+    // a question, never evidence that anyone has accepted a task.
+    func candidate(_ world:World,fast:Bool,at now:Double)->Meeting? {
+        guard world.tick-(world.council?.at ?? -1000)>340,
+              let m=world.nextConversation(ahead:fast ? 72:18),!blocks(m,at:now) else {return nil}
+        if let prior=world.council,!prior.answer.agree,world.tick-prior.at<600,
+           prior.meeting.receiver==m.receiver,prior.meeting.helper==m.helper,prior.meeting.item==m.item {return nil}
+        return m
+    }
     func blocks(_ m:Meeting,at now:Double)->Bool {
         guard let last=missed,now<until,last.item==m.item else {return false}
         return (last.receiver==m.receiver && last.helper==m.helper) ||

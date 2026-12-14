@@ -3,6 +3,46 @@ import MetalKit
 // Move the eye in world space. Orbit interpolation cuts across the eaves when
 // the subjects change banks. Enter via the river and the middle of the street.
 extension Game {
+    var conversationLens:ConversationLens {
+        ConversationLens(renderer:renderer,bounds:bounds,testing:testing,reduceMotion:reduceMotion)
+    }
+    func followConversation(_ w:World,_ old:Camera,_ dt:Float)->Camera {
+        conversationLens.followConversation(w,old,dt)
+    }
+}
+
+// Shared framing for the player's view and the windowless replay studies.
+struct ConversationLens {
+    let renderer:Renderer,bounds:CGRect
+    let testing:Bool,reduceMotion:Bool
+    func observeDelivery(_ w:World)->Camera? {
+        guard let c=w.council,c.answer.silent != true,let a=w.people.first(where:{$0.identity==c.meeting.helper}),let b=w.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}
+        if c.meeting.rendezvous != nil {
+            if c.phase==11 {return Camera(center:pos(c.meeting.site)+up,yaw:-0.23,pitch:0.58,radius:17)}
+            let d=min(13,distance(a.p,b.p))
+            let p=pos(a.p)*0.5+pos(b.p)*0.5
+            let yaw:Float=c.phase==13 ? (p.x>0 ? -0.81:0.81):0
+            if c.phase==10 || c.phase==15 {
+                let side:Float=p.x>0 ? -1.58:1.58
+                let facing:Float=p.z<0 ? 0:.pi
+                let along=abs(a.p.x-b.p.x)>abs(a.p.y-b.p.y)
+                return Camera(center:p+up,yaw:along ? facing:side,pitch:0.49,radius:2.9+d*0.72)
+            }
+            return Camera(center:p+up,yaw:yaw,pitch:0.24+min(0.43,d*0.043),radius:2.86+d*0.91)
+        }
+        let span=distance(a.p,b.p)
+        let p=c.selfService ? pos(b.p):c.phase==8 ? pos(a.p):pos(a.p)*0.58+pos(b.p)*0.42
+        let direction:Float=p.z<0 ? 0:Float.pi
+        if c.phase==3 || c.phase==4 {
+            let tangent=atan2(b.p.x-a.p.x,b.p.y-a.p.y)
+            let side=tangent+Float.pi*0.5
+            let yaw=side+(cos(side)*p.z>0 ? Float.pi:0)
+            return Camera(center:p+up*1.04,yaw:yaw,pitch:0.315,radius:c.phase==3 ? 1.46:1.89)
+        }
+        let along:Float=p.x>0 ? -1.57:1.57
+        let close=c.selfService || c.phase==8
+        return Camera(center:p+up*0.96,yaw:close ? direction:along,pitch:close ? 0.60:0.62,radius:close ? 2.45:2.86+0.75*span)
+    }
     func followConversation(_ w:World,_ old:Camera,_ dt:Float)->Camera {
         guard let job=w.council,let desired=observeDelivery(w),
               let a=w.people.first(where:{$0.identity==job.meeting.helper}),

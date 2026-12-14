@@ -58,10 +58,32 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:11,p:.zero)
         commands.append(e);world.act(e)
     }
+    mutating func startHouseholds(){
+        guard world.season != nil,world.season?.households==nil else {return}
+        let e=Event(tick:world.tick,kind:14,p:.zero)
+        commands.append(e);world.act(e);dynamics=8
+    }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         let former=world.season
+        let adopted=world.kennel?.adoptions ?? 0
+        let litters=world.kennel?.births ?? 0
         world.step()
+        // The adoption rules start on a recorded boundary. A v7 world,
+        // including every absence before this tick, still replays as v7.
+        if let s=world.season,s.households==nil {startHouseholds()}
+        if world.season?.households != nil {
+            if (world.kennel?.adoptions ?? 0)>adopted {
+                let kind=world.kennel?.lastKind==1 ? "犬":"猫"
+                let resident=world.kennel?.host.flatMap {i in world.lineage?.members.first{$0.id==i}?.name}
+                record(0,(resident ?? "住民")+"が"+kind+"を迎えました")
+            }
+            if (world.kennel?.births ?? 0)>litters {
+                let types=Set(world.people.filter{$0.pet?.born==world.petTime}.map{$0.species})
+                let group=types.count>1 ? "犬と猫":types.contains(1) ? "犬":"猫"
+                record(0,group+"に子どもが生まれました")
+            }
+        }
         // Upgrade only on a live tick after any pending legacy job. Log the
         // boundary so historical playback keeps the former routes and RNG.
         if world.setting.streetVersion==nil && world.council?.complete != false {
@@ -161,8 +183,10 @@ final class ReplayJump:@unchecked Sendable {
     let id:UUID
     let target:Int
     let date:String
-    init(_ a:Archive,_ time:Int) {
+    let conversation:Bool
+    init(_ a:Archive,_ time:Int,conversation:Bool=false) {
         id=a.id
+        self.conversation=conversation
         target=max(a.migration?.world.tick ?? 0,min(time,a.world.tick))
         date=SeasonTimeline(a.world,a.commands)?.stamp(target) ?? ""
         gate.enter()
@@ -190,13 +214,32 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=7, a.validClock else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=8, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
             a.dynamics=3
         }
         return a
+    }
+    // A one-way simulation upgrade keeps the previous disk bytes. Never
+    // list these copies as playable slots or overwrite an earlier backup.
+    func earlierWorld(_ prior:Archive)->URL {
+        url.deletingLastPathComponent().appendingPathComponent("Versions",isDirectory:true)
+            .appendingPathComponent(prior.id.uuidString+"-"+prior.revision.uuidString+".plist")
+    }
+    private func preserve(_ prior:Archive)throws {
+        let fm=FileManager.default
+        let target=earlierWorld(prior)
+        try fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+        if !fm.fileExists(atPath:target.path) {
+            let temp=target.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".copy")
+            try fm.copyItem(at:url,to:temp)
+            defer{try? fm.removeItem(at:temp)}
+            guard fm.contentsEqual(atPath:url.path,andPath:temp.path) else {throw StoreError.conflict}
+            try fm.moveItem(at:temp,to:target)
+        }
+        guard fm.contentsEqual(atPath:url.path,andPath:target.path) else {throw StoreError.conflict}
     }
     func save(_ a:inout Archive) throws {
         let fm=FileManager.default
@@ -209,6 +252,7 @@ struct Store {
         if fm.fileExists(atPath:url.path) {
             let prior=try load()
             guard prior.id==a.id && prior.generation==a.generation && prior.revision==a.revision else { throw StoreError.conflict }
+            if prior.dynamics==7 && a.dynamics==8 {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -248,13 +292,15 @@ extension Archive {
         fresh.origin=CivilOrigin(date,zone)
         var archive=Archive(seed:seed,setting:fresh,region:region)
         archive.lastWall=CivilOrigin.instant(date)
+        archive.startHouseholds()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
     var validClock:Bool {
         if world.setting.origin==nil {return world.season==nil && lastWall==nil}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
-        return dynamics==7 && (0...99_999_999_999).contains(anchor) &&
+        let compatible=(dynamics==7 && time.households==nil) || (dynamics==8 && time.households==1)
+        return compatible && (0...99_999_999_999).contains(anchor) &&
             (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
             && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)
             && (-100_000...1_000_000).contains(date.midnight)

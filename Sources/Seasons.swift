@@ -61,6 +61,7 @@ struct Season: Codable {
     var started = 0, nextProject = 0
     var arrival = 0
     var companionWave = 0
+    var households:Int?
     var lastArrival = 0
     var pulses: Int { elapsed / Self.pulse }
     var days: Int { elapsed / Self.day }
@@ -169,6 +170,40 @@ extension World {
         if kind==0 {population+=1}
     }
 
+
+    // In a long absence a single motion frame can stand for eighteen
+    // minutes. Model meals and drinking at the household scale, using
+    // the food and water already charged by provisions(). This never
+    // advances a conversation, takes a player gift or records a bowl visit.
+    func householdMeal(_ person:inout Person,_ clock:Season) {
+        guard clock.households != nil, clock.span>=600,let origin=setting.origin,
+              !activeHazard,person.flee<=tick,person.atCup==nil,person.waterSource==nil,
+              person.assignment==nil,gifts.isEmpty else {return}
+        let keeper = person.species==0 ? person.identity:person.pet?.keeper
+        guard let id=keeper,let line=lineage,line.members.indices.contains(id) else {return}
+        let resident=line.members[id]
+        guard resident.alive else {return}
+        if clock.settled != nil {
+            guard lots.indices.contains(resident.home),
+                  [.home,.tower,.flat].contains(lots[resident.home].use) else {return}
+        } else if clock.camp==nil {return}
+        if let job=council,!job.complete,job.phase != 11,
+           person.identity==job.meeting.helper || person.identity==job.meeting.receiver {return}
+        // Breakfast, lunch and supper with a half-hour spread between
+        // households. The same time boundaries apply to partial steps.
+        let offset=(resident.household*19+Int(setting.seed%61))%61-30
+        let now=clock.elapsed+origin.time+Season.day-offset*600
+        let before=now-clock.span
+        let h=Season.hour
+        if food>=0.41 && now/h != before/h {
+            let hour=now/h%24
+            if hour==7 || hour==12 || hour==19 {person.hunger=min(person.hunger,0.025)}
+        }
+        if water>=0.37 && (now+h)/(6*h) != (before+h)/(6*h) {
+            person.thirst=min(person.thirst,0.04)
+        }
+    }
+
     mutating func provisions() {
         guard !isWilderness else {return}
         for j in lots.indices where lots[j].damage>0 {
@@ -178,8 +213,13 @@ extension World {
         let farms=lots.filter{$0.use == .farm}.count
         let human=Float(population)
         let harvest:Float=(2.2+Float(farms)*3.9)*(rain ? 1.25:1)
-        food=min(180,max(0,food+(harvest-human*0.41)/80))
-        water=min(180,max(0,water+((rain ? 17:12)-human*0.37)/80))
+        let companions:Float=season?.households==nil ? 0:Float(people.count-population)
+        food=min(180,max(0,food+(harvest-human*0.41-companions*0.105)/80))
+        // A larger settlement sends people to the stream as its reserves
+        // fall. Collection stops during evacuations. The display's water
+        // store counts supplies, independent of the rainfall ledger.
+        let draw:Float=season?.households != nil && water<48 && !activeHazard ? min(5,human*0.15):0
+        water=min(180,max(0,water+((rain ? 17:12)+draw-human*0.37-companions*0.085)/80))
     }
 
     // Elapsed days open opportunities. Shortages, evacuations and repairs
@@ -225,9 +265,15 @@ extension World {
             if s.companionWave==1 && d>=s.arrival+51 {
                 newArrival(1,homes[0]);newArrival(1,homes[0]);s.companionWave=2
             }
+            if s.households != nil && s.companionWave==2 && d>s.arrival+225 && d%30==0 {
+                welcomePet(homes,d)
+            }
         }
-        guard ample,!activeHazard,!repairs else {return}
+        guard !activeHazard,!repairs else {return}
         for j in lots.indices where lots[j].work>0 {
+            // A depleted stockpile must not prevent residents reopening
+            // the very fields that can replenish it after a disaster.
+            guard ample || (s.households != nil && lots[j].plan == .farm && population>0) else {continue}
             lots[j].work-=1
             if lots[j].work==0 {
                 lots[j].use=lots[j].plan;lots[j].plan = .vacant
@@ -235,12 +281,14 @@ extension World {
                 if [.tower,.flat].contains(lots[j].use) && s.highRise==nil {s.highRise=d}
             }
         }
-        guard d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
+        guard ample,d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
         let target: Use
         if homes.isEmpty || (housing<min(30, population+4) && d<s.arrival+49) {target = .home}
         else if era==4 && d>=355 && s.highRise==nil {target = .tower}
         else if d>=335 && s.highRise==nil {return}
         else if farms<1 && d>=s.arrival+24 || farms<2 && era>=1 || farms<3 && era>=2 {target = .farm}
+        else if s.households != nil && farms<4 && s.highRise != nil &&
+                    Float(population)*0.41+Float(people.count-population)*0.105>13.6 {target = .farm}
         else if housing<min(34,population+5) {target = .home}
         else if era>=2 && !lots.contains(where:{$0.use == .shop}) {target = .shop}
         else if era>=3 && !lots.contains(where:{$0.use == .mill}) {target = .mill}
