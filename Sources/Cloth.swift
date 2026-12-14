@@ -27,6 +27,42 @@ struct ArmMotion {
     }
 }
 
+// The cut is constant for each of the 47 cloth phases. Only compression,
+// pull and the frame of the limb depend on the pose. Keep the
+// phase-dependent waves in textile space so the mesh follows the elbow
+// without recalculating the same trigonometric terms for every limb.
+private struct Weft {
+    let x,y,tension,ripple,furrow:Float
+    private struct Key:Hashable {let phase,side:Float, detail:Bool}
+    private static let lock=NSLock()
+    private static var patterns=[Key:[Weft]]()
+    static func pattern(_ phase:Float,_ side:Float,_ detail:Bool)->[Weft] {
+        let key=Key(phase:phase,side:side,detail:detail)
+        lock.lock();defer {lock.unlock()}
+        if let cloth=patterns[key] {return cloth}
+        let n=detail ? 28:10,count=detail ? 40:12
+        var cloth=[Weft]()
+        cloth.reserveCapacity((count+1)*(n+1))
+        for i in 0...count {
+            let t=Float(i)/Float(count)
+            let pinch=exp(-pow((t-0.51)*6,2))
+            for j in 0...n {
+                let a=j==n ? 0:Float(j)*tau/Float(n)
+                let bend=sin(43*t+3.65*cos(a+0.76*side)+phase)
+                let ridge:Float=exp(-pow(75*(t-0.693)-4.6*sin(a+side)+0.53*side,2))
+                let tension:Float=0.0049*ridge+0.00169*pinch*bend
+                let ripple=sin(61*t+side*3.75*cos(a+0.6*side)+phase+0.318*sin(4*a+t)+0.89*bend)
+                let drag:Float=0.0032*cos(5*a+4*t+phase)+0.0024*sin(3*a-7*t)
+                let crease:Float=0.00165*cos(8*a-5*t+0.18*phase)
+                let furrow:Float=(drag+crease)*(1-0.55*pinch)
+                cloth.append(Weft(x:cos(a),y:sin(a),tension:tension,ripple:ripple,furrow:furrow))
+            }
+        }
+        patterns[key]=cloth
+        return cloth
+    }
+}
+
 // Garment cut in metres, local to the skeleton before age rescaling.
 // Cloth has its own coordinates. The fractional tag selects a seam pattern.
 struct Outfit {
@@ -79,6 +115,7 @@ extension Mesh {
         }
     }
     func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float,_ roll:Bool=false) {
+        let cloth=Weft.pattern(outfit.phase,side,detail)
         let upper=joint-root,lower=end-joint
         let flex=sat((1-dot(normalize(upper),normalize(lower)))*0.72)
         let n=detail ? 28:10
@@ -120,23 +157,16 @@ extension Mesh {
             let outer=normalize(lower)-normalize(upper)
             let col=leg ? outfit.trousers:outfit.coat
             for j in 0...n {
-                let a=j==n ? 0:Float(j)*tau/Float(n)
-                let direction=cos(a)*transverse+sin(a)*radial
+                let thread=cloth[i*(n+1)+j]
+                let direction=thread.x*transverse+thread.y*radial
                 let inside=dot(direction,outer)
                 let compression=max(0,inside)
                 // Slack collects at the elbow and cuff. The outside stays
                 // taut as the inner sleeve buckles around a bent joint.
                 let slack:Float=pinch*(0.18+flex*compression)
-                let bend=sin(43*t+3.65*cos(a+0.76*side)+outfit.phase)
                 let pinchZone:Float=0.00091+0.0081*slack
-                let ridge:Float=exp(-pow(75*(t-0.693)-4.6*sin(a+side)+0.53*side,2))
-                let tension:Float=0.0049*ridge+0.00169*pinch*bend
-                let ripple=sin(61*t+side*3.75*cos(a+0.6*side)+outfit.phase+0.318*sin(4*a+t)+0.89*bend)
-                let fold=(pinchZone+0.003*gathers)*ripple
-                let drag:Float=0.0032*cos(5*a+4*t+outfit.phase)+0.0024*sin(3*a-7*t)
-                let crease:Float=0.00165*cos(8*a-5*t+0.18*outfit.phase)
-                let furrow:Float=(drag+crease)*(1-0.55*pinch)
-                let gather=(tension+fold+furrow)*(1-cap)*(1-0.96*cuff)
+                let fold=(pinchZone+0.003*gathers)*thread.ripple
+                let gather=(thread.tension+fold+thread.furrow)*(1-cap)*(1-0.96*cuff)
                 var p=at+direction*(radius+gather)
                 if leg {
                     p.y-=0.007*(1-cuff)*(1-cap)*(1-direction.y)

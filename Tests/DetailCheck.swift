@@ -910,6 +910,14 @@ final class StageClock {
                         m.pose(pos(.zero),step)
                         m.human(a,id,modern,48.8+step,true,person,0)
                         Study.require(m.bolts.isEmpty)
+                        let serial=Mesh(instanced:true,strands:true)
+                        serial.serialFace=true
+                        serial.pose(pos(.zero),step)
+                        serial.human(a,id,modern,48.8+step,true,person,0)
+                        let same=m.v.withUnsafeBytes { lhs in serial.v.withUnsafeBytes { rhs in
+                            lhs.elementsEqual(rhs)
+                        }}
+                        Study.require(same && m.i==serial.i,"pose changed with the number of face stripes")
                         var previous=0,count=0
                         var tags=Set<Int>()
                         for piece in m.patches {
@@ -945,6 +953,7 @@ final class StageClock {
                 }
             }
         }
+        print("stats face-serial",posed,"poses identical")
         print("stats tailoring",posed,"poses",linings,"groups",fabric,"faces",buttons,"buttons")
     }
     static func shoeTest(){

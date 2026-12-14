@@ -1,5 +1,24 @@
 import simd
 import Foundation
+// Mesh owns the storage for the entire synchronous call. Each stripe
+// receives a disjoint slice and may only rewrite its own vertices. No
+// pointer or mutable reference to the mesh escapes the call.
+private struct FacePoints: @unchecked Sendable {
+    let points:UnsafeMutableBufferPointer<Vertex>
+    let range:Range<Int>
+    func shape(_ change:@Sendable (Int,Vertex)->Vertex) {
+        let count=range.count
+        let chunks=count>16000 ? min(6,count/7600):1
+        @Sendable func part(_ j:Int) {
+            let a=range.lowerBound+count*j/chunks
+            let b=range.lowerBound+count*(j+1)/chunks
+            for k in a..<b {points[k]=change(k,points[k])}
+        }
+        if chunks==1 {part(0)}
+        else {DispatchQueue.concurrentPerform(iterations:chunks,execute:part)}
+    }
+}
+
 extension Mesh {
     // A heading can point at the full well for several seconds while the
     // walker only advances a few millimetres. Match the stride to progress
@@ -269,27 +288,35 @@ extension Mesh {
             let speech:Float=turn.engaged ? turn.jaw*0.012:speaks ? abs(sin(t*12))*0.007:0
             let nod:Float=turn.engaged ? 0:a.intent=="聞く" ? 0.11*sin(t*5.2):0
             let rotation=simd_float3x3(simd_quatf(angle:turn.yaw,axis:up)*simd_quatf(angle:-turn.pitch,axis:east))
-            for k in facial..<v.count {
-                let q=v[k].p.xyz-base
+            // Position, chroma and orientation all belong to the same
+            // vertex. Transform them together and write it back just once.
+            let swept=maturity*0.011+(genes[1]-0.5)*0.0074
+            let side:Float=(j & 2)==0 ? 1:-1
+            let crest=0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5)
+            let right=self.right,forward=self.forward,base=self.base
+            @Sendable func rotate(_ q:V)->V {right*q.x+up*q.y+forward*q.z}
+            @Sendable func reshape(_ k:Int,_ source:Vertex)->Vertex {
+                var vertex=source
+                let q=vertex.p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
-                if v[k].n.w==20 {
+                if vertex.n.w==20 {
                     // Keep the pigment of lips, lids and brows attached to
                     // the same point on the skin as expressions move it.
                     let rest=k-facial<neutral.count ? neutral[k-facial].p.xyz:p
                     // The head spans less than 25 cm. Carry the age as a
                     // whole U tile, split back out before rasterisation.
-                    v[k].p.w=rest.x+ageBand;v[k].c.w=rest.y
-                    v[k].n.w=31+max(-0.23,min(0.12,rest.z))
+                    vertex.p.w=rest.x+ageBand;vertex.c.w=rest.y
+                    vertex.n.w=31+max(-0.23,min(0.12,rest.z))
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
-                    if rest.z < -0.061 && rest.y < 0.023 && v[k].c.x < 0.65 {
-                        let hair=(1-smooth(0.54,0.65,v[k].c.x))*smooth(0.061,0.080,-rest.z)
+                    if rest.z < -0.061 && rest.y < 0.023 && vertex.c.x < 0.65 {
+                        let hair=(1-smooth(0.54,0.65,vertex.c.x))*smooth(0.061,0.080,-rest.z)
                         let blend=hair*(1-smooth(-0.005,0.023,rest.y))
                         let nape=V(0.741,0.533,0.409)
-                        v[k].c=F(v[k].c.xyz*(1-blend)+nape*blend,v[k].c.w)
+                        vertex.c=F(vertex.c.xyz*(1-blend)+nape*blend,vertex.c.w)
                     }
-                } else if v[k].n.w==21 {
-                    v[k].p.w=p.x;v[k].c.w=p.y
+                } else if vertex.n.w==21 {
+                    vertex.p.w=p.x;vertex.c.w=p.y
                 }
                 let a=abs(p.x),front=smooth(-0.067,0,p.z)
                 let eyes=smooth(0.01,0.024,a)*(1-smooth(0.044,0.068,a))*front
@@ -320,19 +347,17 @@ extension Mesh {
                 if y<0 {p.y*=1-0.23*youth}
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
-                if v[k].n.w==38 && y>0.005 && v[k].c.w < -0.14 {
-                    let f=smooth(-0.306,-0.174,v[k].c.w)
-                    let part:Float = (j & 2)==0 ? 1:-1
-                    let swept=maturity*0.011+(genes[1]-0.5)*0.0074
+                if vertex.n.w==38 && y>0.005 && vertex.c.w < -0.14 {
+                    let f=smooth(-0.306,-0.174,vertex.c.w)
                     let rim=1-smooth(0.043,0.076,a)
                     p.y+=f*rim*(swept-0.0047*youth)
                     p.z-=f*rim*swept*0.43
-                    p.x+=part*f*rim*(0.015*(genes[2]-0.5)+0.006*maturity)
+                    p.x+=side*f*rim*(0.015*(genes[2]-0.5)+0.006*maturity)
                     p.x+=f*f*0.0018*sin(t*2.2+identity+p.x*18)
                 }
-                if v[k].n.w==38 && y>0.028 {
+                if vertex.n.w==38 && y>0.028 {
                     p.y-=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
-                    p.x+=smooth(0.028,0.104,y)*(0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5))
+                    p.x+=smooth(0.028,0.104,y)*crest
                 }
                 // A child's skull grows around the atlas. Do not enlarge
                 // the nape and the throat as if they were part of the jaw.
@@ -342,21 +367,31 @@ extension Mesh {
                 p.z+=(p.z+0.040*smooth(0.0,0.116,-p.z))*growth
                 p.y+=p.y*growth+0.007*youth*(1-under)
                 p.z+=under*0.006
-                if v[k].n.w==21 {v[k].c+=F(0.11,0.103,0.096,0)*grey}
-                if v[k].n.w==38 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
+                if vertex.n.w==21 {vertex.c+=F(0.11,0.103,0.096,0)*grey}
+                if vertex.n.w==38 {vertex.c+=F(0.32,0.317,0.3,0)*grey}
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
                     let turned=rotation*(p-pivot)+pivot
                     p+=(turned-p)*(1-under*0.83)
-                    if v[k].n.w==30 {
-                        let axis=v[k].c.xyz
-                        v[k].c=F(rotate(rotation*V(dot(axis,right),axis.y,dot(axis,forward))),v[k].c.w)
+                    if vertex.n.w==30 {
+                        let axis=vertex.c.xyz
+                        vertex.c=F(rotate(rotation*V(dot(axis,right),axis.y,dot(axis,forward))),vertex.c.w)
                     }
-                    let n=v[k].n.xyz
-                    v[k].n=F(rotate(rotation*V(dot(n,right),n.y,dot(n,forward))),v[k].n.w)
+                    let n=vertex.n.xyz
+                    vertex.n=F(rotate(rotation*V(dot(n,right),n.y,dot(n,forward))),vertex.n.w)
                 }
-                if v[k].n.w==21 {v[k].n.w=32}
-                v[k].p=F(base+rotate(p+lens),v[k].p.w)
+                if vertex.n.w==21 {vertex.n.w=32}
+                vertex.p=F(base+rotate(p+lens),vertex.p.w)
+                return vertex
+            }
+            v.withUnsafeMutableBufferPointer { vertices in
+                #if DETAIL_STUDY
+                if serialFace {
+                    for k in facial..<vertices.count {vertices[k]=reshape(k,vertices[k])}
+                    return
+                }
+                #endif
+                FacePoints(points:vertices,range:facial..<vertices.count).shape(reshape)
             }
         } else if detail {
             let neutral=Surface.get(female ? "female":"male").vertices

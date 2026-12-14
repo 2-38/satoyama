@@ -52,10 +52,36 @@ extension SIMD4 where Scalar==Float {
     var xyz:V {V(x,y,z)}
 }
 extension Mesh {
+    // Append the topology in a single copy. Offsets refer to a local
+    // vertex span, regardless of previous actors or the reflected part.
+    private func faces(_ indices:ArraySlice<UInt32>,_ offset:UInt32,_ mirrored:Bool=false) {
+        let first=i.count
+        i.append(contentsOf:indices)
+        guard offset>0 || mirrored else {return}
+        i.withUnsafeMutableBufferPointer { triangles in
+            if mirrored {
+                for j in stride(from:first,to:triangles.count,by:3) {
+                    let middle=triangles[j+1]
+                    triangles[j]+=offset
+                    triangles[j+1]=triangles[j+2]+offset
+                    triangles[j+2]=middle+offset
+                }
+            } else {
+                for j in first..<triangles.count {triangles[j]+=offset}
+            }
+        }
+    }
     func asset(_ name:String,_ origin:V,_ basis:simd_float3x3=matrix_identity_float3x3,_ scale:Float=1){
         let surface=Surface.get(name), k=start
-        for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
-        for index in surface.indices { i.append(index+k) }
+        v.append(contentsOf:surface.vertices)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in Int(k)..<points.count {
+                let a=points[j]
+                points[j]=Vertex(p:F(base+rotate(origin+basis*a.p.xyz*scale),0),
+                                 n:F(rotate(basis*a.n.xyz),a.n.w),c:F(a.c.xyz,1))
+            }
+        }
+        faces(surface.indices[...],k)
     }
     func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool)->Int? {
         let name=female ? "female":"male"
@@ -67,25 +93,22 @@ extension Mesh {
         let hair=Surface.get(name+"Comb"+lod)
         let offset=start
         let reflection=V(mirror ? -1:1,1,1)
-        for x in hair.vertices {
-            var p=x.p.xyz
-            if youth>0 && x.c.w>0.30 {
-                let anchor=V(-0.006,0.036,-0.173)
-                p+=(anchor-p)*(0.46*youth)
+        v.append(contentsOf:hair.vertices)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in Int(offset)..<points.count {
+                let x=points[j]
+                var p=x.p.xyz
+                if youth>0 && x.c.w>0.30 {
+                    let anchor=V(-0.006,0.036,-0.173)
+                    p+=(anchor-p)*(0.46*youth)
+                }
+                points[j]=Vertex(p:F(base+rotate(origin+nod*(p*reflection)),x.p.w),
+                                 n:F(rotate(nod*(x.n.xyz*reflection)),38),c:x.c)
             }
-            add(origin+nod*(p*reflection),nod*(x.n.xyz*reflection),x.c.xyz,38,x.p.w,x.c.w)
         }
         let strokes=fineRoots && close && strands ? hair.hairGuides:0
         let finish=hair.indices.count-36*strokes
-        if mirror {
-            for k in stride(from:0,to:finish,by:3) {
-                i.append(hair.indices[k]+offset)
-                i.append(hair.indices[k+2]+offset)
-                i.append(hair.indices[k+1]+offset)
-            }
-        } else {
-            for index in hair.indices.prefix(finish) {i.append(index+offset)}
-        }
+        faces(hair.indices.prefix(finish),offset,mirror)
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
             let gaze=eyes.gaze

@@ -39,6 +39,7 @@ class Mesh {
     #if DETAIL_STUDY
     var contactMarks=[V]()
     var priorFooting=false
+    var serialFace=false
     var passers=[Range<Int>]()
     #endif
     var closePortrait=false
@@ -56,13 +57,20 @@ class Mesh {
         v.append(Vertex(p:F(base+rotate(p),wind),n:F(rotate(n),m),c:F(c,ao)))
     }
     func rescale(_ first:Int,_ factor:V) {
-        for j in first..<v.count {
-            let d=v[j].p.xyz-base
-            let local=V(dot(right,d),d.y,dot(forward,d))*factor
-            v[j].p=F(base+rotate(local),v[j].p.w)
+        let n=v.count
+        v.withUnsafeMutableBufferPointer { points in
+            for j in first..<n {
+                let p=points[j].p
+                let d=p.xyz-base
+                let local=V(dot(right,d),d.y,dot(forward,d))*factor
+                points[j].p=F(base+rotate(local),p.w)
+            }
         }
     }
-    func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) { i += [a,b,c,a,c,d] }
+    func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) {
+        i.append(a);i.append(b);i.append(c)
+        i.append(a);i.append(c);i.append(d)
+    }
     func quad(_ a:V,_ b:V,_ c:V,_ d:V,_ color:V,_ m:Float = 0,_ norm:V? = nil) {
         let n = norm ?? normalize(cross(b-a,d-a)), k=start
         for p in [a,b,c,d] { add(p,n,color,m) }
