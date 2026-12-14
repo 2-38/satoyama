@@ -298,7 +298,11 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf:MTLRenderPipelineState
+    #if DETAIL_STUDY
+    var rawLeaves=false
+    #endif
+    private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
@@ -309,19 +313,19 @@ final class DetailLibrary {
     private var hasShelf=false
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
-         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState) {
+         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw
+        self.solid=solid;self.straw=straw;self.leaf=leaf
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
         let piece=Piece.allCases[index/4]
         let model=piece.shape(index%4)
-        if !model.v.contains(where:{ v in
-            let m=Int(v.n.w+0.5)
-            return m==1 || m==14 || m==17 || m==18
-        }) { solidDraws.insert(index) }
-        let b=Batch(model,device)
+        if !model.v.contains(where:{DrawRange.masked($0.n.w)}) {solidDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==14 || m==18}) {
+            leafDraws.insert(index)
+        }
+        let b=Batch(model,device,template:true)
         template[index]=b
         return b
     }
@@ -399,6 +403,11 @@ final class DetailLibrary {
     func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
+        #if DETAIL_STUDY
+        let foliage=rawLeaves ? surface:leaf
+        #else
+        let foliage=leaf
+        #endif
         func issue(_ b:Batch,_ n:Int,_ from:Int) {
             e.setVertexBuffer(b.verts,offset:0,index:0)
             e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,indexBuffer:b.indices,
@@ -407,7 +416,8 @@ final class DetailLibrary {
         if primary {
             var current=surface
             for (model,buffer,n,index) in main {
-                let state=cut || !solidDraws.contains(index) ? surface:(index/4==Piece.kasa.rawValue ? straw:solid)
+                let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
+                          (index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
@@ -415,14 +425,22 @@ final class DetailLibrary {
         } else {
             // Coarse silhouettes keep the shadow and the planar reflection
             // independent of the primary lens, including off-camera casters.
+            var current=surface
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
                 for (first,n,shape) in p.spans {
                     if hasShelf && !depth && offshore(shape) {continue}
-                    issue(model(shape.rawValue*4),n,first)
+                    let index=shape.rawValue*4
+                    let b=model(index)
+                    if !depth {
+                        let state=leafDraws.contains(index) ? foliage:surface
+                        if state !== current {current=state;e.setRenderPipelineState(state)}
+                    }
+                    issue(b,n,first)
                 }
             }
             if !depth {
+                if current !== surface {e.setRenderPipelineState(surface)}
                 for (item,buffer,count) in mirror {
                     e.setVertexBuffer(buffer,offset:0,index:3)
                     issue(item,count,0)

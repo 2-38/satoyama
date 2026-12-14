@@ -23,10 +23,14 @@ struct Batch {
     let verts,indices:MTLBuffer
     let count:Int
     let figures:Bool
+    let parcels:[DrawRange]
+    let masked:Bool
     let parts:Parts?
     let pelts:[Pelt]
     let patches:[Relief]
-    init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false){
+    init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false){
+        parcels=dynamic || template ? []:DrawRange.make(mesh)
+        masked=dynamic && mesh.v.contains{DrawRange.masked($0.n.w)}
         pelts=mesh.pelts;patches=mesh.patches
         parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
@@ -51,10 +55,11 @@ struct Batch {
 class Renderer {
     #if DETAIL_STUDY
     var stageClock:StageClock?
+    var broadPass=false,alwaysClip=false,wholeScene=false
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume:MTLTexture
-    let scene,figures,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
+    let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch:Batch
     let fittings:DetailLibrary
@@ -132,6 +137,9 @@ class Renderer {
     var outposts=[Int:(Int,Batch)]()
     private var port:Batch?,woodlandFloor:Batch?
     private var bareCoast=false,trailState=0
+    // Metal copies these two arrays into the command's own buffers. Keep
+    // only their capacity for the next pose, never the world or its mesh.
+    private var points=[Vertex](),order=[UInt32]()
     private var layoutSeed:UInt64?
     private var layoutTerrain=0
     func basin(_ batches:inout [Batch],_ world:World) {
@@ -254,11 +262,14 @@ class Renderer {
         groom=meshShading ? try? Groom(d,lib):nil
         #endif
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
-                                   pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86))
+                                   pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
+                                   pipeline("instanceVS","sceneFS",kind:-2))
         currents=try pipeline("streamVS","streamFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
+        opaque=try pipeline("sceneVS","sceneFS",kind:-1)
+        actors=try pipeline("sceneVS","sceneFS",characters:true,kind:-1)
         shadow=try pipeline("depthVS","depthFS",.invalid)
         sky=try pipeline("screenVS","skyFS")
         section=try pipeline("screenVS","caveFS")
@@ -373,6 +384,17 @@ class Renderer {
         }
         if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh(instanced:true,strands:groom != nil)
+        swap(&dynamic.v,&points);swap(&dynamic.i,&order)
+        defer {
+            if dynamic.v.capacity*MemoryLayout<Vertex>.stride+dynamic.i.capacity*4<=100*1024*1024 {
+                dynamic.v.removeAll(keepingCapacity:true)
+                dynamic.i.removeAll(keepingCapacity:true)
+                swap(&dynamic.v,&points);swap(&dynamic.i,&order)
+            }
+        }
+        #if DETAIL_STUDY
+        stageClock?.lap("land")
+        #endif
         dynamic.fineRoots=groom?.brows != nil && groom?.portrait != nil
         if let portrait,world.people.indices.contains(portrait),camera.radius<1.88,
            compareLineage==nil,underground.mode==0 {
@@ -388,6 +410,9 @@ class Renderer {
         dynamic.plumageView=ViewCone(camera,w,h,.zero)
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
+        #if DETAIL_STUDY
+        stageClock?.lap("fx")
+        #endif
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
             // Keep the operator's zoom and viewing direction. At close range
@@ -399,7 +424,13 @@ class Renderer {
             portraitView=camera
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
+        #if DETAIL_STUDY
+        stageClock?.lap("pose")
+        #endif
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
+        #if DETAIL_STUDY
+        stageClock?.lap("upload")
+        #endif
         if let id=compareLineage {
             let plate=Mesh(instanced:true)
             if plate.specimens(world,id) {
@@ -522,6 +553,9 @@ class Renderer {
             waterMirror=nil;waterDepth=nil
         }
         fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide)
+        #if DETAIL_STUDY
+        stageClock?.lap("placement")
+        #endif
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
@@ -529,6 +563,9 @@ class Renderer {
         for batch in batches { batch.draw(s) }
         fittings.encode(s,primary:false,depth:true)
         s.endEncoding()
+        #if DETAIL_STUDY
+        stageClock?.lap("shadow")
+        #endif
         for pass in 0...2 {
             let main=pass==2,basin=pass==1
             if basin {
@@ -554,15 +591,52 @@ class Renderer {
             e.setFragmentTexture(main ? ref:maps[0],index:22)
             e.setFragmentTexture(main ? waterMirror ?? maps[0]:maps[0],index:30)
             if main {groom?.startFrame()}
-            var current=false
-            for batch in batches {
-                if current != batch.figures {
-                    current=batch.figures
-                    e.setRenderPipelineState(current ? figures:scene)
+            let plane:Float?=main ? nil:basin ? u.wash.y:0
+            let tide:Float=main || basin || (u.stage.w==0 && u.stage.y==0) ? 0:u.stage.z
+            #if DETAIL_STUDY
+            let full=broadPass
+            #else
+            let full=false
+            #endif
+            var current=scene
+            func setShader(_ people:Bool,_ clip:Bool) {
+                #if DETAIL_STUDY
+                let masked=clip || u.cave.x==1 || alwaysClip
+                #else
+                let masked=clip || u.cave.x==1
+                #endif
+                let state=people ? (masked ? figures:actors):(masked ? scene:opaque)
+                if current !== state {e.setRenderPipelineState(state);current=state}
+            }
+            for batch in batches where batch.count>0 {
+                if batch.parcels.isEmpty || full {
+                    setShader(batch.figures,full || !main || batch.masked)
+                    if main,!batch.patches.isEmpty,let groom {
+                        groom.faces(e,batch,&u,lensView,current)
+                    } else {batch.draw(e)}
+                    continue
                 }
-                if main,!batch.patches.isEmpty,let groom {
-                    groom.faces(e,batch,&u,lensView,figures)
-                } else { batch.draw(e) }
+                var first=0,last=0,masked=false
+                func issue() {
+                    if last>first {
+                        setShader(batch.figures,masked)
+                        batch.draw(e,first..<last)
+                    }
+                }
+                for part in batch.parcels {
+                    #if DETAIL_STUDY
+                    if !wholeScene && !part.visible(lensView,plane,tide) {continue}
+                    #else
+                    if !part.visible(lensView,plane,tide) {continue}
+                    #endif
+                    let clip=part.masked || (!main && (basin && part.basin ||
+                        part.low.y<(plane ?? 0)+max(tide,0)+0.002))
+                    if part.start != last || masked != clip {
+                        issue();first=part.start;masked=clip
+                    }
+                    last=part.end
+                }
+                issue()
             }
             fittings.encode(e,primary:main,cut:u.cave.x==1)
             if main {
@@ -573,7 +647,7 @@ class Renderer {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR
                     // attachment. Resolve wings and whiskers in one batch.
-                    Batch(a,device).draw(e)
+                    Batch(a,device,template:true).draw(e)
                 }
                 groom?.lashes(e,batches,&u,lensView)
                 if underground.mode != 0 {
@@ -584,6 +658,9 @@ class Renderer {
                 }
             }
             e.endEncoding()
+            #if DETAIL_STUDY
+            stageClock?.lap(main ? "primary":basin ? "basin":"mirror")
+            #endif
         }
         if power>0 {
             let ax=max(1,(w+3)/4),ay=max(1,(h+3)/4)

@@ -355,7 +355,8 @@ float4 palmar(float2 st,float across) {
 }
 // Opaque close geometry can use the GPU's hidden-surface removal.
 // Keep clipping and leaf cutouts in the general pass (0). A positive
-// kind also specializes a very dense single-material draw.
+// kind also specializes a very dense single-material draw. The distant
+// canopy (-2) shades both leaf arrays as foliage after masking.
 constant int fixedKind [[function_constant(1)]];
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
@@ -364,13 +365,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
   texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
-    if(fixedKind==0) {
+    if(fixedKind==0 || fixedKind == -2) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
         if(u.eye.w==-1. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
         if(u.eye.w==-2. && (p.y<u.wash.y-.0005 || int(in.m+.5)==45)) discard_fragment();
     }
     float3 base=in.c.xyz;
-    int m=fixedKind>0 ? fixedKind:int(in.m+.5);
+    int m=fixedKind == -2 ? 4:fixedKind>0 ? fixedKind:int(in.m+.5);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
     float dist=distance(p,u.eye.xyz);
     // Thin, nearly face-on primitives at a common edge can lose helper
@@ -456,13 +457,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // Exit before unpremultiplying a masked texel. With just the
     // discard, some transparent areas of overlapping foliage cards
     // appeared black against the sky in the low-angle Metal pass.
-    if(fixedKind==0 && m==18){
+    if((fixedKind==0 && m==18) || (fixedKind == -2 && in.m>=16.)){
         float4 tex=cedar.sample(repeatS,float2((in.m-18.)*2.5,in.c.w));
         if(tex.a<cedarThreshold(float2((in.m-18.)*2.5,in.c.w))) { discard_fragment(); return float4(0.); }
         base*=tex.r/tex.a*1.38;
         ao=1.;m=4;
     }
-    if(fixedKind==0 && m==14){
+    if((fixedKind==0 && m==14) || (fixedKind == -2 && in.m<16.)){
         float4 tex=leaf.sample(repeatS,float2((in.m-14.)*2.5,in.c.w));
         if(tex.a<.39) { discard_fragment(); return float4(0.); }
         base*=tex.r/max(.01,tex.a)*1.32*float3(.86+tex.g*.27,1.,.93);

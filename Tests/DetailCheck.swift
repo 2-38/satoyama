@@ -19,7 +19,7 @@ final class StageClock {
     private let sample:MTLCounterSampleBuffer
     private var marks=[String]()
     private var history=[String:[Double]]()
-    private var cpu:Double=0,gpu:Double=0
+    private var cpu:Double=0,gpu:Double=0,start:Double=0
     init(_ device:MTLDevice) throws {
         self.device=device
         guard device.supportsCounterSampling(.atStageBoundary),
@@ -35,6 +35,13 @@ final class StageClock {
         marks.removeAll(keepingCapacity:true)
         let t=device.sampleTimestamps()
         cpu=Double(t.cpu);gpu=Double(t.gpu)
+        start=ProcessInfo.processInfo.systemUptime
+    }
+    func lap(_ key:String) {
+        guard start>0 else {return}
+        let now=ProcessInfo.processInfo.systemUptime
+        history["cpu."+key,default:[]].append((now-start)*1000)
+        start=now
     }
     func mark(_ key:String,_ descriptor:MTLRenderPassDescriptor) {
         guard marks.count*4+4<=sample.sampleCount,let q=descriptor.sampleBufferAttachments[0] else {return}
@@ -45,6 +52,7 @@ final class StageClock {
         marks.append(key)
     }
     func finish() throws {
+        start=0
         let t=device.sampleTimestamps()
         guard Double(t.gpu)>gpu,Double(t.cpu)>cpu,!marks.isEmpty else {return}
         let unit=(Double(t.cpu)-cpu)/(Double(t.gpu)-gpu)/1.0e6
@@ -1192,6 +1200,51 @@ final class StageClock {
         Study.require(worst==0)
         print("closure",checked,"directions, max residual mm²",worst)
     }
+    static func bufferDepth(_ r:Renderer) -> MTLBuffer {
+        let t=Study.value(r.depth)
+        let width=t.width,height=t.height
+        let out=Study.value(r.device.makeBuffer(length:width*height*4,options:.storageModeShared))
+        let cmd=Study.value(r.queue.makeCommandBuffer())
+        let blit=Study.value(cmd.makeBlitCommandEncoder())
+        blit.copy(from:t,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:0,y:0,z:0),
+                  sourceSize:MTLSize(width:width,height:height,depth:1),to:out,destinationOffset:0,
+                  destinationBytesPerRow:width*4,destinationBytesPerImage:width*height*4)
+        blit.endEncoding();cmd.commit();cmd.waitUntilCompleted()
+        Study.require(cmd.status == .completed)
+        return out
+    }
+    static func depthTest(_ r:Renderer,_ scene:String,_ world:World,_ out:MTLTexture) {
+        let saved=r.wholeScene,raw=r.fittings.rawLeaves,broad=r.broadPass
+        defer {r.wholeScene=saved;r.broadPass=broad;r.fittings.rawLeaves=raw}
+        // Same exposure, all static geometry, then all coverage tests and
+        // the general foliage shader. Compare depth independently of colour.
+        let n=out.width*out.height
+        let a=bufferDepth(r)
+        for mode in ["same","whole","opaque","broad"] {
+            r.wholeScene=mode != "same"
+            r.broadPass=mode=="opaque" || mode=="broad"
+            r.fittings.rawLeaves=mode=="broad"
+            let cmd=r.draw(world,out)
+            cmd.commit();cmd.waitUntilCompleted()
+            Study.require(cmd.status == .completed)
+            let b=bufferDepth(r)
+            var changed=0,deep=0,holes=0,maxDelta:Float=0
+            withExtendedLifetime((a,b)) {
+                let p=a.contents().bindMemory(to:Float.self,capacity:n)
+                let q=b.contents().bindMemory(to:Float.self,capacity:n)
+                for k in 0..<n where p[k] != q[k] {
+                    changed+=1
+                    let d=abs(p[k]-q[k])
+                    if d>1e-6 {deep+=1}
+                    if (p[k]==1) != (q[k]==1) {holes+=1}
+                    maxDelta=max(maxDelta,d)
+                }
+            }
+            print("depth-check",scene,mode,"pixels",n,"changed",changed,"above1e-6",deep,
+                  "sky",holes,"max",maxDelta)
+            if mode=="whole" {Study.require(changed==0,"visible geometry changed under culling") }
+        }
+    }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--traffic"] {trafficTest();return}
@@ -1205,7 +1258,7 @@ final class StageClock {
         if args.contains("--grip") {gripTest()}
         if args==["--stability"] {try stability();return}
         let ebb=args.contains("--ebb"),testSheet=args.contains("--water-test")
-        let waterAudit=args.contains("--water-audit")
+        let waterAudit=args.contains("--water-audit"),depthAudit=args.contains("--depth-test")
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
@@ -1214,7 +1267,7 @@ final class StageClock {
         let blinkTest=args.contains("--blink")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
-        let stages=args.contains("--stages")
+        let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
         let measure=args.contains("--cost") || stages,movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
@@ -1226,6 +1279,8 @@ final class StageClock {
         if device.supportsFamily(.apple7) && device.supportsFamily(.metal3) && renderer.groom==nil {
             Study.fail("Metal mesh pipeline failed to initialize")
         }
+        renderer.broadPass=broad;renderer.wholeScene=wholeScene;renderer.alwaysClip=alwaysClip
+        renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
         renderer.groom?.measure = !measure && !movie
         let context=CIContext(mtlDevice:device)
@@ -1429,7 +1484,9 @@ final class StageClock {
                         gpu.append((cmd.gpuEndTime-cmd.gpuStartTime)*1000)
                         wall.append((done-t)*1000)
                     }
-                    if testSheet {
+                    if depthAudit {
+                        depthTest(renderer,key,w,out)
+                    } else if testSheet {
                         func read()->[UInt8] {
                             var values=[UInt8](repeating:0,count:width*height*4)
                             out.getBytes(&values,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
