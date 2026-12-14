@@ -85,6 +85,8 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let harbour=NSMenu(title:"港を眺める")
         harbour.delegate=self
         observe.insertItem(withTitle:harbour.title,action:nil,keyEquivalent:"",at:7).submenu=harbour
+        let portrait=observe.insertItem(withTitle:"住民や犬猫の顔を見る　⇧L",action:#selector(menuCommand(_:)),keyEquivalent:"",at:3)
+        portrait.tag=52;portrait.target=self
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -123,6 +125,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==35 {item.title=watchPanel==nil ? "小窓に切り替える":"通常の表示に戻る";return creation==nil}
         if id==10 {item.title=world.hasBridge ? "橋のそば　R":"川のそば　R"}
         if id==42 && world.population==0 {return false}
+        if id==52 {
+            item.title=portraitMode && follow != nil ? "次の住民や犬猫の顔を見る　⇧L":"住民や犬猫の顔を見る　⇧L"
+            if world.people.isEmpty {return false}
+        }
         if (60...67).contains(id) && !rates.indices.contains(id-60) {item.state = .off;return false}
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}

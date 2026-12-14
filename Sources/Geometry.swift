@@ -18,6 +18,7 @@ struct Footprint {
 final class PoseHistory {
     let mammals=QuadMotionCache()
     let birds=AvianMotion()
+    var strides=[Int:(time:Float,point:P,speed:Float)]()
 }
 class Mesh {
     var poseHistory:PoseHistory?
@@ -28,6 +29,18 @@ class Mesh {
     var gauze:Mesh?
     var patches=[Relief]()
     var fineRoots=false
+    // Only the requested person or pet records an optical centre.
+    var occluders=[(index:Int,span:Range<Int>)]()
+    var inspectIndex:Int?
+    var measuringFace=false
+    var faceCenter:V?
+    var faceLean:Float=0
+    #if DETAIL_STUDY
+    var contactMarks=[V]()
+    var priorFooting=false
+    var passers=[Range<Int>]()
+    #endif
+    var closePortrait=false
     init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
     var paving:Paving.Plan?
     var riffles=[F]()

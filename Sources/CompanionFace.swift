@@ -122,6 +122,9 @@ extension Mesh {
         // recess the leather around the nostrils instead of painting dots.
         let center = cat ? V(0,-0.045,0.131) : V(0,-0.051,0.204)
         let r = cat ? V(0.0163,0.0108,0.011) : V(0.025,0.0184,0.019)
+        #if DETAIL_STUDY
+        if measuringFace {contactMarks.append(base+rotate(mark(center)))}
+        #endif
         rhinarium(center,r,cat ? rgb(0xb46459):rgb(0x3a3130),cat ? 0.55:0.27,head,tilt,skull,size,detail)
         if detail {
             var random=RNG(seed:1238)

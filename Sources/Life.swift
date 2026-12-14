@@ -1,7 +1,57 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false) {
+    // A heading can point at the full well for several seconds while the
+    // walker only advances a few millimetres. Match the stride to progress
+    // through the crowd, leaving the archive's intention and speed intact.
+    private func footRoom(_ w:World,_ a:Person,_ index:Int,_ t:Float,_ mobile:Bool)->(P,Float) {
+        #if DETAIL_STUDY
+        if priorFooting {return (a.p,1)}
+        #endif
+        var stride=a.pace
+        let actor=a.identity ?? index
+        if let history=poseHistory {
+            if let h=history.strides[actor] {
+                let dt=t-h.time
+                if dt==0 && h.point==a.p {stride=h.speed}
+                else if dt>0 && dt<0.26 {
+                    let actual=max(0,dot(a.p-h.point,P(sin(a.heading),cos(a.heading)))/dt)
+                    stride=h.speed+(min(a.pace,actual)-h.speed)*(1-exp(-dt*17))
+                }
+            }
+            history.strides[actor]=(t,a.p,stride)
+        }
+        guard mobile,a.pace>0.01,a.atCup==nil else {return (a.p,1)}
+        var step=P.zero,shorten:Float=1
+        for pet in w.people where pet.species != 0 {
+            let delta=a.p-pet.p
+            guard length_squared(delta)<1.10 else {continue}
+            // Broadest part of the head above the moving knee. At a
+            // bottleneck keep the shins clear of both muzzle and ears.
+            let s=pet.animalScale(w.petTime)
+            let front=P(sin(pet.heading),cos(pet.heading))
+            let q=delta-front*(pet.species==1 ? 0.445:0.379)*s
+            let d=length(q),limit:Float=0.254+0.158*s
+            let margin=d-limit
+            shorten=min(shorten,0.122+0.878*smooth(0.008,0.344,margin))
+            if margin<0 && d>0.001 {
+                step+=q*(-margin/d)
+            }
+        }
+        let speed=max(0,min(1,stride/max(0.09,a.pace)))
+        let width=shorten*(1-(1-speed)*smooth(1,0.63,shorten))
+        let offset=step*min(1,0.143/max(0.001,length(step)))*smooth(0.02,0.59,a.pace)
+        var p=a.p
+        if length_squared(offset)>0.000001 && Walkway.clear(a.p) {
+            let next=Walkway.project(a.p+offset,w.era)
+            if distance_squared(next,a.p)<=0.144*0.144 && Walkway.visible(a.p,next) {
+                p=next
+            }
+        }
+        return (p,width)
+    }
+
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
@@ -10,7 +60,7 @@ extension Mesh {
         let clothes=Outfit(j,age,modern,working ?? (a.assignment != nil))
         let youth=1-smooth(0,16,Float(age))
         let identity=Float(j)*4.71
-        let amp=sat(a.pace*1.25), g=a.gait
+        let amp=sat(a.pace*1.25)*space, g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
         // A new intent may already be present on the first frame out of
         // a conversation. Do not act it out while still across the street.
@@ -323,7 +373,7 @@ extension Mesh {
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         rescale(first,V(repeating:renderedSize))
         if detail,instanced,let hatBase {mountKasa(hatBase)}
-        if detail && strands {
+        if detail && (strands || measuringFace) {
             let key=female ? "female":"male", head=Surface.get(key)
             let comb=Surface.get(key+"Comb"), lashes=Surface.get(key+"Lids")
             let skinEnd=skinStart+head.indices.count
@@ -331,13 +381,23 @@ extension Mesh {
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
             let diameter=0.22*renderedSize*(1+0.77*youth)
             let roots=fineRoots ? comb.hairGuides:0
-            let focus=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5-forward*diameter*0.285
-            patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
-                                  guideStart:facial+head.vertices.count,
-                                  guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
-                                  roots:(eye-14*roots)..<eye))
-            pelts.append(Pelt(start:scalp,faces:comb.indices.count/3-12*roots,root:F(focus,diameter*2.45),
-                              direction:F(forward,0),kind:5))
+            let eyes=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5
+            if measuringFace {
+                // Actual corneal poles after yaw, nod, inherited spacing,
+                // kneeling, and the nonuniform scaling of young children.
+                let axis=normalize(v[eye].c.xyz)
+                faceCenter=eyes-diameter*(axis*0.39+up*0.093)
+                faceLean=crouch
+            }
+            let focus=eyes-forward*diameter*0.285
+            if strands {
+                patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
+                                      guideStart:facial+head.vertices.count,
+                                      guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
+                                      roots:(eye-14*roots)..<eye))
+                pelts.append(Pelt(start:scalp,faces:comb.indices.count/3-12*roots,root:F(focus,diameter*2.45),
+                                  direction:F(forward,0),kind:5))
+            }
         }
         if detail && !seated {
             let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
@@ -376,10 +436,21 @@ extension Mesh {
         fauna(world,eye,time)
         regional(world,time)
         let exchange=picture?.passing ?? Self.passing(world,fraction)
+        if let history=poseHistory,history.strides.count>max(world.people.count*2,128) {
+            history.strides=history.strides.filter{time >= $0.value.time && time-$0.value.time<=0.26}
+        }
         var occupied=Set<Int>()
         for (j,a) in world.people.enumerated(){
             pose(world.footing(a.p,paving),a.heading)
-            let close=distance(base,eye)<7
+            let actorStart=v.count
+            #if DETAIL_STUDY
+            let actorIndex=i.count
+            #endif
+            measuringFace=inspectIndex==j
+            // A 30 cm portrait projects the neighbouring heads beyond the
+            // depth of field. Keep their poses, circulation and shadows but
+            // spend the fine meshes and hair layers on the focal subject.
+            let close=measuringFace || (!closePortrait && distance(base,eye)<7)
             if a.species==0 {
                 var dock:V?
                 if let station=a.atCup,station.hold>0,a.pace<0.08,a.intent=="水飲み",
@@ -394,13 +465,21 @@ extension Mesh {
                 if let figure {
                     serve=figure.service ?? ServicePose(legacy:a.intent,point:exchange)
                 } else {serve=ServicePose(world,a,fraction)}
+                let mobile=figure==nil && !turn.engaged && serve==nil && a.crossing==nil
+                let (point,space)=footRoom(world,a,j,time,mobile)
+                if point != a.p {base=world.footing(point,paving)}
                 human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.familyTime,
-                      exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1)
+                      exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1,space:space)
             }
             else {
                 companion(a, j, world, fraction, close)
             }
+            if inspectIndex != nil && !measuringFace {occluders.append((j,actorStart..<v.count))}
+            #if DETAIL_STUDY
+            if inspectIndex != nil && !measuringFace {passers.append(actorIndex..<i.count)}
+            #endif
         }
+        measuringFace=false
         pose()
         for sx:Float in [-1,1] where world.hasBridge {
             for sz:Float in [-1,1] {

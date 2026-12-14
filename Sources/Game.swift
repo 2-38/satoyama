@@ -55,8 +55,18 @@ final class Game:MTKView,MTKViewDelegate {
         return panel
     }
     var world:World { replay?.world ?? archive.world }
+    private(set) var portraitMode=false
+    func releaseFollow() {
+        if follow != nil,let view=renderer.portraitView {renderer.camera=view}
+        follow=nil
+    }
     private var followLift:Float=0,followAngle:Float=0
-    var speed=0,frozen=false,hudHidden=false,tool=0,follow:Int?
+    var speed=0,frozen=false,hudHidden=false,tool=0
+    var follow:Int? {
+        didSet {
+            if follow==nil && oldValue != nil {renderer.clearPortrait();portraitMode=false}
+        }
+    }
     static let watchRates:[Double]=[1,4,16,48,120]
     static let allRates=Season.rates.map(Double.init)
     var rates:[Double] {archive.world.season != nil && replay==nil ? Self.allRates:Self.watchRates}
@@ -262,7 +272,7 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird || watchFerry {follow=nil;wildlifeID=nil;watchBird=false;watchFerry=false}
+        else if follow != nil || wildlifeID != nil || watchBird || watchFerry {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
         else if replay != nil {command(8)}
         else if hudHidden {command(15)}
         refresh()
@@ -279,11 +289,11 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if [0,1,2,3,4,8,9,10,17,18,20].contains(j) {closeDetails();summaryOpen=false}
         if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
-        if j==9 || j==10 {renderer.underground.mode=0}
+        if j==9 || j==10 {renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false}
         if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
         switch j {
         case 0...4:
-            if replay==nil { tool=tool==j ? 0:j;until=0;follow=nil;renderer.preview = .zero }
+            if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero }
             if tool>0 { say(actions[tool]+"　場所をクリック　Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
         case 46: exportMovie()
@@ -336,6 +346,23 @@ final class Game:MTKView,MTKViewDelegate {
                 follow=j
                 renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
             }
+        case 52:
+            // Keep the current actor on the first press. Cycle people, dogs and
+            // cats in turn thereafter so a village can't bury the pets.
+            let w=world
+            guard !w.people.isEmpty else {say("まだ住民や犬猫はいません　V で野生動物を追えます");return}
+            let kinds=(0...2).map{species in w.people.indices.filter{w.people[$0].species==species}}
+            let order=(0..<(kinds.map(\.count).max() ?? 0)).flatMap{row in
+                kinds.compactMap{ $0.indices.contains(row) ? $0[row]:nil }
+            }
+            guard !order.isEmpty else {return}
+            var k=0
+            if let follow,let at=order.firstIndex(of:follow) {
+                k=portraitMode ? (at+1)%order.count:at
+            }
+            command(10);until=0
+            follow=order[k];portraitMode=true;renderer.portraitLens.begin()
+            renderer.camera=Camera.portrait(w,w.people[order[k]])
         case 43,100...109:
             let slots=Watch.slots(world)
             if !slots.isEmpty && (j==43 || slots.contains(j-100)) {
@@ -662,7 +689,8 @@ final class Game:MTKView,MTKViewDelegate {
             var observed=orbit
             let a=w.people[j]
             var lift:Float=0
-            if orbit.radius<7 && !watchTalk {
+            let wide=smooth(0.74,1.88,orbit.radius)
+            if wide>0 && orbit.radius<7 && !watchTalk {
                 let low=pos(a.p)+up*(a.species==0 && a.atCup==nil ? 1.1:0.22)
                 let eye=orbit.eye,axis=eye-low
                 let ray=P(axis.x,axis.z)
@@ -681,7 +709,7 @@ final class Game:MTKView,MTKViewDelegate {
                 }
             }
             var offset:Float=0
-            if orbit.radius<7 && a.species==0 && !watchTalk {
+            if wide>0 && orbit.radius<7 && a.species==0 && !watchTalk {
                 // Find a shoulder-level view of the hands as well as the face.
                 // Avoid pitching steeply above a cup when another resident passes.
                 let scene=ConversationView(w,a,a)
@@ -698,14 +726,16 @@ final class Game:MTKView,MTKViewDelegate {
             }
             let step=min(0.05,Float(dt))*(reduceMotion ? 0.36:1.06)
             followAngle+=min(step,max(-step,(offset-followAngle)*Float(dt)*4))
-            observed.yaw+=followAngle
+            observed.yaw+=wide*followAngle
             followLift+=min(step,max(-step,(lift-followLift)*Float(dt)*3))
-            observed.pitch=min(1.46,orbit.pitch+followLift)
-            renderer.camera=observed.unobstructed(w)
+            observed.pitch=min(1.46,orbit.pitch+wide*followLift)
+            renderer.camera=wide<1 && !watchTalk ? observed:observed.unobstructed(w)
         } else {followLift=0;followAngle=0}
         renderer.glance = replay==nil && !frozen && useTalk && speed<=1 ? glance:nil
-        lastView = renderer.camera
-        let cmd=renderer.draw(w,drawable.texture)
+        renderer.portraitLens.elapsed=Float(dt)
+        renderer.portraitLens.reduced=reduceMotion
+        let cmd=renderer.draw(w,drawable.texture,portrait:watchTalk ? nil:follow)
+        lastView = renderer.portraitView ?? renderer.camera
         renderer.glance=nil
         renderer.camera=orbit
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }

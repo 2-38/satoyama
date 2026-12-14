@@ -47,7 +47,7 @@ extension Game {
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
         case "o":command(43)
-        case "l":command(42)
+        case "l":command(event.modifierFlags.contains(.shift) ? 52:42)
         case "w":renderer.showWater.toggle()
         case "u":command(17)
         case "i":command(18)
@@ -91,11 +91,20 @@ extension Game {
             g.center(g.lat+event.deltaY*f,g.lon-event.deltaX*f/max(0.06,cos(g.lat*Double.pi/180)))
             creation=g;renderer.globe=g;return
         }
+        if follow != nil,renderer.portraitLens.isAutomatic {
+            if let pose=renderer.portraitView {
+                renderer.camera.yaw=pose.yaw
+                renderer.camera.pitch=pose.pitch
+                renderer.camera.radius=pose.radius
+            }
+            renderer.portraitLens.manual()
+        }
         renderer.camera.yaw-=Float(event.deltaX)*0.006
-        renderer.camera.pitch=max(0.06,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
+        let low:Float=portraitMode && renderer.camera.radius<1.24 ? -0.58:0.06
+        renderer.camera.pitch=max(low,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
     }
     override func rightMouseDragged(with event:NSEvent){
-        dragged=true;follow=nil;watchFerry=false
+        dragged=true;releaseFollow();watchFerry=false
         let cam=renderer.camera
         let dx=Float(event.deltaX),dz=Float(event.deltaY)
         let change=(cross(up,dir(cam.yaw))*dx+dir(cam.yaw)*dz)*cam.radius/Float(bounds.height)
@@ -111,7 +120,7 @@ extension Game {
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)
         let q=renderer.matrix.inverse*F(Float(2*p.x/bounds.width-1),Float(2*p.y/bounds.height-1),1,1)
-        let origin=renderer.camera.eye
+        let origin=lastView?.eye ?? renderer.camera.eye
         return (origin,normalize(V(q.x,q.y,q.z)/q.w-origin))
     }
     func pick(_ e:NSEvent)->P? {

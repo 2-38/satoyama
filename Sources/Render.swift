@@ -8,8 +8,8 @@ struct Camera: Codable {
     var center=V(2.9,1.45,-2.7)
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
-    func vp(_ aspect:Float)->M {
-        let f:Float=2.14, near=max(0.004,min(0.075,0.3125*radius),radius*0.001), z:Float = -13000/(13000-near)
+    func vp(_ aspect:Float,clearance:Float=0)->M {
+        let f:Float=2.14, near=max(clearance,0.004,min(0.075,0.3125*radius),radius*0.001), z:Float = -13000/(13000-near)
         return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*near,0)))
     }
 }
@@ -284,9 +284,13 @@ class Renderer {
         desc.storageMode = .private; desc.usage=[.renderTarget,.shaderRead]
         return device.makeTexture(descriptor:desc)!
     }
-    func draw(_ world:World,_ output:MTLTexture)->MTLCommandBuffer {
+    let portraitLens=PortraitLens()
+    private(set) var portraitView:Camera?
+    func clearPortrait() {portraitView=nil;portraitLens.manual()}
+    func draw(_ world:World,_ output:MTLTexture,portrait:Int?=nil)->MTLCommandBuffer {
         let savedView=camera
-        defer {if compareLineage != nil {camera=savedView}}
+        portraitView=nil
+        defer {if compareLineage != nil || portraitView != nil {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
             outgoing=nil;captureTransition=false;farColor=nil;farBlur=nil
@@ -365,6 +369,11 @@ class Renderer {
         if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh(instanced:true,strands:groom != nil)
         dynamic.fineRoots=groom?.brows != nil && groom?.portrait != nil
+        if let portrait,world.people.indices.contains(portrait),camera.radius<1.88,
+           compareLineage==nil,underground.mode==0 {
+            dynamic.inspectIndex=portrait
+            dynamic.closePortrait=camera.radius<1.24
+        }
         if animalWorld != world.setting.seed || world.tick < (previousTick ?? world.tick) {
             poses=PoseHistory()
             animalWorld=world.setting.seed
@@ -375,6 +384,15 @@ class Renderer {
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
+        if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
+            // Keep the operator's zoom and viewing direction. At close range
+            // the face is a more useful pivot than the standing hip, even
+            // when the observed person crouches over a cup.
+            let amount=smooth(1.88,0.74,camera.radius)
+            camera.center+=amount*(center-camera.center)
+            camera=portraitLens.view(camera,world,index,dynamic,world.seconds+(fraction-1)*0.1)
+            portraitView=camera
+        }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
         if let id=compareLineage {
@@ -403,7 +421,8 @@ class Renderer {
             light.columns.3.x=(light.columns.3.x*2048).rounded()/2048
             light.columns.3.y=(light.columns.3.y*2048).rounded()/2048
         }
-        let proj=camera.vp(Float(w)/Float(h))
+        let near=dynamic.inspectIndex.map{portraitLens.clearance(world.people[$0],camera.radius)} ?? 0
+        let proj=camera.vp(Float(w)/Float(h),clearance:near)
         var shake=V.zero
         if let quake=world.hazards.last(where:{$0.kind==6}) {
             let age=Float(world.tick-quake.tick)*0.1+fraction*0.1
@@ -556,6 +575,14 @@ class Renderer {
 }
 
 extension Camera {
+    static func portrait(_ w:World,_ a:Person)->Camera {
+        let ageScale=w.resident(a)?.stature(w.familyTime) ?? 0.97
+        let petScale=a.animalScale(w.petTime)
+        let d:Float=a.species==0 ? 0.66*(0.54+0.46*ageScale):max(0.26,petScale*(a.species==1 ? 0.578:0.609))
+        let h:Float=a.species==0 ? ageScale*1.555:petScale*(a.species==1 ? 0.596:0.497)
+        return Camera(center:w.footing(a.p)+up*h,yaw:a.heading+(a.species==0 ? 0.245:0.34),
+                      pitch:a.species==0 ? 0.06:0.11,radius:d)
+    }
     // Shorten the actual boom without changing the user's zoom setting.
     func unobstructed(_ w:World)->Camera {
         guard radius<14, abs(center.x)<35,abs(center.z)<35 else {return self}

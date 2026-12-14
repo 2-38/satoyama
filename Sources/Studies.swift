@@ -32,6 +32,92 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
     if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
+    if mode=="faces-live" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true;g.agentMode=3
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        let item=NSMenuItem(title:"",action:#selector(Game.menuCommand(_:)),keyEquivalent:"")
+        item.tag=52
+        g.archive=Archive.natural(seed:81)
+        Study.require(!g.validateMenuItem(item))
+        g.menuCommand(item)
+        Study.require(g.follow==nil && !g.portraitMode)
+        g.archive=Archive(seed:81)
+        for _ in 0..<488 {g.archive.forward()}
+        r.fraction=1
+        let before=try enc.encode(g.world)
+        let key=Study.value(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.shift,timestamp:0,
+                windowNumber:0,context:nil,characters:"L",charactersIgnoringModifiers:"l",isARepeat:false,keyCode:37))
+        let total=g.world.people.count
+        Study.require(total>3 && g.validateMenuItem(item))
+        g.command(42)
+        let first=Study.value(g.follow)
+        var seen=Set<Int>()
+        for turn in 0...total {
+            if turn%2==0 {g.keyDown(with:key)} else {g.menuCommand(item)}
+            let i=Study.value(g.follow),a=g.world.people[i]
+            Study.require(g.portraitMode && g.validateMenuItem(item))
+            if turn==0 || turn==total {Study.require(i==first)}
+            if turn==total {break}
+            Study.require(seen.insert(i).inserted)
+            if turn<3 {Study.require(a.species==turn)}
+            let pose=r.camera
+            try capture(r,g.world,"face-\(turn).png",turn<3 ? 3840:960,turn<3 ? 2160:540,portrait:i)
+            let view=Study.value(r.portraitView)
+            Study.require(pose.center==r.camera.center && pose.eye==r.camera.eye)
+            let height=view.center.y-g.world.footing(a.p).y
+            print("face",turn,i,a.species,"height",height,"radius",view.radius,"yaw",view.yaw,"pitch",view.pitch)
+            Study.require(height>0 && height<2 && view.radius>0.18)
+            Study.require(r.portraitLens.isAutomatic)
+            let drag=Study.value(NSEvent.mouseEvent(with:.leftMouseDragged,location:NSPoint(x:9,y:8),
+                modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:2,clickCount:1,pressure:1))
+            g.mouseDragged(with:drag)
+            Study.require(!r.portraitLens.isAutomatic && g.follow==i && r.camera.radius==view.radius)
+            Study.require(abs(r.camera.yaw-view.yaw)<0.001 && abs(r.camera.pitch-view.pitch)<0.001)
+        }
+        g.back()
+        Study.require(g.follow==nil && !g.portraitMode)
+        g.command(17);g.menuCommand(item)
+        Study.require(r.underground.mode==0 && g.follow==first)
+        g.command(9)
+        Study.require(!g.portraitMode)
+        let saved=try enc.encode(g.world)
+        let loaded=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(g.archive))
+        let again=try enc.encode(loaded.past(loaded.world.tick).world)
+        Study.require(saved==before && saved==again)
+        print("portrait menu, key, camera, escape, save and replay OK",total)
+        if CommandLine.arguments.contains("--film") {
+            let origin=g.archive
+            for turn in [2,4,-1] {
+                g.command(9);g.archive=origin
+                if turn<0 {
+                    let a=Study.value(g.world.people.first{$0.identity==2})
+                    _=g.archive.inject(2,a.p,request:"sample",recipient:"person:2")
+                    g.follow=Study.value(g.world.people.firstIndex{$0.identity==2})
+                    g.menuCommand(item)
+                } else {for _ in 0...turn {g.menuCommand(item)}}
+                let j=Study.value(g.follow),key=Study.value(g.world.people[j].actorKey)
+                var previous=g.world,last=r.camera,drift:Float=0
+                try movie(r,"portrait-\(turn<0 ? "water":String(turn))",turn<0 ? 171:120,portrait:j) { frame in
+                    if frame%3==0 {previous=g.world;g.archive.forward()}
+                    let f=Float(frame%3)/3
+                    let w=g.world.interpolated(from:previous,f)
+                    Study.require(w.people.indices.contains(j) && w.people[j].actorKey==key)
+                    r.portraitLens.elapsed=1/30
+                    r.fraction=f
+                    if let v=r.portraitView {
+                        if frame%10==2 {print("orbit",turn,frame,j,w.tick,v.yaw,v.radius,v.pitch,r.portraitLens.isAutomatic)}
+                        if frame>1 {drift=max(drift,length(dir(v.yaw)-dir(last.yaw)))}
+                        last=v
+                    }
+                    return w
+                }
+                print("turn per frame",turn,drift)
+                Study.require(drift<0.077 && (turn != 4 || drift>0))
+            }
+        }
+        return true
+    }
     if mode=="harbours" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true

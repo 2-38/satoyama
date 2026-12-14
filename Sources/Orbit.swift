@@ -91,6 +91,13 @@ extension Mesh {
                 return (head+tilt*(pet ? skull.local(q):q))*size
             }
             let first=start,span=UInt32(rows+2*folds+1)
+            if measuringFace && pet {
+                #if DETAIL_STUDY
+                contactMarks.append(base+rotate(point(0,0,pole)))
+                #endif
+                let c=base+rotate(point(0,0,pole)-tilt*south*(cat ? 0.061:0.068)*size)
+                faceCenter=side<0 ? c:((faceCenter ?? c)+c)*0.5
+            }
             for j in 0...columns {
                 let u=sin((Float(j)/Float(columns)-0.5)*Float.pi),x=radius*u
                 let arch=pow(max(0,1-u*u),hare ? 0.57:cat ? 0.67:0.75)

@@ -1,9 +1,9 @@
 import MetalKit
-func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ height:Int=1080) throws {
+func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ height:Int=1080,portrait:Int?=nil) throws {
     let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
     desc.storageMode = .shared; desc.usage=[.renderTarget,.shaderRead]
     let out=Study.value(renderer.device.makeTexture(descriptor:desc), "cannot allocate capture texture")
-    let cmd=renderer.draw(world,out)
+    let cmd=renderer.draw(world,out,portrait:portrait)
     cmd.commit(); cmd.waitUntilCompleted()
     if let error=cmd.error { throw error }
     let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
@@ -13,7 +13,7 @@ func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ 
     print(name,(cmd.gpuEndTime-cmd.gpuStartTime)*1000)
 }
 
-func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) throws {
+func movie(_ renderer:Renderer,_ name:String,_ frames:Int,portrait:Int?=nil,_ frame:(Int)->World) throws {
     Study.validateFrames(frames)
     let w=1600,h=900
     let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
@@ -39,7 +39,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     var data=Data(count:w*h*4)
     for j in 0..<frames {
         try autoreleasepool {
-            let cmd=renderer.draw(frame(j),out)
+            let cmd=renderer.draw(frame(j),out,portrait:portrait)
             cmd.commit();cmd.waitUntilCompleted()
             if let error=cmd.error { throw error }
             data.withUnsafeMutableBytes { b in out.getBytes(b.baseAddress!,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0) }

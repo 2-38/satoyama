@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -276,15 +276,15 @@ class SaverSurface:NSObject {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
-        case "waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand":
+        case "waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
-            let id=["woman","womanEye","braid"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
+            let id=["woman","womanEye","braid","blouse"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
             let age=name=="child" ? 8:name=="elder" ? 74:27
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
             world.people=[Person(species:0,p:p,goal:p,identity:id)]
-            world.era=name=="resident" ? 1:3
+            world.era=["resident","summer","tunic","sash","sandal","handFront"].contains(name) ? 1:3
             let standing=family.members[id].stature(world.familyTime)
             let origin=site+V(0,name=="child" ? 1.566:1.631,0.087)*standing
             renderer.camera=Camera(center:origin-up*0.027,yaw:0.222,pitch:0.054,radius:0.461)
@@ -298,6 +298,24 @@ class SaverSurface:NSObject {
                 renderer.camera=Camera(center:center,yaw:angle,pitch:0.031,radius:0.103)
             }
             if name=="hand" {renderer.camera=Camera(center:site+V(0.288,0.788,0.082),yaw:1.321,pitch:0.038,radius:0.37)}
+            switch name {
+            case "nails":renderer.camera=Camera(center:site+V(0.281,0.751,0.124),yaw:1.57,pitch:0.12,radius:0.186)
+            case "handFront":renderer.camera=Camera(center:site+V(0.285,0.754,0.129),yaw:2.19,pitch:0.08,radius:0.266)
+            case "palm":renderer.camera=Camera(center:site+V(-0.29,0.769,0.117),yaw:-0.49,pitch:0.21,radius:0.351)
+            case "sleeve":renderer.camera=Camera(center:site+V(0.28,0.86,0.10),yaw:1.22,pitch:0.12,radius:0.366)
+            case "blouse":renderer.camera=Camera(center:origin+V(0,-0.236,0),yaw:-0.23,pitch:0.291,radius:0.568)
+            case "summer":renderer.camera=Camera(center:origin+V(0,-0.243,0),yaw:-0.21,pitch:0.344,radius:0.854)
+            case "tunic":renderer.camera=Camera(center:site+V(0,1.185,0),yaw:0.39,pitch:0.136,radius:1.142)
+            case "sash":renderer.camera=Camera(center:site+V(-0.062,0.964,0.116),yaw:-0.764,pitch:0.234,radius:0.36)
+            case "elbow":renderer.camera=Camera(center:site+V(0.216,1.147,0),yaw:1.84,pitch:0.14,radius:0.613)
+            case "lining":renderer.camera=Camera(center:origin+V(0,-0.172,-0.074),yaw:2.8,pitch:0.611,radius:0.391)
+            case "shoulder":renderer.camera=Camera(center:origin+V(-0.13,-0.25,0),yaw:-0.57,pitch:0.366,radius:0.341)
+            case "pocket":renderer.camera=Camera(center:site+V(-0.056,1.24,0.121),yaw:-0.512,pitch:0.026,radius:0.344)
+            case "footwear","sandal":renderer.camera=Camera(center:site+V(0.076,0.081,0.094),yaw:0.971,pitch:0.307,radius:0.452)
+            case "outfit":renderer.camera=Camera(center:site+V(0,1.185,0),yaw:-0.46,pitch:0.093,radius:1.137)
+            case "collarDetail":renderer.camera=Camera(center:origin+V(0,-0.19,0.006),yaw:0.17,pitch:0.495,radius:0.258)
+            default:break
+            }
         case "human","gaze","hat","front","hem":
             world.people=[Person(species:0,p:p,goal:p)]
             renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
@@ -672,6 +690,82 @@ class SaverSurface:NSObject {
         }
         return Float(lid.filter{$0}.count)/256
     }
+    // Compare the previous stride and the restricted one at the same
+    // 132 instants. Ray-test actual neighbouring triangles, excluding the
+    // observed animal itself, not a cylinder standing in for its neighbours.
+    static func trafficTest() {
+        for legacy in [true,false] {
+            var a=World()
+            for _ in 0..<488 {a.step()}
+            let id=6,aspect:Float=16/9,observer=PortraitLens()
+            observer.begin();observer.elapsed=1/30
+            let pivot=Camera.portrait(a,a.people[id])
+            var previous=a
+            let history=PoseHistory()
+            var hidden=0,overlap=0,blocked=0,clearance:Float=1000
+            for frame in 0..<132 {
+                if frame%3==0 {previous=a;a.step()}
+                let f=Float(frame%3)/3
+                let w=a.interpolated(from:previous,f)
+                let dog=w.people[id],mesh=Mesh(instanced:true)
+                mesh.poseHistory=history;mesh.inspectIndex=id;mesh.closePortrait=true
+                mesh.priorFooting=legacy
+                mesh.life(w,f,pivot.eye)
+                var c=pivot
+                c.center=Study.value(mesh.faceCenter)
+                let camera=observer.view(c,w,id,mesh,w.seconds+(f-1)*0.1)
+                let origin=camera.eye,axis=normalize(c.center-origin)
+                let clip=observer.clearance(dog,camera.radius)
+                let matrix=camera.vp(aspect,clearance:clip)
+                let near=max(clip,matrix.columns.3.z/matrix.columns.2.z)
+                let points=mesh.contactMarks
+                Study.require(points.count==3 && dog.species==1)
+                let nose=points[2],probe=points.map{$0-origin}
+                var mask=0,close:Float=1
+                // Project onto the triangle if inside, otherwise the nearest edge.
+                func segment(_ v:V,_ d:V)->Float {
+                    length_squared(v+d*sat(-dot(v,d)/max(1e-15,length_squared(d))))
+                }
+                for range in mesh.passers {
+                    for j in stride(from:range.lowerBound,to:range.upperBound,by:3) {
+                        let p=mesh.v[Int(mesh.i[j])].p.xyz
+                        if distance_squared(p,nose)>0.9 {continue}
+                        let e=mesh.v[Int(mesh.i[j+1])].p.xyz-p
+                        let g=mesh.v[Int(mesh.i[j+2])].p.xyz-p
+                        let d=p-nose
+                        let n=cross(e,g),l=length_squared(n)
+                        if l<1e-16 {continue}
+                        let side=d+e
+                        if dot(n,cross(e,d))<=0 && dot(n,cross(d,g))<=0 && dot(n,cross(g-e,side))<=0 {
+                            let h=dot(n,d)
+                            close=min(close,h*h/l)
+                        } else {
+                            close=min(close,segment(d,e),segment(d,g),segment(side,g-e))
+                        }
+                        for k in 0..<3 where (mask & (1<<k))==0 {
+                            let line=probe[k],lateral=dot(n,line)
+                            if abs(lateral)<1e-10 {continue}
+                            let alpha=dot(n,p-origin)/lateral
+                            if alpha>=1 || dot(line,axis)*alpha<near {continue}
+                            let q=origin+alpha*line-p
+                            if dot(n,cross(e,q))>=0 && dot(n,cross(q,g))>=0 && dot(n,cross(g-e,q-e))>=0 {
+                                mask |= (1<<k)
+                            }
+                        }
+                    }
+                }
+                if mask != 0 {hidden+=1}
+                if mask==7 {blocked+=1}
+                let gap=sqrt(close)-0.025*dog.animalScale(w.petTime)
+                if gap<0 {overlap+=1}
+                clearance=min(clearance,gap)
+            }
+            if legacy {Study.require(hidden>0 && overlap>0)}
+            else {Study.require(hidden==0 && overlap==0 && clearance>0.020)}
+            print("bottleneck prior",legacy,"frames",132,"at least one eye or nose hidden",hidden,
+                  "all hidden",blocked,"nose contact",overlap,"gap mm",clearance*1000)
+        }
+    }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
@@ -716,6 +810,7 @@ class SaverSurface:NSObject {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--traffic"] {trafficTest();return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
@@ -726,6 +821,8 @@ class SaverSurface:NSObject {
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
+        let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
+        let portrait=args.contains("--faces") || track != nil
         let blinkTest=args.contains("--blink")
         let strideTest=args.contains("--trail")
         let measure=args.contains("--cost"),movie=args.contains("--movie") || film
@@ -753,6 +850,14 @@ class SaverSurface:NSObject {
             if dark {renderer.studySunHour=20.5}
             if wet {base.rain=true}
             if ebb {base.tick+=621}
+            let member=track ?? 0
+            if portrait {
+                Study.require(base.people.indices.contains(member))
+                renderer.portraitLens.begin()
+                renderer.portraitLens.elapsed=1/30
+                renderer.camera=Camera.portrait(base,base.people[member])
+            }
+            var live=base,prev=base
             let cam=renderer.camera
             print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
             var gpu=[Double](),cpu=[Double](),wall=[Double]()
@@ -849,7 +954,21 @@ class SaverSurface:NSObject {
                         }
                     }
                     let t=ProcessInfo.processInfo.systemUptime
-                    let cmd=renderer.draw(w,out)
+                    if track != nil && j>=0 {
+                        if j%3==0 {prev=live;live.step()}
+                        renderer.fraction=Float(j%3)/3
+                        w=live.interpolated(from:prev,renderer.fraction)
+                        Study.require(w.people.indices.contains(member) && w.people[member].actorKey==base.people[member].actorKey)
+                        renderer.camera=cam
+                    }
+                    let original=renderer.camera
+                    let cmd=renderer.draw(w,out,portrait:portrait ? member:nil)
+                    if portrait {
+                        let view=Study.value(renderer.portraitView)
+                        Study.require(original.center==renderer.camera.center && original.eye==renderer.camera.eye)
+                        Study.require(dot(view.eye,view.eye).isFinite)
+                        if j==0 || track != nil {print("portrait",key,j,view.center,view.eye,view.radius,view.yaw,view.pitch)}
+                    }
                     let encoded=ProcessInfo.processInfo.systemUptime
                     cmd.commit();cmd.waitUntilCompleted()
                     let done=ProcessInfo.processInfo.systemUptime
