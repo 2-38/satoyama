@@ -110,6 +110,7 @@ class Renderer {
     var preview=F.zero, blast=F.zero
     var studySunHour:Float?
     // Rendering hints belong to the display snapshot only, never a game save.
+    private let deliveryMotion=DeliveryMotion()
     var picture:Scenery?
     var fraction:Float=1
     var matrix=matrix_identity_float4x4
@@ -211,7 +212,7 @@ class Renderer {
         if let road,world.era>0 { batches.append(road.1) }
         let dynamic=Mesh()
         blast=dynamic.effects(world,fraction,camera.eye)
-        dynamic.life(world,fraction,camera.eye,glance,picture)
+        dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
         if let id=compareLineage {

@@ -16,15 +16,16 @@ struct Scenery:Codable {
         // interpolated positions. No request IDs, speech or agreements.
         struct Action:Codable {
             let actor:UInt64,pose:Int
-            var cup:BowlVisit?,face:ConversationPose?
+            var cup:BowlVisit?,face:ConversationPose?,service:ServicePose?
             init?(_ w:World,_ a:Person,_ id:Int) {
                 let pose=Figure.poses.firstIndex(of:a.intent) ?? 0
                 if pose==0 && a.atCup==nil && w.council==nil {return nil}
                 if a.species==0 && w.council != nil {
+                    service=ServicePose(w,a,1)
                     let f=ConversationPose(w,a,1)
                     if f.engaged {face=f}
                 }
-                guard pose != 0 || a.atCup != nil || face != nil else {return nil}
+                guard pose != 0 || a.atCup != nil || face != nil || service != nil else {return nil}
                 actor=Motion.key(a.species,id)
                 self.pose=pose;cup=a.atCup;cup?.key=""
             }
@@ -103,6 +104,15 @@ struct Scenery:Codable {
                     let k=action?.pose ?? 0
                     w.people[i].intent=Figure.poses.indices.contains(k) ? Figure.poses[k]:"散歩"
                     w.people[i].atCup=action?.cup
+                    if action?.service != nil || picture?.figures?[i].service != nil {
+                        var serving=action?.service
+                        if let l=first.actions?.first(where:{$0.actor==key})?.service,
+                           let r=second.actions?.first(where:{$0.actor==key})?.service,
+                           l.phase==r.phase && l.meal==r.meal && l.giving==r.giving && l.valid && r.valid {
+                            serving?.elapsed=l.elapsed+(r.elapsed-l.elapsed)*u
+                        }
+                        picture?.figures?[i].service=serving?.valid==true ? serving:nil
+                    }
                     if picture?.figures?[i].expression != nil || action?.face != nil {
                         picture?.figures?[i].expression=action?.face
                     }
@@ -131,7 +141,7 @@ struct Scenery:Codable {
         // Only hard-coded gestures are exported. Never copy free-form text.
         static let poses=["散歩","普請","ごはん","水飲み","水を運ぶ","食事を運ぶ","取り分け",
                           "頼む","返事","聞く","水を渡す","食事を渡す","受け取る","食事を味わう","水を飲む"]
-        var pose:Int?,pace:Float?,working:Bool?,expression:ConversationPose?
+        var pose:Int?,pace:Float?,working:Bool?,expression:ConversationPose?,service:ServicePose?
         init(_ a:Person,_ w:World){
             serial=a.identity ?? a.pet?.id
             position=a.p;species=a.species;heading=a.heading;gait=a.gait
@@ -143,6 +153,7 @@ struct Scenery:Codable {
             pace=a.pace;pose=Self.poses.firstIndex(of:a.intent)
             if a.species==0 {
                 working=a.assignment != nil
+                service=ServicePose(w,a,1)
                 if w.council != nil {
                     let face=ConversationPose(w,a,1)
                     if face.engaged {expression=face}
@@ -226,7 +237,7 @@ struct Scenery:Codable {
         var w=World(seed:seed,setting:config)
         w.tick=moment ?? time;w.rain=rain;w.era=era
         if let figures,let plots,let wild {
-            guard plots.count==36,figures.count<=128,wild.count<=256,(0...Int.max/2).contains(w.tick),
+            guard plots.count==36,figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
                   districts==nil || districts?.count==Trail.hubs.count,
                   wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true)}) else {return nil}
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()

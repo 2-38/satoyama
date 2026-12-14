@@ -49,6 +49,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     precondition(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode == "exchange" { try exchangeStudy(renderer); return }
     if mode == "tailoring" { try tailoringStudy(renderer); return }
     if mode == "movie" { try movieStudy(renderer); return }
     if mode == "album" { try longMovieStudy(renderer); return }

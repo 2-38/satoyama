@@ -92,7 +92,11 @@ extension Mesh {
             let cuff=smooth(0.84,0.94,t)
             let cap=1-smooth(0,leg ? 0.125:0.165,t)
             var radius:Float=leg ? 0.095-0.027*t:0.074-0.025*t
-            if leg {radius+=0.009*sin(t*tau)-0.013*cuff}
+            if leg {
+                radius+=0.009*sin(t*tau)-0.013*cuff
+                // Tuck the trousers under the side of the jacket at the hip.
+                radius*=0.81+0.19*smooth(0,0.165,t)
+            }
             else {radius+=0.002*sin(t*3.14)-0.006*cuff+0.008*exp(-pow(7*(t-0.19),2))}
             if !outfit.modern {radius+=0.010*smooth(0.34,0.70,t)*(1-cuff)}
             if !leg {
@@ -294,11 +298,14 @@ extension Mesh {
 extension Mesh {
     // Bend the existing hand along the cup wall. The thumb stays on the
     // near side of the rim, opposite the remaining fingers.
-    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float){
+    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float,_ reach:V?=nil,_ relative:Float=1){
         let source=Surface.get(name),k=start
         let axis=normalize(V(0,1,-0.70*sip))
         let along=cross(east,axis)
-        let cup=wrist+V(-0.068,0.033,0.018)
+        let cup=wrist+V(-0.068,0.033,0.018)*relative
+        let alongHand=reach ?? -up
+        let side=normalize(cross(alongHand,abs(alongHand.x)>0.98 ? up:east))
+        let open=simd_float3x3(columns:(-cross(side,alongHand),-alongHand,-side))
         for vertex in source.vertices {
             let q=vertex.p.xyz*0.88
             let progress=max(0,-q.y)
@@ -309,11 +316,24 @@ extension Mesh {
             let wrap=smooth(0,0.043,progress)*closed
             let level = -q.z*0.74-0.02*(1-wrap)
             let thickness:Float=0.061-min(q.x,0.016)*0.75-0.004*smooth(0.06,0.14,progress)
-            let curled=cup+outward*thickness+axis*level
-            let start=wrist+V(-q.x,q.y,-q.z)
+            let curled=cup+(outward*thickness+axis*level)*relative
+            let start=wrist+open*q
             let n=vertex.n.xyz
-            let normal=normalize((-n.x*outward-n.y*tangent-n.z*axis)*closed+V(-n.x,n.y,-n.z)*(1-closed))
-            add(start*(1-wrap)+curled*wrap,normal,vertex.c.xyz,vertex.n.w)
+            let normal=normalize((-n.x*outward-n.y*tangent-n.z*axis)*closed+open*n*(1-closed))
+            var tip=start*(1-wrap)+curled*wrap
+            if reach != nil {
+                // Contact around the ceramic cup. Free fingers can still pass
+                // beneath the base and above the rim during the approach.
+                let d=(tip-cup)/relative
+                let h=dot(d,axis)
+                if h > -0.045 && h<0.045 {
+                    let radial=d-axis*h,radius=length(radial)
+                    let wall:Float=h<0.03 ? 0.034+(h+0.045)*(0.014/0.075):0.048+0.20*(h-0.030)
+                    let blend=smooth(0,0.75,closed)*smooth(-0.045,-0.042,h)
+                    if radius>1e-6 {tip+=radial*(max(0,wall-radius)/radius)*blend*relative}
+                }
+            }
+            add(tip,normal,vertex.c.xyz,vertex.n.w)
         }
         for i in source.indices {self.i.append(k+i)}
     }
@@ -329,7 +349,8 @@ extension Mesh {
         let across=cross(tangent,forearm)
         let palm=supporting ? tangent:-across*sign
         let lateral=supporting ? across*sign:-tangent
-        let twist=simd_quatf(angle:0.58*sign*spread,axis:forearm)
+        let roll:Float=supporting ? (name=="maleHand" ? 0.50:0.45):0.58*sign*spread
+        let twist=simd_quatf(angle:roll,axis:forearm)
         let basis=simd_float3x3(columns:(twist.act(palm),-forearm,twist.act(lateral)))
         for vertex in mesh.vertices {
             var p=vertex.p.xyz*0.88,n=vertex.n.xyz
@@ -399,14 +420,15 @@ extension Mesh {
 extension Mesh {
     // Two-link IK. The elbow pole points down and out, and the wrist stops
     // within arm reach even when a target moves between ticks.
-    func armPose(_ shoulder:V,_ target:V,_ sign:Float)->(elbow:V,wrist:V) {
+    func armPose(_ shoulder:V,_ target:V,_ sign:Float,natural:V?=nil,blend:Float=1)->(elbow:V,wrist:V) {
         let span=target-shoulder
         let radius=length(span)
         let direction=radius>0.0001 ? span/radius:-up
         let d=max(0.052,min(radius,0.558))
-        let pole=V(0.14*sign,-0.28,-0.19)
+        var pole=V(0.14*sign,-0.28,-0.19)
+        if let natural {pole=natural+(pole-natural)*blend}
         let perp=pole-direction*dot(pole,direction)
-        let bend=length_squared(perp)>0.0001 ? normalize(perp):normalize(cross(direction,east))
+        let bend=length_squared(perp)>0.0001 ? normalize(perp):normalize(cross(direction,abs(direction.x)>0.97 ? up:east))
         let upper:Float=0.296,lower:Float=0.268
         let along=(upper*upper-lower*lower+d*d)/(2*d)
         let away=sqrt(max(0,upper*upper-along*along))
