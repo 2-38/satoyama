@@ -406,6 +406,69 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==4) rough=.62;
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
+    if(m==62) {
+        float2 q=in.local;
+        float seed=in.c.w;
+        // Trace the view ray to the back, floor or side of a shallow
+        // room in pane space. Keep the sky reflection in world space.
+        float3 eye=float3(dot(cross(float3(0.,1.,0.),n),view),view.y,dot(n,view));
+        float3 r=float3(-eye.xy*float2(1.41,.93),max(.021,eye.z)*.42);
+        float3 intersect=(sign(r)-float3(q,0.))/copysign(max(abs(r),float3(.0001)),r);
+        if(abs(r.x)<.0001)intersect.x=5000.;
+        if(abs(r.y)<.0001)intersect.y=5000.;
+        float d=min(min(intersect.x,intersect.y),intersect.z);
+        float3 room=float3(q,0.)+r*d;
+        float end=step(.995,room.z);
+        float wall=step(.995,abs(room.x));
+        float ceiling=step(.99,room.y);
+        float dark=step(.57,seed);
+        float shade=step(seed,.331);
+        float warmth=fract(seed*7.342);
+        float3 paint=mix(float3(.497,.532,.49),float3(.688,.534,.407),warmth);
+        float3 surface=paint*(.21+.16*end+.32*wall+.38*ceiling);
+        float shelf=step(room.y,-.39)*end;
+        surface*=1.-.46*shelf;
+        float light=(1.-smoothstep(.13,.171,abs(room.z-.58)))*(1.-smoothstep(.71,.79,abs(room.x)))*ceiling;
+        float curtain=1.-smoothstep(.0,.028,1.-abs(q.x)-shade*.54-.048-.104*seed);
+        float cloth=.71+.139*cos(42.5*q.x+.193*sin(6.*q.y));
+        surface=mix(surface,paint*cloth,curtain);
+        float lighting=(1.-day)*dark;
+        float3 reflected=reflect(-view,n);
+        float3 blue=sky(reflected,u);
+        float env=smoothstep(-.91,.21,reflected.y);
+        float3 tree=float3(.051,.091,.049)*(.46+noise(reflected.xz*16.));
+        float sparkle=pow(1.-saturate(abs(dot(n,view))),4.);
+        float3 surroundings=mix(tree,blue,env);
+        float edge=smoothstep(.866,1.,max(abs(q.x),abs(q.y)));
+        float grazing=.233+.254*env+.46*sparkle;
+        float3 reflection=sqrt(max(float3(0.),surroundings))*float3(.663,.791,.913);
+        base=surface*.56+base*.452+grazing*reflection;
+        emission=day*(.023+.105*sparkle)*surroundings*float3(.54,.81,.95);
+        base*=.94+.068*noise((q+seed)*float2(48.,5.));
+        float3 warm=mix(float3(.83,.396,.163),float3(.79,.758,.62),warmth*warmth);
+        emission+=lighting*warm*(surface*(.53+.86*seed)+1.23*light);
+        rough=.194+.058*seed;
+        ao=1.-.43*edge;
+    }
+    if(m==63) {
+        float2 q=float2(p.x+p.z,p.y)*float2(23.,186.);
+        float abrasion=noise(q)-.5;
+        base*=.982+.074*abrasion;
+        rough=.349+.12*abrasion-.106*rain;
+    }
+    if(m==64) {
+        float2 q=float2(abs(n.x)>.65 ? p.z:p.x,abs(n.y)>.65 ? p.z:p.y);
+        float patch=noise(q*1.741);
+        float grit=noise(q*149.23);
+        float pores=noise(q*37.2+patch);
+        float grout=abs(fract((q.y-.56)*2.1052)-.5);
+        float taper=1.-smoothstep(.003,.019,length(fwidth(q)));
+        base*=.822+.157*patch+.083*pores+.14*taper*(grit-.5);
+        base*=1.-.073*taper*(1.-smoothstep(.006,.023,grout));
+        base*=1.-.16*rain;
+        n=normalize(n+.111*taper*float3(grit-.5,pores-.5,patch-.5));
+        rough=.823-.139*rain;
+    }
     if(m==61) {
         float2 ground=float2(p.x+.094*p.z,p.y*1.47);
         float clump=noise(ground*13.61+float2(7.,3.));
@@ -960,6 +1023,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float blue=smoothstep(-.26,.54,r.y);
         float damp=.18+.82*rain;
         color+=float3(.079,.115,.164)*(.18+.82*blue)*(.27+.73*damp)*day*ao*(.18+.82*pow(1.-nv,2.));
+    }
+    if(m==62 || m==63) {
+        float fresnel=pow(1.-nv,3.9);
+        float3 r=reflect(-view,n);
+        float exposure=.45+.55*sun;
+        float crest=smoothstep(-.09,.21,r.y);
+        float3 skyColor=sky(r,u);
+        color+=day*skyColor*exposure*crest*(m==62 ? .046+.191*fresnel:.017+.063*fresnel);
     }
     if(m==11)color+=float3(.031,.047,.061)*day*(1.-nv);
     if(m==31 || m==20) {
