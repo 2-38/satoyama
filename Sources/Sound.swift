@@ -20,31 +20,31 @@ enum BirdCallSpecies: Int, CaseIterable {
 
     var baseGain: Float {
         switch self {
-        case .sparrow: return 0.29
-        case .whiteEye: return 0.31
-        case .whiteWagtail: return 0.28
-        case .kingfisher: return 0.23
-        case .swallow: return 0.30
+        case .sparrow: return 0.62
+        case .whiteEye: return 0.65
+        case .whiteWagtail: return 0.62
+        case .kingfisher: return 0.60
+        case .swallow: return 0.62
         }
     }
 
     var intervalRange: ClosedRange<Float> {
         switch self {
-        case .sparrow: return 4.6...10.8
-        case .whiteEye: return 7.2...14.8
-        case .whiteWagtail: return 8.2...16.5
-        case .kingfisher: return 11.5...23.0
-        case .swallow: return 6.4...13.2
+        case .sparrow: return 4.0...8.5
+        case .whiteEye: return 6.0...12.0
+        case .whiteWagtail: return 6.8...13.5
+        case .kingfisher: return 8.5...16.5
+        case .swallow: return 5.2...10.5
         }
     }
 
     var initialDelayRange: ClosedRange<Float> {
         switch self {
-        case .sparrow: return 1.1...3.4
-        case .whiteEye: return 2.6...6.2
-        case .whiteWagtail: return 3.8...8.0
-        case .kingfisher: return 5.5...10.5
-        case .swallow: return 2.0...5.2
+        case .sparrow: return 0.6...1.6
+        case .whiteEye: return 1.8...3.6
+        case .whiteWagtail: return 2.4...4.6
+        case .kingfisher: return 3.0...5.6
+        case .swallow: return 1.2...2.6
         }
     }
 }
@@ -79,8 +79,9 @@ struct BirdClipLibrary {
             let startIdx = slices.count
             for name in species.clipNames {
                 guard let url = clipURL(name: name, bundle: bundle),
-                      let pcm = decodeMono48k(url: url),
+                      var pcm = decodeMono48k(url: url),
                       pcm.count >= 2 else { continue }
+                normalizeClip(&pcm)
                 let offset = flat.count
                 flat.append(contentsOf: pcm)
                 slices.append(BirdClipSlice(offset: offset, count: pcm.count))
@@ -148,6 +149,32 @@ struct BirdClipLibrary {
         guard count > 0, let data = outBuf.floatChannelData?[0] else { return nil }
         return Array(UnsafeBufferPointer(start: data, count: count))
     }
+
+    private static func normalizeClip(_ pcm: inout [Float]) {
+        var peak: Float = 0
+        for s in pcm {
+            let a = abs(s)
+            if a > peak { peak = a }
+        }
+        guard peak > 1e-6 else { return }
+        let threshold = peak * 0.05
+        var sumSq: Double = 0
+        var activeCount = 0
+        for s in pcm where abs(s) >= threshold {
+            let d = Double(s)
+            sumSq += d * d
+            activeCount += 1
+        }
+        let activeRMS = activeCount > 0 ? Float(sqrt(sumSq / Double(activeCount))) : peak * 0.25
+        let targetActiveRMS: Float = 0.145
+        let peakCap: Float = 0.88
+        let maxGain: Float = 4.5
+        let gain = min(targetActiveRMS / max(1e-5, activeRMS), peakCap / peak, maxGain)
+        guard abs(gain - 1.0) > 0.001 else { return }
+        for i in pcm.indices {
+            pcm[i] *= gain
+        }
+    }
 }
 
 private struct BirdVoice {
@@ -178,6 +205,7 @@ private struct BirdSceneState {
     var birdGain: Float = 1
     var trackedSpecies: Int = -1
     var trackedVersion: UInt32 = 0
+    var sceneVersion: UInt32 = 0
     var emitterCount: Int = 0
     var emitters: [BirdEmitter] = Array(repeating: BirdEmitter(), count: maxEmitters)
 }
@@ -192,6 +220,8 @@ final class Soundscape {
     private var updateScratch = Array(repeating: BirdEmitter(), count: BirdSceneState.maxEmitters)
     private var lastFade: Float = 1
     private var lastTrackedKey: Int = -1
+    private var lastSceneKey: UInt64 = 0
+    private var hasSceneKey: Bool = false
 
     var muted = false {
         didSet {
@@ -222,6 +252,16 @@ final class Soundscape {
         V(cos(camera.yaw), 0, -sin(camera.yaw))
     }
 
+    static func listenerPosition(_ camera: Camera) -> V {
+        // Exact camera eye up close; gently compress diorama overview radius along the view ray
+        // so birds across the village keep clear loudness and stereo separation at initial views.
+        let delta = camera.eye - camera.center
+        let r = length(delta)
+        guard r > 0.001 else { return camera.eye }
+        let effR: Float = r <= 12 ? r : 12 + 12 * log(1 + (r - 12) / 12)
+        return camera.center + (delta / r) * effR
+    }
+
     static func activityFactor(hour: Float, rain: Bool, steadyDaylight: Bool) -> Float {
         if steadyDaylight {
             return rain ? 0.35 : 0.72
@@ -248,18 +288,18 @@ final class Soundscape {
                               underground: Bool) -> (gainL: Float, gainR: Float, lpAlpha: Float) {
         let delta = sourcePos - listenerPos
         let dist = length(delta)
-        let refDist: Float = 2.6
-        var atten = 1.0 / (1.0 + pow(max(0, dist - 0.6) / refDist, 1.15) * 0.48)
-        atten *= (1 - smooth(50, 78, dist))
+        let refDist: Float = 10.0
+        var atten = 1.0 / (1.0 + pow(max(0, dist - 1.0) / refDist, 0.78) * 0.75)
+        atten *= (1 - smooth(95, 155, dist))
 
         let panRaw: Float = dist > 0.05 ? max(-1, min(1, dot(delta / dist, listenerRight))) : 0
-        let panWidth: Float = smooth(0.05, 0.9, dist) * 0.86
+        let panWidth: Float = smooth(0.05, 0.9, dist) * 0.88
         let pan = panRaw * panWidth
         let angle = (pan * 0.5 + 0.5) * (Float.pi * 0.5)
         let panL = cos(angle)
         let panR = sin(angle)
 
-        var cutoff = 16_000 * exp(-max(0, dist - 2.0) * 0.052) + 2_000
+        var cutoff = 12_500 * exp(-max(0, dist - 4.0) * 0.022) + 5_500
         if underground {
             atten *= 0.14
             cutoff = 1_100
@@ -364,7 +404,10 @@ final class Soundscape {
                 paused: Bool = false, steadyDaylight: Bool = false, underground: Bool = false,
                 trackedSparrow: Int? = nil, trackedSlot: Int? = nil) {
         let parameters = Self.mix(world, camera.center)
-        let listenerPos = camera.eye
+        let zoomScale: Float = 1.0 / (1.0 + max(0, camera.radius - 16.0) * 0.0028)
+        var adjustedLevels = parameters.0
+        adjustedLevels.x *= zoomScale
+        let listenerPos = Self.listenerPosition(camera)
         let right = Self.cameraRight(camera)
 
         let emitterCount = Self.collectEmitters(world, time: time, listenerPos: listenerPos,
@@ -387,10 +430,11 @@ final class Soundscape {
             trackedSpecies = -1
         }
         let trackedKey = (trackedSlot ?? -1) * 100_000 + (trackedSparrow ?? -1)
+        let sceneKey = (world.setting.seed &* 31) ^ UInt64(max(0, world.setting.terrain) * 4 + (world.setting.coastline ? 1 : 0) + (world.community.north ? 2 : 0))
 
         lock.lock()
         lastFade = fade
-        levels = muted ? .zero : parameters.0 * fade
+        levels = muted ? .zero : adjustedLevels * fade
         coast = muted ? 0 : parameters.1 * fade
         scene.listenerPos = listenerPos
         scene.listenerRight = right
@@ -406,6 +450,11 @@ final class Soundscape {
             if trackedSpecies >= 0 {
                 scene.trackedVersion &+= 1
             }
+        }
+        if !hasSceneKey || sceneKey != lastSceneKey {
+            hasSceneKey = true
+            lastSceneKey = sceneKey
+            scene.sceneVersion &+= 1
         }
         scene.emitterCount = emitterCount
         for i in 0..<emitterCount {
@@ -430,6 +479,9 @@ final class Soundscape {
         var nextCall = BirdCallSpecies.allCases.map { rng.r($0.initialDelayRange.lowerBound, $0.initialDelayRange.upperBound) }
         var lastClip = Array(repeating: -1, count: BirdCallSpecies.allCases.count)
         var seenTrackedVersion: UInt32 = 0
+        var seenSceneVersion: UInt32 = 0
+        var lastPresentMask: UInt8 = 0
+        var wasAudible = false
         var smoothMasterBird: Float = 0
 
         let dt: Float = 1.0 / Float(BirdClipLibrary.sampleRate)
@@ -452,6 +504,7 @@ final class Soundscape {
                 localScene.birdGain = self.scene.birdGain
                 localScene.trackedSpecies = self.scene.trackedSpecies
                 localScene.trackedVersion = self.scene.trackedVersion
+                localScene.sceneVersion = self.scene.sceneVersion
                 let n = min(self.scene.emitterCount, BirdSceneState.maxEmitters)
                 localScene.emitterCount = n
                 for i in 0..<n {
@@ -465,7 +518,16 @@ final class Soundscape {
                 seenTrackedVersion = localScene.trackedVersion
                 let s = localScene.trackedSpecies
                 if s >= 0 && s < nextCall.count {
-                    nextCall[s] = min(nextCall[s], rng.r(0.55, 1.55))
+                    nextCall[s] = min(nextCall[s], rng.r(0.45, 1.35))
+                }
+            }
+
+            // On location/world switch, schedule fresh calls within a few seconds.
+            if localScene.sceneVersion != seenSceneVersion {
+                seenSceneVersion = localScene.sceneVersion
+                for sIdx in 0..<BirdCallSpecies.allCases.count {
+                    let delay = BirdCallSpecies(rawValue: sIdx)!.initialDelayRange
+                    nextCall[sIdx] = min(nextCall[sIdx], rng.r(delay.lowerBound, delay.upperBound))
                 }
             }
 
@@ -474,7 +536,7 @@ final class Soundscape {
             let activity = Self.activityFactor(hour: localScene.hour,
                                                rain: localScene.rain,
                                                steadyDaylight: localScene.steadyDaylight)
-            let weatherGain: Float = localScene.rain ? 0.76 : 1.0
+            let weatherGain: Float = localScene.rain ? 0.78 : 1.0
             let targetMasterBird: Float = (localScene.paused || !hasRealBirds) ? 0 : (localScene.birdGain * weatherGain)
 
             if hasRealBirds {
@@ -488,7 +550,26 @@ final class Soundscape {
                     }
                 }
 
-                if !localScene.paused && localScene.birdGain > 0.001 && activity > 0.01 && localScene.emitterCount > 0 {
+                let isAudible = !localScene.paused && localScene.birdGain > 0.05 && activity > 0.01 && localScene.emitterCount > 0
+                if isAudible {
+                    var presentMask: UInt8 = 0
+                    for eIdx in 0..<localScene.emitterCount {
+                        let e = localScene.emitters[eIdx]
+                        guard e.active else { continue }
+                        if distance(e.position, localScene.listenerPos) <= 150 {
+                            presentMask |= UInt8(1 << e.species.rawValue)
+                        }
+                    }
+                    let newlyAvailable = !wasAudible ? presentMask : (presentMask & ~lastPresentMask)
+                    if newlyAvailable != 0 {
+                        for sIdx in 0..<BirdCallSpecies.allCases.count where (newlyAvailable & UInt8(1 << sIdx)) != 0 {
+                            let delay = BirdCallSpecies(rawValue: sIdx)!.initialDelayRange
+                            nextCall[sIdx] = min(nextCall[sIdx], rng.r(delay.lowerBound, delay.upperBound))
+                        }
+                    }
+                    lastPresentMask = presentMask
+                    wasAudible = true
+
                     for sIdx in 0..<BirdCallSpecies.allCases.count {
                         let range = library.speciesRanges[sIdx]
                         guard range.count > 0 else { continue }
@@ -510,7 +591,7 @@ final class Soundscape {
                             }
                         }
                         if speciesBusy || freeSlot < 0 || activeCount >= 3 {
-                            nextCall[sIdx] = rng.r(1.2, 3.0)
+                            nextCall[sIdx] = rng.r(0.9, 2.2)
                             continue
                         }
 
@@ -519,12 +600,12 @@ final class Soundscape {
                             let e = localScene.emitters[eIdx]
                             guard e.active && e.species.rawValue == sIdx else { continue }
                             let d = distance(e.position, localScene.listenerPos)
-                            if d > 76 { continue }
-                            totalWeight += (e.tracked ? 3.2 : 1.0) / (1.0 + d * 0.14)
+                            if d > 150 { continue }
+                            totalWeight += (e.tracked ? 3.2 : 1.0) / (1.0 + d * 0.08)
                         }
 
                         guard totalWeight > 0 else {
-                            nextCall[sIdx] = rng.r(interval.lowerBound, interval.upperBound)
+                            nextCall[sIdx] = rng.r(0.8, 1.8)
                             continue
                         }
 
@@ -534,8 +615,8 @@ final class Soundscape {
                             let e = localScene.emitters[eIdx]
                             guard e.active && e.species.rawValue == sIdx else { continue }
                             let d = distance(e.position, localScene.listenerPos)
-                            if d > 76 { continue }
-                            pick -= (e.tracked ? 3.2 : 1.0) / (1.0 + d * 0.14)
+                            if d > 150 { continue }
+                            pick -= (e.tracked ? 3.2 : 1.0) / (1.0 + d * 0.08)
                             chosenIndex = eIdx
                             if pick <= 0 { break }
                         }
@@ -576,6 +657,9 @@ final class Soundscape {
                             nextCall[sIdx] = rng.r(interval.lowerBound, interval.upperBound)
                         }
                     }
+                } else {
+                    wasAudible = false
+                    lastPresentMask = 0
                 }
             }
 
