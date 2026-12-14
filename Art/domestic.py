@@ -122,6 +122,43 @@ def pigment(cat, mesh, origin):
     return mix(coat,cup,deep*inside)
 
 
+def paw(cat, muscle, x, z, front, bone):
+    # The four weight-bearing digits share one continuous skin. The
+    # medial pair lead by a little, with the fifth digit tucked back.
+    # These dimensions match the soles in Sources/PawPads.swift.
+    scale = .838 if cat else 1.
+    def add(dx, y, dz, axes, k, angle=0., roll=0.):
+        sign = np.sign(x)
+        muscle((x+sign*dx*scale, scale*y, z+dz*scale), tuple(np.array(axes)*scale),
+               k*scale, angle, roll*sign, bone=bone)
+
+    add(0, .041, -.009, (.035, .032, .046), .013, .029)
+    add(.0004, .035, .018, (.036, .024, .027), .011, .252)
+    if front:
+        add(-.019, .095, -.034, (.009, .014, .011), .005, -.45)
+    for j, offset in enumerate([.031, .041, .039, .028]):
+        side = j - 1.5
+        outer = abs(side)>1
+        add(side*.01755, .034, offset-.011, (.0123, .024 if not outer else .021,
+            .027), .0038, .32, -.14*side)
+        add(side*.0196, .025, offset+.006, (.0124, .0174, .021),
+            .0027, .18, -.081*side)
+
+
+def toe_shade(cat, pos):
+    x,y,z = pos.T
+    front = z > 0
+    scale = .838 if cat else 1.
+    dx = (np.abs(x)-((np.where(front,.068,.07)) if cat else np.where(front,.085,.086)))/scale
+    dz = (z - np.where(front,.236,-.246 if cat else -.252))/scale
+    height = y/scale
+    spread = .0158+.0042*smooth(.015,.051,dz)
+    dist = np.minimum(np.abs(dx),np.abs(np.abs(dx)-spread))
+    crease = (1-smooth(.00042,.0055,dist))*smooth(.01,.052,dz)*smooth(.064,.031,height)
+    under = smooth(.035,.007,height)
+    return (1-.54*crease)*(1-.35*under)
+
+
 def bite(x,z):
     # Upper and lower lip meet slightly behind the whisker pad.
     pad = np.sin(np.pi*np.clip(np.abs(x)/.055,0.,1.))

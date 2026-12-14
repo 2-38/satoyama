@@ -439,6 +439,7 @@ extension Mesh {
         let earRIdx = UInt8(QuadBone.earR.rawValue)
         let rot = pose.rot
         let off = pose.off
+        if detail && instanced && isPet {fitPaws(rig,pose,size,isCat)}
 
         let verts = surface.vertices
         let skin = rig.skin

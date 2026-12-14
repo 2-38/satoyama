@@ -451,6 +451,15 @@ func quadrupedMetrics() {
                         let gap = p.y - floorY(P(p.x,p.z))
                         contact = min(contact,gap*1000)
                     }
+                    if c.kind=="dog" || isCat {
+                        let ix=paws[f].rawValue
+                        let pad=PawPads(rig.bones[ix],f<2,isCat)
+                        for q in isCat ? PawPads.feline:PawPads.canine {
+                            let joint=pose.rot[ix]*pad.sample(q)+pose.off[ix]
+                            let pt=base+joint*c.size
+                            contact=min(contact,1000*(pt.y-floorY(P(pt.x,pt.z))))
+                        }
+                    }
                     footLow[f] = min(footLow[f],contact)
                     if pose.pawGrounded[f] {
                         groundLow[f] = min(groundLow[f],contact)

@@ -769,10 +769,7 @@ def make_rigged(kind):
             capsule(hu0, hu1, .044, .036, .026, aspect=(0.90, 1.15), bone=b_hum)
             capsule(ra0, ra1, .034, .024, .018, aspect=(0.92, 1.08), bone=b_rad)
             capsule(fp0, np.array([fp1[0], 0.036, fp1[2] - 0.012]), .024, .023, .012, aspect=(0.95, 1.05), bone=b_fpaw)
-            # Front paw pad + 3 toes resting on y = 0
-            muscle((fp1[0], .041, fp1[2]), (.038, .033, .058), .012, bone=b_fpaw)
-            for j in [-1, 0, 1]:
-                muscle((fp1[0] + j * .021, .026, fp1[2] + .036 - .01 * abs(j)), (.017, .021, .032), .004, bone=b_fpaw)
+            domestic.paw(cat, muscle, fp1[0], fp1[2], True, b_fpaw)
 
             # Hindlimb sculpted strictly along femur -> tibia -> metatarsus -> hindPaw
             b_fem = B_FEM_L if s > 0 else B_FEM_R
@@ -788,11 +785,7 @@ def make_rigged(kind):
             # Hock prominence (calcaneus)
             muscle(ti1, (.027, .034, .034), .014, bone=b_meta)
             capsule(me0, me1, .025, .022, .012, aspect=(0.92, 1.08), bone=b_meta)
-            # Hind paw pad + 3 toes resting on y = 0
-            paw_z = -0.252
-            muscle((hp1[0], .041, paw_z), (.038, .033, .058), .012, bone=b_hpaw)
-            for j in [-1, 0, 1]:
-                muscle((hp1[0] + j * .021, .026, paw_z + .036 - .01 * abs(j)), (.017, .021, .032), .004, bone=b_hpaw)
+            domestic.paw(cat, muscle, hp1[0], -.252, False, b_hpaw)
 
     elif cat:
         h = .344
@@ -821,9 +814,7 @@ def make_rigged(kind):
             capsule(hu0, hu1, .036, .028, .022, aspect=(0.90, 1.14), bone=b_hum)
             capsule(ra0, ra1, .027, .020, .015, aspect=(0.92, 1.08), bone=b_rad)
             capsule(fp0, np.array([fp1[0], 0.030, fp1[2] - 0.010]), .020, .019, .010, aspect=(0.95, 1.05), bone=b_fpaw)
-            muscle((fp1[0], .033, fp1[2]), (.032, .027, .048), .010, bone=b_fpaw)
-            for j in [-1, 0, 1]:
-                muscle((fp1[0] + j * .018, .021, fp1[2] + .030 - .008 * abs(j)), (.014, .018, .026), .004, bone=b_fpaw)
+            domestic.paw(cat, muscle, fp1[0], fp1[2], True, b_fpaw)
 
             # Supple feline hindlimb: femur -> tibia -> metatarsus -> dainty hind paw
             b_fem = B_FEM_L if s > 0 else B_FEM_R
@@ -838,10 +829,7 @@ def make_rigged(kind):
             capsule(ti0, ti1, .035, .022, .016, aspect=(0.88, 1.15), bone=b_tib)
             muscle(ti1, (.022, .028, .028), .011, bone=b_meta)
             capsule(me0, me1, .021, .018, .010, aspect=(0.92, 1.08), bone=b_meta)
-            paw_z = -0.246
-            muscle((hp1[0], .033, paw_z), (.032, .027, .048), .010, bone=b_hpaw)
-            for j in [-1, 0, 1]:
-                muscle((hp1[0] + j * .018, .021, paw_z + .030 - .008 * abs(j)), (.014, .018, .026), .004, bone=b_hpaw)
+            domestic.paw(cat, muscle, hp1[0], -.246, False, b_hpaw)
 
     else:
         wildcoat_form(kind, muscle, face)
@@ -876,7 +864,7 @@ def make_rigged(kind):
         if companion:
             c = domestic.pigment(cat, m, head)
             ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .47 * ao)[:, None]
+            c *= ((1 - .47 * ao) * domestic.toe_shade(cat,m.vertices))[:, None]
             if dog and level=='Near':
                 jaw,c = domestic.muzzle(m,c,head)
         else:

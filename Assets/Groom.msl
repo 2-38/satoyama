@@ -410,6 +410,9 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             comb=mix(comb,vertical*.84-right*(h.x*9.)+forward*.31,lining*.94);
             stretch+=softness*(.23*mantle+.95*curlBack+.26*apron+.34*shoulder*mantle);
             stretch*=1.-.42*ocular;
+            float toes=1.-smoothstep(.042,.093,y+(cat ? .490:.599));
+            comb=mix(comb,forward*.44-vertical*.83+right*.11*sin(h.x*309.),toes);
+            stretch*=1.-toes*(.38+.44*(1.-smoothstep(.005,.022,y+(cat ? .490:.599))));
             if(!cat) {
                 float seam=y+.085+.0022*sin(3.14159*saturate(x/.055))-.022*(1.-smoothstep(.084,.174,z));
                 float fold=smoothstep(.088,.111,z)*(1.-smoothstep(.003,.013,abs(seam)));

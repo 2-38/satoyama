@@ -56,17 +56,25 @@ final class QuadRig {
     // Derived once for each mesh under rigLock. Stored in bind units so
     // the same samples serve a juvenile, an adult and both screen scales.
     private var soles = [[Float]]()
-    private func fitPads(_ surface: Surface) {
+    private func fitPads(_ surface: Surface, _ name:String) {
         guard surface.vertices.count == skin.count else { return }
         for bone in [QuadBone.frontPawL, .frontPawR, .hindPawL, .hindPawR] {
             let b = bone.rawValue
-            let points = skin.indices.filter { Int(skin[$0].j0) == b && skin[$0].w0 > 0.5 }
+            var points = skin.indices.filter { Int(skin[$0].j0) == b && skin[$0].w0 > 0.5 }
                 .map { surface.vertices[$0].p.xyz - bones[b].tail }
+            if name=="dogNear" || name=="catNear" {
+                let cat=name=="catNear"
+                let sole=PawPads(bones[b],soles.count<2,cat)
+                for p in cat ? PawPads.feline:PawPads.canine {
+                    points.append(sole.sample(p)-bones[b].tail)
+                }
+            }
+            let clearance:Float=(name=="catNear" || name=="dogNear") ? 0.00048:0.001
             let heights: [Float] = (-8...10).map { step in
                 let a = Float(step) * 0.05, py = cos(a), pz = sin(a)
                 var h: Float = -0.016
                 for p in points { h = max(h, p.z * pz - p.y * py) }
-                return points.isEmpty ? 0.004 : min(0.026, h + 0.001)
+                return points.isEmpty ? 0.004 : min(0.026, h + clearance)
             }
             soles.append(heights)
         }
@@ -97,7 +105,7 @@ final class QuadRig {
             return nil
         }
         let result=decode(data)
-        result?.fitPads(Surface.get(name))
+        result?.fitPads(Surface.get(name),name)
         cache[name] = .some(result)
         return result
     }
