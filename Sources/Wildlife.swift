@@ -38,20 +38,7 @@ extension Mesh {
                 oval(.zero,V(0.0023,0.0025,0.008)*scale,rgb(0xcced47)*(0.61+0.36*sin(phase)),12,6)
             case .butterfly:butterfly(a,scale,phase,distance(eye,o)<1.8)
             case .heron:
-                let white=rgb(0xdce4dc), k=scale
-                for side:Float in [-1,1] {
-                    let foot=V(side*0.061,0,0.086*side*sin(a.phase))*k
-                    let knee=V(side*0.052,0.23,-0.056)*k
-                    rod(foot,knee,0.012*k,0.014*k,bark)
-                    rod(knee,V(side*0.053,0.47,0)*k,0.013*k,0.024*k,bark)
-                }
-                oval(V(0,0.5,0)*k,V(0.123,0.137,0.266)*k,white,9,12)
-                let strike:Float=a.state=="追跡" || a.state=="捕食" ? 1:0
-                let head=V(0,0.904-strike*0.67,0.24+strike*0.18)*k
-                sweep([(V(0,0.47,0.12)*k,0.092*k,0.088*k),(V(0,0.65,0.154)*k,0.056*k,0.062*k),(V(0,0.78-strike*0.23,0.066+strike*0.17)*k,0.036*k,0.046*k),(head,0.037*k,0.042*k)],white,9)
-                oval(head,V(0.053,0.056,0.087)*k,white)
-                rod(head+south*0.061*k,head+V(0,-0.08-0.12*strike,0.289)*k,0.029*k,0.002,rgb(0xd29321))
-                for side:Float in [-1,1] {oval(head+V(side*0.048,0.017,0.026)*k,V(repeating:0.009*k),bark)}
+                heron(a, scale, t, close)
             case .sparrow:
                 let flying = a.flight.map { $0.spread > 0 } ?? (active && a.pace > 0)
                 let phase = t * 48 + Float(a.id) * 2.31
@@ -59,7 +46,7 @@ extension Mesh {
                 let lift = (0.64 + 0.29 * accent) * sin(phase) + 0.08
                 let growth=Float(w.wildTime-a.born)/Float(Species.sparrow.maturity)
                 treeSparrow(t,lift,flying,a.state=="採食" && !flying,a.flight,
-                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24)
+                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24,pace:a.pace,groundHop:true)
                 sparrowPose(startIndex,scale,a.flight)
             case .bat:
                 let c=rgb(0x3c2b26)
