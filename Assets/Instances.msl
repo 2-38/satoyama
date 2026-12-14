@@ -42,7 +42,9 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         n=normalize(n-x*(b.x.w*st.y*st.y*c/.364)+y*(b.x.w*st.y*(s*2.+3.8*d*st.y)/.803));
     }
     if(a.n.w==61.)c.xyz*=.93+.13*fract(12.44*b.anchor.w+78.92*a.p.w);
-    if(a.n.w==59. || a.n.w==60.)c.w=b.anchor.w;
+    if(a.n.w>=62. && a.n.w<=64.)c=a.c;
+    if(a.n.w==62.)c.xyz=b.tint.xyz;
+    if(a.n.w==59. || a.n.w==60. || a.n.w==62.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
 }

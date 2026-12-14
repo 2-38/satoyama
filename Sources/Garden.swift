@@ -115,7 +115,16 @@ extension Mesh {
                 let p=P(x,z)
                 let r=rng.r(0.008,0.038)
                 oval(pos(p),V(r,r*0.43,r),stone*rng.r(0.57,1.08),3,6,0.146)
-                if abs(z)>1.22 && rng.r()<0.5 {grasses(p,rng.r(0.064,0.21),&rng)}
+                if abs(z)>1.22 && rng.r()<0.5 {
+                    // Keep the path from the central street to the entrance
+                    // clear, including the variation in the parcel centre.
+                    let margin=abs(x)-8
+                    var site=p
+                    if abs(margin)<2.046 {
+                        site.x=(x<0 ? -1:1)*(margin<0 ? 5.10-0.21*margin:10.49+0.26*margin)
+                    }
+                    grasses(site,rng.r(0.064,0.21),&rng)
+                }
             }
         }
     }

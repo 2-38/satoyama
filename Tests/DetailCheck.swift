@@ -119,7 +119,7 @@ class SaverSurface:NSObject {
             else if name=="rooftop" {
                 var rng=RNG(seed:112)
                 let h=Float(Mesh().storeys(.tower,0,&rng))*2.85+0.56
-                renderer.camera=Camera(center:V(7,h+0.5,-5),yaw:-0.594,pitch:0.663,radius:6.46)
+                renderer.camera=Camera(center:V(7.45,h+1.16,-5),yaw:-0.594,pitch:0.563,radius:8.33)
             }
             else {renderer.camera=Camera(center:V(4,6,-4),yaw:-0.48,pitch:0.41,radius:34)}
         default:Study.fail("unknown scene")

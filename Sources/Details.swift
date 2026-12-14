@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case windowBay,blindBay,balustrade,outdoor,cistern
     case reedBundle,reedEaves
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
@@ -16,6 +17,11 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .windowBay:return V(40,132,281)
+        case .blindBay:return V(40,132,281)
+        case .balustrade:return V(39,108,291)
+        case .outdoor:return V(30,92,237)
+        case .cistern:return V(44,121,247)
         case .reedBundle:return V(23,78,192)
         case .reedEaves:return V(23,69,174)
         case .screen:return V(36,126,355)
@@ -31,6 +37,11 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .windowBay:m.windowUnit(level,false)
+        case .blindBay:m.windowUnit(level,true)
+        case .balustrade:m.balconyUnit(level)
+        case .outdoor:m.outdoorUnit(level)
+        case .cistern:m.waterTank(level)
         case .reedBundle:m.thatch(level,false)
         case .reedEaves:m.thatch(level,true)
         case .screen:m.noren(level)
