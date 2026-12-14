@@ -213,6 +213,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float3 comb=-forward;
     float stretch=1., puff=.55, ear=0.;
     bool guard=r.y>.81;
+    float agouti=0.;
     if(locks) {
         // Recover the direction in which the comb parameter grows.
         // The same computation follows the spiral of the tied length.
@@ -287,14 +288,29 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         stretch=(fox ? 1.32:hare ? 1.45:cat ? .93:1.08)+.68*chest;
         stretch*=1.-.55*face-.34*ear;
         stretch*=1.-.64*limb;
-        stretch*=1.-.95*clean;
+        // A short muzzle coat surrounds the nose. Keep its hair away
+        // from the orbit and lip. The outer cheek flares behind it.
+        float ocular=(1.-smoothstep(.72,1.18,lid))*smoothstep(.002,.048,z);
+        float tuftSide=smoothstep(.052,.098,x)*(1.-smoothstep(.011,.071,y))*smoothstep(-.163,-.072,y);
+        float cheek=tuftSide*smoothstep(-.174,-.062,z)*(1.-smoothstep(.019,.101,z));
+        stretch*=1.-max(.97*ocular,(fox || hare ? .81:.85)*clean);
+        if(fox || hare) {
+            float fleece=1.-max(ear,max(face,limb));
+            float bib=cheek*(fox ? .92:.38);
+            float mane=smoothstep(-.31,-.04,z)*(1.-smoothstep(-.069,.058,z));
+            comb=mix(comb,right*h.x*8.-forward*1.89-vertical*.26,cheek);
+            stretch=stretch*(1.+.16*fleece)+bib+fleece*mane*.37;
+            puff+=.38*bib+.08*fleece;
+            agouti=(fox ? .49:.88)*fleece+cheek*.18;
+            guard = r.y>.762;
+        }
         float tuft=noise(h.yz*48.+h.x*24.);
         stretch*=.79+.43*tuft;
         comb+=right*.41*(tuft-.5)+vertical*.24*(noise(h.xy*74.-h.z*16.)-.5);
         stretch=max(.012,stretch);
         puff+=.17*chest-.09*face;
         if(kind<2)base=coatColour(base,h,cat,.0015);
-        else if(hare)base*=.79+.36*noise(h.zy*45.+h.x*17.)+.11*r2.x;
+        else if(hare)base*=.76+.245*noise(h.zy*80.+h.x*45.)+.196*r2.x;
         else base*=.91+.18*noise(h.zy*32.+h.x*17.);
     }
     float3 tangent=comb-n*dot(n,comb);
@@ -318,7 +334,10 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     if(locks){ initial=initial+.52*along; terminal-=n*.164; }
     float3 lateral=gentle(cross(view,initial+terminal),across);
     float gain=passer ? .956+.123*r2.y:.895+.221*r2.y+(guard ? .061:0.);
-    float3 tint=base*gain;
+    // Coarse guard hairs have a pale subterminal band and a pigmented
+    // tip. Their shorter neighbours retain the undercoat colour.
+    float variation=guard ? .63+.58*r.x : .90+.23*r.y;
+    float3 tint=base*gain*(1.+agouti*(variation-1.));
     uint start=tid*verts;
     for(uint i=0;i<=rings;i++){
         float f=float(i)/float(rings);
@@ -326,7 +345,8 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float3 vNormal=gentle(n+.126*f*along+.22*curl*across,n);
         float3 direction=gentle(mix(initial,terminal,f),along);
         float3 side=lateral*width*(1.-.86*f*f);
-        half3 pigment=half3(tint*(.79+.276*f));
+        float band=guard ? (1.02*f*(1.-f) - .43*smoothstep(.64,.99,f)):0.;
+        half3 pigment=half3(tint*(.79+.276*f+agouti*band));
         uint k=start+i*2;
         for(uint h=0;h<(i==rings ? 1u:2u);h++){
             float3 q=i==rings ? pos:pos+(h==0 ? -side:side);

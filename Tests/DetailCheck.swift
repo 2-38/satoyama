@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -115,7 +115,7 @@ class SaverSurface:NSObject {
             if name=="hat" {renderer.camera=Camera(center:site+up*1.7,yaw:0.34,pitch:0.56,radius:0.46)}
             if name=="front" {renderer.camera=Camera(center:site+up*1.437,yaw:-0.024,pitch:0.065,radius:1.08)}
             if name=="hem" {renderer.camera=Camera(center:site+up*0.93,yaw:0.93,pitch:0.39,radius:0.72)}
-        case "fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow":
+        case "fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow":
             let s:Species=name.hasPrefix("fox") ? .fox:name.hasPrefix("hare") ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
             let a:Critter=Study.value(World().ecology.animals.first{$0.species==s})
             let wade=name=="wade" || name=="strike"
@@ -134,6 +134,9 @@ class SaverSurface:NSObject {
             }
             if name=="plume" {renderer.camera=Camera(center:site+V(0,0.553,-0.005),yaw:1.67,pitch:0.25,radius:0.539)}
             if name=="foxFace" {renderer.camera=Camera(center:site+V(0,0.432,0.34),yaw:0.48,pitch:0.025,radius:0.39)}
+            if name=="foxProfile" {renderer.camera=Camera(center:site+V(0,0.438,0.292),yaw:1.541,pitch:0.023,radius:0.333)}
+            if name=="foxFront" {renderer.camera=Camera(center:site+V(0,0.432,0.29),yaw:0.034,pitch:0.045,radius:0.395)}
+            if name=="hareProfile" {renderer.camera=Camera(center:site+V(0,0.302,0.191),yaw:1.579,pitch:0.034,radius:0.303)}
             if name=="hareFace" {renderer.camera=Camera(center:site+V(0,0.298,0.206),yaw:0.77,pitch:0.10,radius:0.39)}
             if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
         case "river","bank","rain":

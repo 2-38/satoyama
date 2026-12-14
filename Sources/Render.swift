@@ -247,7 +247,7 @@ class Renderer {
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86))
         currents=try pipeline("streamVS","streamFS")
-        gauze=try pipeline("sceneVS","gauzeFS")
+        gauze=try pipeline("gauzeVS","gauzeFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
         shadow=try pipeline("depthVS","depthFS",.invalid)
@@ -481,7 +481,7 @@ class Renderer {
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR
-                    // attachment. Copy the translucent wings in one batch.
+                    // attachment. Resolve wings and whiskers in one batch.
                     Batch(a,device).draw(e)
                 }
                 if underground.mode != 0 {

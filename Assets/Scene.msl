@@ -240,12 +240,13 @@ float3 petIris(float2 uv, float3 pigment, float pupil, bool cat) {
     float ring = noise(float2(a*36.+noise(uv*4.),r*5.))-.5;
     float fibers=noise(float2(a*87.,r*2.))-.5;
     float3 iris=pigment*(1.03+.53*ring+.29*fibers-.21*uv.y);
-    float3 inner=cat ? float3(.551,.487,.24):float3(.276,.147,.086);
+    float3 inner=cat ? float3(.475,.368,.177):float3(.276,.147,.086);
     iris=mix(inner,iris,smoothstep(.27,.86,r+.083*ring));
-    float radius=cat ? length(uv/float2(pupil,.835)):r/pupil;
-    float line=1.-smoothstep(.93,1.04,r);
+    float radius=cat ? length(uv/float2(pupil,.84)):r/pupil;
+    radius+=.013*ring;
+    float line=1.-smoothstep(.843,1.04,r);
     float3 eye=mix(float3(.081,.056,.04),iris,line);
-    return mix(float3(.033,.025,.024),eye,smoothstep(.94,1.02,radius));
+    return mix(float3(.033,.025,.024),eye,smoothstep(.949,1.026,radius));
 }
 
 // A smooth local occlusion term in world space for each lifted paw or
@@ -799,11 +800,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 h=float3(in.local,(in.m-float(m))*2.);
         float2 side=float2(h.y+.43*abs(h.x)-.18*h.z,h.z);
         float2 front=float2(h.x+.13*h.y,h.y);
+        // Maintain strand direction around the short bridge and jaw.
+        float2 muzzle=float2(h.x+h.x*h.z*3.,h.z-h.y*.93);
+        float bridge=smoothstep(.062,.127,h.z)*(1.-smoothstep(.022,.062,abs(h.x)));
         float2 st=mix(side,front,smoothstep(-.17,-.044,h.z));
         float pixel=length(fwidth(h));
         float fibre=coatPattern(st,pixel);
         float hair=coatPattern(float2(.7*h.x-h.z*.44+.63*h.y,h.z+h.y),pixel);
-        base*=1.+.61*fibre+.58*hair;
+        float grain=noise((h.xy+float2(.44,-.71)*h.z)*1536.)-.5;
+        float fine=1.-smoothstep(.00036,.0013,pixel);
+        float whiskers=coatPattern(muzzle,pixel);
+        base*=1.+mix(.48*fibre+.52*hair,.75*whiskers,bridge)+.29*fine*grain;
         bool fox=m==51;
         float mouth=fox ? .207:.154;
         float lip=fox ? -.081:-.078;
@@ -814,7 +821,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float groove=(1.-smoothstep(.00015,width,x))*smoothstep(lip-.004,lip,.001+h.y);
         float split=max(seam,groove*smoothstep(mouth-.019,mouth-.009,h.z));
         split*=smoothstep(fox ? .093:.107,.134,h.z)*(1.-smoothstep(-.069,-.045,h.y));
-        base*=1.-(fox ? .74:.66)*split;
+        base*=1.-(fox ? .84:.70)*split;
+        float fleck=noise(float2(h.z*16.+h.x*52.,h.y*48.));
+        float follicle=smoothstep(.925,.99,noise(float2(h.y+.14*x,h.z)*float2(141.,93.)));
+        float lipSide=smoothstep(.015,.031,x)*(1.-smoothstep(.039,.064,x));
+        float pad=1.-smoothstep(0.009,.028,abs(line-.011));
+        base*=1.-.55*lipSide*pad*follicle*smoothstep(mouth-.081,mouth-.058,h.z)*fine;
+        if(fox) {
+            float saddle=(1.-smoothstep(-.317,-.19,h.z))*smoothstep(-.26,-.135,h.y);
+            base=mix(base,base.yyy*float3(1.19,1.02,.91),saddle*(.19+fleck*.46));
+        }
         rough=.91;ao=.97;
     }
     if(figures && (m==46)) {
@@ -859,16 +875,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float dilation=clamp((in.m-float(m))/.31,.21,.78);
         float margin=in.c.x;
         float open=1.-smoothstep(.002,.115,margin);
-        float3 pigment=m==42 ? float3(.425,.483,.288):m==53 ? float3(.574,.303,.096):
+        float3 pigment=m==42 ? float3(.425,.483,.288):m==53 ? float3(.456,.246,.093):
                         m==54 ? float3(.382,.227,.141):float3(.34,.175,.078);
         float3 lens=petIris(in.local,pigment,dilation,m==42 || m==53);
+        lens*=.42+.58*smoothstep(.12,.71,dot(view,n));
         float3 rim=m==42 ? float3(.139,.102,.081):float3(.101,.069,.053);
-        float3 lid=m==42 ? float3(.416,.371,.341):m==54 ? float3(.411,.353,.281):float3(.408,.238,.127);
+        float3 lid=m==42 ? float3(.352,.328,.293):m==54 ? float3(.32,.272,.214):float3(.331,.201,.108);
         float2 weave=float2(in.local.x+.137*in.local.y,margin);
         float hair=noise(weave*float2(64.,5.))+.31*noise(weave*float2(127.,8.));
-        float3 coat=mix(rim,lid,smoothstep(.08,.54,margin+.16*(hair-.49)));
+        float3 coat=mix(rim,lid,smoothstep(.14,.78,margin+.28*(hair-.49)));
         coat*=1.+.31*smoothstep(.36,.8,margin)*(1.-in.c.y);
-        float occlusion=1.-.54*smoothstep(.49,.97,in.c.y)-.20*smoothstep(.68,.98,in.c.z);
+        float occlusion=1.-.65*smoothstep(.39,.97,in.c.y)-.19*smoothstep(.58,.98,in.c.z)-.17*(1.-smoothstep(.0,.23,in.c.y));
         base=mix(coat*(.82+.21*hair),lens*(.77+.23*occlusion),open);
         ao=mix(.94,occlusion,open);
         n=normalize(n+(float3(0.,-.31,0.)*in.c.y)*(1.-open));
@@ -877,10 +894,31 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==43)) {
         float2 q=float2(abs(in.local.x),in.local.y);
         float2 cavity=(q-float2(.54,.028+.37*(q.x-.54)))/float2(.235,.216);
-        float fold=smoothstep(.59,.95,length(cavity));
-        rough=.43+.06*noise(in.local*32.);
-        base*=fold*(.83+.28*noise(in.local*23.))+.07;
-        ao=.94;
+        float fold=smoothstep(.55,.98,length(cavity));
+        float2 snout=in.local*float2(23.,16.);
+        float atten=1.-smoothstep(.17,1.,length(fwidth(snout)));
+        // Tessellated islands of bare skin, separated by moist channels.
+        float2 d=float2(5.);
+        for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j) {
+            float2 cell=float2(i,j), seed=floor(snout)+cell;
+            float2 offset=cell+.12+.76*float2(hash(seed),hash(seed+9.27))-fract(snout);
+            float e=dot(offset,offset);
+            d=float2(min(d.x,e),min(d.y,max(d.x,e)));
+        }
+        float ridge=smoothstep(.0,.18,d.y-d.x);
+        float crease=1.-smoothstep(.0,.064,q.x);
+        float pad=ridge*atten+(1.-atten)*.79;
+        float roughness=noise(snout*.67);
+        float grit=noise(snout*3.5);
+        rough=.22+.145*pad+.086*roughness;
+        base*=fold*(.69+.224*roughness+.20*pad+.16*(grit-.53)*atten)+.09;
+        base*=1.-.27*crease*(1.-smoothstep(-.32,.17,q.y));
+        float relief=.16*ridge+.11*grit+.16*roughness;
+        float3 dx=dfdx(p),dy=dfdy(p);
+        float3 U=cross(dy,n),V=cross(n,dx);
+        float3 gradient=U*dfdx(relief)+V*dfdy(relief);
+        n=normalize(n-sign(dot(dx,U))*gradient*atten*min(13000.,rsqrt(max(1.e-13,dot(U,U)+dot(V,V)))));
+        ao=.89;
     }
     if(figures && m==55) {
         float2 q=in.local;
@@ -1253,12 +1291,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float spec=min(1.45,.31831*r2*F*vis/(denom*denom+.00001));
     if(figures && (m==38 || m==32))spec*=.25;
     if(figures && (m==39 || m==40))spec*=.10;
+    if(figures && m==43)spec*=smoothstep(.036,.14,base.x);
     if(figures && (m==41 || m==42 || m==53 || m==54))spec*=.49-.46*smoothstep(.18,.52,in.c.x);
     float sunset=1.-smoothstep(.04,.52,abs(u.time.z));
     float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),sunset);
     float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
     float3 albedo=pow(max(float3(0.),base),float3(2.2));
     float3 color=(albedo*ambient*ao*(.72+rain*.2)+light*sun*nl*(albedo+spec)*1.13*(1.-.9*rain))*day;
+    if(figures && m==43) {
+        float wet=smoothstep(.04,.67,reflect(-view,n).y);
+        float fold=smoothstep(.039,.18,base.x);
+        color+=day*float3(.013,.016,.022)*wet*fold*(1.5-rough)*(1.2-.6*nv);
+    }
     if(figures && (m==48 || m==49)) {
         float sheen=1.-saturate(dot(n,view));
         color+=day*albedo*(.29+.21*sheen)*float3(.79,1.1,1.13);
@@ -1281,12 +1325,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float env=smoothstep(.08,.67,skyR.y);
         float3 bright=normalize(view*.77+float3(-.38,.36,.12)+l*.14);
         float glint=pow(saturate(dot(skyR,bright)),183.);
-        float2 corner=float2(.29,.33);
+        float2 corner=float2(.214,.24);
         float2 optic=in.local*float2(1.,1.13);
         float pane=dotSelf((optic-corner)/float2(.139,.103));
         float pin=dotSelf((optic-corner-float2(.117,-.082))/float2(.047,.044));
         float sparkle=exp(-pane*2.8)+.45*exp(-pin*1.6);
-        glint=max(glint,sparkle*.92);
+        glint=max(glint,sparkle*.76);
         float lightSpot=pow(saturate(dot(skyR,l)),260.);
         float open=1.-smoothstep(.10,.23,in.c.x);
         float gleam=pow(saturate(dot(skyR,bright)),15.);
@@ -1615,10 +1659,39 @@ fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],text
 
 // Insect hind wings. Blend only where they cover the scene, after the water,
 // preserving the depth of the nearest wing for the macro lens.
+vertex Out gauzeVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]) {
+    V a=v[j];
+    Out o=projectScene(a,u);
+    if(a.n.w!=97. || o.position.w<=.0001) return o;
+    // Expand transverse to the projected tangent by the physical radius
+    // and one pixel for the reconstruction filter. No camera-facing joins.
+    float4 line=u.vp*float4(a.n.xyz,0.);
+    float2 dp=(line.xy*o.position.w-o.position.xy*line.w)*u.screen.xy;
+    float2 axis=float2(-dp.y,dp.x)*rsqrt(max(dot(dp,dp),1.e-15));
+    float fy=length(float3(u.vp[0].y,u.vp[1].y,u.vp[2].y));
+    float radius=abs(a.p.w)*fy*.5*u.screen.y/o.position.w;
+    float extent=sign(a.p.w)*(radius+.72);
+    o.position.xy+=axis*extent*(2.*o.position.w)/u.screen.xy;
+    o.local=float2(extent,radius);
+    return o;
+}
 fragment half4 gauzeFS(Out in [[stage_in]],half4 bottom [[color(0)]],constant U& u [[buffer(1)]]) {
     if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
     float2 q=in.local;
+    if(in.m>96.5) {
+        float edge=abs(q.x);
+        float opacity=smoothstep(-.7,.7,q.y-edge)-smoothstep(-.7,.7,-q.y-edge);
+        if(opacity<.01) discard_fragment();
+        float soft=sqrt(saturate(1.-dot(n,u.sun.xyz)*dot(n,u.sun.xyz)));
+        float day=u.sun.w;
+        float3 pigment=pow(max(in.c.rgb,float3(.01)),float3(2.2));
+        float3 shade=pigment*(.108+.68*day*soft)*(.73+.31*in.c.w);
+        float3 halfway=eye+u.sun.xyz;
+        float sheen=dot(halfway,n)*rsqrt(max(.001,dot(halfway,halfway)));
+        shade+=float3(.095,.083,.062)*pow(saturate(1.-sheen*sheen),23.)*day;
+        return half4(half3(mix(float3(bottom.rgb),shade,opacity)),half(1.));
+    }
     float3 r=reflect(-eye,n);
     float line=abs(fract(q.x*7.+.28*sin(q.y*4.))-.5);
     float fiber=1.-smoothstep(.006,.022+fwidth(line),line);

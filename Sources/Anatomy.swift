@@ -302,31 +302,7 @@ extension Mesh {
                           light:sat(daylight), feeding:feeding, detail:detail)
         } else {
             cornea(type,skull,newHead,tilt,size,t+phase,daylight,feeding,detail)
-            let muzzle:Float=hare ? 0.158:0.214
-            let dark=rgb(0x2f2119)
-            let y:Float=hare ? -0.047:-0.061
-            let nose=V(0,y,muzzle+(hare ? 0.002*sin(t*22):0))
-            let scale:Float=hare ? 0.65:1
-            oval(mark(nose),V(0.018,0.0116,0.013)*(size*scale),hare ? rgb(0x72504a):dark,22,detail ? 20:10)
-            var random=RNG(seed:874)
-            for s:Float in [-1,1] {
-                oval(mark(nose+V(s*0.009,0,0.009)*scale),V(0.005,0.003,0.004)*(size*scale),rgb(0x100b09),22,9)
-                if detail {
-                    for l in -4...4 {
-                        let q=V(s*0.029,y-0.008+Float(l)*0.0027,muzzle-0.021-random.r(0,0.009))
-                        let color=hare ? rgb(0xad9678):rgb(0x472f29)
-                        let rise=random.r(-0.004,0.004)+0.013*Float(l)
-                        let length=random.r(0.065,hare ? 0.127:0.095)
-                        var previous=mark(q)
-                        for i in 1...6 {
-                            let u=Float(i)/6
-                            let tip=mark(q+V(s*length,u*(-0.029)+rise,0.035-0.048*u)*u)
-                            rod(previous,tip,(0.00048-0.00038*u)*size,(0.00042-0.00038*u)*size,color,0,4)
-                            previous=tip
-                        }
-                    }
-                }
-            }
+            wildMuzzle(hare,newHead,tilt,skull,size,t+phase,detail)
         }
         if pet {
             if let height=waterHeight, feeding>0.86 {
@@ -552,31 +528,7 @@ extension Mesh {
             let isHare = !isFox
             // Orbit-sampled cornea eyes, eyelids, nostrils and curved whiskers locked to the posed head bone
             cornea(type, skull, pose.headPos, pose.headRot, size, t + phase, daylight, feeding, detail)
-            let muzzle: Float = isHare ? 0.158 : 0.214
-            let dark = rgb(0x2f2119)
-            let noseY: Float = isHare ? -0.047 : -0.061
-            let nose = V(0, noseY, muzzle + (isHare ? 0.002 * sin(t * 22) : 0))
-            let noseScale: Float = isHare ? 0.65 : 1
-            oval(mark(nose), V(0.018, 0.0116, 0.013) * (size * noseScale), isHare ? rgb(0x72504a) : dark, 22, detail ? 20 : 10)
-            var random = RNG(seed: 874)
-            for s: Float in [-1, 1] {
-                oval(mark(nose + V(s * 0.009, 0, 0.009) * noseScale), V(0.005, 0.003, 0.004) * (size * noseScale), rgb(0x100b09), 22, 9)
-                if detail {
-                    for l in -4...4 {
-                        let q = V(s * 0.029, noseY - 0.008 + Float(l) * 0.0027, muzzle - 0.021 - random.r(0, 0.009))
-                        let color = isHare ? rgb(0xad9678) : rgb(0x472f29)
-                        let rise = random.r(-0.004, 0.004) + 0.013 * Float(l)
-                        let length = random.r(0.065, isHare ? 0.127 : 0.095)
-                        var previous = mark(q)
-                        for seg in 1...6 {
-                            let u = Float(seg) / 6
-                            let tipPt = mark(q + V(s * length, u * (-0.029) + rise, 0.035 - 0.048 * u) * u)
-                            rod(previous, tipPt, (0.00048 - 0.00038 * u) * size, (0.00042 - 0.00038 * u) * size, color, 0, 4)
-                            previous = tipPt
-                        }
-                    }
-                }
-            }
+            wildMuzzle(isHare,pose.headPos,pose.headRot,skull,size,t+phase,detail)
 
             // Pelvis-locked 4-bone tail chain (tail0..tail3) with Groom guard-hair pelt support
             let tPts = [
