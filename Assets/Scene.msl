@@ -382,6 +382,63 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(tex.b>.45) base=float3(.29,.17,.09);
         ao=.96; m=4;
     }
+    if(m==69 || m==70) {
+        // Perimeter coordinates keep the bark and the lichen continuous
+        // along the flared trunk, including the turn around the back.
+        float2 q=in.local;
+        float2 drift=float2(p.x+.83*p.z,p.y*.55);
+        float side=noise(drift*9.)-.5;
+        float2 barkUV=float2(q.x+.043*side,q.y*(m==70?.58:.83));
+        float3 wood=maps[12].sample(repeatS,barkUV).rgb;
+        float3 relief=maps[13].sample(repeatS,barkUV).xyz*2.-1.;
+        float3 arm=maps[14].sample(repeatS,barkUV).xyz;
+        float2 g=float2(46.*barkUV.x,3.32*q.y);
+        float fault=noise(g)+.42*noise(g*float2(3.,1.93));
+        float cavity=smoothstep(.11,.46,fault);
+        float tint=noise(drift*2.34);
+        float3 tone=m==69 ? float3(1.047,1.094,1.15):float3(1.16,.989,.813);
+        base*=wood*tone*(.71+.42*fault)*(.79+.33*cavity);
+        float3 tan=normalize(cross(abs(n.y)>.96 ? float3(0.,0.,1.):float3(0.,1.,0.),n));
+        n=normalize(n+(tan*relief.x+cross(n,tan)*relief.y)*.54);
+        float roughness=noise(drift*44.);
+        float fade=1.-smoothstep(.04,.57,in.c.w);
+        float damp=saturate(fade*.84+rain*.52);
+        float cover=smoothstep(.68,.91,.47*tint+.33*roughness+.21*side+.27*damp+.11*n.y);
+        base=mix(base,float3(.211,.257,.091)*(.38+roughness),cover);
+        base*=1.-.25*damp;
+        rough=mix(.79,.95,arm.g)-.18*damp;
+        ao=(.64+.36*arm.x)*(.82+.18*cavity)*(.76+.24*smoothstep(.0,.21,in.c.w));
+    }
+    if(m==71 || m==72) {
+        if(m==71) {
+            float along=in.local.y;
+            float rib=1.-smoothstep(.012,.091+fwidth(in.local.x),abs(in.local.x));
+            float rim=smoothstep(.78,1.,abs(in.local.x));
+            base*=.88+.19*along+.14*rib+.091*rim;
+            base=mix(base*float3(.68,.85,.49),base,smoothstep(.0,.46,along));
+            ao=.53+.47*smoothstep(.0,.53,along);
+        } else {ao=.93;}
+        m=4;
+    }
+    if(m==67) {
+        m=4;
+        base*=float3(1.04,1.12,1.15);
+    }
+    if(m==68)rough=.95;
+    if(m==65) {
+        float s=abs(in.local.x),v=in.local.y;
+        float vein=1.-smoothstep(.008,.044+fwidth(s)*.53,s);
+        float cells=saturate((.27-fwidth(s))/.24);
+        float ribs=1.-smoothstep(0.,.094,abs(fract(8.*v-.303*s)-.5));
+        float glow=(.14*ribs+.26*vein)*cells*(1.-v*.55);
+        base*=1.+float3(1.42,.93,.39)*glow;
+        base+=float3(.015,.012,.003)*s;
+        ao=.95;m=4;
+    }
+    if(m==66) {
+        base*=float3(.54,.46,.32)*(.95+.11*sin(78.*p.y));
+        ao=.83;rough=.84;
+    }
     if(m==19) {
         float2 uv=float2(p.x+p.z,p.y);
         base*=maps[0].sample(repeatS,uv*.26).rgb*2.9;

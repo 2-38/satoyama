@@ -41,6 +41,17 @@ extension Mesh {
             let axis=normalize(o-p+up*0.17)
             let tip=o+axis*r*0.57, stem=o-axis*r*0.5
             let width=normalize(cross(axis,a+up*0.6))*r*0.47
+            if instanced {
+                let crossAxis=normalize(cross(axis,width))
+                let tilt=dot(crossAxis,up)<0 ? -crossAxis:crossAxis
+                fit(.spray,stem,width*2,tilt*r,tip-stem,c,size:r,bounds:1.37*r,wind:0.041,offset:0.023)
+                if length(stem-p)>0.0001 {
+                    let k=v.count
+                    rod(p,stem,0.005,0.002,bark,23,3)
+                    for j in stride(from:k+1,to:v.count,by:2) {v[j].p.w=0.023}
+                }
+                continue
+            }
             let k=start
             add(stem-width,n,c,14,0.023,1)
             add(stem+width,n,c,14.4,0.023,1)
@@ -52,8 +63,11 @@ extension Mesh {
     }
     func maple(_ p:V,_ scale:Float,_ col:V,_ rng:inout RNG){
         let fork=p+V(0.22,1.32,0.12)*scale
-        rod(p-up*0.3,fork,0.26*scale,0.135*scale,bark,23)
-        rod(fork,fork+up*2.45*scale,0.146*scale,0.053*scale,bark,23)
+        if instanced {baseOfTree(p,fork,0.24*scale,false)}
+        else {
+            rod(p-up*0.3,fork,0.26*scale,0.135*scale,bark,23)
+            rod(fork,fork+up*2.45*scale,0.146*scale,0.053*scale,bark,23)
+        }
         for j in 0..<11 {
             let d=dir(Float(j)*2.4), reach=scale*rng.r(1.2,2.25)
             let start=fork+up*scale*Float(j)*0.215
@@ -82,12 +96,21 @@ extension Mesh {
         let count=far ? 61:102
         let top=p+up*h+bend
         let fork=p+(top-p)*0.62
-        rod(p-up*min(1,h*0.14),fork,h*0.018,h*0.005,bark,23,6)
-        rod(fork,top,h*0.005,h*0.00055,bark,23,5)
+        if instanced {baseOfTree(p,fork,h*0.018,true)}
+        else {
+            rod(p-up*min(1,h*0.14),fork,h*0.018,h*0.005,bark,23,6)
+            rod(fork,top,h*0.005,h*0.00055,bark,23,5)
+        }
         func shoot(_ branch:Sugi,_ root:V,_ d:V,_ pitch:Float,_ roll:Float,_ r:Float,_ color:V,_ anchor:Float=0){
             let z=d*cos(pitch)+up*sin(pitch)
             let x=normalize(cross(up,z))*cos(roll)+cross(z,cross(up,d))*sin(roll)
             let y=cross(z,x)
+            if instanced {
+                let curve=branch.vertices[4][2]<1
+                fit(curve ? .bough:.sugi,root,x*(1.23*r),y*r,z*r,color,
+                    size:r,bounds:r*1.16+0.14,wind:min(r*0.053,0.067),offset:anchor,info:curve ? 22:21)
+                return
+            }
             let base=start
             for a in branch.vertices {
                 let point=root+r*(x*(a[0]*1.23)+y*a[1]+z*a[2])
@@ -145,6 +168,13 @@ extension Mesh {
     }
     func grasses(_ p:P,_ h:Float,_ rng:inout RNG){
         let base=pos(p)-up*0.025, color=rgb(0x9eaf46)*rng.r(0.7,1.15)
+        if instanced {
+            let angle=rng.r(0,tau),ripe=rng.r()<0.14
+            // Preserve all subsequent tree, stone and flower placements.
+            for _ in 2..<(7*5) {_=rng.r()}
+            tussock(base,h,color,angle,ripe && h>0.17)
+            return
+        }
         for _ in 0..<7 {
             let d=dir(rng.r(0,tau)), o=base+d*rng.r(0,0.08)
             blade(o,o+(up*rng.r(0.4,1)+d*rng.r(0.05,0.55))*h,cross(up,d)*rng.r(0.009,0.022),color,0.05*h)

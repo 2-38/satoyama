@@ -43,3 +43,10 @@ while w>=4:
  print(w,' '.join(str(round(sum(x>=l for x in a)/len(a),3)) for l in (.30,.32,.375,.40,.44,.48,.5,.55,.6)),round(a[int(len(a)*base)],3))
  alpha=[.25*(val+alpha[i+1]+alpha[i+w]+alpha[i+1+w]) for i,val in enumerate(alpha) if i%2==0 and i//w%2==0]
  w//=2
+shoots=json.loads((p/'sugiShoots.json').read_text())
+assert len(shoots)==897 and shoots[0][:3]==[0,0,0]
+assert all(len(s)==12 and all(map(math.isfinite,s)) and
+           0<s[10]<s[9]<.01 and 0<s[11]<1 and
+           dist(s[:3],s[6:9])>.006 and max(abs(u) for u in s[:9])<=1
+           for s in shoots)
+print(len(shoots),"individual shoot curves")

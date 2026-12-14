@@ -171,9 +171,15 @@ extension Mesh {
             case .vacant:
                 for _ in 0..<130 {
                     let root=V(rng.r(-3.9,3.9),-0.04,rng.r(-4,4))
-                    for _ in 0..<7 {
-                        let d=dir(rng.r(0,tau))
-                        blade(root,root+d*0.18+up*rng.r(0.1,0.54),cross(up,d)*0.022,rgb(0x909f3c),0.033)
+                    if instanced {
+                        let a=rng.r(0,tau),h=rng.r(0.23,0.58)
+                        for _ in 2..<(7*2) {_=rng.r()}
+                        tussock(root,h,rgb(0x909f3c),a,h>0.517)
+                    } else {
+                        for _ in 0..<7 {
+                            let d=dir(rng.r(0,tau))
+                            blade(root,root+d*0.18+up*rng.r(0.1,0.54),cross(up,d)*0.022,rgb(0x909f3c),0.033)
+                        }
                     }
                 }
                 if j<16 { maple(V(2.1,0,-0.75),rng.r(0.8,1.38),rgb(0x789f3e),&rng) }
