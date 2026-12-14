@@ -488,5 +488,5 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
         float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
         col+=float3(.47,.64,1.)*(1.-day)*(1.-.41*rain)*(a*(.20+.26*lunar)+pigment*(.026+.044*lunar));
     }
-    return half4(half3(col),1);
+    return half4(half3(col),.125h);
 }

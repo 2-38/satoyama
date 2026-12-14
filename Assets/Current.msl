@@ -269,5 +269,5 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
     if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
-    return half4(half3(mix(color,mix(float3(.018,.037,.072),float3(.58,.73,.84),day),fog)),1);
+    return half4(half3(mix(color,mix(float3(.018,.037,.072),float3(.58,.73,.84),day),fog)),.38h);
 }
