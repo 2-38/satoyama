@@ -149,6 +149,8 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat>=125. && mat<125.04)st=(a.p.xz+a.p.y*float2(.43,.32))*1000.;
+    if(mat>=124. && mat<=128. && a.p.w==0. && a.c.w==1.)st=(a.p.xz+a.p.y*float2(.61,.28))*1000.;
     if(mat==45.) {
         st=a.p.xz*.15865;
         float3 wave=surfaceRipple(st,b,u);

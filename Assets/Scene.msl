@@ -1114,6 +1114,37 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.67-.35*iron;
         ao=.68+.32*smoothstep(0.,.053,in.local.y);
     }
+    if(m>=123 && m<=128) {
+        float2 q=in.local;
+        float2 uv=q+noise(q*.196)*.307;
+        float grain=1.-smoothstep(.00034,.00155,pixel);
+        float weave=(noise(uv*1.74)-.5)*grain;
+        float dust=noise(q*.147);
+        float edge=noise(q*.036);
+        if(m==123) {
+            // Ribbed cotton tabi. A softer line around each toe.
+            float rib=sin(6.79*uv.y+.8*sin(q.x*.15));
+            base*=.908+.056*dust+.068*grain*rib+.134*weave;
+            rough=.81;
+            ao=.81+.16*smoothstep(0.,17.,min(q.y,153.-q.y));
+        } else if(m==124 || m==127) {
+            base*=.89+.146*dust+.131*weave;
+            rough=m==124 ? .72:.59;
+            ao=.872;
+        } else if(m==125) {
+            float mark=noise(uv*float2(.066,.23)+weave*.32);
+            float grainSize=noise(q*float2(.79,.416));
+            float seam=(1.-smoothstep(0.,3.2,q.y))*smoothstep(.01,.08,in.m-125.);
+            n=normalize(n+.066*float3(weave,grain*(grainSize-.5),-weave));
+            base*=(.868+.18*mark+.136*weave+.061*dust)*(1.-.25*seam);
+            rough=.356+.116*dust+.086*mark;
+            ao=.77+.21*edge;
+        } else {
+            rough=m==128 ? .22:.65;
+            base*=.877+.155*dust+.064*grain*weave;
+            ao=.89;
+        }
+    }
     if(m==121) {
         float2 st=in.local;
         float seam=min(fract(st.x),1.-fract(st.x));
@@ -1862,6 +1893,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float glare=(1.-smoothstep(.43,.65,rough))*(.044+.21*rim);
             color+=world*day*glare*ao;
         }
+    }
+    if(m==125 || m==128) {
+        float3 ray=reflect(-view,n);
+        float3 glint=mix(float3(.027,.021,.011),float3(.321,.39,.44),smoothstep(-.26,.57,ray.y));
+        float grazing=1.-abs(dot(n,view));
+        color+=glint*(.026+.159*pow(grazing,3.))*(.052+day)*ao;
     }
     if(m==122) {
         float3 ray=reflect(-view,n);

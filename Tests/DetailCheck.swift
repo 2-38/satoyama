@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -316,15 +316,15 @@ class SaverSurface:NSObject {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
-        case "waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
+        case "rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
             let id=["woman","womanEye","braid","blouse"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
-            let age=name=="child" ? 8:name=="elder" ? 74:27
+            let age=["child","kidsBoot","tabi"].contains(name) ? 8:name=="elder" ? 74:27
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
             world.people=[Person(species:0,p:p,goal:p,identity:id)]
-            world.era=["resident","summer","tunic","sash","sandal","handFront"].contains(name) ? 1:3
+            world.era=["resident","summer","tunic","sash","sandal","handFront","rush","thong","flank","tabi"].contains(name) ? 1:3
             let standing=family.members[id].stature(world.familyTime)
             let origin=site+V(0,name=="child" ? 1.566:1.631,0.087)*standing
             renderer.camera=Camera(center:origin-up*0.027,yaw:0.222,pitch:0.054,radius:0.461)
@@ -351,6 +351,11 @@ class SaverSurface:NSObject {
             case "lining":renderer.camera=Camera(center:origin+V(0,-0.172,-0.074),yaw:2.8,pitch:0.611,radius:0.391)
             case "shoulder":renderer.camera=Camera(center:origin+V(-0.13,-0.25,0),yaw:-0.57,pitch:0.366,radius:0.341)
             case "pocket":renderer.camera=Camera(center:site+V(-0.056,1.24,0.121),yaw:-0.512,pitch:0.026,radius:0.344)
+            case "rush","tread":renderer.camera=Camera(center:site+V(0.079,0.051,0.077),yaw:0.036,pitch:1.141,radius:0.326)
+            case "thong","laces":renderer.camera=Camera(center:site+V(0.086,0.049,0.139),yaw:0.384,pitch:0.667,radius:0.169)
+            case "flank","heel":renderer.camera=Camera(center:site+V(0.08,0.058,0.05),yaw:1.67,pitch:0.119,radius:0.276)
+            case "reverse":renderer.camera=Camera(center:site+V(0.074,0.082,0.01),yaw:2.97,pitch:0.274,radius:0.259)
+            case "kidsBoot","tabi":renderer.camera=Camera(center:site+V(-0.014,0.041,0.048),yaw:-0.56,pitch:0.24,radius:0.317)
             case "footwear","sandal":renderer.camera=Camera(center:site+V(0.076,0.081,0.094),yaw:0.971,pitch:0.307,radius:0.452)
             case "outfit":renderer.camera=Camera(center:site+V(0,1.185,0),yaw:-0.46,pitch:0.093,radius:1.137)
             case "collarDetail":renderer.camera=Camera(center:origin+V(0,-0.19,0.006),yaw:0.17,pitch:0.495,radius:0.258)
@@ -810,6 +815,95 @@ class SaverSurface:NSObject {
     }
     // Skim water with the fingertips, not with the sleeve. Include both
     // approaches across the rim and the entire hand-opening interval.
+    static func shoeTest(){
+        // Verify performance at the skin rather than by ankle height. A
+        // longitudinally moving lab fixture, with the same stride as World.
+        for modern in [false,true] {
+            let form:Piece=modern ? .leatherBoot:.tabi
+            for l in 0...3 {
+                let mesh=form.shape(l)
+                let p=mesh.v.map{$0.p.xyz}
+                Study.require(!p.isEmpty && p.allSatisfy{length_squared($0).isFinite && length($0)<0.226})
+                Study.require(mesh.v.allSatisfy{length_squared($0.n.xyz).isFinite && length_squared($0.n.xyz)>0.73})
+                let low=p.filter{$0.y<0.05}
+                var minGap:Float=1,maxGap:Float = -1
+                var slide:Float=0,clear:Float=1
+                var landings=0
+                let field=P(8.4,0)
+                let elevation=Paving.height(field,modern,nil)
+                for k in 0...120 {
+                    let angle=Float(k)/120*tau+0.25*tau
+                    let base=V(field.x,elevation,field.y)
+                    let f=ShoeStep(base,east,south,nil,modern,1,0,.zero,1,angle,1,false,true)
+                    guard f.phase<0.608 || f.phase>0.653 && f.phase<0.928 else {continue}
+                    let offset=f.sole
+                    let heading=V(f.lateral.y,f.normal.y,f.forward.y)
+                    var lo:Float=1,contact=V.zero
+                    for q in low {
+                        let height=offset.y+dot(q,heading)
+                        if height<lo {lo=height;contact=q}
+                    }
+                    if f.phase>0.653 {
+                        clear=min(clear,lo)
+                        continue
+                    }
+                    minGap=min(minGap,lo);maxGap=max(maxGap,lo)
+                    landings+=1
+                    let dt:Float=0.001
+                    let next=ShoeStep(base,east,south,nil,modern,1,0,.zero,1,angle+5.24*dt,1,false,true)
+                    let origin=next.sole.z-offset.z+dt
+                    let delta=V(next.lateral.z-f.lateral.z,next.normal.z-f.normal.z,next.forward.z-f.forward.z)
+                    slide=max(slide,abs(origin+dot(delta,contact))/dt)
+                }
+                print("stats shoes",form,l,"triangles",mesh.i.count/3,"stance",landings,"gap mm",minGap*1000,maxGap*1000,
+                      "clear mm",clear*1000,"max contact drift %",slide*100)
+                let limit:Float=l>=2 ? 0.00005:0.0006
+                Study.require(landings>70 && clear>0.012 && minGap > -limit && maxGap<limit)
+                Study.require(slide<(l>=2 ? 0.001:0.004))
+            }
+            // Trace a contact hull along the same lane as --shoe-step.
+            // Project low sole vertices into 4 mm longitudinal bins. Keep
+            // both edges so rolled toes and crossfall can affect clearance.
+            var hull=[V]()
+            let surface=form.shape(3).v.map{$0.p.xyz}.filter{$0.y<0.031}
+            for b in -21...52 {
+                let section=surface.filter{Int(floor($0.z*250))==b}
+                if let p=section.min(by:{$0.y<$1.y}) {hull.append(p)}
+                if let p=section.min(by:{$0.x+2*$0.y<$1.x+2*$1.y}) {hull.append(p)}
+                if let p=section.max(by:{$0.x-2*$0.y<$1.x-2*$1.y}) {hull.append(p)}
+            }
+            for age in [4,12,27,74] {
+                var family=Lineage(rng:RNG(seed:3522))
+                let id=family.register(0,0,"来訪")
+                family.members[id].born = -age*yearTicks
+                let size=family.members[id].stature(0)
+                let youth=1-smooth(0,16,Float(age))
+                let dims=V(1+youth*0.084,1-youth*0.155,1+youth*0.084)
+                let right=south,forward = -east
+                var count=0,penetration:Float=1,height:Float = -1
+                for frame in 0..<132 {
+                    let d=Float(frame)/30*1.08*sqrt(size)
+                    let p=P(12.05-d,0.04)
+                    let base=V(p.x,Paving.height(p,modern,nil),p.y)
+                    for side:Float in [-1,1] {
+                        let f=ShoeStep(base,right,forward,nil,modern,size,youth,.zero,side,5.24*d/size,1,false)
+                        if f.phase>ShoeStep.leave {continue}
+                        var gap:Float=2
+                        for q in hull {
+                            let a=f.sole+f.lateral*(q.x*side)+f.normal*q.y+f.forward*q.z
+                            let v=a*dims*size
+                            let pos=base+right*v.x+up*v.y+forward*v.z
+                            gap=min(gap,pos.y-Paving.height(P(pos.x,pos.z),modern,nil))
+                        }
+                        count+=1
+                        penetration=min(penetration,gap);height=max(height,gap)
+                    }
+                }
+                Study.require(count>150 && penetration > -0.0008 && height<0.0012)
+                print("stats lane",form,age,count,"extremes mm",penetration*1000,height*1000)
+            }
+        }
+    }
     static func cuffTest(){
         let w=World()
         var family=Lineage(rng:RNG(seed:3522))
@@ -867,6 +961,7 @@ class SaverSurface:NSObject {
                 }
             }
             print("separation",id,age,"trousers cuff other mm",garb*1000,when)
+            Study.require(garb.x>0.002 && garb.y>0.002)
             Study.require(low>0.005 && low<0.12 && deep<0.0005 && worst<0.0001)
             print("cuff",id,age,"low",low*1000,lowFrame,"hand",peak*1000,maxFrame,
                   "ceramic",deep*1000,deepFrame,"wood",worst*1000,edgeFrame)
@@ -976,6 +1071,7 @@ class SaverSurface:NSObject {
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--traffic"] {trafficTest();return}
+        if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
@@ -991,6 +1087,7 @@ class SaverSurface:NSObject {
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let portrait=args.contains("--faces") || track != nil
         let blinkTest=args.contains("--blink")
+        let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
         let measure=args.contains("--cost"),movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
@@ -1082,6 +1179,23 @@ class SaverSurface:NSObject {
                             renderer.camera.center=cam.center+(a.focus(base.seconds+dt)-a.focus(base.seconds))
                         }
                         if key=="strike" {w.ecology.animals[0].next=base.wildTime+52}
+                        if shoeStep {
+                            Study.require(w.people.count==1 && w.people[0].species==0)
+                            let size=w.resident(w.people[0])?.stature(w.familyTime) ?? 1
+                            let speed:Float=1.08*sqrt(size)
+                            let t=Float(step)/30,d=t*speed
+                            let p=P(12.05-d,0.04)
+                            let heading:Float = -.pi*0.5
+                            let origin=w.footing(p)
+                            w.people[0].p=p;w.people[0].goal=P(4,0.04)
+                            w.people[0].heading=heading;w.people[0].pace=speed
+                            w.people[0].gait=5.24*d/size
+                            let high=["outfit","resident"].contains(key)
+                            let aim=origin+up*(high ? 0.937:0.207)*size
+                            let angle=high ? 0.818:1.47
+                            renderer.camera=Camera(center:aim,yaw:heading+Float(angle)+0.19*sin(1.27*t),
+                                pitch:high ? 0.074:0.113,radius:(high ? 2.34:0.821)*size)
+                        }
                         if strideTest {
                             // Move down an uncrowded section of the path at constant
                             // speed. The lighting, shadows and terrain stay in place.

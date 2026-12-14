@@ -61,8 +61,10 @@ extension Mesh {
         let clothes=Outfit(j,age,modern,working ?? (a.assignment != nil))
         let youth=1-smooth(0,16,Float(age))
         let identity=Float(j)*4.71
+        let female=member?.female ?? (j%3==1)
+        let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         let amp=sat(a.pace*1.25)*space, g=a.gait
-        let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
+        let bob=0.013*sin(t*3+Float(j))*0.24+(0.016*cos(g*2-0.26)-0.017)*amp
         // A new intent may already be present on the first frame out of
         // a conversation. Do not act it out while still across the street.
         let arrived = !turn.engaged && distance(a.p,a.goal)<0.30
@@ -96,12 +98,9 @@ extension Mesh {
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
-            let z=(cos(phase)<0 ? asin(sin(phase))*0.191:0.30*sin(phase))*amp, lift=max(0,cos(phase))*0.113*amp
             let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
-            let dx=cos(pivot.x)*x,dz=z-sin(pivot.x)*x
-            let foot=base+rotate(V(dx,0,dz))
-            let ground=Paving.height(P(foot.x,foot.z),modern,paving)
-            let ankle=seated ? V(s*0.116,0.085,0.468+0.026*s):V(dx,0.084+lift+pivot.y+ground-base.y,dz)
+            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated)
+            let ankle=step.ankle
             let hip=body+east*x
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
@@ -112,18 +111,14 @@ extension Mesh {
             let open=s*crouch*0.516
             let knee=(ankle+hip)*0.5+(frontKnee*cos(open)+sideKnee*sin(open))*bend
             sleeve(hip,knee,ankle,clothes,detail,true,s)
-            // Rotate the sole around the ankle as well as placing it.
-            let origin=base,lateral=right,front=forward
-            var sole=ankle
-            if pivot.x != 0 {
-                let point=base+rotate(ankle)
-                pose(point,atan2(front.x,front.z)+pivot.x)
-                sole = .zero
+            if instanced {
+                fit(modern ? .leatherBoot:.tabi,step.sole,step.lateral*s,step.normal,step.forward,V(repeating:1),
+                    size:0.271,bounds:0.227)
+            } else {
+                oval(step.sole+step.normal*0.052+step.forward*0.044,V(0.062,0.054,0.136),modern ? hair:linen,9)
+                oval(step.sole+step.normal*0.020+step.forward*0.049,V(0.069,0.022,0.143),bark,2)
             }
-            oval(sole+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
-            oval(sole+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
-            if detail {soles.append(base+rotate(sole+V(0,-0.084,0.049))-origin)}
-            base=origin;right=lateral;forward=front
+            if detail {soles.append(rotate(step.sole+step.forward*0.049))}
             let active=turn.engaged && s>0 ? turn.gesture:0
             let breath:Float=0.003*cos(2.1*t+identity)+0.006*active
             let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.030+0.014*active)
@@ -253,7 +248,6 @@ extension Mesh {
         base+=rotate(body)
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
-        let female=member?.female ?? (j%3==1)
         let eyes=EyeMotion(t,j,turn,service)
         let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
         if let member {
@@ -393,7 +387,6 @@ extension Mesh {
                 v[k].p=F(base+q,v[k].p.w)
             }
         }
-        let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         rescale(first,V(repeating:renderedSize))
         dressFittings(firstPart,torsoParts,old+rotate(body),lean,youth,renderedSize)
         for (finger,range) in hands {
