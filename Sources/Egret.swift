@@ -229,7 +229,7 @@ extension Mesh {
 
         // Smooth spring-damped hunting/coiling/strike/swallow state from AvianSkeleton.
         let distGoal=distance(a.p,a.goal)
-        let motion=AvianMotion.shared.heronMotion(
+        let motion=(poseHistory?.birds ?? AvianMotion()).heronMotion(
             id:a.id,state:a.state,target:a.target,nextTick:a.next,
             distanceToGoal:distGoal,pace:a.pace,t:t,tick:tick
         )

@@ -70,7 +70,12 @@ final class QuadRig {
             cache[name] = .some(nil)
             return nil
         }
-        let result: QuadRig? = data.withUnsafeBytes { raw in
+        let result=decode(data)
+        cache[name] = .some(result)
+        return result
+    }
+    static func decode(_ data:Data) -> QuadRig? {
+        data.withUnsafeBytes { raw in
             guard raw.count >= 16,
                   raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x47, raw[3] == 0x31 else {
                 return nil
@@ -79,7 +84,8 @@ final class QuadRig {
             let vertexCount = Int(raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self))
             let boneOffset = 16
             let skinOffset = boneOffset + boneCount * 32
-            guard boneCount == QuadBone.count, raw.count >= skinOffset + vertexCount * 8 else {
+            guard boneCount == QuadBone.count, vertexCount>0, raw.count == skinOffset + vertexCount * 8,
+                  raw.loadUnaligned(fromByteOffset:12,as:UInt32.self)==0 else {
                 return nil
             }
             var bones = [QuadBoneDef]()
@@ -96,7 +102,8 @@ final class QuadRig {
                 let rad = raw.loadUnaligned(fromByteOffset: off + 28, as: Float.self)
                 let h = V(hx, hy, hz), t = V(tx, ty, tz)
                 let delta = t - h
-                let len = max(1e-5, simd_length(delta))
+                let len = simd_length(delta)
+                guard (b==0 ? parent == -1:0..<b ~= parent),len.isFinite,len>1e-5,len<10,rad.isFinite,rad>0 else {return nil}
                 bones.append(QuadBoneDef(parent: parent, head: h, tail: t, radius: rad, length: len, dir: delta / len))
             }
             var skin = [QuadSkinVertex]()
@@ -105,6 +112,9 @@ final class QuadRig {
             for k in 0..<vertexCount {
                 let off = skinOffset + k * 8
                 let j0 = raw[off], j1 = raw[off + 1], j2 = raw[off + 2], j3 = raw[off + 3]
+                guard max(j0,j1,j2,j3)<UInt8(boneCount),
+                      raw[off+4]>=raw[off+5], raw[off+5]>=raw[off+6], raw[off+6]>=raw[off+7],
+                      Int(raw[off+4])+Int(raw[off+5])+Int(raw[off+6])+Int(raw[off+7])==255 else {return nil}
                 let w0 = Float(raw[off + 4]) * inv255
                 let w1 = Float(raw[off + 5]) * inv255
                 let w2 = Float(raw[off + 6]) * inv255
@@ -113,8 +123,6 @@ final class QuadRig {
             }
             return QuadRig(bones: bones, skin: skin)
         }
-        cache[name] = result
-        return result
     }
 }
 
@@ -135,19 +143,14 @@ struct QuadMotionState {
     var tailPitchVel: Float
 }
 
-enum QuadMotionCache {
-    static let lock = NSLock()
-    static var states = [Int: QuadMotionState]()
-
-    static func key(species: Int, identity: Int) -> Int {
-        (species & 15) << 28 | (identity & 0x0fff_ffff)
+// Each renderer owns its pose history. A saver on a second display,
+// an offscreen replay or a paused preview cannot advance a live gait.
+final class QuadMotionCache {
+    struct Key:Hashable {
+        let species:Int
+        let identity:Int
     }
-
-    static func reset() {
-        lock.lock()
-        defer { lock.unlock() }
-        states.removeAll(keepingCapacity: true)
-    }
+    var states = [Key: QuadMotionState]()
 }
 
 // Output of the quadruped skeleton solver in bind-space metres (before multiplying by `size`).
@@ -306,7 +309,7 @@ enum QuadSolver {
         skull: CompanionSkull,
         coat: CompanionCoat,
         wildEarGene: Float = 0,
-        useCache: Bool = true
+        cache: QuadMotionCache? = nil
     ) -> QuadPose {
         let isDog = kind == "dog"
         let isCat = kind == "cat"
@@ -325,19 +328,17 @@ enum QuadSolver {
 
         // Update / initialize continuous locomotion cycle & spring-damper tail state
         let speciesCode = isDog ? 1 : isCat ? 2 : isFox ? 3 : 4
-        let cacheKey = QuadMotionCache.key(species: speciesCode, identity: identity)
+        let cacheKey = QuadMotionCache.Key(species: speciesCode, identity: identity)
         var state: QuadMotionState
         var dt: Float = 0
-        let cachedPrev: QuadMotionState?
-        if useCache {
-            QuadMotionCache.lock.lock()
-            cachedPrev = QuadMotionCache.states[cacheKey]
-            QuadMotionCache.lock.unlock()
-        } else {
-            cachedPrev = nil
-        }
-        if let prev = cachedPrev,
-           t > prev.lastTime && (t - prev.lastTime) <= 0.25 {
+        let cachedPrev = cache?.states[cacheKey]
+        var repeated=false
+        if let prev = cachedPrev,t==prev.lastTime,gait==prev.lastGait,
+           base==prev.lastBase,heading==prev.lastHeading {
+            state=prev
+            repeated=true
+        } else if let prev = cachedPrev,t>prev.lastTime && t-prev.lastTime<=0.25 &&
+                  distance_squared(base,prev.lastBase)<1.96 {
             state = prev
             dt = t - prev.lastTime
             let dp = base - prev.lastBase
@@ -673,8 +674,8 @@ enum QuadSolver {
 
             // True parabolic airborne hop synchronized to hind push-off [0..dutyHind] -> flight -> forelimb landing [0.55..0.85]
             let flee = smooth(1.05, 1.45, speed)
-            let flightStart: Float = dutyHind * 0.80
-            let flightEnd: Float = 0.62
+            let flightStart = dutyHind + offsets.rh
+            let flightEnd = offsets.lf
             let inFlight: Float
             if cycleU >= flightStart && cycleU <= flightEnd {
                 let s = (cycleU - flightStart) / max(0.05, flightEnd - flightStart)
@@ -682,7 +683,10 @@ enum QuadSolver {
             } else {
                 inFlight = 0
             }
-            let hopAmp: Float = 0.115 + 0.075 * flee
+            // The per-cycle travel and speed set the duration. For a
+            // ballistic arc the height is g*duration²/8, in bind units.
+            let interval=(flightEnd-flightStart)*2*strideHalfHind*size/(dutyHind*max(0.20,speed))
+            let hopAmp = min(0.126+0.075*flee,1.22625*interval*interval/max(0.1,size))
             hareAirLift = inFlight * hopAmp * drive
 
             // Cozy crouched hare rest posture when stationary (wildcoat bind pose is already crouched)
@@ -693,8 +697,9 @@ enum QuadSolver {
             pelvisPos.y += avgGround + hareAirLift + coilDip - 0.006 * hareCrouch + breath
 
             // Characteristic lagomorph spine flexion (deeply rounded gather) & extension (stretched flight)
-            // cycleU ~ 0.25..0.48: extended launch/flight; cycleU ~ 0.68..0.95: gathered round back
-            let extendPhase = sin((cycleU - 0.12) * tau)
+            // Extend during push-off and bring the shoulders down to meet
+            // the first planted forepaw. The back rounds during recovery.
+            let extendPhase = sin((cycleU - 0.016) * tau)
             let flexDrive = extendPhase * drive
             // Positive pitch rotates +z toward -y (nose down); negative pitches nose up!
             // At launch (u ~ 0.20), pelvis pitches nose-up (-), lumbar opens (-);
@@ -930,7 +935,7 @@ enum QuadSolver {
         for (iScap, iHum, iRad, iPaw, fs, footSlot) in foreSpecs {
             let bScap = bones[iScap], bHum = bones[iHum], bRad = bones[iRad], bPaw = bones[iPaw]
             // Dorsal scapula origin rides on thorax
-            let scapOrigin = thoraxPos + rThorax * (bScap.head - bones[QuadBone.thorax.rawValue].head)
+            var scapOrigin = thoraxPos + rThorax * (bScap.head - bones[QuadBone.thorax.rawValue].head)
 
             // Target paw pad position in bind space
             var padTarget = bPaw.tail
@@ -954,12 +959,27 @@ enum QuadSolver {
             // Scapula swing rotates around dorsal pivot proportionally to forelimb protraction/retraction
             let scapSwing = -fs.zOffset * (isDog ? 1.15 : isCat ? 1.28 : isFox ? 1.12 : 1.35)
             let rScap = rThorax * rotX(scapSwing)
-            let shoulderPos = scapOrigin + rScap * (bScap.tail - bScap.head)
+            var shoulderPos = scapOrigin + rScap * (bScap.tail - bScap.head)
 
             // Compute wrist target from paw pad & paw pitch (preserving exact L_frontPaw)
             let rPawTarget = rotY(thoraxYaw * 0.5) * rotX(fs.pawPitch)
             let pawVecPosed = rPawTarget * (bPaw.tail - bPaw.head)
             let wristTarget = padTarget - pawVecPosed
+
+            // The scapula slides against the rib cage as a forelimb bears
+            // weight. Protract it toward the planted pad before solving
+            // the elbow. Keep its orientation and length, soften touchdown.
+            let miss = wristTarget-shoulderPos
+            let span = length(miss)
+            let reach = (bHum.length+bRad.length)*0.994
+            let transition:Float = 0.014
+            if span > reach-transition && drive>0.02 {
+                let e = span-reach
+                let soft = e>transition ? e:(e+transition)*(e+transition)/(4*transition)
+                let shift = miss*(min(soft,bScap.length*0.456)*smooth(0,0.42,drive)/span)
+                scapOrigin += shift
+                shoulderPos += shift
+            }
 
             // Solve exact 2-bone IK (shoulder -> elbow -> wrist), elbow bends BACKWARD (-bodyFwd)
             let ik = solve2BoneIK(root: shoulderPos, target: wristTarget,
@@ -1088,20 +1108,25 @@ enum QuadSolver {
             // Rotate slightly with pelvis yaw
             metaDir = normalize(rotY(pelvisYaw * 0.5) * metaDir)
 
-            // If hock would exceed femur+tibia reach, plantarflex metatarsus smoothly toward hip (exact biomechanics!)
-            let maxUpper = (bFem.length + bTib.length) * 0.985
-            var hockTarget = ankleTarget + metaDir * bMeta.length
-            let upperDist = simd_length(hockTarget - hipPos)
-            if upperDist > maxUpper {
-                let need = sat((upperDist - maxUpper) / max(0.05, bMeta.length))
-                metaDir = normalize(metaDir * (1.0 - need) + dirToHip * need)
-                hockTarget = ankleTarget + metaDir * bMeta.length
+            // The heel lies on a sphere around the ankle and within reach
+            // of the upper leg. Select the nearest feasible point on the
+            // intersection, preserving the chosen side of the bend.
+            let maxUpper = (bFem.length + bTib.length) * 0.988
+            let a = bMeta.length
+            let h = distHipAnkle
+            let required = min(1,(h*h+a*a-maxUpper*maxUpper)/(2*a*h))
+            let alignment = dot(dirToHip,metaDir)
+            if alignment < required {
+                let lateral=metaDir-dirToHip*alignment
+                let side = length_squared(lateral)>1e-9 ? normalize(lateral):-pelvisFwd
+                metaDir = normalize(dirToHip*required+side*sqrt(max(0,1-required*required)))
             }
+            var hockTarget = ankleTarget + metaDir * bMeta.length
             // Keep calcaneal hock strictly above terrain surface
             let hockGround = groundYBind(hockTarget)
             let minHockY = hockGround + (isHare ? 0.036 : isCat ? 0.038 : isFox ? 0.068 : 0.044)
             if hockTarget.y < minHockY {
-                let dy = min(bMeta.length * 0.98, minHockY - ankleTarget.y)
+                let dy = max(-bMeta.length*0.98,min(bMeta.length * 0.98, minHockY - ankleTarget.y))
                 let dz = -sqrt(max(0, bMeta.length * bMeta.length - dy * dy))
                 hockTarget = ankleTarget + V(0, dy, dz)
             }
@@ -1112,7 +1137,8 @@ enum QuadSolver {
             let stiflePos = ik.mid
             let hockPos = ik.end
             // Maintain exact metatarsus & hindPaw lengths from solved hockPos
-            let actualMetaDir = normalize(ankleTarget - hockPos)
+            let axis = ankleTarget - hockPos
+            let actualMetaDir = length_squared(axis)>1e-9 ? normalize(axis):-metaDir
             let actualAnkle = hockPos + actualMetaDir * bMeta.length
             let actualPad = actualAnkle + hpawVecPosed
 
@@ -1167,13 +1193,19 @@ enum QuadSolver {
         if dt > 0 {
             let stiffness: Float = isDog ? 36.0 : isCat ? 24.0 : isFox ? 28.0 : 48.0
             let damping: Float = isDog ? 8.5 : isCat ? 6.8 : isFox ? 7.5 : 10.5
-            let accY = (wagTargetYaw - state.tailYaw) * stiffness - state.tailYawVel * damping
-            state.tailYawVel += accY * dt
-            state.tailYaw += state.tailYawVel * dt
-            let accP = (wagTargetPitch - state.tailPitch) * stiffness - state.tailPitchVel * damping
-            state.tailPitchVel += accP * dt
-            state.tailPitch += state.tailPitchVel * dt
-        } else {
+            // At 4x in the saver a displayed frame can span 200 ms.
+            // Bound each integration step so the tail doesn't overshoot.
+            let steps=max(1,Int(ceil(dt*60-0.0001)))
+            let interval=dt/Float(steps)
+            for _ in 0..<steps {
+                let accY = (wagTargetYaw - state.tailYaw) * stiffness - state.tailYawVel * damping
+                state.tailYawVel += accY * interval
+                state.tailYaw += state.tailYawVel * interval
+                let accP = (wagTargetPitch - state.tailPitch) * stiffness - state.tailPitchVel * damping
+                state.tailPitchVel += accP * interval
+                state.tailPitch += state.tailPitchVel * interval
+            }
+        } else if !repeated {
             state.tailYaw = wagTargetYaw
             state.tailPitch = wagTargetPitch
         }
@@ -1222,15 +1254,15 @@ enum QuadSolver {
         }
 
         // Save cache
-        if useCache {
+        if let cache,!repeated {
             state.lastTime = t
             state.lastBase = base
             state.lastHeading = heading
             state.lastGait = gait
-            QuadMotionCache.lock.lock()
-            if QuadMotionCache.states.count > 256 { QuadMotionCache.states.removeAll(keepingCapacity: true) }
-            QuadMotionCache.states[cacheKey] = state
-            QuadMotionCache.lock.unlock()
+            if cache.states.count>256 {
+                cache.states=cache.states.filter {t >= $0.value.lastTime && t-$0.value.lastTime<=0.25}
+            }
+            cache.states[cacheKey]=state
         }
 
         let earScale: Float = isPet ? (1.0 + coat.ear * 0.65) : (1.0 + wildEarGene * 0.35)

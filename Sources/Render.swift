@@ -55,6 +55,9 @@ class Renderer {
     var worldBatch:Batch
     let fittings:DetailLibrary
     let groom:Groom?
+    private var poses=PoseHistory()
+    private var animalWorld:UInt64?
+    private var previousTick:Int?
     let water:WaterSheet, currents,gauze:MTLRenderPipelineState
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
@@ -165,6 +168,7 @@ class Renderer {
     var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
+        animalWorld=nil
         coast=nil;tile=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
@@ -356,6 +360,12 @@ class Renderer {
         }
         if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh(instanced:true,strands:groom != nil)
+        if animalWorld != world.setting.seed || world.tick < (previousTick ?? world.tick) {
+            poses=PoseHistory()
+            animalWorld=world.setting.seed
+        }
+        previousTick=world.tick
+        dynamic.poseHistory=poses
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)

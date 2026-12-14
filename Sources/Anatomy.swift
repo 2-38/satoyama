@@ -160,13 +160,14 @@ extension Mesh {
     }
     func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
         let assetName = type + (detail ? "Near" : "Far")
-        if let rig = QuadRig.get(assetName) {
-            mammalRigged(type, rig, Surface.get(assetName), bodySize, gait, pace, eat, t, detail,
+        let surface=Surface.get(assetName)
+        if let rig = QuadRig.get(assetName),rig.skin.count==surface.vertices.count {
+            mammalRigged(type, rig, surface, bodySize, gait, pace, eat, t, detail,
                          waterHeight, lap: lap, paved: paved, daylight: daylight, identity: identity, genes: genes)
             return
         }
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
-        let surface=Surface.get(assetName), k=start
+        let k=start
         let h:Float=cat ? 0.344:hare ? 0.347:0.422
         let head=V(0,h+(cat ? 0.146:0.177),hare ? 0.306:0.352)
         let pet = cat || type=="dog"
@@ -395,7 +396,7 @@ extension Mesh {
             kind: type, rig: rig, bodySize: bodySize, size: size,
             gait: gait, pace: pace, eat: eat, t: t, waterHeight: waterHeight,
             paved: paved, paving: paving, base: base, right: right, forward: forward,
-            identity: identity, skull: skull, coat: coat, wildEarGene: wildEarGene
+            identity: identity, skull: skull, coat: coat, wildEarGene: wildEarGene, cache: poseHistory?.mammals
         )
 
         if detail {

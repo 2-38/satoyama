@@ -15,7 +15,12 @@ struct Footprint {
         for q in paws { packed.append(F(q,0)) }
     }
 }
+final class PoseHistory {
+    let mammals=QuadMotionCache()
+    let birds=AvianMotion()
+}
 class Mesh {
+    var poseHistory:PoseHistory?
     let instanced:Bool,strands:Bool
     var parts=[Fitting]()
     var pelts=[Pelt]()

@@ -342,14 +342,12 @@ struct AvianNeckSpec {
 /// Rendering-only smoother for heron hunting/striking transitions.
 /// Never serialized into saves; resets cleanly on time jumps or single-frame captures.
 final class AvianMotion {
-    static let shared = AvianMotion()
     private struct HeronState {
         var coil: Float
         var strike: Float
         var wing: Float
         var lastT: Float
     }
-    private let lock = NSLock()
     private var herons = [Int: HeronState]()
 
     /// Returns smooth (coil, strike, wingBalance, swallow) in [0, 1] with zero 1-tick head teleports.
@@ -395,11 +393,10 @@ final class AvianMotion {
             targetWing = max(targetWing, 0.35 * smooth(0.2, 1.0, pace))
         }
 
-        lock.lock()
-        defer { lock.unlock() }
         if var prev = herons[id] {
             let dt = t - prev.lastT
-            if dt > 0.0005 && dt < 0.45 {
+            if dt == 0 {return (prev.coil,prev.strike,prev.wing,swallow)}
+            if dt > 0 && dt < 0.45 {
                 // Fast strike rate on lunge, gentle damping on coil/recovery -> never teleports in 1 tick.
                 let strikeRate: Float = targetStrike > prev.strike ? 14.0 : 5.5
                 let coilRate: Float = 6.0
@@ -413,6 +410,7 @@ final class AvianMotion {
             }
         }
         // Single-frame capture or non-contiguous jump: use exact analytic pose.
+        if herons.count>64 {herons=herons.filter { t >= $0.value.lastT && t-$0.value.lastT<0.45 }}
         herons[id] = HeronState(coil: targetCoil, strike: targetStrike, wing: targetWing, lastT: t)
         return (targetCoil, targetStrike, targetWing, swallow)
     }

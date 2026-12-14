@@ -353,7 +353,7 @@ func quadrupedMetrics() {
     ]
 
     for (idx, c) in cases.enumerated() {
-        QuadMotionCache.reset()
+        let history=QuadMotionCache()
         let surface = Surface.get(c.kind + "Near")
         let rig = Study.value(QuadRig.get(c.kind + "Near"), "missing rig \(c.kind)Near")
         let isCat = c.kind == "cat"
@@ -398,7 +398,7 @@ func quadrupedMetrics() {
                 kind: c.kind, rig: rig, bodySize: c.size, size: c.size,
                 gait: gait, pace: c.pace, eat: 0, t: t, waterHeight: nil,
                 paved: false, paving: nil, base: base, right: east, forward: south,
-                identity: id, skull: skull, coat: coat
+                identity: id, skull: skull, coat: coat, cache: history
             )
             // 1. Bone length preservation
             for b in limbBones {
@@ -455,6 +455,7 @@ func quadrupedMetrics() {
         let headBobMM = (maxHeadY - minHeadY) * 1000.0
         print(String(format: "metrics %-18s boneErr=%.4f%% chestGroin=%.3fx (+%.2f mm) midlineMax=%.3fx footSlide=%.2f%% (%.2f mm/m) headBob=%.2f mm",
                      (c.label as NSString).utf8String!, maxBoneErr * 100, maxChestGroinStretch, maxChestGroinMM, maxMidStretch, slidePct, slidePct * 10, headBobMM))
+        Study.require(bodyMoveSum>0 && slidePct<1.0, "sliding reached 1% of stance travel for \(c.label)")
         Study.require(maxBoneErr < 0.005, "bone length error exceeded 0.5% for \(c.label)")
         Study.require(maxChestGroinMM < 3.0, "chest/groin midline stretch exceeded 3 mm for \(c.label)")
     }

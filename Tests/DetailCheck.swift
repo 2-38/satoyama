@@ -263,11 +263,66 @@ class SaverSurface:NSObject {
             print("subject",name,"vertices",m.v.count,"triangles",m.i.count/3,"parts",m.parts.count,"total",expanded)
         }
     }
+    static func stability() throws {
+        for animal in ["dog","cat","fox","hare"] {
+            for suffix in ["Near","Far"] {
+                let name=animal+suffix
+                let rig=Study.value(QuadRig.get(name))
+                Study.require(rig.skin.count==Surface.get(name).vertices.count)
+                let url=Study.value(satoyamaBundle.url(forResource:name,withExtension:"rig",subdirectory:"Assets"))
+                let bytes=try Data(contentsOf:url)
+                let weights=16+QuadBone.count*32
+                for off in [0,4,8,12,16,weights,weights+4] {
+                    var altered=bytes
+                    altered[off] ^= 0x80
+                    Study.require(QuadRig.decode(altered)==nil)
+                }
+                Study.require(QuadRig.decode(bytes.dropLast())==nil)
+                var zero=bytes
+                zero[44...47]=Data(repeating:0,count:4)
+                Study.require(QuadRig.decode(zero)==nil)
+                let view=PoseHistory(),other=PoseHistory()
+                let size:Float=animal=="dog" ? 0.72:0.55
+                let cat=animal=="cat"
+                let coat=CompanionCoat(cat:cat,genes:nil),skull=CompanionSkull(cat,size)
+                func pose(_ stream:PoseHistory,_ t:Float,_ gait:Float)->QuadPose {
+                    QuadSolver.solve(kind:animal,rig:rig,bodySize:size,size:size,gait:gait,pace:0.78,eat:0,t:t,
+                        waterHeight:nil,paved:false,paving:nil,base:V(6.3,0.583,0.78*t),
+                        right:east,forward:south,identity:31,skull:skull,coat:coat,cache:stream.mammals)
+                }
+                for k in 0..<72 {
+                    let t=Float(k)*0.2
+                    let p=pose(view,t,t*9.8)
+                    _=pose(other,t+0.043,t*3.1)
+                    let still=pose(view,t,t*9.8)
+                    Study.require(p.pos==still.pos && p.tip==still.tip && p.pawWorld==still.pawWorld)
+                    Study.require(p.pos.allSatisfy{length_squared($0)<9} && p.tip.allSatisfy{length_squared($0)<9})
+                }
+                let restart=pose(view,0,0)
+                Study.require(restart.tip==pose(PoseHistory(),0,0).tip)
+                print("detail",name,"verified skin, malformed rigs, two views and pauses at 4x")
+            }
+        }
+        let a=AvianMotion(),b=AvianMotion()
+        for k in 0..<72 {
+            let t=Float(k)*0.05
+            func posture(_ m:AvianMotion,_ time:Float)->V {
+                let p=m.heronMotion(id:2,state:"捕食",target:0,nextTick:36,distanceToGoal:0,pace:0,t:time)
+                return V(p.coil,p.strike,p.wing)
+            }
+            let first=posture(a,t)
+            _=posture(b,t+0.12)
+            Study.require(first==posture(a,t))
+        }
+        print("detail heron repeatable pause over the strike")
+    }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--stability"] {try stability();return}
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
+        let strideTest=args.contains("--trail")
         let measure=args.contains("--cost"),movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
@@ -330,6 +385,29 @@ class SaverSurface:NSObject {
                             renderer.camera.center=cam.center+(a.focus(base.seconds+dt)-a.focus(base.seconds))
                         }
                         if key=="strike" {w.ecology.animals[0].next=base.wildTime+52}
+                        if strideTest {
+                            // Move down an uncrowded section of the path at constant
+                            // speed. The lighting, shadows and terrain stay in place.
+                            Study.require(["hare","fox","dogSide","catSide"].contains(key))
+                            let speed:Float=key=="hare" ? 0.92:0.85
+                            let t=Float(step)/30
+                            let x=11.7-speed*t
+                            let p=P(x,0.04)
+                            let heading:Float = -.pi*0.5
+                            let origin=w.footing(p)
+                            let yaw=heading+1.49+0.18*cos(1.41*t)
+                            if !w.people.isEmpty {
+                                w.people[0].p=p;w.people[0].goal=p
+                                w.people[0].heading=heading;w.people[0].pace=speed
+                                w.people[0].gait=(key=="dogSide" ? 13.2:17)*t*speed
+                                renderer.camera=Camera(center:origin+up*(key=="dogSide" ? 0.294:0.193),yaw:yaw,pitch:0.113,radius:cam.radius*1.27)
+                            } else {
+                                w.ecology.animals[0].p=p;w.ecology.animals[0].goal=p
+                                w.ecology.animals[0].heading=heading;w.ecology.animals[0].pace=speed
+                                w.ecology.animals[0].phase=7.7*t*speed
+                                renderer.camera=Camera(center:origin+up*(key=="hare" ? 0.218:0.274),yaw:yaw,pitch:0.112,radius:cam.radius*1.27)
+                            }
+                        }
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
                         }
