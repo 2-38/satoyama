@@ -30,6 +30,7 @@ struct Meeting:Codable {
     var rendezvous:Int?=nil,slots:[Int]?=nil
     var firstStyle:String?,secondStyle:String?
     var plannedWalk:Bool?=nil
+    var bridgeArrival:Bool?=nil
     var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
 }
@@ -38,6 +39,7 @@ struct Agreement:Codable {
     var phase=0,amount:Float=0
     var waitingPoint:P?
     var progress:WalkLog?
+    var greeting:BridgeGreeting?
     var at=0,receipt=""
     var complete:Bool {(4...6).contains(phase) || phase==9 || phase==14 || phase==15}
     var selfService:Bool {phase==7 || phase==9 || phase==14 || phase==15}
@@ -290,7 +292,8 @@ extension Archive {
         if accepted && m.slots != nil && world.updatedStreets {
             // Stored with the decision so past recordings keep their exact paths.
             m.plannedWalk=true
-            dynamics=5
+            m.bridgeArrival=true
+            dynamics=6
         }
         let job=Agreement(meeting:m,answer:a,phase:!a.ask ? (m.rendezvous != nil ? 15:5):(m.rendezvous != nil ? 10:0),at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)

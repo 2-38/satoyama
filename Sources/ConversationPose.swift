@@ -1,6 +1,32 @@
 import simd
 import Foundation
 
+// Alternating steps keep a planted shoe fixed in world space while the
+// hips pivot. On returning, play the same steps in the opposite order.
+struct Pivot:Codable {
+    let yaw:Float
+    let left,right:P      // each shoe's angle from the hips and lift in metres
+    init(_ angle:Float,_ phase:Float) {
+        let arc=angle*0.78
+        let amount=smooth(0.12,0.98,abs(angle))
+        func shoe(_ side:Float)->P {
+            let off:Float=side*angle>=0 ? 0:1
+            var travel:Float=0,rise:Float=0
+            for i in 0..<3 {
+                let u=sat(phase-off-2*Float(i))
+                travel+=smooth(0,1,u)
+                rise+=4*u*(1-u)
+            }
+            return P(arc*(travel/3),0.038*amount*rise)
+        }
+        let a=shoe(-1),b=shoe(1)
+        let center=(a.x+b.x)*0.5
+        yaw=center
+        left=P(a.x-center,a.y)
+        right=P(b.x-center,b.y)
+    }
+}
+
 // Both partners derive their timing from the saved event, never wall time.
 // One turn takes 24 ticks. Give the listener a beat to react at the boundary.
 struct ConversationPose:Codable {
@@ -8,6 +34,7 @@ struct ConversationPose:Codable {
     var gaze=P.zero,gesture:Float=0
     var warmth:Float=0, concern:Float=0, round:Float=0, wide:Float=0
     var engaged=false,looking=false
+    var pivot:Pivot?
     init() {}
     init(_ w:World,_ a:Person,_ sub:Float,_ glance:Glance?=nil) {
         if let g=glance,let id=g.other(a),let partner=w.people.first(where:{$0.identity==id}) {
@@ -19,6 +46,38 @@ struct ConversationPose:Codable {
             gaze.x=yaw*0.002
             pitch=0.035*ease
             looking=ease>0
+            return
+        }
+        if let j=w.council,j.phase==12,let g=j.greeting,let id=a.identity,
+           id==j.meeting.helper || id==j.meeting.receiver {
+            let first=id==j.meeting.helper
+            let angle=first ? g.helper:g.receiver
+            let time=Float(w.tick-g.began)+sub-1
+            let t=time-(first ? 0:1.5),remaining=Float(g.until-g.began)-time
+            let ease=g.interrupted.map{1-smooth(0,4,time-Float($0-g.began))} ?? 1
+            guard t>0,remaining>0,ease>0 else {return}
+            // The eyes lead the turn. Keep the neck within a normal range
+            // while the feet catch up, then nod in reply a moment later.
+            let steps=Pivot(angle*ease,6*sat(min(t,remaining)/14))
+            let face=angle*ease*smooth(0,10,t)*smooth(0,14,remaining)
+            let rest=smooth(10,14,t)*smooth(8,14,remaining)*ease
+            let at:Float=first ? 17:20
+            let nod=1-smooth(0,3.1,abs(t-at))
+            engaged=true
+            pivot=steps
+            yaw=min(0.82,max(-0.82,face-steps.yaw))
+            gaze.x=min(0.002,max(-0.002,(face-steps.yaw)*0.0024))
+            warmth=0.12+0.31*rest
+            brow=0.0022*nod*rest
+            let other=first ? j.meeting.receiver:j.meeting.helper
+            if let partner=w.people.first(where:{$0.identity==other}) {
+                let dy=w.footing(partner.p).y-w.footing(a.p).y
+                    + 1.63*((w.resident(partner)?.stature(w.tick) ?? 1)-(w.resident(a)?.stature(w.tick) ?? 1))
+                let direction=atan2(dy,max(0.45,distance(partner.p,a.p)))
+                pitch=rest*(min(0.38,max(-0.38,0.82*direction))-0.195*nod)
+                gaze.y=rest*min(0.002,max(-0.002,0.004*direction))
+            }
+            gesture=(first ? 0.20:0.095)*nod*rest
             return
         }
         guard let j=w.council,j.phase==0 || j.phase==10,let id=a.identity,

@@ -18,10 +18,10 @@ import Foundation
             guard i+2<args.count,let first=Int(args[i+1]), let total=Int(args[i+2]) else {
                 preconditionFailure("usage: --promenade firstSeed count")
             }
-            compareWalks(first,total);return
+            compareWalks(first,total,fromPrevious:CommandLine.arguments.contains("--from-94"));return
         }
         if CommandLine.arguments.contains("--transcript") {try conversationTests();return}
-        if CommandLine.arguments.contains("--return-trip") {try returnTripTests();return}
+        if CommandLine.arguments.contains("--return-trip") {try returnTripTests();compareArrivalTimes();return}
         if CommandLine.arguments.contains("--streets") {try streetTests();return}
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}

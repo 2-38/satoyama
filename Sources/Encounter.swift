@@ -194,3 +194,63 @@ func laterInvitation(_ r:Renderer)throws {
     }
     print("no second meeting in interval")
 }
+
+// A close look at the recorded wait, without moving either resident or
+// requesting a new answer. The camera stays fixed relative to the bank.
+func greetingStudy(_ r:Renderer) throws {
+    let saved=try Store(url:URL(fileURLWithPath:"encounter.plist")).load()
+    guard let job=saved.world.council,let g=job.greeting else {print("no greeting");return}
+    let m=job.meeting,focus=saved.past(g.began).world
+    let ids=[m.helper,m.receiver]
+    let actors=ids.compactMap{id in focus.people.first{$0.identity==id}}
+    guard actors.count==2 else {return}
+    let center=(focus.footing(actors[0].p)+focus.footing(actors[1].p))*0.5
+    let start=g.began-6,frames=(g.until-start+5)*3
+    guard start>0,g.until+5<=saved.world.tick else {return}
+    let side:Float=center.x>0 ? -1:1
+    let angles:[(String,Float,Float,Float,Float)]=[
+        ("greeting",0.90,2.48,1.08,0.27),("exchange",1.36,1.36,2.445,0.11),("steps",0.17,1.08,1.57,0.97)
+    ]
+    if CommandLine.arguments.contains("--angles") {
+        let w=saved.past(g.began+26).world
+        for (name,h,d,_,pitch) in angles {
+            for k in 0...12 {
+                r.camera=Camera(center:center+up*h,yaw:side*(0.52+0.175*Float(k)),pitch:pitch,radius:d)
+                try capture(r,w,"\(name)-\(k).png",800,450)
+            }
+        }
+        return
+    }
+    for (name,height,radius,yaw,pitch) in angles {
+        r.camera=Camera(center:center+up*height,yaw:side*yaw,pitch:pitch,radius:radius)
+        var player=saved.past(start),before=player.world
+        var last=[Int:P](),touches=0
+        var slide:Float=0,maxYaw:Float=0
+        try movie(r,name,frames){frame in
+            let tick=start+frame/3,sub=Float(frame%3)/3
+            if player.world.tick<tick {before=player.world}
+            player.seek(tick,saved.commands)
+            let w=player.world.interpolated(from:before,sub)
+            r.fraction=sub
+            if name=="steps",tick>g.began,tick<=g.until {
+                for (i,id) in ids.enumerated() {
+                    guard let a=w.people.first(where:{$0.identity==id}) else {continue}
+                    let turn=ConversationPose(w,a,sub)
+                    maxYaw=max(maxYaw,abs(turn.yaw))
+                    for j in 0..<2 {
+                        let index=i*2+j
+                        let p=turn.pivot
+                        let f=(j==0 ? p?.left:p?.right) ?? .zero
+                        if f.y>0 {last[index]=nil;continue}
+                        let angle=a.heading+(p?.yaw ?? 0)+f.x
+                        let ankle=a.p+P(cos(angle),-sin(angle))*(j==0 ? -0.088:0.088)
+                        if let old=last[index] {slide=max(slide,distance(old,ankle));touches+=1}
+                        last[index]=ankle
+                    }
+                }
+            }
+            return w
+        }
+        if name=="steps" {print("support frames",touches,"max ankle step m",slide,"neck rad",maxYaw)}
+    }
+}
