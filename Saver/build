@@ -4,6 +4,18 @@ cd "$(dirname "$0")/.."
 files=(Sources/{Woodland,Seasons,Ambience,Anatomy,Architecture,Atlas,Basin,Birds,Butterflies,Coast,Community,CompanionCoat,CompanionFace,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,Passer,Plumage,Policy,Relief,Render,Scenery,Sparrow,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
 if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
 mkdir -p .build
+# Optional packaging for an in-place upgrade. Keep the prior, signed
+# module's assets at the same paths. Do not modify that module or its host.
+if [[ ${1:-} == compatible ]]; then
+    test "$#" = 2
+    previous=$2
+    test -d "$previous" && test ! -L "$previous" || exit 1
+    codesign --verify --strict --deep "$previous"
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$previous/Contents/Info.plist")" = run.kan.satoyama.scenery
+    old="$previous/Contents/Resources/Assets"
+    test -s "$old/Scene.msl"
+    test -z "$(find "$old" -type l -print -quit)"
+fi
 if [[ ${1:-} == pixels ]]; then
     dir=.build/pixel-tour
     mkdir -p "$dir"
@@ -13,11 +25,35 @@ if [[ ${1:-} == pixels ]]; then
     ditto Assets "$dir/Assets"
     exit
 fi
-d=Satoyama.saver/Contents
+name=Satoyama.saver
+if [[ ${1:-} == compatible ]];then
+    mkdir -p .build/Compatible
+    name=.build/Compatible/Satoyama.saver
+fi
+d=$name/Contents
 mkdir -p "$d/MacOS" "$d/Resources"
 xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaScenery -parse-as-library -whole-module-optimization -emit-object "${files[@]}" -o .build/Scenery.o
 xcrun swiftc -target arm64-apple-macosx27.0 -Xlinker -bundle .build/Scenery.o -o "$d/MacOS/SatoyamaScenery"
-ditto Assets "$d/Resources/Assets"
+if [[ ${1:-} == compatible ]]; then
+    # Only resources go here. There is no loadable code in this bundle.
+    art="$d/Resources/Woodland6.bundle/Contents"
+    mkdir -p "$art/Resources"
+    cat > "$art/Info.plist" <<'BUNDLE'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland6</string>
+<key>CFBundlePackageType</key><string>BNDL</string>
+<key>CFBundleName</key><string>Woodland</string>
+<key>CFBundleVersion</key><string>6</string>
+</dict></plist>
+BUNDLE
+    ditto Assets "$art/Resources/Assets"
+    ditto "$old" "$d/Resources/Assets"
+    diff -qr "$old" "$d/Resources/Assets"
+    diff -qr Assets "$art/Resources/Assets"
+else
+    ditto Assets "$d/Resources/Assets"
+fi
 cp Saver/Info.plist "$d/Info.plist"
-codesign --force --sign - Satoyama.saver
-codesign --verify --deep --strict Satoyama.saver
+codesign --force --sign - "$name"
+codesign --verify --deep --strict "$name"

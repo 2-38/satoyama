@@ -45,6 +45,7 @@ final class SatoyamaSaver:SaverSurface {
     private var nextRead=0.0, changedAt=0.0
     private var lastShot = -1
     private var cameraStart=overview
+    private var trunks=[P]()
     private var fallback:CAGradientLayer?
     #if OFFSCREEN_TOUR
     private let probe:String?=nil
@@ -240,7 +241,9 @@ final class SatoyamaSaver:SaverSurface {
             if kind == .heron && (abs(a.p.y)<3.4 || abs(a.p.y)>28) {continue}
             let p=a.focus(w.seconds,in:w)
             let radius:Float=kind == .heron ? 2.16:kind == .hare ? 1.24:2.12
-            for yaw:Float in (kind == .heron ? [1.52,1.02,2.04]:[1.06,-1.06,1.52,-1.52]) {
+            let bearings:[Float] = kind == .heron ? [1.52,1.02,2.04]:[1.06,-1.06,1.52,-1.52]
+            let candidates=w.season==nil ? bearings : bearings + [0.54,-0.54,2.57,-2.57,0.03,3.09]
+            for yaw in candidates {
                 let viewRadius=radius*(slow ? 1.46:1)
                 // Follow the river's low horizon with a view into the grass.
                 let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:0.33
@@ -248,6 +251,17 @@ final class SatoyamaSaver:SaverSurface {
                 if distance(c.eye,c.unobstructed(w).eye)>0.12 || c.eye.z>35.87 {continue}
                 let facing=abs(atan2(sin(yaw-a.heading),cos(yaw-a.heading)))
                 var cost=abs(facing-0.95)+0.028*Float((i+pass)%locals.count)
+                if w.season != nil {
+                    // Use the same trunks actually submitted to Metal, not
+                    // guesses about which parcels might still have trees.
+                    let lens=P(c.eye.x,c.eye.z),ray=lens-a.p
+                    let reach=length_squared(ray)
+                    for root in trunks where distance_squared(root,a.p)<reach+5 {
+                        let t=sat(dot(root-a.p,ray)/max(0.001,reach))
+                        let clearance=distance(a.p+t*ray,root+P(0.06,0.03))
+                        cost+=(1-smooth(0.31,0.72,clearance))*20
+                    }
+                }
                 for k in locals where k.id != a.id {
                     let d=c.eye-p
                     let delta=k.focus(w.seconds)-p
@@ -305,6 +319,11 @@ final class SatoyamaSaver:SaverSurface {
         case 1:return river()
         case 2:return animal(0)
         case 3:
+            if w.isWilderness && w.setting.coastline && (w.hour<5.8 || w.hour>18.5) {
+                // Include the mouth of the river and the silhouetted treeline
+                // in the night exposure, instead of an unlit strip of ocean.
+                return Camera(center:V(3.6*side,0,-25.2),yaw:2.91*side,pitch:0.52,radius:18)
+            }
             if w.setting.volcano {return Camera(center:Cone.point(Cone.vent),yaw:0.34+angle,pitch:0.44,radius:980)}
             if w.setting.coastline {
                 // Look down the length of the harbour on tall displays. The
@@ -339,6 +358,14 @@ final class SatoyamaSaver:SaverSurface {
                     bird=pick
                     if probe != nil {print("watch",index,pick,w.tick)}
                     return birdView(w,pick,w.seconds)
+                }
+            }
+            if w.isWilderness && w.gifts.isEmpty && w.effects.isEmpty && (w.hour<5.8 || w.hour>18.5) {
+                let insects=w.ecology.animals.filter{$0.species == .firefly && $0.state != "休息"}
+                if !insects.isEmpty {
+                    let a=insects[pass%insects.count]
+                    let light=V(a.p.x,0.75,a.p.y)
+                    return Camera(center:light,yaw:side*0.61,pitch:0.29,radius:slow ? 5.8:4.1)
                 }
             }
             let p=w.gifts.last?.p ?? w.effects.last?.p ?? P(0.1,1)
@@ -381,6 +408,7 @@ final class SatoyamaSaver:SaverSurface {
     private func tour(_ r:Renderer,_ w:World){
         let index=Int(clock/12)
         if index != lastShot {
+            trunks=w.season==nil ? []:r.groveRoots
             if lastShot>=0 {r.captureTransition=true;changedAt=clock}
             lastShot=index
             cameraStart=shot(index,w)
@@ -435,7 +463,8 @@ final class SatoyamaSaver:SaverSurface {
         } else {c.radius*=1-0.12*u*amount}
         r.camera=c
         let gain:Float=0.82-0.22*smooth(15,210,t)
-        r.saver=F(gain,t,Float(smooth(0,slow ? 2.4:1.65,Float(clock-changedAt))),0)
+        let noLights=w.season != nil && !w.hasBridge
+        r.saver=F(gain,t,Float(smooth(0,slow ? 2.4:1.65,Float(clock-changedAt))),noLights ? 1:0)
     }
     #if OFFSCREEN_TOUR
     // Fixed, paused fixture. The offscreen runner supplies logical seconds

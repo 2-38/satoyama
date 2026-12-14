@@ -1,6 +1,14 @@
 import Foundation
 #if SAVER
-let satoyamaBundle=Bundle(for:SatoyamaSaver.self)
+// A macOS host may keep the previous plug-in mapped between presentations.
+// An optional resource bundle isolates its compiled Metal bindings and mesh
+// layout from the new one even when both versions are resident.
+func sceneryArt(_ module:Bundle)->Bundle {
+    guard let path=module.resourceURL?.appendingPathComponent("Woodland6.bundle"),
+          let art=Bundle(url:path),art.bundleIdentifier=="run.kan.satoyama.woodland6" else {return module}
+    return art
+}
+let satoyamaBundle=sceneryArt(Bundle(for:SatoyamaSaver.self))
 #else
 let satoyamaBundle=Bundle.main
 #endif

@@ -19,7 +19,7 @@ class SaverSurface: NSObject {
 
     static func measure() throws {
         let args=CommandLine.arguments.dropFirst()
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let storeStills=args.contains("--stills")
         if storeStills {
@@ -29,7 +29,8 @@ class SaverSurface: NSObject {
         let portrait=args.contains("--portrait"), north=args.contains("--north")
         let reduced=portrait || args.contains("--reduce")
         let w=portrait ? 607:1920, h=1080
-        let frames=args.contains("--brief") ? 40:216*20
+        let views=args.contains("--views")
+        let frames=views ? 35:args.contains("--brief") ? 40:216*20
         let tick=args.contains("--night") ? 1_180:488
         let assets=Study.value(satoyamaBundle.resourceURL).appendingPathComponent("Assets")
         for name in ["Scene.msl","Underground.msl","policy.json","HiroshimaSpecies.json","HakodateSpecies.json"] {
@@ -84,21 +85,21 @@ class SaverSurface: NSObject {
             // test can run at low priority without measuring desktop cadence.
             if i>0 {Thread.sleep(forTimeInterval:0.020)}
             autoreleasepool {
-                let time=Double(i)/20
+                let time=views ? Double(i)*6:Double(i)/20
                 let cmd=Study.value(scene.encode(renderer,out,seconds:time))
-                pixels.encode(out,on:cmd,at:time)
+                if !views {pixels.encode(out,on:cmd,at:time)}
                 cmd.commit()
                 cmd.waitUntilCompleted()
                 Study.require(cmd.status == .completed, "GPU command failed")
-                if let images, i%240==120 || (frames==40 && i==20) {
+                if let images, views ? i%2==1:(i%240==120 || (frames==40 && i==20)) {
                     let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
                     let image=Study.value(CIImage(mtlTexture:out, options:[.colorSpace:space])).oriented(.downMirrored)
-                    let url=URL(fileURLWithPath:"stills/shot-\(i/240).png")
+                    let url=URL(fileURLWithPath:"stills/shot-\(views ? i/2:i/240).png")
                     Study.run {try images.writePNGRepresentation(of:image,to:url,format:.RGBA8,colorSpace:space)}
                 }
                 if i%240==0 {print("sample seconds",time);fflush(stdout)}
             }
         }
-        pixels.report(samples:frames+1)
+        if !views {pixels.report(samples:frames+1)}
     }
 }
