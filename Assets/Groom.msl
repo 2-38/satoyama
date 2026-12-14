@@ -451,11 +451,12 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         out.set_index(k+2,start+i+2-(i&1u));
     }
 }
-fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]]) {
+fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]],
+                     depth2d<float> fineShade [[texture(31)]]) {
     float3 v=normalize(u.eye.xyz-in.p);
     float3 n=float3(in.normal),l=u.sun.xyz;
     float day=u.sun.w,rain=u.time.y;
-    float sun=shadowAt(in.p+n*.018,shadows,u);
+    float sun=sunlight(in.p,n,.018,shadows,fineShade,u);
     float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
     if(mass>.001 && u.cave.x==0. && u.drip.y==0.) {
         float cloud=noise(in.p.xz*.047+u.time.x*float2(.011,.002));

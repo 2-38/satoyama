@@ -5,6 +5,8 @@ struct U {
     float4 eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens;
     uint4 lights;
     float4 wash;
+    float4x4 spot;
+    float4 penumbra;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -80,6 +82,55 @@ float shadowAt(float3 p,depth2d<float> tex,constant U& u){
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
         s+=tex.sample_compare(shadowS,uv+float2(x,y)*.000265,q.z-.00013);
     return s/9.;
+}
+// Average the depths of sunward blockers to soften a shadow as it
+// separates from its caster. The focus window is defined in light
+// space. Use the landscape for the guard band and distant receivers.
+float sunlight(float3 p,float3 n,float bias,depth2d<float> wide,depth2d<float> spot,constant U& u){
+    if(u.penumbra.z<=0. || u.eye.w == -1.)return shadowAt(p+n*bias,wide,u);
+    float pitch=u.penumbra.x, step=u.penumbra.y;
+    float3 r=(u.spot*float4(p+n*(.74*pitch),1.)).xyz;
+    float edge=max(abs(r.x),abs(r.y));
+    if(edge>.985 || r.z>=1. || r.z<=0.)return shadowAt(p+n*bias,wide,u);
+    float2 uv=r.xy*float2(.5,-.5)+.5;
+    float depth=r.z-(.00009+.57*pitch)/180.;
+    // Split long and short paths at the filter radius of the close
+    // map. Each bilinear footprint measures visibility on both sides
+    // of the split. A distant eave can cross the tip of a nose without
+    // hiding the nearby shadow of the nose itself.
+    float shortSide=1.-smoothstep(.0014,.0045,pitch);
+    float divide=max(.71,4.*pitch/u.penumbra.w);
+    float end=depth-divide/180.;
+    float farSun=1.;
+    float3 q=(u.light*float4(p,1.)).xyz;
+    float2 pos=q.xy*float2(.5,-.5)+.5;
+    if(shortSide>0. && all(pos>.001) && all(pos<.999)){
+        float boundary=q.z-divide*length(float3(u.light[0].z,u.light[1].z,u.light[2].z));
+        float2 f=float2(.61,.467)/4096.;
+        float2 g=float2(-f.y,f.x);
+        farSun=.25*(wide.sample_compare(shadowS,pos+f,boundary)+wide.sample_compare(shadowS,pos-f,boundary)
+                  +wide.sample_compare(shadowS,pos+g,boundary)+wide.sample_compare(shadowS,pos-g,boundary));
+        if(farSun==0. && shortSide>=1. && edge<=.65 && u.penumbra.z>=1.)return 0.;
+    }
+    constexpr sampler point(filter::nearest,address::clamp_to_edge);
+    float4 h=180.*(depth-spot.gather(point,uv));
+    float4 active=smoothstep(1.5*pitch,4.*pitch,h);
+    float gap=dot(clamp(h,0.,divide),active)/max(1.,dot(active,float4(1.)));
+    float radius=.82+min(3.3,u.penumbra.w*gap/pitch);
+    float count=0.,visibility=0.,farSamples=0.;
+    for(int j=0;j<9;j++) {
+        float a=float(j)*2.4;
+        float2 v=float2(cos(a),sin(a))*(step*radius*sqrt(float(j)/8.));
+        float weight=1.-.046*float(j);
+        visibility+=weight*spot.sample_compare(shadowS,uv+v,depth);
+        if(shortSide>0.)farSamples+=weight*spot.sample_compare(shadowS,uv+v,end);
+        count+=weight;
+    }
+    float local=visibility/count;
+    float s=mix(local,farSun*(1.-(farSamples/count-local)),shortSide);
+    float fade=u.penumbra.z*(1.-smoothstep(.65,.985,edge));
+    if(fade<1.)s=mix(shadowAt(p+n*bias,wide,u),s,fade);
+    return s;
 }
 float3 sky(float3 d,constant U& u) {
     float day=u.sun.w,rain=u.time.y, h=saturate(d.y);
@@ -378,7 +429,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
   texture2d<float> reflection [[texture(22)]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
-  texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]]) {
+  texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]],
+  depth2d<float> fineShade [[texture(31)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
@@ -1789,7 +1841,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=mix(rough,.29,damp);
         base*=1.-damp*.32;
     }
-    float sun=shadowAt(p+n*.018,shadow,u);
+    float sun=sunlight(p,n,.018,shadow,fineShade,u);
     // Only low cameras. Leave the observation section and the overview alone.
     float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
     if(mass>.001 && u.cave.x==0. && u.drip.y==0.){

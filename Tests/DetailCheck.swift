@@ -1268,6 +1268,7 @@ final class StageClock {
         if args==["--stability"] {try stability();return}
         let ebb=args.contains("--ebb"),testSheet=args.contains("--water-test")
         let waterAudit=args.contains("--water-audit"),depthAudit=args.contains("--depth-test")
+        let farOnly=args.contains("--far-sun"),allCasters=args.contains("--all-casters")
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
@@ -1289,6 +1290,7 @@ final class StageClock {
             Study.fail("Metal mesh pipeline failed to initialize")
         }
         renderer.broadPass=broad;renderer.wholeScene=wholeScene;renderer.alwaysClip=alwaysClip
+        renderer.farShadowsOnly=farOnly;renderer.allCasters=allCasters
         renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
         renderer.groom?.measure = !measure && !movie
@@ -1545,6 +1547,7 @@ final class StageClock {
                 return [50,95,99].map{String(format:"%.2f",sorted[($0*sorted.count+99)/100-1])}.joined(separator:"/")
             }
             renderer.stageClock?.report(key)
+            if let sun=renderer.currentWindow {print("sun",key,"mm",sun.x*1000,"strength",sun.z)}
             print("time",key,frames,"cpu",stats(cpu),"gpu",stats(gpu),"serial",stats(wall))
             fflush(stdout)
         }

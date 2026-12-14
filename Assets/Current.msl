@@ -176,7 +176,8 @@ float3 rainCircle(float2 coord,float t) {
 fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
     depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
-    texture2d<float> bedMap [[texture(29)]],texture2d<float> rapids [[texture(30)]]) {
+    texture2d<float> bedMap [[texture(29)]],texture2d<float> rapids [[texture(30)]],
+    depth2d<float> fineShade [[texture(31)]]) {
     float3 p=in.p;
     if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
     float2 q=p.xz;
@@ -209,7 +210,7 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
     float nv=saturate(dot(n,view));
-    float sun=shadowAt(p+n*.012,shadows,u);
+    float sun=sunlight(p,n,.012,shadows,fineShade,u);
     float4 ray=u.mirror*float4(p.x,-meanLevel(p.z,u),p.z,1.);
     float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
     float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));

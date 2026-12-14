@@ -18,6 +18,7 @@ struct Uniforms {
     var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens:F
     var lights=SIMD4<UInt32>(repeating:0x3fff)
     var wash=F.zero
+    var spot=matrix_identity_float4x4,penumbra=F.zero
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -45,6 +46,20 @@ struct Batch {
         verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
         indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
     }
+    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool) {
+        if parcels.isEmpty || all {draw(e);return}
+        var first=0,last=0
+        for part in parcels {
+            let mid=(part.high+part.low)*0.5
+            if !frame.sees(mid,0.5*length(part.high-part.low)){continue}
+            if last != part.start {
+                if last>first {draw(e,first..<last)}
+                first=part.start
+            }
+            last=part.end
+        }
+        if last>first {draw(e,first..<last)}
+    }
     func draw(_ encoder:MTLRenderCommandEncoder,_ range:Range<Int>?=nil){
         let subset=range ?? 0..<count
         guard !subset.isEmpty else {return}
@@ -55,6 +70,8 @@ struct Batch {
 class Renderer {
     #if DETAIL_STUDY
     var stageClock:StageClock?
+    var farShadowsOnly=false,allCasters=false
+    var currentWindow:F?
     var broadPass=false,alwaysClip=false,wholeScene=false
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
@@ -114,7 +131,7 @@ class Renderer {
     }
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
-    private var waterMirror,waterDepth:MTLTexture?
+    private var waterMirror,waterDepth,solarDepth:MTLTexture?
     var saver=F.zero, captureTransition=false
     var outgoing:MTLTexture?
     private var farColor,farBlur:MTLTexture?
@@ -512,7 +529,7 @@ class Renderer {
             if let clock=stageClock {
                 let name:String
                 switch target {
-                case nil:name="shadow"
+                case nil:name=z === solarDepth ? "detail":"shadow"
                 case let q where q === ref:name="reflection"
                 case let q where q === waterMirror:name="basin"
                 case let q where q === color:name="main"
@@ -566,6 +583,32 @@ class Renderer {
         #if DETAIL_STUDY
         stageClock?.lap("shadow")
         #endif
+        var outdoor=underground.mode==0 && compareLineage==nil
+        #if DETAIL_STUDY
+        outdoor=outdoor && !farShadowsOnly
+        currentWindow=nil
+        let all=allCasters
+        #else
+        let all=false
+        #endif
+        if outdoor,let frame=NearSun(camera,sun,u.sun.w,world.rain) {
+            if solarDepth==nil {solarDepth=texture(NearSun.span,NearSun.span,.depth32Float)}
+            u.spot=frame.transform;u.penumbra=frame.settings
+            u.light=frame.transform
+            let local=encoder(nil,solarDepth)
+            u.light=light
+            local.setRenderPipelineState(shadow)
+            local.setDepthStencilState(less)
+            local.setFragmentTexture(leaves,index:23);local.setFragmentTexture(needles,index:24)
+            local.setDepthBias(0.000002,slopeScale:1.05,clamp:0.00031)
+            for batch in batches {batch.cast(local,frame,all)}
+            fittings.cast(local,frame,all)
+            local.endEncoding()
+            #if DETAIL_STUDY
+            currentWindow=frame.settings
+            stageClock?.lap("detail")
+            #endif
+        }
         for pass in 0...2 {
             let main=pass==2,basin=pass==1
             if basin {
@@ -585,6 +628,7 @@ class Renderer {
             }
             e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)
             e.setFragmentTexture(shade,index:0)
+            e.setFragmentTexture(solarDepth ?? shade,index:31)
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)

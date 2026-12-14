@@ -400,6 +400,42 @@ final class DetailLibrary {
             submitted[j]=item.count/3*n
         }
     }
+    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool) {
+        e.setRenderPipelineState(shadow)
+        // The camera frustum is the wrong volume here. A roof, tree or
+        // moving sail outside the lens can still shade the subject.
+        for parts in backdrop {
+            e.setVertexBuffer(parts.transforms,offset:0,index:3)
+            var first=0,last=0,index = -1
+            func issue() {
+                guard last>first else {return}
+                let b=model(index)
+                guard b.count>0 else {return}
+                e.setVertexBuffer(b.verts,offset:0,index:0)
+                e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,
+                    indexBuffer:b.indices,indexBufferOffset:0,instanceCount:last-first,baseVertex:0,baseInstance:first)
+            }
+            for bin in parts.chunks {
+                if !all && !frame.sees(bin.center,bin.radius) {continue}
+                let item=parts.items[bin.start],kind=item.shape
+                if offshore(kind) {continue}
+                let lod=kind.limits
+                let pixels=item.size/frame.settings.x
+                let level:Int
+                switch kind {
+                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.newel,.handrail:
+                    level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
+                default:level=pixels>lod.x ? 1:0
+                }
+                let j=kind.rawValue*4+level
+                if last != bin.start || index != j {
+                    issue();first=bin.start;index=j
+                }
+                last=bin.end
+            }
+            issue()
+        }
+    }
     func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)

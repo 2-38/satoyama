@@ -54,3 +54,33 @@ struct DrawRange {
         return result
     }
 }
+
+// The far map keeps all off-screen trees. A nested view follows the
+// subject, with a guard band for filtering. Round the *light-space*
+// centre, not the eye position, so whole-texel pans preserve a shadow.
+struct NearSun {
+    static let span=2048
+    let transform:M,settings:F
+    let rowX,rowY:V
+    init?(_ camera:Camera,_ sun:V,_ daylight:Float,_ storm:Bool) {
+        let strength=(1-smooth(13,24,camera.radius))*smooth(0.03,0.38,daylight)
+        guard strength>0 else {return nil}
+        let reach=max(0.32,1.14*camera.radius)
+        let pitch=2*reach/Float(Self.span)
+        let view=look(sun,.zero)
+        let x=view.transpose.columns.0.xyz,y=view.transpose.columns.1.xyz
+        let px=(dot(x,camera.center)/pitch).rounded()
+        let py=(dot(y,camera.center)/pitch).rounded()
+        let factor:Float=2/Float(Self.span),origin=dot(sun,camera.center)
+        transform=M(rows:[F(x/reach,-px*factor),F(y/reach,-py*factor),
+                          F(sun*(-1/180),(92+origin)/180),F(0,0,0,1)])
+        settings=F(pitch,1/Float(Self.span),strength,storm ? 0.014:0.00468)
+        rowX=x;rowY=y
+    }
+    func sees(_ p:V,_ r:Float)->Bool {
+        let pad=r+0.005
+        let h=settings.x*Float(Self.span)*0.5
+        return abs(dot(rowX,p)+transform.columns.3.x*h)<=h+pad
+            && abs(dot(rowY,p)+transform.columns.3.y*h)<=h+pad
+    }
+}
