@@ -135,10 +135,40 @@ func pathTest(_ start:Date,_ zone:TimeZone) {
         w.era=0
         let back=Footpaths(w,Study.value(Footpaths.Layout(w)))
         Study.require(back.distanceField==path.distanceField)
+        Study.require(Paving.Layout(w)==nil)
         w.era=3
-        Study.require(Footpaths.Layout(w)==nil)
+        w.season?.elapsed=258*Season.day
+        let early=Paving.Plan(Study.value(Paving.Layout(w)))
+        Study.require(Footpaths.Layout(w) != nil && early.parts.count>0)
+        Study.require(!early.removesPlant(P(16,-10),0.02))
+        w.season?.elapsed=343*Season.day
+        let partial=Paving.Plan(Study.value(Paving.Layout(w)))
+        Study.require(partial.removesPlant(P(16,-10),0.02))
+        Study.require(partial.removesPlant(P(4,-5),0.02))
+        Study.require(!partial.removesPlant(P(-14,-10),0.1))
+        Study.require(!partial.removesPlant(P(24,-10),0.1))
+        Study.require(partial.lit(5,1) && !partial.lit(5,2) && !partial.lit(4,1))
+        let q=P(-14,-10)
+        Study.require(w.footing(q).y==floorY(q))
+        Study.require(w.footing(P(16,-10)).y>=0.597-0.0001)
+        w.era=4
+        let through=Paving.Plan(Study.value(Paving.Layout(w)))
+        Study.require((0..<14).filter(through.permitsCar)==[6,7])
+        w.lots[28]=Lot(plan:.tower,work:9)
+        let farther=Paving.Plan(Study.value(Paving.Layout(w)))
+        Study.require((0..<14).filter(farther.permitsCar)==[5,6,7])
+        Study.require(farther.nearby(28) != through.nearby(28))
+        Study.require(farther.nearby(29) == through.nearby(29))
+        for lane in (0..<14).filter(farther.permitsCar) {
+            for i in 0...100 {
+                Study.require(farther.removesPlant(Car(lane,Float(i)*0.1).p,0.02))
+            }
+        }
+        w.lots[28]=Lot()
+        Study.require(through.layout==Paving.Layout(w))
+        Study.require(Paving.Layout(Archive(seed:seed).world)==nil)
     }
-    print("local dirt paths, vacant bank, bridge and reverse seek",3)
+    print("local dirt paths, bridges, phased paving, lamp light, vehicles and reverse seek",3)
 }
 
 func clockTest(_ origin:Date,_ zone:TimeZone)throws {

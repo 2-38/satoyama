@@ -16,6 +16,7 @@ struct Camera: Codable {
 struct Uniforms {
     var vp,light,mirror,inv:M
     var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens:F
+    var lights=SIMD4<UInt32>(repeating:0x3fff)
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -41,6 +42,17 @@ class Renderer {
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
     var road:(Int,Batch)?
+    private var paving:Paving.Plan?
+    private func updatePaving(_ world:World) {
+        let next=Paving.Layout(world)
+        guard next != paving?.layout else {return}
+        let old=paving
+        paving=next.map(Paving.Plan.init)
+        road=nil
+        for j in world.lots.indices where world.lots[j].key==0 && tiles[j] != nil {
+            if (paving?.nearby(j) ?? []) != (old?.nearby(j) ?? []) {tiles[j]=nil}
+        }
+    }
     private var footpaths:Footpaths?
     private var footpathMask:MTLTexture?
     private func updateFootpaths(_ world:World) {
@@ -293,12 +305,13 @@ class Renderer {
             tiles.removeAll();parcelRoots.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
         }
         updateFootpaths(world)
+        updatePaving(world)
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
             let key:Int
             if lot.key==0 {
-                key=tent ? -1:world.season != nil && world.era<3 ? -2:0
+                key=tent ? -1:world.season != nil ? -2:0
             } else {
                 let days=world.season == nil ? 0:max(0,min(63,lot.work))
                 key=lot.key*64+days
@@ -309,7 +322,7 @@ class Renderer {
                 if key == -1 {
                     mesh.camp(world.site(j))
                 } else if world.season != nil && lot.key==0 {
-                    parcelRoots[j]=mesh.woodland(j,world,footpaths)
+                    parcelRoots[j]=mesh.woodland(j,world,footpaths,paving)
                 } else if world.season != nil {
                     mesh.build(j,world)
                 } else {mesh.plot(j,lot,world.site(j))}
@@ -319,11 +332,12 @@ class Renderer {
         }
         let fixedStreets=world.season == nil ? world.era>0:world.era>=3
         if fixedStreets && road?.0 != world.era {
-            let roads=Mesh(); roads.streets(world.era)
+            let roads=Mesh(); roads.streets(world.era,paving)
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh()
+        dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
@@ -370,6 +384,7 @@ class Renderer {
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
+        if let paving {u.lights=paving.lights}
         let cmd=queue.makeCommandBuffer()!
         if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
             if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}

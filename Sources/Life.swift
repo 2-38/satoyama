@@ -41,7 +41,7 @@ extension Mesh {
             let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
             let dx=cos(pivot.x)*x,dz=z-sin(pivot.x)*x
             let foot=base+rotate(V(dx,0,dz))
-            let ground=Paving.height(P(foot.x,foot.z),modern)
+            let ground=Paving.height(P(foot.x,foot.z),modern,paving)
             let ankle=V(dx,0.084+lift+pivot.y+ground-base.y,dz)
             let hip=body+east*x
             let axis=normalize(hip-ankle)
@@ -325,19 +325,20 @@ extension Mesh {
     }
     func life(_ input:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil,_ picture:Scenery?=nil,_ motion:DeliveryMotion?=nil) {
         let world=motion?.sample(input,fraction) ?? input
+        if paving==nil {paving=Paving.Layout(world).map(Paving.Plan.init)}
         let time=world.seconds+(fraction-1)*0.1
         fauna(world,eye,time)
         regional(world,time)
         let exchange=picture?.passing ?? Self.passing(world,fraction)
         var occupied=Set<Int>()
         for (j,a) in world.people.enumerated(){
-            pose(world.footing(a.p),a.heading)
+            pose(world.footing(a.p,paving),a.heading)
             let close=distance(base,eye)<7
             if a.species==0 {
                 var dock:V?
                 if let station=a.atCup,station.hold>0,a.pace<0.08,a.intent=="水飲み",
                    let index=world.gifts.firstIndex(where:{$0.rim==true && ($0.name==station.key || (station.key.isEmpty && distance(a.p,$0.p)<0.55))}) {
-                    dock=world.footing(world.gifts[index].p)+up*0.097
+                    dock=world.footing(world.gifts[index].p,paving)+up*0.097
                     occupied.insert(index)
                 }
                 let figure=picture?.figure(j)
@@ -367,7 +368,7 @@ extension Mesh {
             }
         }
         for (index,g) in world.gifts.enumerated() {
-            let o=world.footing(g.p)
+            let o=world.footing(g.p,paving)
             if g.rim==true {
                 let guest = world.people.first { a in
                     guard let key=a.atCup?.key else {return false}
@@ -395,7 +396,7 @@ extension Mesh {
         var water=a.atCup?.height
         if world.era>=3, let visit=a.atCup,
            let gift=world.gifts.first(where:{$0.rim==true && $0.name==visit.key}) {
-            water=world.footing(gift.p).y+0.075-base.y
+            water=world.footing(gift.p,paving).y+0.075-base.y
         }
         let motion = a.drinkingMotion(fraction)
         mammal(a.species==1 ? "dog":"cat",a.animalScale(world.petTime),a.gait,a.pace,

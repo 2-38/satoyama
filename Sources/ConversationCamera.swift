@@ -318,15 +318,16 @@ struct ConversationView {
     var walkers=[Walker]()
     var markers=[V]()
     init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
-        let x=w.footing(a.p),y=w.footing(b.p)
+        let paving=Paving.Layout(w).map(Paving.Plan.init)
+        let x=w.footing(a.p,paving),y=w.footing(b.p,paving)
         for p in [a,b] {
-            let foot=w.footing(p.p),h=w.resident(p)?.stature(w.familyTime) ?? 1
+            let foot=w.footing(p.p,paving),h=w.resident(p)?.stature(w.familyTime) ?? 1
             markers.append(foot+up*(1.63*h))
             markers.append(foot+up*(1.28*h))
             markers.append(foot+up*(1.02*h)+dir(p.heading)*0.22)
         }
         for p in w.people where p.identity != a.identity && p.identity != b.identity && p.species==0 {
-            let foot=w.footing(p.p)
+            let foot=w.footing(p.p,paving)
             if min(distance(x,foot),distance(y,foot))>9 {continue}
             let remain=distance(p.goal,p.p)
             let speed=min(1.8,p.pace)
@@ -344,6 +345,7 @@ struct ConversationView {
             let t=w.seconds+(fraction-1)*0.1
             vehicles=Self.moments.map { delta in
                 (0..<14).compactMap { j in
+                    if paving?.permitsCar(j)==false {return nil}
                     let car=Car(j,t+delta)
                     return distance_squared(midpoint,car.p) < range*range ? Vehicle(car) : nil
                 }
