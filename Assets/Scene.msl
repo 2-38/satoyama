@@ -546,6 +546,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=fold*(.83+.28*noise(in.local*23.))+.07;
         ao=.94;
     }
+    if(figures && m==55) {
+        float2 q=in.local;
+        float r=length(q);
+        float irisWidth=smoothstep(.53,.83,base.x);
+        float pupil=mix(.72,.48,irisWidth);
+        float3 pigment=base*(.77+.48*noise(float2(atan2(q.y,q.x)*21.,r*2.1)));
+        pigment=mix(float3(.044,.039,.031),pigment,smoothstep(pupil-.034,pupil+.028,r));
+        base=mix(pigment,base*.68,smoothstep(.906,1.03,r));
+        base*=1.-.41*smoothstep(.33,.94,q.y);
+        rough=mix(.19,.67,smoothstep(.96,1.09,r));ao=1.;
+    }
     if(figures && (m==35 || m==36)) {
         // Material coordinates stay on the feathers as the neck swivels.
         // Attenuate the fine barbs before they fall below the pixel grid.
@@ -836,6 +847,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==33)){
         float fuzz=pow(1.-nv,3.6)*(.19+.81*nl);
         color+=day*(.06*sqrt(albedo)*fuzz+.012*albedo);
+    }
+    if(figures && m==55) {
+        float2 q=in.local;
+        float3 r=reflect(-view,n);
+        float horizon=smoothstep(.03,.78,r.y);
+        float cover=(1.-smoothstep(.78,.99,length(q)));
+        float glint=exp(-dotSelf((q-float2(.26,.37))*9.8));
+        glint+=.47*exp(-dotSelf((q-float2(.12,.321))*24.));
+        color+=cover*(.081+.919*day)*(float3(.076,.103,.164)*horizon+float3(.93,.97,1.)*glint
+            +light*sun*.73*pow(saturate(dot(r,l)),191.));
     }
     if(m==11)color+=float3(.031,.047,.061)*day*(1.-nv);
     if(m==31 || m==20) {

@@ -41,10 +41,11 @@ float3 gentle(float3 x,float3 fallback){
     uint seed=strandBits(tile.x*71u+1771u);
     uint kind=uint(patch[2].x);
     bool tail=patch[1].w>0.;
-    bool cat=kind==1u, fox=kind==2u, hare=kind==3u;
+    bool cat=kind==1u, fox=kind==2u, hare=kind==3u, passer=kind==4u;
     float2 shift=strandPair(seed);
     float factor=clamp(sqrt(area*18000.),.44,1.39);
-    float target=min(48.,max(0.,metric*.022-6.1)*factor);
+    float density=passer ? .038:.022;
+    float target=min(48.,max(0.,(metric-278.)*density)*factor);
     uint count=uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
     uint rings=metric>1200. ? 5:(metric>620. ? 3:2);
     uint verts=2*rings+1,faces=2*rings-1;
@@ -70,7 +71,19 @@ float3 gentle(float3 x,float3 fallback){
     float3 comb=-forward;
     float stretch=1., puff=.55, ear=0.;
     bool guard=r.y>.81;
-    if(tail) {
+    if(passer) {
+        float z=dot(w,float3(a.p.w,b.p.w,c.p.w));
+        float y=dot(w,float3(a.c.w,b.c.w,c.c.w));
+        float crown=smoothstep(19.,33.,y);
+        float mask=smoothstep(35.,47.,z)*smoothstep(15.,22.,y);
+        float breast=(1.-smoothstep(6.,19.,y))*smoothstep(8.,33.,z);
+        float tuft=noise(float2(z,y)*.48);
+        comb=-forward+vertical*mix(-.65,.23,crown)+right*(tuft-.5)*.55;
+        comb=mix(comb,-vertical-forward*.42,breast);
+        stretch=(.74+.39*breast-.21*crown)*(.71+.48*tuft)*(1.-.957*mask);
+        puff=.61-.25*crown;
+        base*=.968+.136*tuft;
+    } else if(tail) {
         float da=a.c.w,db=b.c.w,dc=c.c.w;
         float u0=dot(w,float3(da,db,dc));
         comb=gentle(axis*(db-da)+edge*(dc-da)+(edge-axis)*(dc-db),-forward);
@@ -122,7 +135,7 @@ float3 gentle(float3 x,float3 fallback){
     float width=size*min(.00044,.000084+.21/metric)*(.81+.43*r2.y);
     width*=min(1.,.085+stretch*1.36);
     float3 lateral=gentle(cross(view,initial+terminal),across);
-    float gain=.895+.221*r2.y+(guard ? .061:0.);
+    float gain=passer ? .956+.123*r2.y:.895+.221*r2.y+(guard ? .061:0.);
     float3 tint=base*gain;
     uint start=tid*verts;
     for(uint i=0;i<=rings;i++){
