@@ -746,6 +746,10 @@ final class Game:MTKView,MTKViewDelegate {
             observed.pitch=min(1.46,orbit.pitch+wide*followLift)
             renderer.camera=wide<1 && !watchTalk ? observed:observed.unobstructed(w)
         } else {followLift=0;followAngle=0}
+        if let id=wildlifeID,renderer.underground.mode==0,
+           let a=w.ecology.animals.first(where:{$0.id==id && $0.species == .fish}) {
+            renderer.camera=orbit.channelLens(a.focus(w.seconds+(t-1)*0.1,in:w),slide:!reduceMotion)
+        }
         renderer.glance = replay==nil && !frozen && useTalk && speed<=1 ? glance:nil
         renderer.portraitLens.elapsed=Float(dt)
         renderer.portraitLens.reduced=reduceMotion

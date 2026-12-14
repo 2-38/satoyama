@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -405,6 +405,36 @@ final class StageClock {
             }
             world.people=[]
             world.ecology.animals=[]
+            return world
+        }
+        if ["highrise","goldHour","hamlet","apartments","factory","boulevard"].contains(name) {
+            world=World()
+            if name=="hamlet" || name=="apartments" {
+                var setting=Setting()
+                setting.origin=CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!)
+                world=World(seed:81,setting:setting)
+                world.season?.span=Season.pulse
+                for _ in 0..<(80*455) {world.step()}
+                world.season?.span=1
+            } else if name=="factory" {
+                world.era=4
+                world.lots[0].use = .mill
+            } else {
+                for _ in 0..<34200 {world.step()}
+            }
+            print("district",name,world.people.count,world.lots.map{$0.use.rawValue})
+            renderer.studySunHour = name=="goldHour" ? 17.77:9.45
+            switch name {
+            case "factory":renderer.camera=Camera(center:V(8,3.3,-4.35),yaw:-0.591,pitch:0.33,radius:10.2)
+            case "boulevard":renderer.camera=Camera(center:V(12,2.34,-0.68),yaw:1.07,pitch:-0.21,radius:8.5)
+            case "apartments":
+                if let j=world.lots.firstIndex(where:{$0.use == .tower}) {
+                    let point=world.site(j)
+                    let yaw:Float=point.y<0 ? 0.43:2.71
+                    renderer.camera=Camera(center:V(point.x,6.57,point.y),yaw:yaw,pitch:0.09,radius:6.82)
+                }
+            default:renderer.camera=Camera(center:V(0,6,0),yaw:0.824,pitch:0.655,radius:89)
+            }
             return world
         }
         if name=="forest" {
@@ -812,6 +842,32 @@ final class StageClock {
             case "grating":renderer.camera=Camera(center:V(9.48,0.611,1.461),yaw:2.907,pitch:0.743,radius:0.674)
             case "wetTurn":renderer.camera=Camera(center:V(24.5,0.981,-0.425),yaw:-1.07,pitch:0.038,radius:4.196)
             default:renderer.camera=Camera(center:V(15.723,0.626,-0.88),yaw:-1.084,pitch:0.372,radius:0.894)
+            }
+        case "reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium":
+            world.era=4
+            world.lots[0].use = .tower
+            world.lots[1].use = .flat
+            let south=V(8,0.56+2*2.85,-2.29)
+            func lens(_ x:Float,_ y:Float,_ z:Float,_ angle:Float,_ pitch:Float,_ reach:Float)->Camera {
+                Camera(center:south+V(x,y,z),yaw:angle,pitch:pitch,radius:reach)
+            }
+            switch name {
+            case "reading":renderer.camera=lens(-1.21,1.42,-0.15,0.26,0.051,0.89)
+            case "lampShade":renderer.camera=lens(-2.42,1.61,-0.16,-0.379,-0.09,0.714)
+            case "kitchen":renderer.camera=lens(1.21,1.42,-0.17,0.127,0.18,0.819)
+            case "curtain":renderer.camera=lens(-0.3,1.55,-0.12,-0.284,0.26,0.73)
+            case "dining":renderer.camera=lens(0,1.422,-0.23,-0.11,0.018,1.83)
+            case "loft":renderer.camera=lens(1.272,4.13,-0.21,-0.304,0.004,1.95)
+            case "rear":renderer.camera=lens(-0.15,1.33,-5.31,-3.47,0.116,4.95)
+            case "doors":renderer.camera=lens(0,-4.339,-0.136,0.327,0.097,1.848)
+            case "entry":renderer.camera=lens(0,-4.287,-0.051,-0.04,0.052,4.18)
+            case "court":renderer.camera=lens(0,1.63,0.38,0.442,0.082,6.43)
+            case "corner":renderer.camera=lens(2,5.2,-0.93,1.015,0.356,7.163)
+            case "second":renderer.camera=lens(0,-1.25,0.3,-0.48,0.131,4.21)
+            case "fourth":renderer.camera=lens(-2.46,4.223,0.46,0.033,0.209,3.34)
+            case "laundrette":renderer.camera=lens(-14.84,1.29,0.462,0.52,0.048,1.88)
+            case "brick":renderer.camera=lens(-16,0.093,0.013,-0.32,0.15,0.67)
+            default:renderer.camera=lens(0,0.67,0.341,0.017,-0.096,12.11)
             }
         case "urban","tower","stair","terrace","rooftop":
             world.era=4
@@ -2326,6 +2382,41 @@ final class StageClock {
             }
         }
     }
+    static func channelTest() {
+        var cases=0,blocked=0,corrected=0
+        var maxHeight:Float = -1,maxWidth:Float=0
+        for row in 0..<87 {
+            let z:Float=2.3+25.7*Float(row)/86
+            for bank:Float in [-1.16,-1.05,-0.94,-0.86,-0.32,0,0.55,0.89,1.16] {
+                let center=V(stream(z)+bank,-0.044,z)
+                for j in 0..<32 {
+                    for pitch:Float in [-0.105,-0.062,0.016,0.029] {
+                        for r:Float in [0.093,0.207,0.78,1.35] {
+                            let base=Camera(center:center,yaw:Float(j)*tau/32,pitch:pitch,radius:r)
+                            let show=base.channelLens(center)
+                            Study.require(show.center==center && base.radius==r && show.radius>0.0929)
+                            let reduced=base.channelLens(center,slide:false)
+                            Study.require(show.yaw.isFinite && reduced.yaw==base.yaw && show.pitch==base.pitch && show.radius<=r)
+                            var old:Float=0,new:Float=0
+                            for i in 0...12 {
+                                let s=Float(i)/12
+                                let p=center+(base.eye-center)*s,q=center+(show.eye-center)*s
+                                old=max(old,abs(p.x-stream(p.z)))
+                                new=max(new,abs(q.x-stream(q.z)))
+                            }
+                            if old>1.275 {blocked+=1}
+                            if new>1.275 {corrected+=1}
+                            maxWidth=max(maxWidth,new);maxHeight=max(maxHeight,-show.eye.y)
+                            cases+=1
+                        }
+                    }
+                }
+            }
+        }
+        print("stream-lens",cases,"outside corridor",blocked,corrected,"max span",maxWidth,"max depth",maxHeight)
+        Study.require(corrected==0 && maxHeight<0.106)
+    }
+
     static func meadowTest() {
         let m=Mesh(instanced:true)
         var seeds=RNG(seed:881)
@@ -2657,6 +2748,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--channel-fit"] {channelTest();return}
         if args==["--meadow-fit"] {meadowTest();return}
         if args==["--stream-fit"] {streamTest();return}
         if args==["--spring-fit"] {springFit();return}
@@ -2945,7 +3037,9 @@ final class StageClock {
                         let first=Study.value(base.ecology.animals.first{$0.species == .fish})
                         let a=Study.value(w.ecology.animals.first{$0.id==first.id})
                         renderer.camera=cam
-                        renderer.camera.center=a.focus(w.seconds+(renderer.fraction-1)*0.1,in:w)
+                        let focus=a.focus(w.seconds+(renderer.fraction-1)*0.1,in:w)
+                        renderer.camera.center=focus
+                        renderer.camera=renderer.camera.channelLens(focus)
                         if j%30==0 {print("swim",key,j,w.tick,a.id,a.p,a.pace,a.heading)}
                     }
                     if crawl {renderer.rasterPhase=P(Float(j)/8,0)}

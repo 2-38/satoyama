@@ -156,3 +156,59 @@ extension Mesh {
         }
     }
 }
+
+// A fish can turn into the outside bank between two simulation steps.
+// Adjust only the displayed orbit, so scrolling and dragging continue to
+// store the requested radius and angles, including during replay.
+extension Camera {
+    func channelLens(_ focus:V,slide:Bool=true)->Camera {
+        guard radius<2.26 else {return self}
+        let protection=1-smooth(1.39,2.26,radius)
+        var frame=self
+        frame.center+=(focus-center)*protection
+        let axis=dir(yaw)*cos(pitch)+up*sin(pitch)
+        // Within this lane the top of the stones was restricted at
+        // placement. Below the lane, allow deliberate dives to see the
+        // bottom. Fade the correction out at the same time as the push in.
+        let wet=1-smooth(0.125,0.312,abs(pitch))
+        var reach=radius
+        if axis.y < -0.0001 {
+            let safe=(-0.105-focus.y)/axis.y
+            reach=min(reach,max(0.093,safe))
+        }
+        let available=reach
+        let step=reach/24
+        for i in 1...24 {
+            let r=step*Float(i)
+            let p=focus+axis*r
+            let distance=abs(p.x-stream(p.z))
+            if distance>1.246 || p.z<1.79 || p.z>28.31 {
+                var lo=r-step,hi=r
+                for _ in 0..<8 {
+                    let mid=(lo+hi)*0.5,q=focus+axis*mid
+                    if abs(q.x-stream(q.z))>1.246 || q.z<1.79 || q.z>28.31 {hi=mid}
+                    else {lo=mid}
+                }
+                reach=max(0.093,lo)
+                break
+            }
+        }
+        // Glide a little upstream or downstream instead of colliding
+        // head-on with the animal. Fade out at perpendicular orbits so a
+        // tiny drag can never jump from one end of the shoal to the other.
+        if slide && reach<available && abs(axis.z)>0.001 {
+            let stop=focus+axis*reach
+            let amount=min(0.431,0.54*(available-reach))*smooth(0.002,0.31,abs(axis.z))
+            let z=max(1.79,min(28.31,stop.z+(axis.z>0 ? amount:-amount)))
+            let x=stop.x+stream(z)-stream(stop.z)
+            let d=P(x-focus.x,z-focus.z)
+            let angle=atan2(d.x,d.y)-yaw
+            let lengthAlong=length(d)/max(0.1,cos(pitch))
+            let gain=smooth(0,0.018,lengthAlong-reach)*wet*protection
+            frame.yaw+=atan2(sin(angle),cos(angle))*gain
+            reach+=(min(available,lengthAlong)-reach)*gain
+        }
+        frame.radius+=(reach-radius)*(wet*protection)
+        return frame
+    }
+}
