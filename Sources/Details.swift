@@ -9,16 +9,37 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case reedBundle,reedEaves
+    case screen,light,firewood,splitLog
+    case pantile,eaveTile,crownTile
     // Three breakpoints in projected pixels for the representative feature.
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .reedBundle:return V(23,78,192)
+        case .reedEaves:return V(23,69,174)
+        case .screen:return V(36,126,355)
+        case .light:return V(30,74,174)
+        case .firewood:return V(15,48,156)
+        case .splitLog:return V(15,48,156)
+        case .pantile:return V(18,55,141)
+        case .eaveTile:return V(19,47,133)
+        case .crownTile:return V(17,43,132)
         }
     }
     func shape(_ level:Int)->Mesh {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .reedBundle:m.thatch(level,false)
+        case .reedEaves:m.thatch(level,true)
+        case .screen:m.noren(level)
+        case .light:m.chochin(level)
+        case .firewood:m.logSection(level)
+        case .splitLog:m.logSection(level,true)
+        case .pantile:m.kawara(level,false)
+        case .eaveTile:m.kawara(level,true)
+        case .crownTile:m.ridgeCap(level)
         }
         return m
     }

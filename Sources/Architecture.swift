@@ -4,6 +4,7 @@ import simd
 extension Mesh {
     func roof(_ y:Float,_ width:Float,_ depth:Float,_ rise:Float,_ rng:inout RNG){
         let tile=rgb(0x656b6c)*rng.r(0.8,1.2)
+        if instanced {ceramicRoof(y,width,depth,rise,tile,&rng);return}
         let length=sqrt(depth*depth+rise*rise)
         for s:Float in [-1,1] {
             let edge=V(0,y,s*depth), ridge=up*(y+rise)
@@ -66,6 +67,7 @@ extension Mesh {
         roof(2.83,3.62,3.34,1.84,&rng)
         for j in -12...12 { box(V(Float(j)*0.278,2.72,0),V(0.085,0.11,6.5),timber,2) }
         let curtain=shop ? rgb(0x813329):rgb(0x253d58)
+        if instanced {veranda(shop,curtain,&rng);return}
         for j in 0..<5 {
             let x=Float(j)*0.38-1.79
             box(V(x,2.12,2.94),V(0.365,0.88,0.035),curtain,9)
