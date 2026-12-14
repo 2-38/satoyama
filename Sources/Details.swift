@@ -386,8 +386,9 @@ final class Parts {
 
 struct ViewCone {
     let eye,direction,across,vertical:V
-    let width,height,side,top,scale:Float
-    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V,extra:Float=1) {
+    let width,height,side,top,scale,refraction:Float
+    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V,extra:Float=1,refraction:Float=0) {
+        self.refraction=refraction
         eye=camera.eye+shift
         direction=normalize(camera.center-camera.eye)
         across=normalize(cross(direction,up))
@@ -398,8 +399,10 @@ struct ViewCone {
         scale=Float(h)*1.07
     }
     func sees(_ displacement:V,_ distance:Float,_ r:Float)->Bool {
-        distance+r>0 && abs(dot(displacement,across))<=width*distance+r*side
-            && abs(dot(displacement,vertical))<=height*distance+r*top
+        let lift=refraction*min(0.58,max(0,r-eye.y-displacement.y))
+        let bound=r+lift
+        return distance+bound>0 && abs(dot(displacement,across))<=width*distance+bound*side
+            && abs(dot(displacement,vertical))<=height*distance+bound*top
     }
 }
 

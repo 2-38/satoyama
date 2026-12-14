@@ -202,13 +202,41 @@ float3 rainCircle(float2 coord,float t) {
     w*=1.-smoothstep(.28,.36,r);
     return float3((d/r)*(w*sin(u*92.)),w);
 }
+// Use a continuous estimate of the receiving layer before sampling. A
+// depth-dependent second lookup can paint the swimmer twice at its outline.
+float4 readChannel(float3 p,float3 n,float3 view,float2 here,float3 original,
+                   texture2d<float> bed,constant U& u,constant float4 *patch) {
+    float power=u.dive.w*smoothstep(.12,.47,view.y);
+    if(power<=.0)return float4(original,-1.);
+    float3 ray=refract(-view,n,.75019);
+    float3 downward=ray/max(.3,-ray.y);
+    float2 intercept=p.xz+downward.xz*(.043+p.y);
+    float nearest=1.;
+    for(uint i=1;i<=uint(patch[0].z);++i) {
+        float2 d=intercept-patch[i].xy;
+        nearest=min(nearest,dot(d,d));
+    }
+    float depth=mix(.043,.224,smoothstep(.0132,.085,nearest));
+    float3 q=p+downward*(depth+p.y);
+    q.y=-depth;
+    float4 rayPoint=u.vp*float4(apparentPoint(q,1.777,u.eye.xyz),1.);
+    float2 v=rayPoint.xy/max(.001,rayPoint.w)*float2(.5,-.5)+.5;
+    float2 delta=v-here;
+    v=here+power*delta*(.096*rsqrt(.009216+dot(delta,delta)));
+    float2 border=min(here,1.-here);
+    float margin=min(border.x,border.y);
+    v=mix(here,v,smoothstep(.0,.068,margin));
+    float4 result=bed.sample(linearS,v,level(0.));
+    if(result.w<1.25 || result.w>1.87)return float4(original,-1.);
+    return float4(result.rgb,result.w-1.25);
+}
 // The previous colour is the actual riverbed, submerged rocks and wildlife
 // rasterized earlier in this pass. Fetch the same pixel in tile memory.
 fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
     depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
     texture2d<float> bedMap [[texture(29)]],texture2d<float> rapids [[texture(30)]],
-    depth2d<float> fineShade [[texture(31)]]) {
+    depth2d<float> fineShade [[texture(31)]],texture2d<float> underWater [[texture(35)]]) {
     float3 p=in.p;
     if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
     float2 q=p.xz;
@@ -292,6 +320,10 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         scatter=mix(scatter,float3(.037,.206,.185),shoal);
     }
     float optical=mix(.54-.31*shallow,1.26-1.181*shoal,sea)/max(.66,sqrt(.426+.574*nv*nv));
+    if(u.dive.w>0. && sea<.016 && dist<4.6) {
+        float4 pixel=readChannel(p,n,view,in.position.xy/u.screen.xy,float3(bottom.rgb),underWater,u,patch);
+        if(pixel.w>0.)bottom=half4(half3(pixel.rgb),half(1.25+pixel.w));
+    }
     if(bottom.a>=1.25h && bottom.a<1.89h)
         optical=min(optical,max(.0,float(bottom.a)-1.25+p.y)/max(.66,sqrt(.426+.574*nv*nv)));
     float3 transmit=exp(-float3(2.01,1.14,.98)*optical);

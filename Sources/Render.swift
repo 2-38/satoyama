@@ -149,7 +149,10 @@ class Renderer {
     }
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
-    private var waterMirror,waterDepth,solarDepth:MTLTexture?
+    private var waterMirror,waterDepth,solarDepth,bedImage:MTLTexture?
+    #if DETAIL_STUDY
+    var noRefraction=false
+    #endif
     var saver=F.zero, captureTransition=false
     var outgoing:MTLTexture?
     private var farColor,farBlur:MTLTexture?
@@ -571,6 +574,21 @@ class Renderer {
         #if DETAIL_STUDY
         if water.ripples.flat {u.dive.z=1}
         #endif
+        let distanceToStream=abs(camera.center.x-stream(camera.center.z))
+        if u.dive.x==0 && underground.mode==0 && compareLineage==nil &&
+            !world.setting.volcano && globe==nil && transition==0 {
+            let focus=(1-smooth(1.78,2.57,distanceToStream))*(1-smooth(0.33,0.84,abs(camera.center.y)))
+            let elevation=smooth(0.013,0.052,camera.eye.y+shake.y)*(1-smooth(26,29,abs(camera.center.z)))
+            u.dive.w=focus*elevation*(1-smooth(1.15,2.79,camera.radius))
+        }
+        #if DETAIL_STUDY
+        if noRefraction {u.dive.w=0}
+        #endif
+        if u.dive.w>0 {
+            if bedImage?.width != w || bedImage?.height != h {
+                bedImage=texture(w,h,.rgba16Float)
+            }
+        } else {bedImage=nil}
         if let paving {u.lights=paving.lights}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {
@@ -586,14 +604,14 @@ class Renderer {
         }
         if outgoing==nil {u.saver.z=1}
         if saver.x==0 && world.season != nil && !world.hasBridge {u.saver.w=1}
-        func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
+        func encoder(_ target:MTLTexture?,_ z:MTLTexture?,resume:Bool=false)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
             if let target {
                 p.colorAttachments[0].texture=target
-                p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+                p.colorAttachments[0].loadAction = resume ? .load:.dontCare; p.colorAttachments[0].storeAction = .store
             }
             if let z {
-                p.depthAttachment.texture=z; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .store
+                p.depthAttachment.texture=z; p.depthAttachment.loadAction = resume ? .load:.clear; p.depthAttachment.storeAction = .store
             }
             #if DETAIL_STUDY
             if let clock=stageClock {
@@ -602,7 +620,7 @@ class Renderer {
                 case nil:name=z === solarDepth ? "detail":"shadow"
                 case let q where q === ref:name="reflection"
                 case let q where q === waterMirror:name="basin"
-                case let q where q === color:name="main"
+                case let q where q === color:name=resume ? "water":"main"
                 case let q where q === farColor:name="split"
                 case let q where q === farBlur:name="blur"
                 default:name="display"
@@ -616,7 +634,7 @@ class Renderer {
             e.setVertexTexture(maps[27],index:8)
             return e
         }
-        let lensView=ViewCone(camera,w,h,shake)
+        let lensView=ViewCone(camera,w,h,shake,refraction:u.dive.w)
         let reflected=u.dive.x>0 ? ViewCone(camera,w,h,shake,extra:u.dive.y):lensView
         // One extra plane only when the water actually occupies a significant
         // area, above its rim. A second bowl at another height uses the sky.
@@ -718,9 +736,9 @@ class Renderer {
                 u.inv=u.vp.inverse
                 u.eye.y+=2*u.wash.y;u.eye.w = -2
             }
-            if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye,1)}
+            if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye+shake,1)}
             let cone=pass==0 ? reflected:lensView
-            let e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
+            var e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
             if pass==0,let window {e.setScissorRect(window)}
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
@@ -813,6 +831,20 @@ class Renderer {
                     pool.spray(e,splash,u.time.x,lensView,paving)
                 }
                 groom?.encode(e,batches,&u,lensView)
+                // Keep the colour and depth tests of the opaque scene. Only
+                // a river close-up needs access to neighbouring pixels.
+                if let bedImage {
+                    e.endEncoding()
+                    let copy=cmd.makeBlitCommandEncoder()!
+                    copy.copy(from:color,to:bedImage)
+                    copy.endEncoding()
+                    e=encoder(color,depth,resume:true)
+                    e.setDepthStencilState(less)
+                    e.setFragmentTexture(shade,index:0)
+                    e.setFragmentTexture(solarDepth ?? shade,index:31)
+                    e.setFragmentTexture(window != nil ? ref:maps[0],index:22)
+                }
+                e.setFragmentTexture(bedImage ?? maps[0],index:35)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
                 if world.era==4 || world.hasBridge {

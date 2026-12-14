@@ -2601,6 +2601,7 @@ final class StageClock {
         let ribbon=args.contains("--ripple-test"),plain=args.contains("--plain-water")
         let flatSoil=args.contains("--flat-soil"),terrainAudit=args.contains("--terrain-test")
         if terrainAudit {gridRanges()}
+        let straight=args.contains("--straight")
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
         let measure=args.contains("--cost") || stages,movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
@@ -2618,6 +2619,7 @@ final class StageClock {
         renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
         renderer.hidePools=hidePools;renderer.hideLivePool=noGlass
+        renderer.noRefraction=straight
         renderer.water.ripples.disabled=plain
         renderer.water.ripples.measure = !measure && !movie
         renderer.topsoil.disabled=flatSoil
