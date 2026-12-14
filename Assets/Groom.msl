@@ -58,7 +58,8 @@ float cutaneous(float2 st,float age,float front) {
                   && dot(geom*side,toLens)<gate*length(geom);
     // Eyelids, nostrils and the inside of the lip can be visible from
     // both sides. Never use the back-face shortcut in this band.
-    hidden=hidden && max(a.n.w,max(b.n.w,c.n.w))<30.979;
+    bool digits=settings.z<0.;
+    hidden=hidden && !digits && max(a.n.w,max(b.n.w,c.n.w))<30.979;
     if(hidden || clip.w+padding<.072 || any(abs(clip.xy)>clip.ww+padding)){
         if(tid==0)out.set_primitive_count(0);
         return;
@@ -66,8 +67,9 @@ float cutaneous(float2 st,float age,float front) {
     if(tid==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
-            atomic_fetch_add_explicit(meter+24,1,memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+25,steps*steps,memory_order_relaxed);
+            uint slot=digits ? 44:24;
+            atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
     }
     for(uint row=tid;row<=steps;row++) {
@@ -95,15 +97,24 @@ float cutaneous(float2 st,float age,float front) {
         q.n=float4(n,dot(float3(v0.n.w,v1.n.w,v2.n.w),w));
         q.c=v0.c*w.x+v1.c*w.y+v2.c*w.z;
         float u0=dot(float3(v0.p.w,v1.p.w,v2.p.w),w);
-        float age=round(u0*4.);
-        float2 st=float2(u0-.25*age,q.c.w);
-        float fade=smoothstep(-.024,.004,q.n.w-31.)*smoothstep(-.102,-.082,st.y);
-        float detail=cutaneous(st,age,fade);
-        // Leave the open neck boundary and the moving eyelid margin
-        // undisturbed. The eye must stay under the lid even at mid-blink.
-        float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
-        float blend=smoothstep(-.117,-.095,st.y)*mix(.072,.566,smoothstep(.5,1.06,canthus));
-        q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
+        if(digits) {
+            float4 shape=palmar(float2(u0,q.c.w),q.n.w-118.);
+            float plate=smoothstep(.23,.68,q.c.x);
+            float outer=smoothstep(-.17,.81,q.c.z);
+            float rise=(.38*shape.x+.67*shape.z)*outer-.195*shape.y+.23*plate;
+            float3 off=offset*min(.59,.00119/max(.0001,length(offset)));
+            q.p=float4(p+settings.y*(off+n*rise*.001*(-settings.z)),u0);
+        } else {
+            float age=round(u0*4.);
+            float2 st=float2(u0-.25*age,q.c.w);
+            float fade=smoothstep(-.024,.004,q.n.w-31.)*smoothstep(-.102,-.082,st.y);
+            float detail=cutaneous(st,age,fade);
+            // Leave the open neck boundary and the moving eyelid margin
+            // undisturbed. The eye must stay under the lid even at mid-blink.
+            float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
+            float blend=smoothstep(-.117,-.095,st.y)*mix(.072,.566,smoothstep(.5,1.06,canthus));
+            q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
+        }
         out.set_vertex(k,projectScene(q,u));
         if(row==steps)continue;
         uint i=(row*row+2*tid)*3;

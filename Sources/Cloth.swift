@@ -298,12 +298,14 @@ extension Mesh {
 extension Mesh {
     // Bend the existing hand along the cup wall. The thumb stays on the
     // near side of the rim, opposite the remaining fingers.
-    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float,_ reach:V?=nil,_ relative:Float=1){
+    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float,_ reach:V?=nil,_ relative:Float=1,arm:V?=nil){
         let source=Surface.get(name),k=start
         let axis=normalize(V(0,1,-0.70*sip))
         let along=cross(east,axis)
         let cup=wrist+V(-0.068,0.033,0.018)*relative
-        let alongHand=reach ?? -up
+        let radial=0.5227*east+0.8525*along
+        let u=smooth(0,0.88,closed)*0.79
+        let alongHand=reach ?? arm.map{normalize((1-u)*$0+u*radial)} ?? -up
         let side=normalize(cross(alongHand,abs(alongHand.x)>0.98 ? up:east))
         let open=simd_float3x3(columns:(-cross(side,alongHand),-alongHand,-side))
         for vertex in source.vertices {
@@ -335,6 +337,7 @@ extension Mesh {
             }
             add(tip,normal,vertex.c.xyz,vertex.n.w)
         }
+        detailHand(k)
         for i in source.indices {self.i.append(k+i)}
     }
 }
@@ -375,6 +378,7 @@ extension Mesh {
             p.x-=thumb*0.009
             add(wrist+basis*p,basis*n,vertex.c.xyz,vertex.n.w)
         }
+        detailHand(begin)
         for index in mesh.indices {i.append(begin+index)}
     }
 
@@ -433,5 +437,91 @@ extension Mesh {
         let along=(upper*upper-lower*lower+d*d)/(2*d)
         let away=sqrt(max(0,upper*upper-along*along))
         return (shoulder+direction*along+bend*away,shoulder+direction*d)
+    }
+}
+
+// The two CC0 hand assets use the same nail loops and vertex order.
+// Paint on the rest surface, before curl, spread, cup contact and age.
+// The common reference keeps each crease attached even on the smaller hand.
+private enum DigitMap {
+    // The last three rings at the sleeve edge. The wrist has an open
+    // boundary, twenty vertices on both meshes.
+    static let loops=[Array(1413...1429)+[1585,1589,1623],
+                      Array(1430...1446)+[1586,1590,1624],Array(1629...1648)]
+    static let chart:[Vertex]={
+        let sample=Surface.get("maleHand"),other=Surface.get("femaleHand")
+        guard sample.vertices.count==1669,other.vertices.count==sample.vertices.count,
+              sample.indices==other.indices else {return []}
+        var mark=Array(repeating:P.zero,count:sample.vertices.count)
+        func row(_ ids:[Int],_ height:Float,_ weight:Float) {
+            for (j,id) in ids.enumerated() {
+                let edge=j==0 || j==ids.count-1
+                mark[id]=P(weight*(edge ? 0.89:1),height)
+            }
+        }
+        for digit in 0...3 {
+            let a=digit*192,k=digit*39
+            row([a+177,a+170,a+174],0.011,0.58)
+            row([k+925,k+926,k+924],0.235,1)
+            row([a+176,a+180,a+175],0.524,1)
+            row([a+172,a+181,a+173],0.804,1)
+            row([k+1080,k+1082,k+1081],0.945,1)
+            row([a+178,a+171,a+179],1,0.79)
+        }
+        row([872,868,875],0.07,0.67)
+        row([873,878,874],0.455,1)
+        row([871,879,870],0.738,1)
+        row([877,869,876],0.919,1)
+        row([862,782,850],1,0.63)
+        var map=sample.vertices
+        for j in map.indices {
+            let p=sample.vertices[j].p.xyz,n=sample.vertices[j].n.xyz
+            let thumb=smooth(0.019,0.043,p.x)*smooth(0.018,0.051,-p.z)
+            let outer=n.x*(thumb-1)-n.z*thumb
+            map[j].p.w = -p.y
+            map[j].n.w=118+p.x
+            map[j].c=F(mark[j].x,mark[j].y,outer,p.z)
+        }
+        return map
+    }()
+}
+extension Mesh {
+    // Only the skin carries these coordinates. The normals and positions are
+    // always those returned by the arm pose and grasp solver.
+    func seatWrist(_ first:Int,_ wrist:V,_ arm:V) {
+        let origin=base+rotate(wrist),towardElbow = -rotate(arm)
+        guard !DigitMap.chart.isEmpty,v.count-first==DigitMap.chart.count else {
+            rod(wrist-arm*0.024,wrist+arm*0.017,0.029,0.023,rgb(0xc78e70),20,14)
+            return
+        }
+        let rings=DigitMap.loops
+        let centers=rings.map{ids in ids.reduce(V.zero){$0+v[first+$1].p.xyz}/Float(ids.count)}
+        let back=normalize(centers[0]-centers[2])
+        let arc=simd_quatf(from:back,to:towardElbow)
+        for l in 0..<3 {
+            let weight:Float=l==0 ? 1:l==1 ? 0.66:0.22
+            let pose=simd_slerp(simd_quatf(angle:0,axis:up),arc,weight)
+            let joint=origin+towardElbow*(l==0 ? 0.034:l==1 ? 0.017:0.005)
+            let c=centers[l]+(joint-centers[l])*weight
+            for k in rings[l] {
+                let index=first+k
+                let d=v[index].p.xyz-centers[l]
+                let spread=pose.act(d-back*dot(back,d)*weight)
+                let n=pose.act(v[index].n.xyz)
+                let radial=normalize(spread)
+                let axis=normalize(n*(1-weight)+radial*weight)
+                let radius=length(spread)*(1-weight)+min(0.026,max(0.022,length(spread)*1.2))*weight
+                v[index].p=F(c+radius*radial,v[index].p.w)
+                v[index].n=F(axis,v[index].n.w)
+            }
+        }
+    }
+    private func detailHand(_ first:UInt32) {
+        let map=DigitMap.chart,start=Int(first)
+        guard !map.isEmpty,v.count-start==map.count else {return}
+        for (offset,item) in map.enumerated() {
+            let k=start+offset
+            v[k].p.w=item.p.w;v[k].n.w=item.n.w;v[k].c=item.c
+        }
     }
 }

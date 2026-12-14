@@ -53,6 +53,7 @@ extension Mesh {
 
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1) {
         let first=v.count
+        var hands=[(Int,Range<Int>)]()
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
         let linen=rgb(0xebe2c8)
@@ -209,11 +210,9 @@ extension Mesh {
             let hand=normalize(wrist-elbow)
             let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
             let carry=portion != nil
-            if detail {
-                rod(wrist-hand*0.024,wrist+hand*0.018,0.031,0.027,skin,20,12)
-            }
+            let finger=v.count,fingerStart=i.count
             if detail && atSource && a.intent=="水飲み" && s>0 {
-                grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand)
+                grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand,arm:hand)
             } else if detail,let portion,!portion.meal {
                 let ready=normalize(V(-0.42,0.13,0.94))
                 let reach=normalize(hand+(ready-hand)*portion.taking)
@@ -225,6 +224,10 @@ extension Mesh {
                 relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
+            if detail {seatWrist(finger,wrist,hand)}
+            if strands && detail && v.count>finger && abs(v[finger].n.w-118)<0.1 {
+                hands.append((finger,fingerStart..<i.count))
+            }
         }
         let old=base,torso=v.count
         base+=rotate(body)
@@ -372,6 +375,11 @@ extension Mesh {
         }
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         rescale(first,V(repeating:renderedSize))
+        for (finger,range) in hands {
+            let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
+            patches.append(Relief(range:range,center:center,width:0.177*renderedSize,
+                                  guideStart:0,guideCount:0,roots:0..<0,kind:118))
+        }
         if detail,instanced,let hatBase {mountKasa(hatBase)}
         if detail && (strands || measuringFace) {
             let key=female ? "female":"male", head=Surface.get(key)

@@ -328,6 +328,30 @@ float contactShadow(float3 p, float3 n, constant float4 *contacts) {
 // Terrain, trees and buildings never sample the close-up materials.
 // Compile those functions out when shading a static batch.
 constant bool figures [[function_constant(0)]];
+// Material coordinates on the unposed CC0 hand. Each digit has a
+// different reach. Blend over the interdigital skin, not over camera axes.
+float4 palmar(float2 st,float across) {
+    float d=st.x,z=st.y;
+    float thumb=smoothstep(.013,.03,across)*smoothstep(.024,.048,-z);
+    float mid=smoothstep(-.027,-.016,z);
+    float ring=smoothstep(.009,.016,z);
+    float little=smoothstep(.033,.043,z);
+    float3 joint=mix(float3(.094,.136,.162),float3(.102,.147,.173),mid);
+    joint=mix(joint,float3(.093,.136,.163),ring);
+    joint=mix(joint,float3(.083,.114,.136),little);
+    joint=mix(joint,float3(.036,.065,.086),thumb);
+    float center=mix(-.03,-.005,mid);
+    center=mix(center,.018,ring);
+    center=mix(center,.04,little);
+    float lateral=z-center*(.59+4.7*d);
+    float bend=.0015*sin(248.*z+62.*d)+.0013*sin(269.*across+48.*d);
+    float3 delta=abs(d-joint+.49*bend);
+    float close=min(delta.x,min(delta.y,delta.z));
+    float ridge=exp(-close*close*12790.);
+    float line=.92*exp(-close*close*1.12e6)+.54*exp(-pow(abs(close-.00225)*1380.,2.));
+    float tendon=exp(-lateral*lateral*72600.)*smoothstep(-.014,.061,d)*(1.-smoothstep(.079,.097,d))*(1.-thumb);
+    return float4(ridge,line,tendon,thumb);
+}
 // Opaque close geometry can use the GPU's hidden-surface removal.
 // Keep clipping and leaf cutouts in the general pass (0). A positive
 // kind also specializes a very dense single-material draw.
@@ -1368,6 +1392,43 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             rough=.39;
         }
     }
+    if(figures && m==118) {
+        float2 st=in.local;
+        float x=in.m-118.;
+        float4 folds=palmar(st,x);
+        float face=smoothstep(-.06,.78,in.c.z);
+        float finger=smoothstep(.067,.13,st.x+folds.w*.048);
+        float plate=smoothstep(.28,.68,in.c.x);
+        float rim=smoothstep(.82,.96,in.c.y+.032*in.c.x);
+        float outline=1.-smoothstep(.04,.41,abs(in.c.x-.31));
+        float2 uv=st+float2(x*.55,x*.83);
+        float clarity=1.-smoothstep(.00032,.0012,grainPitch);
+        float pores=noise(uv*2200.)-.5;
+        float dry=noise(uv*237.)-.5;
+        float whorl=sin(11924.*st.x+25.*sin(131.*st.y+31.*x)+11.*dry);
+        float loose=1.-smoothstep(.00015,.00048,grainPitch);
+        float redness=.337*folds.x+.28*finger+.13*dry;
+        float3 skin=mix(float3(.815,.607,.492),float3(.77,.478,.39),redness);
+        float angle=length(st-float2(.056,.003));
+        float vein=(1.-smoothstep(.00064,.00258,abs((st.y+.013*sin(st.x*41.)+.0022*sin(st.x*201.))-.002)));
+        float branch=abs(st.y+.029+sin(st.x*37.-.8)*.0119+sin(225.*st.x)*.001);
+        vein=max(vein,.59*(1.-smoothstep(.00041,.00162,branch)));
+        vein*=.74+.46*noise(uv*76.);
+        skin=mix(skin,float3(.455,.44,.369),.14*face*vein*(1.-smoothstep(.019,.052,angle)));
+        float crease=abs(length((st-float2(.043,-.061))*float2(1.,.86))-.042);
+        float across=abs(st.x-.08+.005*sin(st.y*61.)+.37*st.y);
+        float life=(1.-smoothstep(.00014,.00093,min(crease,across)))*(1.-face)*clarity;
+        skin*=1.-.16*life*(1.-smoothstep(.043,.057,angle));
+        skin*=.995+.053*dry+.089*clarity*pores+.023*loose*whorl*(1.-face)
+             -.094*clarity*folds.y+.057*folds.z*face;
+        float pale=1.-smoothstep(.05,.21,in.c.y+.35*(1.-in.c.x));
+        float3 keratin=mix(float3(.846,.584,.522),float3(.93,.772,.69),max(pale*.79,rim));
+        float grain=noise(float2(2984.*(st.y+x*folds.w)+22.*st.x,128.*st.x))-.5;
+        keratin*=1.+.026*loose*grain+.014*dry;
+        base=mix(skin,keratin,plate);
+        ao=.994-.18*outline-.042*folds.y*clarity;
+        rough=mix(.568,.304+.058*pale,plate);
+    }
     if(m==20){ rough=.56; base*=.966+.066*noise(float2(n.x,n.y)*127.); }
     if(m==21){ rough=.39; base*=.68+.6*noise(float2(n.x*63.,n.y*7.)); }
     if(m==22){ rough=.29; }
@@ -1609,13 +1670,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color+=day*skyColor*exposure*crest*(m==62 ? .046+.191*fresnel:.017+.063*fresnel);
     }
     if(m==11)color+=float3(.031,.047,.061)*day*(1.-nv);
-    if(m==31 || m==20) {
+    if(m==31 || m==20 || m==118) {
         // A broad red diffuse lobe and a narrower green lobe approximate
         // shallow skin diffusion without blurring the silhouettes.
         float3 wrap=float3(.44,.27,.19);
         float3 soft=saturate((dot(n,l)+wrap)/(1.+wrap));
         float3 bounce=mix(float3(.076,.051,.038),float3(.055,.043,.039),n.y*.5+.5);
         color+=albedo*(sun*light*(soft-nl)*.67+bounce*ao)*day;
+        if(m==118) {
+            float reflection=smoothstep(-.026,.84,reflect(-view,n).y);
+            float nail=smoothstep(.31,.83,in.c.x);
+            color+=day*(.35+.65*sun)*float3(.071,.082,.094)*nail*reflection*(.36+.79*pow(1.-nv,3.));
+        }
         if(m==31){
             float noseShadow=exp(-dotSelf((in.local-float2(0.,-.043))/float2(.013,.004)));
             float nasolabial=exp(-dotSelf((abs(in.local)-float2(.014,.044))/float2(.007,.015)));

@@ -236,6 +236,7 @@ func report(_ renderer:Renderer,_ mode:String) throws {
         for i in 0..<216 {states.append(shot(i))}
         if mode=="hands" {
             handStudy(states);fflush(stdout)
+            if CommandLine.arguments.contains("--wrists") {try wristStudy(renderer,states);return}
             let center=pos(P(7,0))+V(0,0.83,0.17)
             for (label,yaw) in [("profile",Float(1.57)),("angle",Float(0.48))] {
                 renderer.camera=Camera(center:center,yaw:yaw,pitch:0.10,radius:3.15)

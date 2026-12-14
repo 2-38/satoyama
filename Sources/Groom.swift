@@ -26,10 +26,12 @@ struct Relief {
     let width:Float
     let guideStart,guideCount:Int
     let roots:Range<Int>
+    var kind:Int=31
 }
 final class Groom {
     let pipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
+    let hands:MTLRenderPipelineState?
     let brows:MTLRenderPipelineState?
     let overSkin:MTLDepthStencilState
     let scratch:MTLBuffer
@@ -60,6 +62,16 @@ final class Groom {
             portrait=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
             #endif
         } else {portrait=nil}
+        kind=118
+        constants.setConstantValue(&kind,type:.int,index:1)
+        desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
+        if desc.meshFunction != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            hands=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            hands=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+        } else {hands=nil}
         let depth=MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .less
         depth.isDepthWriteEnabled=false
@@ -95,13 +107,15 @@ final class Groom {
             guard view.sees(delta,dot(delta,view.direction),patch.width) else {continue}
             let span=patch.width*view.scale/max(0.068,length(delta)-patch.width*0.27)
             if span<168 {continue}
-            let steps=min(15,max(2,Int(span/73)))
+            let fingers=patch.kind==118
+            guard let program=fingers ? hands:portrait else {continue}
+            let steps=min(15,max(2,Int(span/(fingers ? 63:73))))
             batch.draw(e,index..<patch.range.lowerBound)
-            e.setRenderPipelineState(portrait)
+            e.setRenderPipelineState(program)
             e.setMeshBuffer(batch.verts,offset:0,index:0)
             e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
-            var data=F(Float(steps),smooth(168,442,span),patch.width/0.22,recording)
+            var data=F(Float(steps),smooth(168,442,span),fingers ? -patch.width/0.177:patch.width/0.22,recording)
             e.setMeshBytes(&data,length:MemoryLayout<F>.stride,index:3)
             e.setMeshBuffer(scratch,offset:0,index:4)
             e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),
