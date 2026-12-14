@@ -18,7 +18,7 @@ extension Game {
         localAccess(care ? 2:3)
         // Simulate the next occupant taking the departed resident's slot.
         let original=archive
-        let id=world.people[0].actorKey!
+        let id=Study.value(world.people.first?.actorKey,"no agent target")
         archive.world.people.removeFirst()
         let stale:Object=["op":"water","request":"stale","world":archive.id.uuidString,"target":id]
         Study.require(agentRequest(stale)["error"] as? String=="target")

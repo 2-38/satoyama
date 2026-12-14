@@ -7,7 +7,13 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         do {
             let bench=CommandLine.arguments.contains("--benchmark")
             let test=bench || CommandLine.arguments.contains("--smoke")
-            let renderer=try Renderer(MTLCreateSystemDefaultDevice()!)
+            guard let device=MTLCreateSystemDefaultDevice() else {
+                if test {Study.fail("Metal required")}
+                NSLog("Metal unavailable")
+                NSApp.terminate(nil)
+                return
+            }
+            let renderer=try Renderer(device)
             game=Game(renderer,test)
             window=NSWindow(contentRect:game.frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
             if bench { window.setContentSize(NSSize(width:1920,height:1080)) }
@@ -33,7 +39,12 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
                     game.command(8);NSApp.terminate(nil)
                 }
             }
-        } catch { NSLog("%@",String(describing:error));NSApp.terminate(nil) }
+        } catch {
+            if CommandLine.arguments.contains("--benchmark") || CommandLine.arguments.contains("--smoke") {
+                Study.fail(String(describing:error))
+            }
+            NSLog("%@",String(describing:error));NSApp.terminate(nil)
+        }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let panel = game?.activeMovie, panel.job != nil else { return .terminateNow }
@@ -45,11 +56,10 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
 }
-if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames" {
+switch Study.launch(Array(CommandLine.arguments.dropFirst())) {
+case .movieFrames:
     MovieRender.run()
-} else if CommandLine.arguments.count==4,CommandLine.arguments[1]=="--saver-fixture",
-   let id=UUID(uuidString:CommandLine.arguments[2]) {
-    let action=CommandLine.arguments[3]
+case .fixture(let id, let action):
     var setting=Setting()
     let bay=action=="south" || action=="north"
     let coast=action=="shore" || bay
@@ -115,10 +125,10 @@ if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames
     if action=="clear" {
         feed.clearTestPreferences()
     }
-} else if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
+case .report(let mode):
     let device=Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
-    Study.run { try report(Renderer(device),CommandLine.arguments[i+1]) }
-} else {
+    Study.run { try report(Renderer(device),mode) }
+case .application:
     let app=NSApplication.shared
     let delegate=Application()
     app.delegate=delegate

@@ -43,8 +43,8 @@ func choiceStudy()throws {
             for _ in 0..<1600 where a.world.council?.complete != true {
                 a.forward()
                 if a.world.council?.phase==7 && !sawDecline {
-                    print("declined, held",a.world.council!.amount)
-                    Study.require(a.world.council!.amount==0)
+                    print("declined, held",Study.value(a.world.council).amount)
+                    Study.require(Study.value(a.world.council).amount==0)
                     sawDecline=true
                 }
             }
@@ -65,7 +65,7 @@ func choiceStudy()throws {
 func recallStudy()throws {
     var base=Archive(seed:13)
     while base.world.tick<2530 {base.forward()}
-    let pair=base.world.invitation()!
+    let pair=Study.value(base.world.invitation(),"missing invitation")
     for scenario in ["received","delivered","cancelled"] {
         let cancelled=scenario=="cancelled",reverse=scenario=="delivered"
         let last=Meeting(started:50,helper:reverse ? pair.receiver:pair.helper,receiver:reverse ? pair.helper:pair.receiver,site:pair.site,text:"",meal:false,rendezvous:cancelled ? 900:nil)
@@ -87,7 +87,7 @@ func recallStudy()throws {
         guard sem.wait(timeout:.now()+40) == .success,let response=answer else {task.cancel();Study.fail()}
         Study.require(sample.resolve(today,response))
         Study.require(sample.world.water==before.water && sample.world.food==before.food && sample.world.memory?.count==1 && sample.world.council?.amount==0)
-        Study.require(sample.world.council!.phase != 14 && sample.world.council!.phase != 4)
+        Study.require(Study.value(sample.world.council).phase != 14 && Study.value(sample.world.council).phase != 4)
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         let snap=try PropertyListEncoder().encode(sample)
         let copy=try PropertyListDecoder().decode(Archive.self,from:snap)

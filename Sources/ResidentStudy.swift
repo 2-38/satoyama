@@ -78,11 +78,11 @@ extension Game {
             case 3 where world.council != nil:
                 measurements?.summarize("first inference")
                 measurements=nil
-                print("decision",world.council!.answer)
+                print("decision",Study.value(world.council).answer)
                 captureOwnWindow("consult",movie:true);ready=t;stage=4
             case 4 where t-ready>12:
                 frozen=true
-                for _ in 0..<1800 where !archive.world.council!.complete {archive.forward()}
+                for _ in 0..<1800 where archive.world.council?.complete == false {archive.forward()}
                 let save=Store(url:URL(fileURLWithPath:"native.plist"))
                 Study.run { try save.save(&archive) }
                 let copy=Study.run { try save.load() },past=copy.past(copy.world.tick)
@@ -91,7 +91,8 @@ extension Game {
                 let loaded=Study.run { try encoder.encode(copy.world) }
                 let replayed=Study.run { try encoder.encode(past.world) }
                 Study.require(data == loaded && data == replayed)
-                print("outcome",archive.world.tick,archive.world.council!.phase,archive.world.council!.receipt,"save/replay matched")
+                let result=Study.value(archive.world.council,"lost resident agreement")
+                print("outcome",archive.world.tick,result.phase,result.receipt,"save/replay matched")
                 let tick=archive.world.tick
                 command(8);consider(t+300)
                 Study.require(replay != nil && !modelReady && probeTask==nil && talkTask==nil && archive.world.tick==tick)

@@ -6,14 +6,15 @@ func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ 
     let cmd=renderer.draw(world,out)
     cmd.commit(); cmd.waitUntilCompleted()
     if let error=cmd.error { throw error }
-    let image=CIImage(mtlTexture:out,options:[.colorSpace:CGColorSpace(name:CGColorSpace.sRGB)!])!.oriented(.downMirrored)
+    let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
+    let image=Study.value(CIImage(mtlTexture:out,options:[.colorSpace:space])).oriented(.downMirrored)
     let ctx=CIContext(mtlDevice:renderer.device)
-    try ctx.writePNGRepresentation(of:image,to:URL(fileURLWithPath:name),format:.RGBA8,colorSpace:CGColorSpace(name:CGColorSpace.sRGB)!)
+    try ctx.writePNGRepresentation(of:image,to:URL(fileURLWithPath:name),format:.RGBA8,colorSpace:space)
     print(name,(cmd.gpuEndTime-cmd.gpuStartTime)*1000)
 }
 
 func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) throws {
-    Study.require(frames>0 && frames<=Int.max/1600, "invalid movie frame count")
+    Study.validateFrames(frames)
     let w=1600,h=900
     let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
     desc.storageMode = .shared; desc.usage=[.renderTarget,.shaderRead]
@@ -212,14 +213,14 @@ func report(_ renderer:Renderer,_ mode:String) throws {
         // clock and light. Move the subject to the open bridge for each take.
         var a=Archive()
         for _ in 0..<488 {a.forward()}
-        let p=a.world.people.first{$0.identity==2}!.p
+        let p=Study.value(a.world.people.first{$0.identity==2},"missing resident").p
         _=a.inject(2,p,request:"sample",recipient:"person:2")
         var previous=a.world
         func shot(_ i:Int)->World {
             if i%3==0 {previous=a.world;a.forward()}
             let u=Float(i%3)/3
             var w=a.world.interpolated(from:previous,u)
-            var model=w.people.first{$0.identity==2}!
+            var model=Study.value(w.people.first{$0.identity==2},"missing resident")
             model.p = mode=="hands" ? P(7,0):.zero;model.heading=0
             w.people=[model]
             if let cup=model.atCup {w.gifts=[Event(tick:cup.start,kind:2,p:model.p+P(0,0.46),name:cup.key,rim:true)]}

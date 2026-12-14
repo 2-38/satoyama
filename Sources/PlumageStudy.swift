@@ -14,23 +14,23 @@ func sparrowForms(_ r:Renderer) throws {
                 let flight=SparrowFlight(height:spread*1.4,spread:spread)
                 let m=Mesh()
                 m.treeSparrow(t,0.89*sin(t*48),spread>0,true,flight,age:age,near:detail)
-                Study.require(!m.i.isEmpty && m.i.count%3==0 && Int(m.i.max()!)<m.v.count)
+                Study.require(!m.i.isEmpty && m.i.count%3==0 && Int(Study.value(m.i.max()))<m.v.count)
                 Study.require(m.v.allSatisfy{length_squared($0.p).isFinite && length_squared($0.c).isFinite && abs(length_squared($0.n.xyz)-1)<0.001})
                 samples+=1
                 if frame==0 {
                     let z=m.v.map{$0.p.z},x=m.v.map{$0.p.x}
-                    let length=(z.max()!-z.min()!)*1000
-                    let span=(x.max()!-x.min()!)*1000
+                    let length=(Study.value(z.max())-Study.value(z.min()))*1000
+                    let span=(Study.value(x.max())-Study.value(x.min()))*1000
                     print("reference mm",detail,age,length,span,"triangles",m.i.count/3)
                     fflush(stdout)
-                    Study.require(abs(length-sparrow.form.lengthMM)<1 && abs(span-sparrow.form.spanMM!)<1)
+                    Study.require(abs(length-sparrow.form.lengthMM)<1 && abs(span-Study.value(sparrow.form.spanMM))<1)
                 }
                 if spread==0 {
                     // Both feet stay in contact during the entire feeding
                     // stroke. Count only toe vertices, not the lowered bill.
                     for side:Float in [-1,1] {
                         let toes=m.v.filter{$0.p.x*side>0.003 && abs($0.p.z)<0.018}
-                        let gap=toes.map{$0.p.y}.min()!+sparrow.height
+                        let gap=Study.value(toes.map{$0.p.y}.min(),"missing toes")+sparrow.height
                         Study.require(abs(gap)<0.001)
                     }
                     let front=m.v.filter{$0.p.z>0.035 && abs($0.p.x)<0.002}
@@ -53,7 +53,7 @@ func sparrowForms(_ r:Renderer) throws {
     let enc=JSONEncoder()
     enc.outputFormatting = .sortedKeys
     func press(_ s:String,_ shift:Bool=false) {
-        let e=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:shift ? [.shift]:[],timestamp:0,windowNumber:0,context:nil,characters:s,charactersIgnoringModifiers:s,isARepeat:false,keyCode:0)!
+        let e=Study.value(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:shift ? [.shift]:[],timestamp:0,windowNumber:0,context:nil,characters:s,charactersIgnoringModifiers:s,isARepeat:false,keyCode:0),"no key event")
         g.keyDown(with:e)
     }
     g.command(100);press("k")
@@ -105,7 +105,7 @@ func sparrowForms(_ r:Renderer) throws {
         let ids=w.ecology.animals.filter{FieldBird.inView($0,w) || $0.id==first}.map(\.id)
         var seen=Set<Int>()
         for _ in ids {
-            let id=g.observedSparrow!
+            let id=Study.value(g.observedSparrow)
             Study.require(seen.insert(id).inserted)
             guard let a=w.ecology.animals.first(where:{$0.id==id}) else {Study.fail()}
             if a.mother>0,ids.contains(a.mother),ids.contains(a.father) {
@@ -114,12 +114,12 @@ func sparrowForms(_ r:Renderer) throws {
                     Study.require(g.genealogy?.group==2 && g.genealogy?.id==expected)
                     Study.require(g.observedSparrow==expected && g.watchBird && g.birdSlot==4)
                     Study.require(g.follow==nil && g.wildlifeID==nil && g.note.stringValue.contains("#\(expected)"))
-                    let bird=w.ecology.animals.first{$0.id==expected}!
+                    let bird=Study.value(w.ecology.animals.first{$0.id==expected})
                     let focus=FieldBird.sparrowCenter(w,bird,w.seconds,bird.size(tick))
                     Study.require(distance(focus,r.camera.center)<1e-5)
                 }
                 func jump(_ id:Int,_ role:String) {
-                    let item=g.familyChoices().items.first{$0.tag==id}!
+                    let item=Study.value(g.familyChoices().items.first{$0.tag==id})
                     Study.require(item.title.hasPrefix(role))
                     g.showRelative(item);check(id)
                 }

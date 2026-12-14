@@ -24,9 +24,9 @@ func inspectScenery(_ r:Renderer)throws {
                 if let person=w.resident(a) {
                     let age=person.age(w.tick)
                     humans+=1
-                    let original=Outfit(a.identity!,age,w.era>=3,a.assignment != nil)
+                    let original=Outfit(Study.value(a.identity),age,w.era>=3,a.assignment != nil)
                     let figure=decoded.figure(i)
-                    let received=Outfit(figure?.serial ?? b.identity!,age,copy.era>=3,figure?.working ?? (b.assignment != nil))
+                    let received=Outfit(Study.value(figure?.serial ?? b.identity),age,copy.era>=3,figure?.working ?? (b.assignment != nil))
                     if original.coat != received.coat {colors+=1}
                     if original.worker != received.worker {orders+=1}
                     if a.identity != b.identity && age>=18 {candidates.append(i)}
@@ -40,7 +40,7 @@ func inspectScenery(_ r:Renderer)throws {
             Study.require(houses.elevation==restored.elevation && decoded.sunlight==w.daylight)
             Study.require(w.reservoir.wetTop==copy.reservoir.wetTop && Watch.slots(w)==Watch.slots(copy))
             if t==488 || !north {
-                let id=candidates.min{length_squared(w.people[$0].p)<length_squared(w.people[$1].p)} ?? w.people.firstIndex{$0.species==0}!
+                let id=candidates.min{length_squared(w.people[$0].p)<length_squared(w.people[$1].p)} ?? Study.value(w.people.firstIndex{$0.species==0})
                 let a=w.people[id]
                 let focus=pos(a.p)+up*(w.resident(a)?.stature(t) ?? 1)
                 print("subject",id,a.p,a.identity ?? -1,copy.people[id].identity ?? -1)
@@ -65,7 +65,8 @@ private func inspectPictureEdges()throws {
     let marker="not-for-the-saver"
     var w=World(seed:81,setting:Setting(coastline:true,latitude:-58.4375))
     for _ in 0..<488 {w.step()}
-    w.lineage!.members[0].name=marker
+    Study.require(w.people.count>=3 && w.lineage?.members.isEmpty==false)
+    w.lineage?.members[0].name=marker
     w.people[0].intent="頼む";w.people[1].intent="返事"
     w.people[2].intent=marker
     w.gifts.append(Event(tick:w.tick,kind:2,p:w.people[0].p,name:marker,recipient:marker))
@@ -84,7 +85,7 @@ private func inspectPictureEdges()throws {
     let climb = SparrowFlight(height:0.15, vertical:1.5, bank:0.20, spread:0.91)
     w.ecology.animals[bird].flight = climb
     w.ecology.animals.reverse()
-    w.council!.phase=3;w.council!.at=w.tick;w.people[0].intent="受け取る"
+    w.council?.phase=3;w.council?.at=w.tick;w.people[0].intent="受け取る"
     w.people[1].intent="水を渡す";w.tick+=1
     let pass=Scenery.Motion(w,100.1)
     w.council=nil;w.people[0].intent="水飲み";w.people[1].intent="散歩";w.tick+=1
@@ -94,32 +95,33 @@ private func inspectPictureEdges()throws {
     w.people.swapAt(0,1)
     item=Scenery(w,region)
     item.motion=[talk,pass,drink,Scenery.Motion(w,100.3)]
-    let data=item.encoded()!
+    let data=Study.value(item.encoded(),"unable to pack scenery")
     Study.require(data.range(of:Data(marker.utf8))==nil)
     let saved=try decoder.decode(Scenery.self,from:data)
     let trail=Scenery.Playback(saved)
     for i in 0..<4 {
-        var at=saved.scene()!,frame:Scenery?=saved
+        var at=Study.value(saved.scene(),"invalid snapshot"),frame:Scenery?=saved
         trail.apply(&at,&frame,102.65+Double(i)*0.1-0.00000001)
         let person=at.people[1]
         Study.require(person.intent==["頼む","受け取る","水飲み","散歩"][i])
         Study.require((person.atCup?.hold==8)==(i==2) && (frame?.figure(1)?.expression?.engaged==true)==(i==0))
         Study.require((frame?.passing != nil)==(i==1))
     }
-    var mid=saved.scene()!,picture:Scenery?=saved
+    var mid=Study.value(saved.scene(),"invalid snapshot"),picture:Scenery?=saved
     trail.apply(&mid,&picture,102.70)
-    let pose=mid.ecology.animals.first(where: { $0.id == birdID })!.flight!
+    let pose=Study.value(mid.ecology.animals.first(where: { $0.id == birdID })?.flight)
     Study.require(abs(pose.height-0.075)<0.00001 && abs(pose.spread-0.455)<0.00001)
     var invalid=saved
-    invalid.wild![0].flight=SparrowFlight(height:.nan)
+    Study.require(invalid.wild?.isEmpty==false)
+    invalid.wild?[0].flight=SparrowFlight(height:.nan)
     Study.require(invalid.scene()==nil)
     for j in w.ecology.animals.indices {item.wild?[j].flight=nil}
     item.motion=nil;item.extendedCoast=nil;item.abundance=nil;item.groundWater=nil;item.sunlight=nil
     for i in w.people.indices {
         item.figures?[i].pose=nil;item.figures?[i].pace=nil;item.figures?[i].working=nil
     }
-    let old=try decoder.decode(Scenery.self,from:item.encoded()!)
-    Study.require(old.scene()!.people.count==w.people.count)
+    let old=try decoder.decode(Scenery.self,from:Study.value(item.encoded(),"unable to pack scenery"))
+    Study.require(Study.value(old.scene(),"invalid snapshot").people.count==w.people.count)
     item.abundance=[99];Study.require(item.scene()==nil);item.abundance=nil
     item.figures?[0].serial=Int.max;Study.require(item.scene()==nil)
     var crowded=w
@@ -131,7 +133,7 @@ private func inspectPictureEdges()throws {
         return Scenery.Motion(crowded,100+Double(j)*0.1)
     }
     let raw=try PropertyListEncoder().encode(maximum)
-    let packed=maximum.encoded()!
+    let packed=Study.value(maximum.encoded(),"unable to pack scenery")
     let result=try decoder.decode(Scenery.self,from:packed)
     Study.require(result.scene()?.people.count==128 && packed.count<524288)
     if raw.count>=524288 {Study.require(result.motion==nil)}

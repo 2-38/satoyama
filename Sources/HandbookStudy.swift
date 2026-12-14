@@ -6,14 +6,15 @@ extension Game {
         guard testing, let bar = NSApp.mainMenu, let win = window else { return }
         let info = Bundle.main
         for key in ["CFBundleIconName", "CFBundleIconFile", "CFBundleVersion", "CFBundleShortVersionString", "CFBundleName"] {
-            Study.require((info.object(forInfoDictionaryKey: key) as? String)?.isEmpty == false)
-            print("info", key, info.object(forInfoDictionaryKey: key)!)
+            let value = Study.value(info.object(forInfoDictionaryKey: key) as? String, "missing " + key)
+            Study.require(!value.isEmpty)
+            print("info", key, value)
         }
         let icon = NSWorkspace.shared.icon(forFile: info.bundlePath)
         for s in [16, 32, 64, 256] {
-            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: s, pixelsHigh: s,
+            let rep = Study.value(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: s, pixelsHigh: s,
                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                bytesPerRow: 0, bitsPerPixel: 0)!
+                bytesPerRow: 0, bitsPerPixel: 0),"missing image buffer")
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
             icon.draw(in: NSRect(x: 0, y: 0, width: s, height: s))
@@ -25,16 +26,16 @@ extension Game {
         let tick = world.tick
         let commands = archive.commands.count
         let makeEvent: (String, NSEvent.ModifierFlags) -> NSEvent = { key, mods in
-            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0,
+            Study.value(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0,
                 windowNumber: win.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
-                isARepeat: false, keyCode: 8)!
+                isARepeat: false, keyCode: 8),"no key event")
         }
         let previousTalk = useTalk
         for key in ["c","a","v","3","4"] {
             keyDown(with: makeEvent(key, .command))
             Study.require(useTalk == previousTalk && !showTalk && tool == 0 && wildlifeID == nil)
         }
-        let app = bar.items[0].submenu!
+        let app = Study.value(bar.items.first?.submenu,"missing app menu")
         guard let item = app.items.first(where: { $0.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)) }),
               let help = NSApp.helpMenu else { Study.fail("Incomplete menus") }
         let oldWindows = NSApp.windows.map { $0.windowNumber }

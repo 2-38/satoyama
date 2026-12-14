@@ -31,7 +31,7 @@ extension Game {
             self.hud.layoutSubtreeIfNeeded()
             Study.require(!pane.isHidden && self.log.isHidden && self.chart.isHidden && self.bounds.contains(pane.frame))
             Study.require(!pane.frame.intersects(self.controls.frame))
-            for button in [pane.track,pane.play,self.buttons[41]!] where !button.isHiddenOrHasHiddenAncestor {
+            for button in [pane.track,pane.play,Study.value(self.buttons[41],"missing dialogue button")] where !button.isHiddenOrHasHiddenAncestor {
                 let p=self.hud.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),from:button)
                 Study.require(self.hud.hitTest(p)===button,"button \(button.tag) is covered")
             }
@@ -92,7 +92,7 @@ extension Game {
         }
         after(9.4){check("confirmation")}
         after(11.15){[self] in
-            Study.require(archive.world.tick==original && replay != nil && !buttons[8]!.isHidden)
+            Study.require(archive.world.tick==original && replay != nil && !Study.value(buttons[8],"missing history button").isHidden)
             buttons[8]?.performClick(nil)
             Study.require(replay==nil && conversationReturn==nil && frozen && speed==1 && showTalk)
             Study.require(begin.center==renderer.camera.center && begin.radius==renderer.camera.radius)

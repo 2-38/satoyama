@@ -9,6 +9,26 @@ import Foundation
         Study.run { try runTests() }
     }
     static func runTests() throws {
+        if CommandLine.arguments.dropFirst().first == "--probe-frames" {
+            let frames = Study.value(CommandLine.arguments.last.flatMap { Int($0) })
+            Study.validateFrames(frames)
+            print("frames",frames)
+            return
+        }
+        if CommandLine.arguments.dropFirst().first == "--probe-launch" {
+            let mode = Study.launch(Array(CommandLine.arguments.dropFirst(2)))
+            print("route", mode)
+            return
+        }
+        Study.validateFrames(1)
+        Study.validateFrames(216 * 20)
+        let fixtureID = UUID()
+        Study.require(Study.launch([]) == .application)
+        Study.require(Study.launch(["--smoke"]) == .application)
+        Study.require(Study.launch(["--benchmark", "--days", "13"]) == .application)
+        Study.require(Study.launch(["--movie-frames"]) == .movieFrames)
+        Study.require(Study.launch(["--saver-fixture",fixtureID.uuidString,"south"]) == .fixture(fixtureID,"south"))
+        Study.require(Study.launch(["--qwen","--report","choices"]) == .report("choices"))
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
         if CommandLine.arguments.contains("--weather-talk") {try talkRecoveryTests();try weatherTrials();return}
