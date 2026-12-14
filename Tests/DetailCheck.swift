@@ -12,10 +12,18 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
+    }
+    static func early()->World {
+        var setting=Setting()
+        setting.origin=CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!)
+        var w=World(seed:81,setting:setting)
+        w.season?.camp=0;w.season?.settled=35
+        w.lots[0]=Lot(use:.home)
+        return w
     }
     static func setup(_ name:String,_ renderer:Renderer)->World {
         var world=World()
@@ -92,11 +100,27 @@ class SaverSurface:NSObject {
             renderer.camera=Camera(center:V(6.27,4.15,-2.8),yaw:-0.68,pitch:0.41,radius:3.04)
         case "door":
             renderer.camera=Camera(center:V(6.25,2.61,-2.31),yaw:0.52,pitch:0.05,radius:2.61)
-        case "urban","tower":
+        case "lamp":
+            renderer.camera=Camera(center:V(5.412,2.784,-1.921),yaw:0.33,pitch:0.041,radius:0.79)
+        case "logs":
+            renderer.camera=Camera(center:V(9.997,1.323,-1.973),yaw:-0.41,pitch:0.18,radius:1.21)
+        case "cabin","reeds":
+            world=early()
+            let q=world.site(0)
+            renderer.camera=Camera(center:pos(q)+up*2.3,yaw:-0.46,pitch:0.29,radius:9.65)
+            if name=="reeds" {renderer.camera=Camera(center:pos(q)+V(-1.5,3.06,2.429),yaw:-0.68,pitch:0.19,radius:2.01)}
+        case "urban","tower","stair","terrace","rooftop":
             world.era=4
             world.lots[0].use = .tower
             world.lots[1].use = .flat
             if name=="tower" {renderer.camera=Camera(center:V(6.48,8,-2.3),yaw:-0.79,pitch:0.14,radius:6.52)}
+            else if name=="stair" {renderer.camera=Camera(center:V(8.1,1.79,-2.1),yaw:0.21,pitch:0.14,radius:4.04)}
+            else if name=="terrace" {renderer.camera=Camera(center:V(6.92,7.749,-2.17),yaw:-0.816,pitch:0.117,radius:2.129)}
+            else if name=="rooftop" {
+                var rng=RNG(seed:112)
+                let h=Float(Mesh().storeys(.tower,0,&rng))*2.85+0.56
+                renderer.camera=Camera(center:V(7,h+0.5,-5),yaw:-0.594,pitch:0.663,radius:6.46)
+            }
             else {renderer.camera=Camera(center:V(4,6,-4),yaw:-0.48,pitch:0.41,radius:34)}
         default:Study.fail("unknown scene")
         }
@@ -126,10 +150,11 @@ class SaverSurface:NSObject {
             }
             print("assembly",shape,counts[shape] ?? [])
         }
-        for name in ["dog","cat","fox","hare","fish","heron","sparrow","human","home","tower","cedar","maple"] {
+        for name in ["dog","cat","fox","hare","fish","heron","sparrow","human","cabin","home","tower","cedar","maple"] {
             let m=Mesh(instanced:true,strands:true)
             var rng=RNG()
             switch name {
+            case "cabin":m.build(0,early())
             case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
             case "cedar":m.cedar(.zero,5.7,&rng,false)
             case "maple":m.maple(.zero,1,rgb(0x829d42),&rng)

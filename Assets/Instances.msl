@@ -3,6 +3,17 @@ struct Placement {
 };
 float3 piecePoint(V a,Placement b,constant U &u) {
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==61.) {
+        float wave=sin(a.p.w*23.71+b.anchor.w);
+        float taper=1.-a.c.w;
+        p+=b.x.xyz*(.0074*taper*wave)+b.y.xyz*(.004*taper*wave);
+        p+=b.z.xyz*(.033*taper*cos(b.anchor.w+12.*a.p.w));
+    }
+    if(a.n.w==57.) {
+        float2 q=float2(a.p.w,a.c.w);
+        float breeze=u.time.x*1.394+b.anchor.w;
+        p+=b.z.xyz*(q.y*q.y*b.x.w)*(.53+.63*sin(breeze+q.x)+.49*sin(.52*breeze+q.y*3.8));
+    }
     if(a.n.w==50.) {
         float3 d=p-b.anchor.xyz;
         float factor=.92+.065*sin(b.anchor.w+dot(a.p.xyz,float3(3,5,-4)));
@@ -23,6 +34,15 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
+    if(a.n.w==57.) {
+        float breeze=u.time.x*1.394+b.anchor.w;
+        float c=cos(breeze+st.x)*.63;
+        float d=cos(.52*breeze+st.y*3.8)*.49;
+        float s=.53+.63*sin(breeze+st.x)+.49*sin(.52*breeze+st.y*3.8);
+        n=normalize(n-x*(b.x.w*st.y*st.y*c/.364)+y*(b.x.w*st.y*(s*2.+3.8*d*st.y)/.803));
+    }
+    if(a.n.w==61.)c.xyz*=.93+.13*fract(12.44*b.anchor.w+78.92*a.p.w);
+    if(a.n.w==59. || a.n.w==60.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
 }

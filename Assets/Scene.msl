@@ -406,6 +406,103 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==4) rough=.62;
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
+    if(m==61) {
+        float2 ground=float2(p.x+.094*p.z,p.y*1.47);
+        float clump=noise(ground*13.61+float2(7.,3.));
+        float mottle=.49*noise(ground*1.74+clump*.074)+.29*noise(ground*4.81)+.22*clump;
+        float moss=smoothstep(.563,.812,mottle)*smoothstep(1.6,5.,p.y);
+        float strand=noise(in.local*float2(251.,9.31));
+        float weather=.871+.217*mottle+.094*strand;
+        base*=mix(float3(1.,1.,1.),float3(.64,.81,.58),moss)*weather;
+        base*=1.-.23*rain;
+        rough=.966-.166*rain;
+        ao=.94+.058*sin(in.local.y*3.17);
+    }
+    if(m==57) {
+        float2 q=in.local;
+        if(dot(view,n)<0.) n=-n;
+        float2 metric=q*float2(.364,.803);
+        float2 p0=(metric-float2(.182,.309))/.085;
+        float r=length(p0);
+        float w=max(.009,.53*fwidth(r));
+        float ink=1.-smoothstep(.041,.051+w,abs(r-.944));
+        // Dyed mon: two overlapping hills below a round moon.
+        float range=min(abs(p0.x+.245)*.866-.14,abs(p0.x-.249)*1.04-.352);
+        float hills=1.-smoothstep(.047,.057+w,abs(range-p0.y));
+        float moon=1.-smoothstep(.141,.142+w,length(p0+float2(.268,.467)));
+        float river=1.-smoothstep(.025,.035+w,abs(p0.y-.421-.078*sin(p0.x*6.34)));
+        ink=max(ink,max(max(hills,moon),river)*(1.-smoothstep(.68,.75+w,r)));
+        float d=min(.364*min(q.x,1.-q.x),.803*min(q.y,1.-q.y));
+        float stitch=1.-smoothstep(.00046,.00084+fwidth(d),abs(d-.009));
+        float fibre=noise(metric*float2(73.,531.));
+        float warp=noise(metric*float2(667.,156.));
+        float wash=noise(metric*12.4);
+        float clarity=1.-smoothstep(.00074,.003,length(fwidth(metric)));
+        base=mix(base,float3(.938,.874,.717),ink*(.934-.15*wash));
+        base*=.944+wash*.146+clarity*(.201*fibre+.262*warp-.224);
+        base+=.048*stitch;
+        rough=.94;ao=(.82+.18*smoothstep(.0,.024,d))*(.82+.18*smoothstep(.036,.22,q.y));
+    }
+    if(m==58) {
+        float2 q=in.local;
+        float rib=.5+.5*cos(q.y*163.3628);
+        float frame=smoothstep(.831,.984,rib)*(1.-smoothstep(.4,1.4,fwidth(q.y)*26.));
+        float fibre=noise(q*float2(36.,745.));
+        float veil=noise(q*float2(9.,35.));
+        float paper=.855+.098*fibre+.137*veil;
+        float height=1.-smoothstep(.23,.58,abs(q.y-.54));
+        base*=paper*(.98-.49*frame);
+        rough=.81;ao=.81+.19*height;
+        emission=base*float3(1.,.435,.103)*(.097+.905*(1.-day))*(.31+.719*height);
+    }
+    if(m==59 || m==60) {
+        float2 q=in.local;
+        float phase=in.c.w;
+        ao=1.;
+        float detail=1.-smoothstep(.013,.06,length(fwidth(q)));
+        float fleck=noise(q*117.+phase);
+        if(m==59) {
+            float w=q.x+.055*sin(phase+2.47*q.y+q.x*2.);
+            float s=noise(float2(w*14.+phase,q.y*3.1));
+            float fibre=noise(float2(w*54.+phase,q.y*7.3));
+            base*=.65+.56*s+detail*(.51*fibre-.18+.21*(fleck-.5));
+            rough=.962;
+        } else {
+            q+=float2(cos(phase),sin(phase))*.104;
+            float r=length(q);
+            float theta=atan2(q.y,q.x);
+            float rings=r*(1.+.054*sin(3.*theta+phase)+.024*cos(8.*theta));
+            rings+=.046*noise(q*3.2+phase)+.006*(fleck-.5);
+            float layers=rings*(11.+phase*.87)+.172*noise(float2(r*15.,phase));
+            float age=.5+.5*sin(layers*6.2832);
+            float atten=1.-smoothstep(.21,.64,fwidth(layers));
+            float bent=2.*theta+phase+.496*sin(3.*theta+phase)+.19*noise(12.*q)+.071*noise(23.*q);
+            float split=abs(sin(bent))*max(r,.02);
+            float fracture=.24+.51*noise(q*2.1+phase);
+            float cracks=(1.-smoothstep(.01,.026+fwidth(r),split))*smoothstep(fracture,fracture+.21,r);
+            float line=.199*atten*smoothstep(.58,.94,age);
+            base*=.727+.213*smoothstep(.13,.76,r)-line-.37*cracks+detail*.17*(fleck-.5)+.165*noise(q*3.+phase);
+            rough=.784;
+        }
+    }
+    if(m==56) {
+        // Silver-fired clay. Keep the scale of the mottling in metres,
+        // and let rain darken the valleys between the crests.
+        float2 q=in.local;
+        float2 st=float2(p.x,p.z+p.y*.42);
+        float damp=.16+.75*rain;
+        float salt=noise(st*22.);
+        float fleck=noise(st*290.);
+        float age=noise(st*3.7);
+        float mask=1.-smoothstep(.2,1.4,length(fwidth(st*125.)));
+        float patch=smoothstep(.62,.91,.48*salt+.47*age+.05*fleck);
+        base*=.892+.145*salt+.062*age+.127*(fleck-.5)*mask;
+        base=mix(base,base*float3(.78,.91,.64),patch*.71);
+        base*=1.-damp*.21;
+        ao=.84+.16*smoothstep(0.,.088,min(abs(q.x),abs(q.x-1.)));
+        rough=.48-.236*damp+.054*salt;
+        n=normalize(n+.049*mask*float3(fleck-.5,.21*(salt-.5),noise(st.yx*397.)-.5));
+    }
     if(m==7) { rough=.41; base*=.89+.18*noise(p.xz*15.+p.y*3.); }
     if(m==5){base*=.78+.19*noise(p.xy*1.28)+.035*noise(p.xy*140.);}
     if(figures && (m==37)){
@@ -857,6 +954,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         glint+=.47*exp(-dotSelf((q-float2(.12,.321))*24.));
         color+=cover*(.081+.919*day)*(float3(.076,.103,.164)*horizon+float3(.93,.97,1.)*glint
             +light*sun*.73*pow(saturate(dot(r,l)),191.));
+    }
+    if(m==56) {
+        float3 r=reflect(-view,n);
+        float blue=smoothstep(-.26,.54,r.y);
+        float damp=.18+.82*rain;
+        color+=float3(.079,.115,.164)*(.18+.82*blue)*(.27+.73*damp)*day*ao*(.18+.82*pow(1.-nv,2.));
     }
     if(m==11)color+=float3(.031,.047,.061)*day*(1.-nv);
     if(m==31 || m==20) {
