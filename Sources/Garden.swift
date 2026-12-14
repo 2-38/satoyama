@@ -69,7 +69,7 @@ extension Mesh {
         rod(o+up*1.23,o+up*1.39,0.39,0.127,stone,24,6)
         oval(o+up*1.48,V(0.083,0.123,0.083),stone,24)
     }
-    func shore(_ rng:inout RNG) {
+    func embankment(_ rng:inout RNG) {
         for side:Float in [-1,1] {
             for layer in 0..<3 {
                 for j in 0..<21 {
@@ -93,11 +93,22 @@ extension Mesh {
                 }
             }
         }
+    }
+    func shore(_ rng:inout RNG,unbuilt:Bool) {
+        if unbuilt {
+            // Consume the same random draws without building retaining walls.
+            Mesh().embankment(&rng)
+        } else {embankment(&rng)}
         for _ in 0..<550 {
             let z=rng.r(-15,12), p=V(stream(z)+rng.r(-1.46,1.46),rng.r(-0.16,-0.047),z)
             let r=rng.r(0.084,0.24)
-            oval(p,V(r*1.24,r*0.77,r),stone*rng.r(0.51,1),24,8,0.27)
+            let margin=abs(p.x-stream(z))-1.26*r
+            var center=p
+            center.y=min(p.y,-0.138-r*0.77+0.31*smooth(0.71,1.25,margin))
+            riffles.append(F(center,r))
+            rock(center,V(r*1.24,r*0.77,r),stone*rng.r(0.55,1.09),0.2,24)
         }
+        if unbuilt {return}
         for _ in 0..<1650 {
             let x=rng.r(-12,12),z=rng.r(-1.69,1.69)
             if abs(x)>3.38 {

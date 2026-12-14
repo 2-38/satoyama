@@ -10,10 +10,22 @@ struct Surface {
         let data=try! Data(contentsOf:file)
         let count=data.withUnsafeBytes{Int($0.loadUnaligned(as:UInt32.self))}
         let end=8+count*48
-        let vertices=data[8..<end].withUnsafeBytes { bytes in
+        var vertices=data[8..<end].withUnsafeBytes { bytes in
             (0..<count).map{bytes.loadUnaligned(fromByteOffset:$0*48,as:Vertex.self)}
         }
         let indices=data[end...].withUnsafeBytes{Array($0.bindMemory(to:UInt32.self))}
+        // The decimator can leave opposite area vectors on a collapsed
+        // edge. Never normalize a subnormal there, including on old assets.
+        for j in vertices.indices where !(length_squared(vertices[j].n.xyz)>1e-10) {
+            var ns=V.zero
+            for t in stride(from:0,to:indices.count,by:3) {
+                let a=Int(indices[t]),b=Int(indices[t+1]),c=Int(indices[t+2])
+                if a==j || b==j || c==j {
+                    ns+=vertices[a].n.xyz+vertices[b].n.xyz+vertices[c].n.xyz
+                }
+            }
+            vertices[j].n=F(length_squared(ns)>1e-10 ? normalize(ns):up,vertices[j].n.w)
+        }
         let result=Surface(vertices:vertices,indices:indices)
         cache[name]=result
         return result

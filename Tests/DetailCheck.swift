@@ -1,0 +1,221 @@
+#if DETAIL_STUDY
+import Foundation
+import Metal
+import CoreImage
+import simd
+
+// Standalone, deterministic test camera. No application delegate, preferences,
+// screen capture or save files. All subjects use the production rendering path.
+class SaverSurface:NSObject {
+    let bounds:CGRect
+    init(width:Int,height:Int) {bounds=CGRect(x:0,y:0,width:width,height:height);super.init()}
+}
+
+@main struct DetailCheck {
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","fish","heron","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
+    static func main() {
+        Thread.current.qualityOfService = .utility
+        Study.run {try run()}
+    }
+    static func setup(_ name:String,_ renderer:Renderer)->World {
+        var world=World()
+        world.tick=88
+        renderer.fraction=1
+        renderer.studySunHour=9.45
+        renderer.showScale=false
+        renderer.camera=overview
+        let p=P(6.3,0.04)
+        let site=world.footing(p)
+        let actor=Person(species:name.hasPrefix("cat") ? 2:1,p:p,goal:p)
+        if ["village","street","bridge"].contains(name) {
+            world=World()
+            for _ in 0..<488 {world.step()}
+            renderer.studySunHour=nil
+            if name=="street" {renderer.camera=Camera(center:V(4,1.58,0),yaw:1.11,pitch:0.16,radius:5.7)}
+            if name=="bridge" {renderer.camera=Camera(center:V(-1.45,1.5,-0.24),yaw:0.87,pitch:0.38,radius:6.7)}
+            return world
+        }
+        if name=="forest" {
+            var setting=Setting()
+            setting.origin=CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!)
+            world=World(seed:81,setting:setting)
+            renderer.camera=Camera(center:V(1,0.8,-2),yaw:0.4,pitch:0.46,radius:18.4)
+            return world
+        }
+        world.people=[]
+        world.ecology.animals=[]
+        switch name {
+        case "dog","cat","dogSide","catSide":
+            world.people=[actor]
+            let dog=actor.species==1
+            if name.hasSuffix("Side") {
+                renderer.camera=Camera(center:site+up*(dog ? 0.32:0.244),yaw:1.19,pitch:0.12,radius:dog ? 1.18:0.87)
+            } else {
+                let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
+                renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
+            }
+        case "human":
+            world.people=[Person(species:0,p:p,goal:p)]
+            renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
+        case "fox","hare","fish","heron","sparrow":
+            let s:Species=name=="fox" ? .fox:name=="hare" ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
+            let a:Critter=Study.value(World().ecology.animals.first{$0.species==s})
+            let pt=s == .fish ? P(stream(6),6):p
+            world.ecology.animals=[Critter(id:a.id,species:s,female:true,p:pt,goal:pt,born: -s.maturity-800)]
+            let c=site+up*(s == .fox ? 0.37:s == .hare ? 0.206:s == .heron ? 0.49:0.077)
+            let r:Float=s == .fox ? 1.29:s == .hare ? 0.67:s == .heron ? 1.48:0.23
+            renderer.camera=Camera(center:c,yaw:0.95,pitch:0.09,radius:r)
+            if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
+        case "river","bank","rain":
+            renderer.camera=Camera(center:V(0,0.09,2.06),yaw:0.26,pitch:0.198,radius:4.43)
+            if name=="bank" {renderer.camera=Camera(center:V(0,0.037,5),yaw:1.31,pitch:0.33,radius:2.1)}
+            world.rain=name=="rain"
+        case "maple":
+            renderer.camera=Camera(center:V(-2.58,3.75,-4.26),yaw:1.28,pitch:0.07,radius:2.95)
+        case "cedar":
+            renderer.camera=Camera(center:V(32.4,3.6,0.38),yaw:-1.47,pitch:0.2,radius:4.2)
+        case "house":
+            renderer.camera=Camera(center:V(8,2.55,-5),yaw:-0.71,pitch:0.31,radius:11.8)
+        case "tile":
+            renderer.camera=Camera(center:V(6.27,4.15,-2.8),yaw:-0.68,pitch:0.41,radius:3.04)
+        case "door":
+            renderer.camera=Camera(center:V(6.25,2.61,-2.31),yaw:0.52,pitch:0.05,radius:2.61)
+        case "urban","tower":
+            world.era=4
+            world.lots[0].use = .tower
+            world.lots[1].use = .flat
+            if name=="tower" {renderer.camera=Camera(center:V(6.48,8,-2.3),yaw:-0.79,pitch:0.14,radius:6.52)}
+            else {renderer.camera=Camera(center:V(4,6,-4),yaw:-0.48,pitch:0.41,radius:34)}
+        default:Study.fail("unknown scene")
+        }
+        return world
+    }
+    static func validate(_ m:Mesh) {
+        Study.require(m.i.count%3==0 && m.i.allSatisfy{Int($0)<m.v.count})
+        for (j,v) in m.v.enumerated() {
+            if !(dot(v.p,v.p).isFinite && dot(v.n,v.n).isFinite && dot(v.c,v.c).isFinite) {
+                Study.fail("non-finite vertex \(j) \(v)")
+            }
+        }
+        for p in m.parts {
+            let t=p.transform
+            Study.require(dot(t.anchor,t.anchor).isFinite && dot(t.tint,t.tint).isFinite)
+            for a in [t.x,t.y,t.z] {Study.require(length_squared(a.xyz)>1e-10 && dot(a,a).isFinite)}
+            Study.require(p.radius>0 && p.size>0 && (p.radius+p.size).isFinite)
+        }
+    }
+    static func countModels() {
+        var counts=[Piece:[Int]]()
+        for shape in Piece.allCases {
+            counts[shape]=(0..<4).map{ level in
+                let model=shape.shape(level)
+                validate(model)
+                return model.i.count/3
+            }
+            print("assembly",shape,counts[shape] ?? [])
+        }
+        for name in ["dog","cat","fox","hare","fish","heron","sparrow","human","home","tower","cedar","maple"] {
+            let m=Mesh(instanced:true)
+            var rng=RNG()
+            switch name {
+            case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
+            case "cedar":m.cedar(.zero,5.7,&rng,false)
+            case "maple":m.maple(.zero,1,rgb(0x829d42),&rng)
+            case "human":m.human(Person(species:0,p:.zero,goal:.zero),0,false,8.8,true)
+            case "fish","heron","sparrow":
+                var w=World()
+                let species:Species=name=="fish" ? .fish:name=="heron" ? .heron:.sparrow
+                w.ecology.animals=[Critter(id:3,species:species,female:true,p:.zero,goal:.zero,born: -species.maturity-800)]
+                m.fauna(w,.zero,8.8)
+            default:m.mammal(name,1,0,0,0,8.8,true)
+            }
+            validate(m)
+            let expanded=(0..<4).map{ level in
+                m.parts.reduce(m.i.count/3){sum,x in sum+(counts[x.shape]?[level] ?? 0)}
+            }
+            print("subject",name,"vertices",m.v.count,"triangles",m.i.count/3,"parts",m.parts.count,"total",expanded)
+        }
+    }
+    static func run() throws {
+        var args=Array(CommandLine.arguments.dropFirst())
+        let tiny=args.contains("--tiny"),hd=args.contains("--hd")
+        let measure=args.contains("--cost"),movie=args.contains("--movie")
+        let count=args.contains("--long") ? 180:args.contains("--short") ? 24:90
+        let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
+        args.removeAll{$0.hasPrefix("--")}
+        if args.isEmpty {args=scenes}
+        Study.require(args.allSatisfy{scenes.contains($0)})
+        let device=Study.value(MTLCreateSystemDefaultDevice(),"Metal required")
+        let renderer=try Renderer(device)
+        let context=CIContext(mtlDevice:device)
+        let color=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+        d.usage=[.renderTarget,.shaderRead];d.storageMode = .shared
+        let out=Study.value(device.makeTexture(descriptor:d))
+        print("detail",device.name,width,height)
+        countModels()
+        for key in args {
+            let base=setup(key,renderer)
+            let cam=renderer.camera
+            print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
+            var gpu=[Double](),cpu=[Double](),wall=[Double]()
+            let frames=measure || movie ? count:1
+            var buffer=Data(count:movie ? width*height*4:0)
+            let output=URL(fileURLWithPath:key+(movie ? ".bgra":".png"))
+            if !measure {Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new folder")}
+            if movie {Study.require(FileManager.default.createFile(atPath:output.path,contents:nil))}
+            let raw=movie ? try FileHandle(forWritingTo:output):nil
+            for j in (measure ? -12:0)..<frames {
+                try autoreleasepool {
+                    var w=base
+                    if movie || measure {
+                        let step=max(0,j)
+                        let u=Float(step)/Float(frames)
+                        renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
+                        renderer.fraction=1+Float(step%3)/3
+                        w.tick+=step/3
+                    }
+                    let t=ProcessInfo.processInfo.systemUptime
+                    let cmd=renderer.draw(w,out)
+                    let encoded=ProcessInfo.processInfo.systemUptime
+                    cmd.commit();cmd.waitUntilCompleted()
+                    let done=ProcessInfo.processInfo.systemUptime
+                    if let e=cmd.error {throw e}
+                    Study.require(cmd.status == .completed)
+                    if j==0 {
+                        for shape in Piece.allCases {
+                            let offset=shape.rawValue*4
+                            let levels=Array(renderer.fittings.submitted[offset..<(offset+4)])
+                            if levels.max() ?? 0 > 0 {print("extra",key,shape,levels,levels.reduce(0,+))}
+                        }
+                        let areas=renderer.water.patches(volcano:w.setting.volcano,bay:renderer.coast != nil)
+                        let faces=renderer.water.count/3
+                        print("river",areas.river*faces,"sea",areas.sea*faces,"tiles",(renderer.tiles[0]?.1.count ?? 0)/3)
+                    }
+                    if j>=0 {
+                        cpu.append((encoded-t)*1000)
+                        gpu.append((cmd.gpuEndTime-cmd.gpuStartTime)*1000)
+                        wall.append((done-t)*1000)
+                    }
+                    if let raw {
+                        buffer.withUnsafeMutableBytes { b in
+                            out.getBytes(b.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
+                        }
+                        try raw.write(contentsOf:buffer)
+                    } else if !measure {
+                        let image=Study.value(CIImage(mtlTexture:out,options:[.colorSpace:color])).oriented(.downMirrored)
+                        try context.writePNGRepresentation(of:image,to:output,format:.RGBA8,colorSpace:color)
+                    }
+                }
+            }
+            try raw?.close()
+            func stats(_ a:[Double])->String {
+                let sorted=a.sorted()
+                return [50,95,99].map{String(format:"%.2f",sorted[($0*sorted.count+99)/100-1])}.joined(separator:"/")
+            }
+            print("time",key,frames,"cpu",stats(cpu),"gpu",stats(gpu),"serial",stats(wall))
+            fflush(stdout)
+        }
+    }
+}
+#endif

@@ -4,8 +4,8 @@ import Foundation
 // An optional resource bundle isolates its compiled Metal bindings and mesh
 // layout from the new one even when both versions are resident.
 func sceneryArt(_ module:Bundle)->Bundle {
-    guard let path=module.resourceURL?.appendingPathComponent("Woodland7.bundle"),
-          let art=Bundle(url:path),art.bundleIdentifier=="run.kan.satoyama.woodland7" else {return module}
+    guard let path=module.resourceURL?.appendingPathComponent("Woodland9.bundle"),
+          let art=Bundle(url:path),art.bundleIdentifier=="run.kan.satoyama.woodland9" else {return module}
     return art
 }
 let satoyamaBundle=sceneryArt(Bundle(for:SatoyamaSaver.self))
