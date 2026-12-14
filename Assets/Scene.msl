@@ -4,6 +4,7 @@ struct U {
     float4x4 vp,light,mirror,inv;
     float4 eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens;
     uint4 lights;
+    float4 wash;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -48,7 +49,7 @@ inline float meanLevel(float z,constant U &u) {
     return (u.stage.w>0. || u.stage.y>0.) ? u.stage.z*(1.-smoothstep(-34.,-30.,z)):0.;
 }
 inline float4 surfacePosition(float3 p,constant U &u) {
-    if(u.eye.w<0.)p.y-=2.*meanLevel(p.z,u);
+    if(u.eye.w==-1.)p.y-=2.*meanLevel(p.z,u);
     return u.vp*float4(p,1.);
 }
 Out projectScene(V a,constant U& u){
@@ -361,11 +362,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
   texture2d<float> reflection [[texture(22)]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
-  texture2d<float> parcelWear [[texture(29)]]) {
+  texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
-        if(u.eye.w<0. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
+        if(u.eye.w==-1. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
+        if(u.eye.w==-2. && (p.y<u.wash.y-.0005 || int(in.m+.5)==45)) discard_fragment();
     }
     float3 base=in.c.xyz;
     int m=fixedKind>0 ? fixedKind:int(in.m+.5);
@@ -1048,6 +1050,59 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         rough=.91;ao=.97;
     }
+    if(m==119) {
+        // Wheel-thrown celadon. A pair of cobalt rim lines and a wash
+        // of overlapping hills travel with the clay, even during a sip.
+        float2 q=in.local;
+        float u0=q.x*6.2831853,h=q.y;
+        float clay=1.-smoothstep(-.04465,-.0422,h);
+        float foot=1.-smoothstep(-.041,-.037,h);
+        float inside=smoothstep(.035,.104,in.m-119.);
+        float scratch=1.-smoothstep(.00024,.0014,pixel);
+        float twist=sin(1391.*h+.54*cos(3.*u0))+.32*sin(2991.*h+.75*sin(u0*6.));
+        float2 offset=float2(.21*sin(u0),.16*cos(u0))+float2(.34,h);
+        float grain=noise(offset*783.);
+        float pigment=noise(float2(u0*15.,h*84.))*.63+noise(offset*130.)*.37;
+        float dust=smoothstep(.872,.984,noise(float2(137.*u0,2662.*h)+grain*.62))*scratch;
+        dust*=1.-smoothstep(.039,.043,h);
+        float line=h+.00045*cos(u0*2.)+.00026*sin(u0*13.)+.00023*(grain-.5);
+        float aa=max(.00017,fwidth(h)*.69);
+        float band=1.-smoothstep(.0013-aa,.0013+aa,abs(line-.034));
+        band=max(band,.89*(1.-smoothstep(.00052-aa,.00052+aa,abs(line-.0305))));
+        band=max(band,.79*(1.-smoothstep(.00076-aa,.00076+aa,abs(line+.0315))));
+        float m1=.007*sin(u0*4.+1.1)+.008*cos(7.*u0)+.0016*sin(19.*u0)+.0011*cos(17.*u0);
+        float m2=.006*sin(u0*4.+1.39)+.005*cos(8.*u0+.93)+.002*cos(u0*14.-.9);
+        float edge=.00081*(pigment-.5)+.00056*(noise(offset*398.)-.5);
+        float wet=q.y+edge;
+        float mist=smoothstep(-.026,-.016,wet);
+        float hill=(1.-smoothstep(.003-aa,.003+aa,wet-m1))*smoothstep(-.017,.009,wet-m1);
+        float fore=(1.-smoothstep(-.006-aa,-.006+aa,wet-m2))*smoothstep(-.028,-.009,wet-m2);
+        float ink=mist*(.53*hill+.88*fore)*(.62+.77*pigment);
+        float moon=length(float2(sin(u0-.43)*.043,h-.015));
+        float sunspot=1.-smoothstep(.0043-aa,.0043+aa,moon);
+        float3 porcelain=mix(float3(.809,.841,.742),float3(.60,.724,.675),saturate(.41+.36*pigment));
+        porcelain*=1.+(.019*twist+.082*(grain-.5)-.27*dust)*scratch;
+        float wash=saturate(max(ink*.77,band*(.78+.27*pigment)));
+        float3 blue=mix(float3(.045,.137,.231),float3(.012,.045,.133),pigment);
+        float printFade=1.-smoothstep(.002,.01,pixel);
+        base=mix(porcelain,blue,wash*(1.-inside)*printFade);
+        base=mix(base,float3(.59,.118,.047),.83*sunspot*printFade*(1.-inside));
+        base=mix(base,float3(.52,.314,.155)*(.83+.35*grain),clay);
+        n=normalize(n+float3(.004*grain,.020*twist,.005*grain)*scratch);
+        rough=.205+.057*grain+.396*clay;
+        ao=(.808+.19*smoothstep(-.044,.040,h))*(1.-.24*foot);
+        ao*=1.-inside*(.60-.59*smoothstep(-.032,.045,h));
+    }
+    if(m==120) {
+        float r=length(in.local);
+        float depth=max(0.,in.c.y+.039);
+        float edge=1.-smoothstep(.001,.008,(1.-r)*.041);
+        float fleck=noise(in.c.xz*91.+float2(t*.25,.17*t));
+        base=mix(float3(.638,.676,.583),float3(.314,.466,.442),smoothstep(0.,.081,depth));
+        base*=.96-.13*edge+.087*fleck;
+        ao=.77-.14*edge;
+        rough=.19;
+    }
     if(figures && (m==46)) {
         float2 uv=in.local*float2(28.,86.);
         float grain=noise(uv*float2(13.,.89)+.14*noise(uv));
@@ -1059,20 +1114,63 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.67-.35*iron;
         ao=.68+.32*smoothstep(0.,.053,in.local.y);
     }
-    if(figures && (m==45)) {
-        float2 q=in.local, inlet=q-in.c.xy;
-        float d=length(inlet);
-        float ripple=saturate((in.m-45.)*4.)*exp(-14.*d)*(1.-smoothstep(.005,.016,fwidth(d)));
-        float wave=sin(223.*d-in.c.z)*ripple;
-        float2 delta=inlet/max(.0005,d);
-        float edge=smoothstep(.146,.159,length(q));
-        n=normalize(float3(.12*wave*delta.x,1.,.12*wave*delta.y)-.61*edge*float3(q.x,0,q.y));
-        float fleck=noise(73.*q+t*.64);
-        float grain=noise(float2(267.,39.)*q+delta*wave*.2);
-        float3 reflectedWood=mix(float3(.201,.155,.092),float3(.195,.299,.288),.47+.4*fleck);
-        base=reflectedWood*(.83+.27*grain+.23*wave);
-        ao=1.-.54*smoothstep(.117,.158,length(q))-.26*ripple;
-        rough=.19;
+    if(m==121) {
+        float2 st=in.local;
+        float seam=min(fract(st.x),1.-fract(st.x));
+        float2 g=float2(st.x,st.y*19.);
+        float flow=noise(g*float2(3.,1.4));
+        float cut=smoothstep(.44,.84,abs(n.y));
+        float u0=g.x+.046*flow+.022*sin(4.03*g.y+sin(g.x*4.));
+        float twist=noise(g*float2(18.,4.17));
+        float v0=sin(u0*47.+twist*1.74);
+        float grain=noise(float2(91.*u0+2.12*twist,8.*g.y));
+        float fine=(1.-smoothstep(.00032,.0013,pixel))*(grain-.5);
+        float tree=mix(v0,cos(u0*25.+g.y*6.),cut);
+        float annual=pow(.5+.5*tree,8.);
+        float open=1.-smoothstep(.001,.017+.33*fwidth(st.x),seam);
+        float wet=1.-smoothstep(.0734,.0764,st.y+.0008*twist);
+        float mottled=1.-.057*wet-.17*annual+.29*fine+.131*(twist-.5);
+        base*=mottled*(1.-.42*open);
+        base.b+=.011*wet;
+        rough=.52+.16*twist-.21*wet;
+        ao=(.69+.31*smoothstep(.001,.018,st.y))*(1.-.31*open);
+        ao*=.84+.16*smoothstep(.0036,.0058,abs(st.y-.0445));
+        ao*=.87+.13*smoothstep(.0029,.0049,abs(st.y-.068));
+        float3 tangent=cross(n,float3(0.,1.,0.));
+        n=normalize(n+tangent*(.021*tree+.079*fine));
+    }
+    if(m==122) {
+        float2 st=in.local;
+        float patina=noise(st*float2(51.,122.));
+        float wear=noise(st*float2(447.,719.));
+        float oxide=smoothstep(.64,.88,.6*patina+.4*wear);
+        base=mix(float3(.425,.262,.154),float3(.166,.243,.212),oxide)*(.77+.36*wear);
+        rough=.31+.18*oxide;
+        ao=.86;
+    }
+    if(m==45) {
+        float2 q=in.local;
+        float radial=length(q);
+        float dist=length(q-in.c.xy);
+        float sip=saturate((in.m-45.)*4.);
+        float3 ray=refract(-view,n,.7502);
+        float2 bottom=q+ray.xz*(.061/max(.44,-ray.y));
+        float r=length(bottom);
+        float2 g=bottom*float2(89.,16.);
+        float grain=noise(g+noise(2.2*g)*.51);
+        float cut=1.-smoothstep(.105,.136,r);
+        float flecks=noise(836.*bottom);
+        float moss=noise(38.*bottom);
+        float blue=1.-smoothstep(.111,.161,radial);
+        float3 wood=mix(float3(.281,.183,.098),float3(.395,.314,.192),grain);
+        float3 water=float3(.123,.259,.238)*(.94+.18*moss);
+        base=mix(wood,water,.26+.28*blue+.18*cut);
+        base*=.953+.103*flecks+.16*(grain-.5);
+        float shade=1.-smoothstep(.003,.086,dist);
+        float shadow=1.-smoothstep(.038,.069,dist);
+        ao=1.-.42*smoothstep(.112,.159,radial)-.23*sip*shade;
+        if(in.c.w>.012)ao*=1.-.61*shadow*saturate(in.c.w*1.26);
+        rough=.105+.053*moss;
     }
     if(figures && (m==44)) {
         float2 uv=in.local;
@@ -1747,18 +1845,64 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 tint=float3(.47,.64,1.)*(1.-day)*shelter;
         color+=tint*(albedo*(.20+.26*lunar)+sqrt(albedo)*(.026+.044*lunar))*(.76+.51*haze);
     }
-    if(figures && (m==45)){
+    if(m==119 || m==120) {
+        float rim=pow(1.-nv,4.);
+        float3 ray=reflect(-view,n);
+        float foliage=smoothstep(-.14,.24,ray.y+.32*(noise(ray.xz*5.+.31)-.5));
+        float3 world=mix(float3(.023,.064,.041),sky(ray,u)*.73,foliage);
+        if(m==120) {
+            float lip=.045-in.c.y;
+            float wall=length(in.local+ray.xz*(lip/max(.004,ray.y)/.046));
+            float cover=smoothstep(.97,1.05,wall);
+            float edge=smoothstep(.967,.999,length(in.local));
+            float3 dome=mix(world,float3(.65,.79,.73)*(.31+.29*sun),cover);
+            color=mix(color,dome*day,.135+.73*rim);
+            color+=float3(.063,.092,.092)*edge*day;
+        } else {
+            float glare=(1.-smoothstep(.43,.65,rough))*(.044+.21*rim);
+            color+=world*day*glare*ao;
+        }
+    }
+    if(m==122) {
+        float3 ray=reflect(-view,n);
+        float3 iron=mix(float3(.074,.043,.021),float3(.336,.268,.196),smoothstep(-.36,.09,ray.y));
+        color+=iron*(.14+.48*pow(1.-nv,3.))*(.096+day);
+    }
+    if(m==45){
         float3 ray=reflect(-view,n);
         float2 ahead=normalize(ray.xz+float2(0.,1.e-5));
-        float edge=1.-smoothstep(.149,.159,length(in.local));
-        float f=.04+.86*pow(1.-nv,4.6);
-        float reach=dot(in.local,ahead);
-        float span=sqrt(max(0.,reach*reach+.0256-dot(in.local,in.local)))-reach;
-        float visible=smoothstep(.006,.014,span*ray.y/max(.04,length(ray.xz)));
-        float shade=smoothstep(-.12,.31,ray.y+.49*(noise(ray.xz*9.)-.71));
-        float3 dome=mix(float3(.081,.142,.083)*(.079+day),sky(ray,u),shade);
-        dome=mix(float3(.21,.093,.036)*(.061+day),dome,visible);
-        color=mix(color,dome*(.39+.239*sun),f*edge);
+        float2 q=in.local;
+        float f=.106+.845*pow(1.-nv,4.43);
+        float reach=dot(q,ahead);
+        float span=sqrt(max(0.,reach*reach+.0256-dot(q,q)))-reach;
+        float visible=smoothstep(.008,.014,span*ray.y/max(.03,length(ray.xz)));
+        float canopy=noise(ray.xz*6.9+float2(.03,-.01)*t);
+        float shade=smoothstep(.02,.068,ray.y*.61+.51*canopy-.388);
+        float3 needles=float3(.042,.108,.059)*(.43+.94*canopy);
+        float3 dome=mix(needles*(.079+day),sky(ray,u),shade);
+        dome=mix(float3(.241,.138,.075)*(.061+day),dome,visible);
+        float d=length(q-in.c.xy);
+        if(in.c.w>.01) {
+            float foot=(1.-smoothstep(.037,.043,d))*smoothstep(.004,.23,in.c.w);
+            dome=mix(dome,float3(.413,.539,.504)*(.04+day),foot);
+        }
+        if(u.eye.w>0. && u.wash.w>0. && abs(u.wash.y-p.y)<.006) {
+            // Project the tilted surface normals into the close reflection of the
+            // actual animals, people, trees and ceramic at this water level.
+            float3 tangent=ray-reflect(-view,float3(0,1,0));
+            float4 flat=u.vp*float4(p.x,u.wash.y,p.z,1.);
+            float4 warped=flat+u.vp*float4(tangent.x,-tangent.y,tangent.z,0.)*min(.116,.53*dist);
+            float2 uv=.5+float2(.5,-.5)*warped.xy/max(.002,warped.w);
+            float2 fade=min(uv,1.-uv);
+            float live=smoothstep(0.,.031,min(fade.x,fade.y))*u.wash.w;
+            float3 scene=closeMirror.sample(linearS,uv).rgb;
+            dome=mix(dome,scene*(1.11+.24*day),live);
+        }
+        float sip=saturate((in.m-45.)*4.);
+        float rim=smoothstep(.151,.159,length(q));
+        float band=.5+.5*cos(214.*d-in.c.z);
+        color=mix(color,dome*(.57+.38*sun),saturate(f+.061*rim+.145*band*exp(-12.*d)*sip));
+        color+=day*float3(.027,.047,.026)*rim;
     }
     if(day<1. && u.stage.w>0. && u.stage.y==0. && (u.lens.w==0. || u.screen.w>=2.) &&
        p.z< -38. && p.z> -51.2 && p.x> -17. && p.x< -4.) {

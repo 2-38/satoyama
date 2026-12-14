@@ -52,7 +52,7 @@ extension Mesh {
     }
 
     func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1) {
-        let first=v.count
+        let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
@@ -79,6 +79,11 @@ extension Mesh {
         let take=approach*(1-smooth(gradual ? 12:4,gradual ? 20:6,release))
         let raiseCup=smooth(8,16,hold)*(1-returnDown)
         let crouch=approach*(1-raiseCup)*(1-smooth(gradual ? 13:4,gradual ? 23:6,release))
+        // Keep the cuff clear of the water when reaching down. Blend back
+        // to a supported wrist below the bowl as it comes to the mouth.
+        let swingClearance=sin(take*Float.pi)*crouch
+        let liftOverRim=0.074*swingClearance+0.044*crouch*(1-closeHand)
+        let palm=V(0.068,-0.033,-0.018)+V(0.011,0.072+0.37*youth,-0.016)*crouch
         let sipAmount=smooth(14,16,hold)*(1-smooth(0,gradual ? 4:1.6,release))
         let swirl=0.94+0.06*sin(4*t)
         let tilt=a.atCup==nil ? 0.5+0.5*sin(3*t):sipAmount*swirl
@@ -100,7 +105,12 @@ extension Mesh {
             let hip=body+east*x
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
-            let knee=(ankle+hip)*0.5+normalize(cross(east,axis))*bend
+            // Leave room for the hand between the knees on the way down.
+            // Rotate the pole in the plane normal to the two-link span.
+            let frontKnee=normalize(cross(east,axis))
+            let sideKnee=normalize(cross(axis,frontKnee))
+            let open=s*crouch*0.516
+            let knee=(ankle+hip)*0.5+(frontKnee*cos(open)+sideKnee*sin(open))*bend
             sleeve(hip,knee,ankle,clothes,detail,true,s)
             // Rotate the sole around the ankle as well as placing it.
             let origin=base,lateral=right,front=forward
@@ -146,9 +156,9 @@ extension Mesh {
                     let transit=amount*(1-amount)
                     var center=dock*(1-amount)+lip*amount+V(0.225,-0.33,0.40)*transit
                     if a.atCup==nil {center+=V(0,-0.26,0.143)*(1-tilt)}
-                    let gripPoint=center+V(0.068,-0.033,-0.018)
+                    let gripPoint=center+palm
                     let hanging=shoulder+V(0.068,-0.52,0.096)
-                    wrist=hanging*(1-held)+gripPoint*held
+                    wrist=hanging*(1-held)+gripPoint*held+up*liftOverRim
                     if a.atCup==nil || (a.atCup?.hold ?? 0)>0 {vessel=center}
                 }
             }
@@ -186,7 +196,7 @@ extension Mesh {
                     // Keep the cup at the water surface until the fingers close.
                     // Let go only after the cup has touched down again.
                     let attached=smooth(0,0.025,raiseCup)
-                    let cup=center*(1-attached)+(wrist+V(-0.068,0.033,0.018))*attached
+                    let cup=center*(1-attached)+(wrist-palm)*attached
                     teaCup(cup,tilt,smooth(5,8,hold)*(1-smooth(16,29,hold)))
                     vessel=cup
                 }
@@ -206,13 +216,23 @@ extension Mesh {
                 elbow=joint.elbow;wrist=joint.wrist
             }
             handTrace?(s,shoulder,elbow,wrist,plate ?? vessel,portion?.tilt ?? tilt,body)
-            sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
+            let holdsCup=s>0 && (vessel != nil || portion?.meal==false)
+            // Roll the cuff back from the heel of the hand. The skin
+            // continues 34 mm into the sleeve on the same forearm axis.
+            let cuff=holdsCup && detail ? wrist-hand*0.016:wrist
+            let sleeveStart=v.count
+            sleeve(shoulder,elbow,cuff,clothes,detail,false,s)
+            if detail,holdsCup,let center=plate ?? vessel {
+                let angle=portion?.tilt ?? tilt
+                let scale:Float=portion==nil ? 1:relative
+                curbSleeve(sleeveStart,center,angle,scale)
+            }
             let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
             let carry=portion != nil
             let finger=v.count,fingerStart=i.count
             if detail && atSource && a.intent=="水飲み" && s>0 {
-                grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand,arm:hand)
+                grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand,arm:hand,vessel:vessel,rim:crouch)
             } else if detail,let portion,!portion.meal {
                 let ready=normalize(V(-0.42,0.13,0.94))
                 let reach=normalize(hand+(ready-hand)*portion.taking)
@@ -229,7 +249,7 @@ extension Mesh {
                 hands.append((finger,fingerStart..<i.count))
             }
         }
-        let old=base,torso=v.count
+        let old=base,torso=v.count,torsoParts=parts.count
         base+=rotate(body)
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
@@ -375,6 +395,7 @@ extension Mesh {
         }
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         rescale(first,V(repeating:renderedSize))
+        dressFittings(firstPart,torsoParts,old+rotate(body),lean,youth,renderedSize)
         for (finger,range) in hands {
             let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
             patches.append(Relief(range:range,center:center,width:0.177*renderedSize,

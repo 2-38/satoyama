@@ -17,6 +17,7 @@ struct Uniforms {
     var vp,light,mirror,inv:M
     var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens:F
     var lights=SIMD4<UInt32>(repeating:0x3fff)
+    var wash=F.zero
 }
 struct Batch {
     let verts,indices:MTLBuffer
@@ -105,6 +106,7 @@ class Renderer {
     }
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
+    private var waterMirror,waterDepth:MTLTexture?
     var saver=F.zero, captureTransition=false
     var outgoing:MTLTexture?
     private var farColor,farBlur:MTLTexture?
@@ -478,6 +480,29 @@ class Renderer {
             return e
         }
         let lensView=ViewCone(camera,w,h,shake)
+        // One extra plane only when the water actually occupies a significant
+        // area, above its rim. A second bowl at another height uses the sky.
+        if underground.mode==0 && compareLineage==nil {
+            var peak:Float=119
+            for part in dynamic.parts where part.shape == .basinWater {
+                let point=part.transform.anchor.xyz,d=point-lensView.eye
+                let z=dot(d,lensView.direction)
+                if d.y >= -0.012 || !lensView.sees(d,z,0.163) {continue}
+                let size=0.316*lensView.scale/max(0.12,z)
+                if size>peak {
+                    peak=size
+                    u.wash=F(point,smooth(119,248,size)*smooth(0.012,0.082,-d.y))
+                }
+            }
+        }
+        if u.wash.w>0 {
+            if waterMirror?.width != w/3 || waterMirror?.height != h/3 {
+                waterMirror=texture(max(1,w/3),max(1,h/3),.rgba16Float)
+                waterDepth=texture(max(1,w/3),max(1,h/3),.depth32Float)
+            }
+        } else if waterMirror != nil {
+            waterMirror=nil;waterDepth=nil
+        }
         fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide)
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
@@ -486,9 +511,16 @@ class Renderer {
         for batch in batches { batch.draw(s) }
         fittings.encode(s,primary:false,depth:true)
         s.endEncoding()
-        for main in [false,true] {
-            if main { u.vp=vp; u.inv=vp.inverse; u.eye=F(camera.eye,1) }
-            let e=encoder(main ? color:ref,main ? depth:refDepth)
+        for pass in 0...2 {
+            let main=pass==2,basin=pass==1
+            if basin {
+                if u.wash.w<=0 {continue}
+                u.vp.columns.3-=u.vp.columns.1*(2*u.wash.y)
+                u.inv=u.vp.inverse
+                u.eye.y+=2*u.wash.y;u.eye.w = -2
+            }
+            if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye,1)}
+            let e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
@@ -502,6 +534,7 @@ class Renderer {
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)
             e.setFragmentTexture(main ? ref:maps[0],index:22)
+            e.setFragmentTexture(main ? waterMirror ?? maps[0]:maps[0],index:30)
             if main {groom?.startFrame()}
             var current=false
             for batch in batches {

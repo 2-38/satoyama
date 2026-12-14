@@ -296,6 +296,7 @@ extension Mesh {
 }
 
 enum Crockery {
+    static let outer=Piece.yunomi.shape(0)
     static func radius(_ h:Float)->Float {
         if h<0.030 {return 0.034+(h+0.045)*(0.014/0.075)}
         return h<0.036 ? 0.048+(h-0.030)/6:0.049+(h-0.036)*0.25
@@ -305,13 +306,13 @@ enum Crockery {
 extension Mesh {
     // Bend the existing hand along the cup wall. The thumb stays on the
     // near side of the rim, opposite the remaining fingers.
-    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float,_ reach:V?=nil,_ relative:Float=1,arm:V?=nil){
+    func grip(_ name:String,_ wrist:V,_ sip:Float,_ closed:Float,_ reach:V?=nil,_ relative:Float=1,arm:V?=nil,vessel:V?=nil,rim:Float=0){
         let source=Surface.get(name),k=start
         let axis=normalize(V(0,1,-0.70*sip))
         let along=cross(east,axis)
-        let cup=wrist+V(-0.068,0.033,0.018)*relative
+        let cup=vessel ?? (wrist+V(-0.068,0.033,0.018)*relative)
         let radial=0.5227*east+0.8525*along
-        let u=smooth(0,0.88,closed)*0.79
+        let u=max(smooth(0,0.88,closed)*0.79,rim*0.95)
         let alongHand=reach ?? arm.map{normalize((1-u)*$0+u*radial)} ?? -up
         let side=normalize(cross(alongHand,abs(alongHand.x)>0.98 ? up:east))
         let open=simd_float3x3(columns:(-cross(side,alongHand),-alongHand,-side))
@@ -387,43 +388,6 @@ extension Mesh {
         for index in mesh.indices {i.append(begin+index)}
     }
 
-    func teaCup(_ center:V,_ sip:Float,_ fill:Float){
-        let axis=normalize(V(0,1,-0.70*sip))
-        let glaze=rgb(0xf1f1dc)
-        let tangent=cross(east,axis)
-        let rings:[(Float,Float)]=[(-0.045,0),(-0.045,0.034),(0.030,0.048),(0.036,0.049),(0.044,0.051),(0.045,0.046),(-0.039,0.031),(-0.039,0)]
-        for j in 1..<rings.count {
-            let l=rings[j-1],h=rings[j]
-            for k in 0..<32 {
-                let x=Float(k)*tau/32,z=Float(k+1)*tau/32
-                let p=east*cos(x)+tangent*sin(x),q=east*cos(z)+tangent*sin(z)
-                let low=center+axis*l.0,high=center+axis*h.0
-                // At a pole the first two corners coincide. Use a triangle
-                // fan with an explicit normal instead of normalizing zero.
-                let color=j==3 ? rgb(0x345676):glaze
-                let first=start
-                if l.1==0 || h.1==0 {
-                    let bottom=l.1==0
-                    let mid=bottom ? low:high,normal=bottom ? -axis:axis
-                    let radius=max(l.1,h.1)
-                    add(mid,normal,color,7)
-                    add(mid+(bottom ? p:q)*radius,normal,color,7)
-                    add(mid+(bottom ? q:p)*radius,normal,color,7)
-                    i += [first,first+1,first+2]
-                } else {
-                    let rise=h.0-l.0,run=h.1-l.1
-                    let n=normalize(p*rise-axis*run),m=normalize(q*rise-axis*run)
-                    add(low+p*l.1,n,color,7);add(high+p*h.1,n,color,7)
-                    add(high+q*h.1,m,color,7);add(low+q*l.1,m,color,7)
-                    face(first,first+1,first+2,first+3)
-                }
-            }
-        }
-        // Open top. The water surface remains horizontal within the angled rim.
-        let h=0.039-(1-fill)*0.017-0.03*sip
-        let water=center+axis*h
-        if fill>0.01 {rod(water,water+up*0.002,0.043,0.043,rgb(0x76b7bf),7,32)}
-    }
 }
 
 extension Mesh {

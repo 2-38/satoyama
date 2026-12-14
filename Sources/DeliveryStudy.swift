@@ -196,7 +196,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                         let nominal:Float=(service.meal ? 0.102:0.051)*ServicePose.scale
                         let axis=normalize(up-dir(actor.heading)*(0.70*service.tilt))
                         var outer:Float=0
-                        for v in mesh.v where v.n.w==7 && length_squared(v.c.xyz-dye)<1e-9 {
+                        for v in mesh.v where (v.n.w==7 || v.n.w==119) && length_squared(v.c.xyz-dye)<1e-9 {
                             let d=v.p.xyz-held
                             outer=max(outer,length(d-axis*dot(d,axis)))
                         }

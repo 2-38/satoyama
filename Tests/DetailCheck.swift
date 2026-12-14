@@ -575,10 +575,12 @@ class SaverSurface:NSObject {
             }
             print("assembly",shape,counts[shape] ?? [])
         }
-        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch"] {
+        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch","yunomi","basin"] {
             let m=Mesh(instanced:true,strands:true)
             var rng=RNG()
             switch name {
+            case "yunomi":m.teaCup(.zero,0,0.97)
+            case "basin":m.waterBasin(.zero,nil,482,1,true)
             case "pier":m.pier(false)
             case "passage","launch","hull","pilot":
                 var w=World()
@@ -806,6 +808,70 @@ class SaverSurface:NSObject {
                   "all hidden",blocked,"nose contact",overlap,"gap mm",clearance*1000)
         }
     }
+    // Skim water with the fingertips, not with the sleeve. Include both
+    // approaches across the rim and the entire hand-opening interval.
+    static func cuffTest(){
+        let w=World()
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=family.register(w.familyTime,0,"来訪")}
+        let station=V(0,0.075,0.46)
+        for id in [0,1] {for age in [12,27,74] {
+            var member=family.members[id];member.born=w.familyTime-yearTicks*age
+            var a=Person(species:0,p:.zero,goal:.zero,identity:id)
+            a.intent="水飲み"
+            var low:Float=10,deep:Float=0,peak:Float=0,worst:Float=0
+            var lowFrame=0,deepFrame=0,maxFrame=0,edgeFrame=0
+            var garb=V(repeating:1000),when=SIMD3<Int32>(repeating:0)
+            for frame in 0...165 {
+                let sub=Float(frame%3)/3
+                var cup=BowlVisit(key:"cup",slot:.zero,start:0,cupReturn:true)
+                cup.hold=min(32,frame/3+1);cup.height=0.075
+                if frame>=96 {cup.leaving=(frame-96)/3}
+                a.atCup=cup
+                let m=Mesh(instanced:true,strands:true)
+                var hand=V.zero
+                m.handTrace={side,_,_,wrist,_,_,_ in if side>0 {hand=wrist}}
+                m.human(a,id,false,48.8+Float(frame)/30,true,member,w.familyTime,nil,ConversationPose(),sub)
+                let vessel=Study.value(m.parts.first{$0.shape == .yunomi}).transform
+                let finger=Study.value(m.patches.last{$0.kind==118})
+                let start=Int(Study.value(m.i[finger.range].min()))
+                let s=member.stature(w.familyTime),youth=1-smooth(0,16,Float(age))
+                hand.y-=min(hand.y,0.9)*0.155*youth
+                hand.x*=1+youth*0.084;hand.z*=1+youth*0.084;hand*=s
+                for j in 0..<(start+1669) {
+                    let vertex=m.v[j],p=vertex.p.xyz,delta=p-station
+                    let r=length(P(delta.x,delta.z))
+                    if j<start {
+                        if r<0.174 && distance(hand,p)<0.18 && delta.y<low {
+                            low=delta.y;lowFrame=frame
+                        }
+                        let k=vertex.n.w==33 ? 0:vertex.n.w==33.125 || vertex.n.w==9 ? 1:2
+                        let q=p-vessel.anchor.xyz
+                        let h=dot(q,vessel.y.xyz)/length_squared(vessel.y.xyz)
+                        let dx=dot(q,vessel.x.xyz)/length_squared(vessel.x.xyz)
+                        let dz=dot(q,vessel.z.xyz)/length_squared(vessel.z.xyz)
+                        let gap=max(abs(h)-0.045,length(P(dx,dz))-Crockery.radius(min(0.044,max(-0.045,h))))
+                        if gap<garb[k] {garb[k]=gap;when[k]=Int32(frame)}
+                        continue
+                    }
+                    if r>0.157 && r<0.174 && 0.012-delta.y>worst {worst=0.012-delta.y;edgeFrame=frame}
+                    let d=p-vessel.anchor.xyz
+                    let h=dot(d,vessel.y.xyz)/length_squared(vessel.y.xyz)
+                    if h > -0.045 && h<0.045 {
+                        let dx=dot(d,vessel.x.xyz)/length_squared(vessel.x.xyz)
+                        let dz=dot(d,vessel.z.xyz)/length_squared(vessel.z.xyz)
+                        let breach=Crockery.radius(h)-length(P(dx,dz))
+                        if breach>deep {deep=breach;deepFrame=frame}
+                    }
+                    if r<0.157 && -delta.y>peak {peak = -delta.y;maxFrame=frame}
+                }
+            }
+            print("separation",id,age,"trousers cuff other mm",garb*1000,when)
+            Study.require(low>0.005 && low<0.12 && deep<0.0005 && worst<0.0001)
+            print("cuff",id,age,"low",low*1000,lowFrame,"hand",peak*1000,maxFrame,
+                  "ceramic",deep*1000,deepFrame,"wood",worst*1000,edgeFrame)
+        }}
+    }
     // Compare skin with the cup profile in the neutral hand scale.
     // One gap per distal pad, separate from contact at the palm and rim.
     static func graspTest() {
@@ -910,6 +976,7 @@ class SaverSurface:NSObject {
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--traffic"] {trafficTest();return}
+        if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
@@ -924,7 +991,7 @@ class SaverSurface:NSObject {
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let portrait=args.contains("--faces") || track != nil
         let blinkTest=args.contains("--blink")
-        let strideTest=args.contains("--trail")
+        let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
         let measure=args.contains("--cost"),movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
@@ -1036,6 +1103,29 @@ class SaverSurface:NSObject {
                                 w.ecology.animals[0].heading=heading;w.ecology.animals[0].pace=speed
                                 w.ecology.animals[0].phase=7.7*t*speed
                                 renderer.camera=Camera(center:origin+up*(key=="hare" ? 0.218:0.274),yaw:yaw,pitch:0.112,radius:cam.radius*1.27)
+                            }
+                        }
+                        if lapping,w.people.count==1,w.people[0].atCup != nil {
+                            let person=w.people[0].species==0
+                            let offset:Int=person && ["drink","thumb","tea","liquid"].contains(key) ? 26:0
+                            let frame=step+offset
+                            renderer.fraction=Float(frame%3)/3
+                            let elapsed=frame/3+1
+                            let limit=person ? 31:39
+                            w.people[0].atCup?.hold=min(elapsed,limit)
+                            if elapsed>=limit {w.people[0].atCup?.leaving=elapsed-limit}
+                            let f=Float(frame)/30
+                            if person && ["tea","drink","thumb","liquid"].contains(key) {
+                                var center=cam.center
+                                let mesh=Mesh(instanced:true)
+                                mesh.life(w,renderer.fraction,w.footing(w.people[0].p)+up)
+                                if let cup=mesh.parts.first(where:{$0.shape == .yunomi}) {
+                                    center=cup.transform.anchor.xyz
+                                }
+                                let glide=smooth(0.9,1.72,f)*(1-smooth(3.07,4.13,f))
+                                let r=cam.radius+(1-glide)*0.118
+                                renderer.camera=Camera(center:center,yaw:cam.yaw+(u-0.5)*0.65,
+                                    pitch:cam.pitch+0.33*(1-glide),radius:r)
                             }
                         }
                         if travel {

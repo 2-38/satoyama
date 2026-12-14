@@ -11,7 +11,74 @@ float3 canvas(float u,float v,float t) {
     return float3(a*su*sv,sv*(M_PI_F*cos(M_PI_F*u)*a+5.243*su*b),
                   su*(M_PI_F*cos(M_PI_F*v)*a-2.61*sv*b));
 }
+// Solve h + (dh/dr) r = waterline along a spoke, then intersect
+// r = .031 + (.015/.084) * (h + .039) with the cup and the floor.
+// The world-Y components of the transformed axes account for the tilt.
+float4 liquidPoint(float3 pos, Placement b) {
+    float r=length(pos.xz);
+    float2 d=pos.xz/max(.00001,r);
+    float2 gradient=float2(b.x.y,b.z.y)/max(.00001,b.y.y);
+    float slope=dot(d,gradient);
+    float depth=mix(-.0365,.037,pow(max(0.,b.anchor.w),.73));
+    float h=min(depth,.0439-.046*length(gradient));
+    float reach=(.031+.17857143*(h+.039))/(1.+.17857143*slope);
+    float rim=min(reach+.00014,(h+.0389)/max(.0001,slope));
+    float meniscus=.00074*exp(-max(0.,rim*(1.-r))*810.)*smoothstep(-.038,-.034,h-rim*slope);
+    return float4(d.x*rim*r,h-slope*r*rim+meniscus,d.y*rim*r,meniscus);
+}
+// Radial capillary waves in metres and horizontal partial derivatives.
+// The moving contact is expressed relative to the centre of this basin.
+float3 impact(float2 q,float phase,float frequency,float decay,float strength) {
+    float r=sqrt(dot(q,q)+.000004);
+    float theta=r*frequency-phase;
+    float a=exp(-decay*r)*strength;
+    float v=sin(theta);
+    return float3(a*v,a*(frequency*cos(theta)-decay*v)*q/r);
+}
+float3 surfaceRipple(float2 q,Placement b,constant U& u){
+    float t=u.time.x;
+    float2 inlet=q-float2(b.anchor.w,b.x.w);
+    float3 value=impact(inlet,b.y.w,231.,13.1,.00089*b.z.w);
+    value+=impact(inlet,b.y.w*2.-.4,374.,19.5,.00032*b.z.w);
+    float3 breeze=float3(.000078,.0065,-.0031);
+    float a=dot(q,float2(83.,-39.7))+t*3.2;
+    value+=breeze*float3(sin(a),cos(a),cos(a));
+    if(u.time.y>0.) {
+        for(int k=0;k<5;k++) {
+            float hit=t*3.7+float(k)*.193;
+            float2 seed=float2(floor(hit),float(k)*17.);
+            float alpha=6.283*hash(seed);
+            float2 point=.141*sqrt(hash(seed+11.47))*float2(cos(alpha),sin(alpha));
+            float2 d=q-point;
+            float front=fract(hit)*.164;
+            float strength=.00104*smoothstep(0.,.015,front)*(1.-smoothstep(.085,.164,front));
+            float crest=length(d)-front;
+            float band=exp(-1850.*crest*crest);
+            value+=impact(d,front*366.,366.,6.,strength*band*u.time.y);
+        }
+    }
+    // Surface tension lifts the edge against the sloping inner wall.
+    float len=max(.0001,length(q));
+    float lift=.00167*exp(min(0.,(len-.15815)*538.));
+    float cup=b.tint.x;
+    if(cup>.005) {
+        float dist=max(.0001,length(inlet));
+        float rim=dist-.0383*cup;
+        float lip=.001*cup*exp(-363.*abs(rim));
+        value+=float3(lip,-lip*363.*sign(rim)*inlet/dist);
+    }
+    return value+float3(lift,q/len*(lift*538.));
+}
 float3 piecePoint(V a,Placement b,constant U &u) {
+    if(a.n.w==45.) {
+        float2 sample=a.p.xz*.15865;
+        float height=surfaceRipple(sample,b,u).x;
+        return b.anchor.xyz+float3(sample.x,height,sample.y);
+    }
+    if(a.n.w==120.) {
+        float3 q=liquidPoint(a.p.xyz,b).xyz;
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
     if(a.n.w==108.)p+=b.x.xyz*canvas(a.p.w,a.c.w,u.time.x).x;
     if(a.n.w==69. && a.p.y>1.) p.xz-=b.y.xz*(a.p.y-1.);
@@ -81,6 +148,20 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
+    float mat=a.n.w;
+    if(mat==45.) {
+        st=a.p.xz*.15865;
+        float3 wave=surfaceRipple(st,b,u);
+        n=normalize(float3(-wave.y,1.,-wave.z));
+        c=float4(b.anchor.w,b.x.w,b.y.w,b.tint.x);
+        mat+=b.z.w*.25;
+    }
+    if(a.n.w==120.) {
+        float4 q=liquidPoint(a.p.xyz,b);
+        float3 outward=normalize(x*a.p.x+z*a.p.z+float3(1.e-6,0,0));
+        n=normalize(float3(0,1,0)-outward*(q.w*810.));
+        c=float4(q.x,q.y,q.z,1.);
+    }
     if((a.n.w==104. || a.n.w==105. || a.n.w==107.) && a.p.w==0. && a.c.w==1.) {
         // Principal plank direction in boat space. Avoid a sliding
         // texture on cables, frames and deck furniture when turning.
@@ -120,5 +201,5 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==76. || a.n.w==78.)c=a.c;
     if(a.n.w==77. || a.n.w==95. || a.n.w==96.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
-    return {surfacePosition(p,u),p,n,c,a.n.w,st};
+    return {surfacePosition(p,u),p,n,c,mat,st};
 }

@@ -9,6 +9,8 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case staves,basinWater
+    case yunomi,inside
     case shorePine,oakCopse,reef
     case quayside
     case mooring,buffer,netting,basket,coil,floatBall
@@ -34,6 +36,10 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .staves:return V(53,177,519)
+        case .basinWater:return V(47,119,378)
+        case .yunomi:return V(38,112,348)
+        case .inside:return V(32,122,347)
         case .shorePine:return V(23,66,158)
         case .oakCopse:return V(22,69,168)
         case .reef:return V(22,79,214)
@@ -91,6 +97,10 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .staves:m.washTub(level)
+        case .basinWater:m.liquidGrid(level,false)
+        case .yunomi:m.kiln(level)
+        case .inside:m.liquidGrid(level,true)
         case .shorePine:m.headlandTree(level,true)
         case .oakCopse:m.headlandTree(level,false)
         case .reef:m.strandRock(level)
