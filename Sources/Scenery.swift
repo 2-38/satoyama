@@ -292,6 +292,14 @@ struct Scenery:Codable {
         let module=test.map{suite+".test."+$0.uuidString} ?? suite
         return ScreenSaverDefaults(forModuleWithName:module)
     }
+    // Keep the motion setting independent of the shared village. It must
+    // apply to the built-in view, too, even after a full scenery reset.
+    static let motionKey="reduceTravel.v1"
+    static func readShared(_ test:UUID?=nil)->(data:Data?,reduced:Bool) {
+        let prefs=preferences(test)
+        _=prefs?.synchronize()
+        return (prefs?.data(forKey:key),prefs?.bool(forKey:motionKey) ?? false)
+    }
     func encoded()->Data? {
         // Never leave an old village on screen just because the 36 motion
         // samples for a large population no longer fit the preferences budget.
@@ -324,12 +332,31 @@ final class SceneryFeed {
     private var motion=[Scenery.Motion]()
     private var seed:UInt64?
     private let test:UUID?
+    var isolated:Bool {test != nil}
+    private(set) var reduceTravel:Bool
+    func setTravel(_ reduced:Bool){
+        reduceTravel=reduced
+        queue.sync {
+            guard let prefs=Scenery.preferences(test) else {return}
+            if reduced {prefs.set(true,forKey:Scenery.motionKey)}
+            else {prefs.removeObject(forKey:Scenery.motionKey)}
+            _=prefs.synchronize()
+        }
+    }
+    func previewRecord()->(data:Data?,reduced:Bool) {
+        (enabled ? Scenery.readShared(test).data:nil,reduceTravel)
+    }
     private let prefs:UserDefaults
     private(set) var enabled:Bool
     init(test:UUID?=nil){
         self.test=test
         prefs=test.map{UserDefaults(suiteName:Scenery.suite+".control."+$0.uuidString)!} ?? .standard
         enabled = !prefs.bool(forKey:"saverSharingDisabled")
+        reduceTravel=Scenery.preferences(test)?.bool(forKey:Scenery.motionKey) ?? false
+    }
+    func clearTestPreferences(){
+        guard let test else {return}
+        UserDefaults.standard.removePersistentDomain(forName:Scenery.suite+".control."+test.uuidString)
     }
     func publish(_ a:Archive,flush:Bool=false) {
         guard enabled else {return}

@@ -98,7 +98,7 @@ extension Game {
         case "1":g=Globe()
         case "2":g=Globe(lat:41.775,lon:140.681)
         case "3":volcanic.toggle()
-        case "4":reduceMotion.toggle()
+        case "4":toggleMotion()
         case "r":break
         case "s":g.seed=UInt64.random(in:1...99999999)
         case "=","+":g.width=min(2800,g.width*1.25)

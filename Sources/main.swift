@@ -61,11 +61,20 @@ if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames
     var a=Archive(seed:81,setting:setting,region:region)
     let feed=SceneryFeed(test:id)
     if action=="clear" {
+        feed.setTravel(false)
         precondition(feed.set(false,a))
         let restarted=SceneryFeed(test:id)
-        precondition(!restarted.enabled)
+        precondition(!restarted.enabled && !restarted.reduceTravel)
         restarted.publish(a,flush:true)
         precondition(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
+    } else if action=="reduce" || action=="restore" || action=="unshare" {
+        if action=="unshare" {precondition(feed.set(false,a))}
+        else {feed.setTravel(action=="reduce")}
+        let restarted=SceneryFeed(test:id)
+        let record=Scenery.readShared(id)
+        precondition(restarted.reduceTravel==feed.reduceTravel && record.reduced==restarted.reduceTravel)
+        if action=="unshare" {precondition(!restarted.enabled && record.data==nil)}
+        print("fixture",action,"picture",record.data != nil,"reduced",record.reduced)
     } else {
         let steps=bay ? 488:action=="city" ? 9600:coast ? 1180:action=="walk" ? 240:2400
         for _ in 0..<steps {a.forward()}
@@ -104,7 +113,7 @@ if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames
         print("fixture",restored.era,restored.tick,restored.gifts.count,data.count)
     }
     if action=="clear" {
-        UserDefaults.standard.removePersistentDomain(forName:Scenery.suite+".control."+id.uuidString)
+        feed.clearTestPreferences()
     }
 } else if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
     do { try report(Renderer(MTLCreateSystemDefaultDevice()!),CommandLine.arguments[i+1]) }

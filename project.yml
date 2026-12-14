@@ -8,6 +8,7 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - Sources
+      - Saver/SatoyamaSaver.swift
       - Bridge/Channel.swift
       - path: Art/Satoyama.icon
         type: file
@@ -26,7 +27,7 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: run.kan.satoyama
       ASSETCATALOG_COMPILER_APPICON_NAME: Satoyama
       MARKETING_VERSION: "0.1.0"
-      CURRENT_PROJECT_VERSION: "93"
+      CURRENT_PROJECT_VERSION: "94"
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_CFBundleDisplayName: 里山
       SWIFT_VERSION: "5.0"
