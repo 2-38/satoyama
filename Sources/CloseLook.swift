@@ -5,7 +5,7 @@ import simd
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
-    case waterStone=130
+    case waterStone=130,aquatic
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -16,13 +16,14 @@ enum CloseLook:Int,CaseIterable {
         case .window:return "窓辺"
         case .maple:return "川辺のモミジ"
         case .waterStone:return "橋の手水鉢"
+        case .aquatic:return "川底の水草"
         }
     }
     var shape:Piece? {
         switch self {
         case .bloom:return .bloom
         case .clover:return .clover
-        case .pool,.waterStone:return nil
+        case .pool,.waterStone,.aquatic:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .window:return .windowBay
@@ -49,7 +50,7 @@ enum CloseLook:Int,CaseIterable {
             return Camera(center:start+pose.z.xyz*0.092,yaw:toward+Float.pi+0.86,pitch:0.49,radius:1.1)
         case .window:
             return Camera(center:start,yaw:toward-0.319,pitch:0.172,radius:2.52)
-        case .pool,.waterStone:return nil
+        case .pool,.waterStone,.aquatic:return nil
         case .maple:
             guard start.y>2.7,pose.y.y>0.316,abs(start.x)<5 else {return nil}
             let yaw:Float=start.x<0 ? 1.32:-1.29
@@ -72,6 +73,7 @@ extension Renderer {
     func closeLooks(_ w:World,_ entry:CloseLook) -> [Camera] {
         guard !w.setting.volcano else {return []}
         var results=[Camera]()
+        if entry == .aquatic {return RiverMeadow.pools.indices.map(RiverMeadow.view)}
         if entry == .waterStone {
             if w.hasBridge {
                 for x:Float in [-1,1] {

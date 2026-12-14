@@ -54,6 +54,9 @@ vertex Out soilVS(uint patchID [[patch_id]],float2 uv [[position_in_patch]],
         // to a fraction of a millimetre between their vertices.
         float smoothBed=smoothstep(3.1,3.75,abs(q.x))*(1.-smoothstep(29.9,30.42,max(abs(q.x),abs(q.y))));
         float y=.56+.026*sin(q.x*2.)*cos(q.y*1.1);
+        // The riverbed uses individual gravel. Seat its undersides on
+        // the same analytic grade without grassy mounds underneath.
+        relief*=smoothstep(-.31,-.08,p.y);
         p.y+=amount*(relief+clamp(y-p.y,-.00073,.00073)*smoothBed);
     }
     return {surfacePosition(p,u),p,n,coat,1.,float2(0.,coat.w)};

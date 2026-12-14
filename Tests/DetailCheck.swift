@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -369,6 +369,42 @@ final class StageClock {
             renderer.studySunHour=nil
             if name=="street" {renderer.camera=Camera(center:V(4,1.58,0),yaw:1.11,pitch:0.16,radius:5.7)}
             if name=="bridge" {renderer.camera=Camera(center:V(-1.45,1.5,-0.24),yaw:0.87,pitch:0.38,radius:6.7)}
+            return world
+        }
+        if ["school","pike","fledge"].contains(name) {
+            var setting=Setting()
+            setting.origin=CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!)
+            world=World(seed:81,setting:setting)
+            for _ in 0..<154 {world.step()}
+            let all=world.ecology.animals.filter{$0.species == .fish}
+            let member=Study.value(all.first)
+            renderer.studySunHour=nil
+            renderer.camera=member.inspection(world,world.seconds)
+            if name=="pike" {
+                renderer.camera.radius=0.34
+                renderer.camera.pitch=0.78
+            }
+            if name=="fledge" {
+                renderer.camera.radius=0.78
+                renderer.camera.pitch = -0.062
+            }
+            print("fish-aim",member.id,member.state,member.p,all.count,world.hour)
+            return world
+        }
+        if ["ribbons","gravelDisk","leafbed","blades","floorBed","riffle"].contains(name) {
+            let p=P(stream(20.87)+0.58,20.87)
+            let o=V(p.x,ground(p),p.y)
+            let bed=V(stream(21.05),ground(P(stream(21.05),21.05)),21.05)
+            switch name {
+            case "ribbons":renderer.camera=Camera(center:o+V(0,0.156,-0.167),yaw:-1.273,pitch:0.15,radius:0.405)
+            case "gravelDisk":renderer.camera=Camera(center:bed+up*0.014,yaw:1.295,pitch:0.561,radius:0.221)
+            case "leafbed":renderer.camera=Camera(center:o+V(0,0.112,-0.07),yaw:-1.431,pitch:0.21,radius:0.977)
+            case "blades":renderer.camera=Camera(center:o+V(0.014,0.117,-0.065),yaw:-1.626,pitch:0.039,radius:0.113)
+            case "floorBed":renderer.camera=Camera(center:bed+up*0.038,yaw:0.051,pitch:0.28,radius:0.599)
+            default:renderer.camera=Camera(center:o+V(0,0.183,-0.206),yaw:-1.089,pitch:0.85,radius:0.932)
+            }
+            world.people=[]
+            world.ecology.animals=[]
             return world
         }
         if name=="forest" {
@@ -2290,6 +2326,70 @@ final class StageClock {
             }
         }
     }
+    static func meadowTest() {
+        let m=Mesh(instanced:true)
+        var seeds=RNG(seed:881)
+        m.shore(&seeds,unbuilt:true)
+        let rocks=m.parts.filter{$0.shape == .pebble}
+        Study.require(rocks.count==550 && m.riffles.count==rocks.count)
+        for level in 0...3 {
+            let model=Piece.pebble.shape(level)
+            var highest:Float = -1
+            for i in rocks.indices {
+                let f=rocks[i].transform
+                let o=f.anchor.xyz
+                Study.require(o==m.riffles[i].xyz)
+                var low:Float=2
+                for v in model.v where v.p.y < -0.51 {
+                    let q=v.p.xyz
+                    let factor=0.92+0.065*sin(f.anchor.w+dot(q,V(3,5,-4)))
+                    let p=o+(f.x.xyz*q.x+f.y.xyz*q.y+f.z.xyz*q.z)*factor
+                    low=min(low,p.y-ground(P(p.x,p.z)))
+                }
+                highest=max(highest,low)
+            }
+            print("river-stones",level,rocks.count,"maximum bed offset mm",highest*1000)
+            Study.require(highest < -0.002)
+        }
+        m.swales()
+        validate(m)
+        for level in 0...3 {
+            var peak:Float = -2,maxRadius:Float=0
+            var edge:Float = -2,stone:Float=0
+            let shoots=Piece.ribbonWeed.shape(level)
+            let rocks=Piece.gravelBar.shape(level)
+            validate(shoots)
+            validate(rocks)
+            let plants=m.parts.filter{$0.shape == .ribbonWeed}
+            let bars=m.parts.filter{$0.shape == .gravelBar}
+            for plant in plants {
+                let f=plant.transform
+                for a in shoots.v {
+                    let p=f.x.xyz*a.p.x+f.y.xyz*a.p.y+f.z.xyz*a.p.z
+                    // Conservative extrema over both waves and the wet
+                    // envelope. The elevation of the root never changes.
+                    let gain=a.c.w*a.c.w*1.51*length(f.y.xyz)
+                    let high=f.anchor.y+p.y+gain*0.024
+                    peak=max(peak,high)
+                    maxRadius=max(maxRadius,(length(p)+gain*0.054)/plant.radius)
+                }
+            }
+            for patch in bars {
+                let f=patch.transform
+                for a in rocks.v {
+                    let p=f.anchor.xyz+f.x.xyz*a.p.x+f.z.xyz*a.p.z
+                    let y=ground(P(p.x,p.z))+a.p.y
+                    let q=V(p.x,y,p.z)
+                    if abs(p.x-stream(p.z))<1.275 {edge=max(edge,y)}
+                    stone=max(stone,distance(f.anchor.xyz,q)/patch.radius)
+                }
+            }
+            print("river-meadow",level,plants.count,"beds",bars.count,"bars",shoots.i.count/3,rocks.i.count/3,
+                  "shallowest",peak,edge,"bound use",maxRadius,stone)
+            Study.require(!plants.isEmpty && !bars.isEmpty && peak < -0.09 && edge < -0.09)
+            Study.require(maxRadius<=1 && stone<=1)
+        }
+    }
     static func streamTest() {
         var totals=[Int]()
         for level in 0...3 {
@@ -2557,6 +2657,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--meadow-fit"] {meadowTest();return}
         if args==["--stream-fit"] {streamTest();return}
         if args==["--spring-fit"] {springFit();return}
         if args==["--street-fit"] {try streetProof();return}
@@ -2836,6 +2937,16 @@ final class StageClock {
                         w=live.interpolated(from:prev,renderer.fraction)
                         Study.require(w.people.indices.contains(member) && w.people[member].actorKey==base.people[member].actorKey)
                         renderer.camera=cam
+                    }
+                    if ["school","pike","fledge"].contains(key) && j>=0 && (movie || measure) {
+                        if j%3==0 {prev=live;live.step()}
+                        renderer.fraction=Float(j%3)/3
+                        w=live.interpolated(from:prev,renderer.fraction)
+                        let first=Study.value(base.ecology.animals.first{$0.species == .fish})
+                        let a=Study.value(w.ecology.animals.first{$0.id==first.id})
+                        renderer.camera=cam
+                        renderer.camera.center=a.focus(w.seconds+(renderer.fraction-1)*0.1,in:w)
+                        if j%30==0 {print("swim",key,j,w.tick,a.id,a.p,a.pace,a.heading)}
                     }
                     if crawl {renderer.rasterPhase=P(Float(j)/8,0)}
                     if reference {renderer.rasterPhase=(P(Float(j%4),Float(j/4))-P(repeating:1.5))*0.25}

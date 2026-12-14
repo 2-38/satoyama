@@ -221,6 +221,19 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         float warp=.0012*sin(b.anchor.w+3.58*a.p.z)+.0008*cos(6.22*a.p.z+.57*b.anchor.w);
         p+=b.y.xyz*warp;
     }
+    if(a.n.w==181.) {
+        float v=a.c.w;
+        float t=b.anchor.w+dot(a.p.xyz,float3(9.,2.,-13.1))+2.3*u.time.x;
+        float drift=.033*sin(t)+.013*sin(.79*t+v*2.);
+        float lift=.016*cos(t)+.008*cos(1.3*t+4.);
+        float gain=v*v*(1.+.51*u.time.y);
+        p+=gain*(b.x.xyz*drift+b.y.xyz*lift-b.z.xyz*lift*.45);
+    }
+    if(a.n.w==182.) {
+        float d=abs(p.x-1.2*sin(p.z*.26)-.32*sin(p.z*.55))+.13*sin(p.z*1.7);
+        p.y+=.026*sin(p.x*2.)*cos(p.z*1.1)+.98*smoothstep(1.38,2.48,d);
+        p.y-=.026*smoothstep(1.37,3.91,distance(p,u.eye.xyz));
+    }
     if(a.n.w==73.) {
         float r=.025*sin(b.anchor.w+dot(a.p.xyz,float3(2,4,4.6)))+.015*sin(b.anchor.w*1.7+a.p.y*17.+a.p.z*5.);
         p+=(p-b.anchor.xyz)*r;

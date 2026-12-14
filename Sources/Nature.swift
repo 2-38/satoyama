@@ -182,6 +182,7 @@ extension Mesh {
         diorama(coastal,basin)
         var stones=RNG(seed:881)
         shore(&stones,unbuilt:unbuilt)
+        swales()
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)

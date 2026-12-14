@@ -2034,9 +2034,57 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.67+.09*fine;
         ao=.88;
     }
+    if(m==181) {
+        float2 q=in.local;
+        float x=abs(q.x);
+        float vein=1.-smoothstep(.037,.13,x);
+        float lightEdge=smoothstep(.846,.985,x);
+        float strip=.5+.5*cos(q.x*25.);
+        float grain=noise(q*float2(12.,104.)+in.p.xz*4.);
+        float mote=smoothstep(.67,.88,grain);
+        float damage=smoothstep(.723,1.,q.y)*smoothstep(.39,.82,grain);
+        base*=.958+.099*strip+.138*grain-.34*mote;
+        base*=mix(float3(.81,.93,.65),float3(1.24,1.07,.81),smoothstep(.19,.68,q.y));
+        base+=float3(.127,.122,.053)*vein+float3(.054,.111,.032)*lightEdge;
+        base=mix(base,float3(.405,.292,.104),damage);
+        if(dot(view,n)<0.)n=-n;
+        rough=.524;
+        ao=.54+.46*smoothstep(.01,.215,q.y);
+    }
+    if(m==182) {
+        float2 q=float2(p.x+p.y,p.z-p.y);
+        float patch=noise(q*201.);
+        float grain=noise(q*1161.+patch);
+        float marble=1.-smoothstep(.03,.176,abs(sin(73.*dot(q,float2(.5,.87))+.76*patch+in.local.x)));
+        float2 location=p.xz*5.03+in.local.x*.39;
+        Span2 fp=footprint(n,view,pixel);
+        gradient2d dx=gradient2d(fp.a*5.03,fp.b*5.03);
+        float3 grainMap=maps[6].sample(repeatS,location,dx).rgb;
+        float3 cut=maps[7].sample(repeatS,location,dx).rgb*2.-1.;
+        float wash=noise(.836*p.xz+2.639*in.local.x);
+        float coating=smoothstep(.32,.82,wash+.13*patch);
+        float tint=noise(p.xz*3.178+in.local.x*.726);
+        base*=mix(float3(.739,.82,.911),float3(1.27,1.04,.874),tint);
+        base*=.739+.214*grain+.164*patch;
+        base*=.42+1.11*grainMap;
+        base=mix(base,base*float3(.666,.877,.317),coating*.92);
+        n=normalize(n+.281*float3(cut.x,0.,cut.y));
+        base=mix(base,float3(.779,.758,.694),marble*.59*smoothstep(3.9,5.8,in.local.x));
+        rough=.782;
+        ao=.314+.686*smoothstep(.03,.72,in.local.y);
+    }
     if(m==1 && p.y<.035){
-        float3 gravel=maps[15].sample(repeatS,p.xz*1.07).rgb;
-        base=mix(base,gravel*float3(.92,.84,.67),1.-smoothstep(-.14,.035,p.y));
+        Span2 span=footprint(n,view,pixel);
+        float2 q=p.xz+float2(.023*sin(5.13*p.z),.019*cos(3.19*p.x));
+        float2 q2=turnPavement(q);
+        float blend=.3+.37*noise(p.xz*3.87);
+        gradient2d g=gradient2d(span.a*3.09,span.b*3.09);
+        float3 gravel=pathMaps[0].sample(repeatS,q*3.09,g).rgb;
+        float3 f=pathMaps[1].sample(repeatS,q*3.09,g).rgb*2.-1.;
+        float3 patches=maps[15].sample(repeatS,q2*1.07,gradient2d(span.a*1.07,span.b*1.07)).rgb;
+        base=mix(base,mix(gravel*float3(.916,.905,.879),patches*.827,blend),1.-smoothstep(-.14,.035,p.y));
+        n=normalize(n+float3(f.x,0.,f.y)*.67);
+        ao=mix(ao,.73+.13*noise(p.xz*84.),1.-smoothstep(-.28,.035,p.y));
     }
     if(m>=175 && m<=180) {
         float2 q=in.local;
@@ -2393,6 +2441,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float wet=smoothstep(.04,.67,reflect(-view,n).y);
         float fold=smoothstep(.039,.18,base.x);
         color+=day*float3(.013,.016,.022)*wet*fold*(1.5-rough)*(1.2-.6*nv);
+    }
+    if(m==181) {
+        float sunlit=saturate(.57-.63*dot(l,n));
+        color+=albedo*day*(.117+.54*sun*sunlit);
     }
     if(m>=175 && m<=180) {
         float3 gleam=reflect(-view,n);
@@ -2846,7 +2898,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float a=sin(1.2*ripple.x+.73*ripple.y+2.*noise(ripple*1.1)+1.2*t);
         float b=sin(1.63*ripple.y-.54*ripple.x+3.*noise(ripple*.74)-1.67*t);
         float caustic=pow(saturate(1.-abs(a+b)*.63),3.);
-        color*=(.88+.67*caustic*sun*(1.-rain)*day);
+        float focus=smoothstep(.077,.36,-p.y)*(1.-smoothstep(1.,2.,path));
+        color*=.91+(.59+1.34*focus)*caustic*sun*(1.-rain)*day;
         float3 depth=exp(min(.0,p.y)*float3(1.33,.56,.38));
         color=color*depth*loss+(1.-loss)*scatter;
     }

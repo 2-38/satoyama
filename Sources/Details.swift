@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case ribbonWeed,gravelBar
     case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
@@ -51,6 +52,8 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .ribbonWeed:return V(92,277,874)
+        case .gravelBar:return V(76,207,591)
         case .dace:return V(63,192,641)
         case .finRays:return V(63,192,641)
         case .hewnBowl:return V(58,214,766)
@@ -144,6 +147,8 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .ribbonWeed:m.ribbonWeed(level)
+        case .gravelBar:m.gravelBar(level)
         case .dace:m.dace(level)
         case .finRays:m.finRays(level)
         case .hewnBowl:m.hewnBowl(level)
@@ -525,10 +530,15 @@ final class DetailLibrary {
                     let d=item.transform.anchor.xyz-view.eye
                     let z=dot(d,view.direction)
                     if !view.sees(d,z,item.radius) {continue}
+                    // Millimetre gravel merges with the textured floor
+                    // beyond the close stream lens. Submerged rosettes
+                    // retain a small silhouette from above.
+                    if item.shape == .gravelBar && z>4 {continue}
                     // A branch may extend a whole metre toward the lens.
                     // Its terminal growth gets the same detail as its stem.
                     let along:Float
                     switch item.shape {
+                    case .ribbonWeed:along=min(0,dot(item.transform.z.xyz,view.direction))*0.41
                     case .spray,.sugi,.bough:
                         along=min(0,dot(item.transform.z.xyz,view.direction))*0.74
                     default:along=0
@@ -571,7 +581,7 @@ final class DetailLibrary {
             for bin in parts.chunks {
                 if !all && !frame.sees(bin.center,bin.radius) {continue}
                 let item=parts.items[bin.start],kind=item.shape
-                if offshore(kind) || kind.transparentWater {continue}
+                if offshore(kind) || kind.transparentWater || kind == .gravelBar {continue}
                 let lod=kind.limits
                 let pixels=item.size/frame.settings.x
                 let level:Int
@@ -619,6 +629,7 @@ final class DetailLibrary {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
                 for (first,n,shape) in p.spans {
                     if shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
+                    if shape == .gravelBar || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape == .dace || shape == .finRays
                     let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)

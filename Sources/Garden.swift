@@ -154,6 +154,12 @@ extension Mesh {
             var center=p
             center.y=min(p.y,-0.138-r*0.77+0.31*smooth(0.71,1.25,margin))
             center=streamSeat(center,V(r*1.24,r*0.77,r))
+            // An isolated round stone has to touch the bed at its own
+            // station. Preserve the current above any taller outcrop.
+            if instanced {
+                let bed=ground(P(p.x,p.z))
+                center.y=min(center.y,bed+0.56*r-0.008)
+            }
             riffles.append(F(center,r))
             rock(center,V(r*1.24,r*0.77,r),stone*rng.r(0.55,1.09),0.2,24)
         }
