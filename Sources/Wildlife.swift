@@ -21,7 +21,7 @@ extension Mesh {
             case .hare,.fox:
                 let id=s == .hare ? "hare":"fox"
                 mammal(id,scale*(s == .hare ? 0.49:0.86),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close,
-                       identity:a.id,genes:s == .hare ? a.genes:nil)
+                       identity:a.id,genes:a.genes)
             case .fish:
                 let k=scale*0.19
                 var rings=[(V,Float,Float)]()
@@ -76,7 +76,7 @@ extension Mesh {
                 }
                 rescale(startIndex,V(0.25,0.28,0.25))
             }
-            markings(startIndex,a.genes,s == .fox,s == .fox,rescale:s != .hare)
+            markings(startIndex,a.genes,s == .fox,s == .fox,rescale:s != .hare && s != .fox)
         }
         pose()
     }
