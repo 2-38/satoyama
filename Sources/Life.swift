@@ -157,26 +157,23 @@ extension Mesh {
         let old=base,torso=v.count
         base+=rotate(body)
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
-        let neck=v.count
-        loft([(0.525,0.071,0.068,0.007),(0.561,0.064,0.06,0.004),(0.586,0.057,0.052,-0.003),
-              (0.61,0.051,0.043,-0.005),(0.65,0.042,0.036,-0.004)],V(0.82,0.602,0.474),20,36)
-        for i in neck..<v.count {
-            let h=v[i].p.y-base.y
-            v[i].c.w=0.67+0.08*smooth(0.55,0.61,h)
-        }
         let facial=v.count
         let female=member?.female ?? (j%3==1)
-        portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn)
+        let eyes=EyeMotion(t,j,turn,service)
+        portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
         if let member {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
+            let maturity=smooth(32,83,Float(age))
+            let ageBand=Float(min(age,110))*0.25
             let lens=V(0,0.72,0.087)
             let gap=(genes[0]-0.5)*0.010
             let brow=(genes[1]-0.5)*0.008
             let nose=(genes[2]-0.5)*0.018-0.009*youth
             let cheek=(genes[3]-0.5)*0.14+0.049*youth
             let jaw=(genes[4]-0.5)*0.25+(female ? -0.045:0.045)
-            let blink=1-smooth(0.008,0.093,abs(sin(t*0.83+identity)))
+            let blink=eyes.blink
+            let neutral=detail ? Surface.get(female ? "female":"male").vertices:[]
             let smile=0.5+0.5*sin(identity+t*1.33)
             let speaks=a.intent=="頼む" || a.intent=="返事"
             let speech:Float=turn.engaged ? turn.jaw*0.012:speaks ? abs(sin(t*12))*0.007:0
@@ -186,8 +183,21 @@ extension Mesh {
                 let q=v[k].p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
                 if v[k].n.w==20 {
-                    v[k].p.w=p.x;v[k].c.w=p.y
-                    v[k].n.w=31+max(-0.23,min(0.12,p.z))
+                    // Keep the pigment of lips, lids and brows attached to
+                    // the same point on the skin as expressions move it.
+                    let rest=k-facial<neutral.count ? neutral[k-facial].p.xyz:p
+                    // The head spans less than 25 cm. Carry the age as a
+                    // whole U tile, split back out before rasterisation.
+                    v[k].p.w=rest.x+ageBand;v[k].c.w=rest.y
+                    v[k].n.w=31+max(-0.23,min(0.12,rest.z))
+                    // The old head's painted hair extends below the new
+                    // strands behind the ears. Fade it into the nape.
+                    if rest.z < -0.061 && rest.y < 0.023 && v[k].c.x < 0.65 {
+                        let hair=(1-smooth(0.54,0.65,v[k].c.x))*smooth(0.061,0.080,-rest.z)
+                        let blend=hair*(1-smooth(-0.005,0.023,rest.y))
+                        let nape=V(0.741,0.533,0.409)
+                        v[k].c=F(v[k].c.xyz*(1-blend)+nape*blend,v[k].c.w)
+                    }
                 } else if v[k].n.w==21 {
                     v[k].p.w=p.x;v[k].c.w=p.y
                 }
@@ -198,12 +208,18 @@ extension Mesh {
                 p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
                 p.y+=(brow+(detail ? 0:turn.brow))*eyes*(1-smooth(0,0.015,abs(y-0.019)))
                 p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
-                p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)
+                p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)*smooth(-0.120,-0.035,p.z)
+                if age>32 && front>0 {
+                    let mid=front*smooth(0.005,0.021,a)*(1-smooth(0.044,0.074,a))
+                    let sag=mid*(1-smooth(0.007,0.047,abs(y+0.049)))
+                    p.y-=0.0027*sag*maturity
+                    p.z-=0.0025*mid*(1-smooth(0.006,0.038,abs(y+0.034)))*maturity
+                    p.x+=0.0025*s*sag*maturity*smooth(0.032,0.079,-y)
+                    p.y-=0.0017*maturity*eyes*(1-smooth(0.001,0.012,abs(y-0.014)))
+                }
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
                 p.y*=1+0.16*youth*lids
-                if detail {
-                    if v[k].n.w==30 {p.y*=1-0.98*blink}
-                } else {
+                if !detail {
                     p.y*=1-0.91*blink*lids
                     p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
                     p.y-=speech*smooth(0.06,0.077,-y)*front
@@ -212,22 +228,26 @@ extension Mesh {
                 }
                 p.y-=nod*(p.z+0.074)
                 if y<0 {p.y*=1-0.23*youth}
-                if y < -0.094 && p.z < -0.032 {
-                    let blend=smooth(0.094,0.131,-y)*smooth(0.032,0.068,-p.z)
-                    p.x*=1-blend*0.13
-                    p.y-=blend*0.022
-                }
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
-                if v[k].n.w==21 && y>0.028 {
+                if v[k].n.w==38 && y>0.028 {
                     p.y-=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
                     p.x+=smooth(0.028,0.104,y)*(0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5))
                 }
-                p*=1+0.77*youth
-                if v[k].n.w==21 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
+                // A child's skull grows around the atlas. Do not enlarge
+                // the nape and the throat as if they were part of the jaw.
+                let under=smooth(0.038,0.112,-y)*smooth(0.018,0.070,-p.z)
+                let growth=0.77*youth*(1-under)
+                p.x*=1+0.77*youth*(1-under*smooth(0.062,0.11,-y))
+                p.z+=(p.z+0.040*smooth(0.0,0.116,-p.z))*growth
+                p.y+=p.y*growth+0.007*youth*(1-under)
+                p.z+=under*0.006
+                if v[k].n.w==21 {v[k].c+=F(0.11,0.103,0.096,0)*grey}
+                if v[k].n.w==38 {v[k].c+=F(0.32,0.317,0.3,0)*grey}
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
-                    p=rotation*(p-pivot)+pivot
+                    let turned=rotation*(p-pivot)+pivot
+                    p+=(turned-p)*(1-under*0.83)
                     if v[k].n.w==30 {
                         let axis=v[k].c.xyz
                         v[k].c=F(rotate(rotation*V(dot(axis,right),axis.y,dot(axis,forward))),v[k].c.w)
@@ -239,6 +259,7 @@ extension Mesh {
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
         }
+        neckline(facial,female,detail,member != nil,youth)
         if crouch>0 {
             for k in torso..<v.count {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz

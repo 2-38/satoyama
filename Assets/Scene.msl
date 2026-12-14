@@ -44,7 +44,14 @@ fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(23)]]
 vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
     V a=v[j]; float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
     if(a.n.w==8. && u.stage.w>0.)p.y+=u.stage.z*smoothstep(30.,34.,-p.z);
-    return {u.vp*float4(p,1),p,a.n.xyz,a.c,a.n.w,float2(a.p.w,a.c.w)};
+    float2 st=float2(a.p.w,a.c.w);
+    if(a.n.w>30.5 && a.n.w<31.5){
+        // Keep the skin's two neutral coordinates in st. Age can now
+        // use c.w, which face lighting otherwise replaces with its own AO.
+        a.c.w=round(st.x*4.);
+        st.x-=.25*a.c.w;
+    }
+    return {u.vp*float4(p,1),p,a.n.xyz,a.c,a.n.w,st};
 }
 float shadowAt(float3 p,depth2d<float> tex,constant U& u){
     float3 q=(u.light*float4(p,1)).xyz;
@@ -350,18 +357,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float angle=atan2(uv.y,uv.x);
         float strands=noise(float2(angle*51.,irisR*7.));
         float ring=1.-smoothstep(.78,1.03,irisR);
-        float pupil=1.-smoothstep(.385,.455,irisR);
-        float3 iris=mix(float3(.14,.076,.046),float3(.52,.316,.165),strands);
+        float pupil=1.-smoothstep(.399+.19*(1.-day),.47+.19*(1.-day),irisR);
+        float3 iris=mix(float3(.11,.075,.051),float3(.446,.278,.15),strands);
         iris*=.77+.25*noise(uv*28.);
         iris*=.67+.41*smoothstep(.2,.6,irisR);
         iris=mix(float3(.056,.039,.036),iris,ring);
         iris=mix(iris,float3(.024,.018,.017),pupil);
         float white=smoothstep(.94,1.035,irisR);
-        float edge=1.-smoothstep(.33,1.24,abs(uv.y+.4));
-        float pink=smoothstep(1.2,2.5,abs(uv.x));
+        float edge=1.-smoothstep(.23,1.09,abs(uv.y+.29));
+        float pink=smoothstep(1.14,2.3,abs(uv.x));
         base=mix(iris,mix(float3(.804,.752,.68),float3(.76,.49,.43),pink),white);
-        base*=.70+.26*edge;
-        rough=.185;
+        base*=.61+.32*edge-.08*pink;
+        rough=.215;
         ao=.38+.56*edge;
     }
     if(m==31){
@@ -386,8 +393,48 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float margin=exp(-lid*lid*460000.)*(1.-smoothstep(.62,1.06,abs(x)));
         float fold=exp(-dotSelf(float2((lid-.004)*470.,x*1.3)));
         base*=1.-localFace*(margin*.29+fold*.093);
+        // Keep a soft base under the individual brow hairs. At distance,
+        // sub-pixel eyebrow strands would otherwise look like isolated dots.
+        float bx=(cheek.x-.033)*52.;
+        float by=h.y-(.014-.00415*bx*bx+.00042*bx);
+        float hairRow=by*2210.+noise(float2(h.x*711.,2.))*1.3;
+        float density=noise(float2(hairRow,cheek.x*186.));
+        float tail=1.-smoothstep(.69,1.055,abs(bx));
+        float thickness=.00113+.0016*saturate((.77-bx)*.65);
+        float core=1.-smoothstep(.06,1.12,abs(by)/thickness);
+        float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,in.c.w));
+        base*=1.-browInk;
         ao*=.74+.26*smoothstep(-.118,-.084,h.y);
         rough=.59-localFace*(.085*forehead+.104*nasal+.118*lip+.038*tip);
+        // Age in years is constant on the skin. Space the folds in
+        // neutral, metric face coordinates and fade them below a pixel.
+        float mature=smoothstep(32.,83.,in.c.w)*localFace;
+        float infant=(1.-smoothstep(3.,16.,in.c.w))*localFace;
+        float span=max(fwidth(h.x),fwidth(h.y));
+        float poresNear=1.-smoothstep(.00055,.0022,span);
+        if(mature>.001){
+            float cheekFall=cheek.y+.010-.25*(cheek.x-.033)+.001*(mid-.5);
+            float eyeBag=exp(-dotSelf(float2((cheekFall-.0034)*233.,(cheek.x-.036)*78.)));
+            float ledge=exp(-dotSelf(float2((cheekFall+.00025)*468.,(cheek.x-.035)*72.)));
+            float u=cheek.x-.045;
+            float v=cheek.y+.001+.00062*(mid-.5);
+            float sides=smoothstep(.0,.006,u)*(1.-smoothstep(.012,.024,u));
+            float crow=sides*(exp(-dotSelf(float2((v-.15*u)*1410.,0.)))+
+                    exp(-dotSelf(float2((v+.24*u)*1020.,0.)))+
+                    .72*exp(-dotSelf(float2((v+.53*u+.002)*1460.,0.))));
+            float groove=cheek.x-.013+.28*(cheek.y+.044)+.0007*(mid-.5);
+            float crease=exp(-dotSelf(float2(groove*526.,(cheek.y+.054)*54.)));
+            float bow=cheek.y+.0011*cos(cheek.x*172.)+.00136*cos(h.x*79.+.74)+.00076*(mid-.5);
+            float frontLines=(exp(-dotSelf(float2((bow-.034)*1170.,cheek.x*24.)))+
+                              .78*exp(-dotSelf(float2((bow-.041)*1280.,cheek.x*27.))));
+            float pigment=noise(h*231.+float2(1.34,4.2));
+            float marks=smoothstep(.69,.95,pigment)*blood;
+            float ageShade=.102*ledge-.028*eyeBag+.107*crease+.096*marks;
+            ageShade+=poresNear*(.103*crow+.068*frontLines+.046*(.5-pore));
+            base*=1.-mature*(ageShade+float3(.028,.013,-.005));
+            rough+=mature*.058;
+        }
+        base*=1.+infant*float3(.035,.012,.014)*blood;
     }
     if(m==32){
         float2 uv=in.local;
@@ -397,6 +444,26 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=.87+.65*strand+.45*tuft;
         rough=.51+.13*strand;
         ao=.82;
+    }
+    float3 fiber=float3(0.,1.,0.);
+    if(m==38){
+        // Follow the baked comb coordinates even when a resident turns.
+        // Derivatives suppress strand contrast as lines become subpixel.
+        float2 st=in.local;
+        float3 tangent=dfdx(p)*dfdy(st.x)-dfdy(p)*dfdx(st.x);
+        float3 plane=tangent-n*dot(n,tangent);
+        if(dot(plane,plane)>1e-20)fiber=normalize(plane);
+        float strand=st.x+.00043*sin(st.y*54.+42.*st.x);
+        float footprint=fwidth(strand);
+        float fine=(noise(float2(strand*1040.,st.y*29.))-.5)*(1.-smoothstep(.00039,.0023,footprint));
+        float clump=(noise(float2(strand*217.,st.y*13.))-.5)*(1.-smoothstep(.0015,.01,footprint));
+        base*=1.27+.74*clump+.85*fine;
+        if(st.y>0. && st.y<.017){
+            float roots=(1.-smoothstep(.0015,.012,st.y+.0027*fine+.0015*clump));
+            base=mix(base,float3(.48,.303,.236),roots*.82);
+        }
+        rough=.67+.09*fine;
+        ao=.88;
     }
     if(m==20){ rough=.56; base*=.966+.066*noise(float2(n.x,n.y)*127.); }
     if(m==21){ rough=.39; base*=.68+.6*noise(float2(n.x*63.,n.y*7.)); }
@@ -435,6 +502,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float vis=1./max(.0001,4.*(nv*(1.-k)+k)*(nl*(1.-k)+k));
     float F=.04+.96*pow(1.-saturate(dot(view,normalize(view+l))),5.);
     float spec=min(1.45,.31831*r2*F*vis/(denom*denom+.00001));
+    if(m==38)spec*=.25;
     float sunset=1.-smoothstep(.04,.52,abs(u.time.z));
     float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),sunset);
     float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
@@ -478,7 +546,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float catchLight=pow(saturate(dot(refl,l)),155.);
         float3 windowDir=normalize(view*.86+float3(-.29,.28,.14)+l*.19);
         float glint=pow(saturate(dot(refl,windowDir)),340.);
-        color+=float3(.76,.87,.99)*glint*(.48+.52*ao)*day;
+        color+=float3(.69,.78,.88)*glint*(.48+.52*ao)*day;
         color+=day*(env*float3(.045,.061,.078)*ao+light*catchLight*(.2+sun*1.32));
     }
     if(m==32){
@@ -486,6 +554,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float axial=dot(tangent,normalize(view+l));
         float gleam=exp(-44.*axial*axial);
         color+=light*day*gleam*(sun*.044+.013)*(1.-nv*.55);
+    }
+    if(m==38){
+        float along=dot(fiber,normalize(view+l));
+        float shine=exp(-73.*along*along);
+        float broad=exp(-17.*along*along);
+        color+=day*light*(sun*.036+.007)*(.58*shine+.42*broad)*(.64+.36*nv)*(.36+3.*base);
     }
     if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
     color+=albedo*float3(.084,.139,.266)*(1.-day)+emission;

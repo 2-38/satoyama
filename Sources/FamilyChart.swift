@@ -82,12 +82,14 @@ final class FamilyChart:NSControl {
 // Off-screen or deceased members need no active world actor or GPU command queue.
 extension FamilyChart {
     func likeness(_ person:Resident,_ tick:Int)->NSImage {
-        let key="\(game!.archive.id)-\(person.id)-\(person.age(tick)/4)"
+        let age=person.age(tick)
+        let key="\(game!.archive.id)-\(person.id)-\(age<18 ? age:18+(age-18)/4)"
         if let pic=cache[key] {return pic}
         let m=Mesh()
         let t=person.died ?? person.departed ?? tick
         let a=Person(species:0,p:.zero,goal:.zero,identity:person.id)
-        m.human(a,person.id,true,0.42,true,person,t)
+        // Choose an open-eyed instant before the earliest blink.
+        m.human(a,person.id,true,0.18,true,person,t)
         let n=112
         var z=[Float](repeating:-10,count:n*n)
         var pixels=[UInt8](repeating:0,count:4*n*n)
@@ -111,8 +113,32 @@ extension FamilyChart {
                     let index=y*n+x,depth=a*p.z+b*q.z+c*r.z
                     if z[index]>=depth {continue}
                     z[index]=depth
-                    let normal=m.v[i].n.xyz*a+m.v[k].n.xyz*b+m.v[l].n.xyz*c
-                    let value=(m.v[i].c.xyz*a+m.v[k].c.xyz*b+m.v[l].c.xyz*c)*(0.64+0.54*max(0,dot(normal,light)))
+                    let q0=m.v[i],q1=m.v[k],q2=m.v[l]
+                    let normal=q0.n.xyz*a+q1.n.xyz*b+q2.n.xyz*c
+                    let lightness=0.64+0.54*max(0,dot(normal,light))
+                    var value=(q0.c.xyz*a+q1.c.xyz*b+q2.c.xyz*c)*lightness
+                    if q0.n.w==30 {
+                        // For eyes, RGB stores a viewing axis. Use the same
+                        // iris coordinates as Metal, even for deceased kin.
+                        let uv=a*P(q0.p.w,q0.c.w)+b*P(q1.p.w,q1.c.w)+c*P(q2.p.w,q2.c.w)
+                        let radius=length(uv)
+                        let sclera=smooth(0.9,1.12,radius)
+                        let pigment=V(0.073,0.043,0.033)+V(0.16,0.098,0.064)*smooth(0.35,0.69,radius)
+                        let white=V(0.81,0.75,0.68)*(1-0.22*smooth(1.1,2.1,abs(uv.x)))
+                        value=(pigment*(1-sclera)+white*sclera)*(0.72+0.18*sat(normal.z))
+                        value+=V(repeating:0.45*(1-smooth(0.10,0.33,length(uv-P(-0.30,0.25)))))
+                    } else if q0.n.w>30.5 && q0.n.w<31.5 {
+                        let x=q0.p.w*a+q1.p.w*b+q2.p.w*c
+                        let d=abs(x-(x*4).rounded()*0.25)
+                        let y=q0.c.w*a+q1.c.w*b+q2.c.w*c
+                        let brow=(d-0.033)*52
+                        let y0:Float=0.014-0.00415*brow*brow+0.00042*brow
+                        let density=(1-smooth(0.0,0.0034,abs(y-y0)))*(1-smooth(0.66,1.1,abs(brow)))
+                        value*=1-0.49*density
+                    } else if q0.n.w==38 {
+                        let grain=q0.p.w*a+q1.p.w*b+q2.p.w*c
+                        value*=1.17+0.12*sin(grain*2.45)
+                    }
                     for h in 0...2 {pixels[index*4+h]=UInt8(sat(value[h])*255)}
                     pixels[index*4+3]=255
                 }
