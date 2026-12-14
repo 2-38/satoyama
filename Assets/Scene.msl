@@ -283,7 +283,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
   texture2d<float> reflection [[texture(22)]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]],
-  array<texture2d<float>,3> pathMaps [[texture(25)]]) {
+  array<texture2d<float>,3> pathMaps [[texture(25)]],
+  texture2d<float> parcelWear [[texture(29)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
     if(u.eye.w<0. && p.y<0.) discard_fragment();
@@ -321,9 +322,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float lane=min(abs(a.x-4.)-.35,abs(a.x-12.5)-.69);
             if(era>1.5)lane=min(lane,abs(a.x-21.5)-.69);
             float border=era<.5?along:min(along,max(lane,a.y-min(2.,era)*10.));
+            if(u.lens.w==3.)border=.62-1.65*parcelWear.sample(linearS,q/72.+.5).r;
             float wear=(1.-smoothstep(-.34,.31,border+.31*(tuft-.5)+.26*(fleck-.5)))*step(era,2.5);
-            // No roads or street lighting before settlement.
-            if(u.lens.w==1. || (u.lens.w>1. && era<.5))wear=0.;
+            // Natural worlds without a dirt mask have no worn earth.
+            if(u.lens.w==1. || u.lens.w==2.)wear=0.;
             if(wear>0.){
                 float2 trail=q/2.2+float2(noise(q*.54),noise(q*.64+4.))*.16;
                 float3 soil=pathMaps[0].sample(repeatS,trail).rgb;

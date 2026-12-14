@@ -5,7 +5,7 @@ import MetalKit
 func seasonStudy(_ r:Renderer) throws {
     let args=CommandLine.arguments
     let seed:UInt64=args.contains("--other") ? 37:81
-    let start=Date(timeIntervalSince1970:1_797_224_400)
+    let start=Date(timeIntervalSince1970:1_797_224_400).addingTimeInterval(args.contains("--night") ? 28800:0)
     let japan=TimeZone(secondsFromGMT:32400)!
     let gulf=args.contains("--bay")
     let region=gulf ? Region.japan(args.contains("--north")):nil

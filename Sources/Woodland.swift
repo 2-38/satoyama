@@ -4,10 +4,22 @@ import simd
 extension Mesh {
     // Irregular, seeded woodland, including the corridors that will eventually
     // hold streets. Clear only the parcel in use, retain adjacent stands.
-    func woodland(_ j:Int,_ world:World) -> [P] {
+    func woodland(_ j:Int,_ world:World,_ paths:Footpaths?) -> [P] {
         let center=lotCenter(j)
         var rng=world.landRandom(j+90)
-        let young = !world.hasPaths
+        let paved=world.era>=3
+        // Keep the sequence of plant positions stable when foot traffic
+        // clears a particular patch. Restore only the geometry, never RNG.
+        func clear(_ p:P,_ distance:Float) -> Bool {
+            if paved {
+                return abs(p.y-center.y)>4.05-distance || abs(p.x-center.x)>4.05-distance
+            }
+            return paths?.removesPlant(p,distance) ?? false
+        }
+        func clip(_ v0:Int,_ i0:Int) {
+            v.removeSubrange(v0...)
+            i.removeSubrange(i0...)
+        }
         let northern=world.setting.terrain==2
         func floor(_ q:P) -> V {V(q.x,ground(q),q.y)}
         let w:Float=j<12 ? 4.01:4.5
@@ -37,7 +49,7 @@ extension Mesh {
         for _ in 0..<19 {
             let p=center+P(rng.r(-w,w),rng.r(-4.95,4.95))
             guard abs(p.x)>3.9,bank(p)>2.81 else {continue}
-            if !young && (abs(p.y-center.y)>3.62 || abs(p.x-center.x)>3.6) {continue}
+            let v0=v.count,i0=i.count
             let unit=rng.r(0.19,0.56),q=floor(p)
             if rng.r()<0.45 {
                 let col=moss*rng.r(0.76,1.14)
@@ -45,11 +57,12 @@ extension Mesh {
             } else if rng.r()<0.54 {
                 oval(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.6,0.99),3,6,0.23)
             }
+            if clear(p,unit*0.81) {clip(v0,i0)}
         }
         for _ in 0..<235 {
             let p=center+P(rng.r(-w,w),rng.r(-5,5))
             guard abs(p.x)>3.72,bank(p)>2.65 else {continue}
-            if !young && (abs(p.y-center.y)>3.74 || abs(p.x-center.x)>3.74) {continue}
+            let v0=v.count,i0=i.count
             let bankGrass=sin(p.x*0.8+p.y*1.3)+sin(p.y*2.1-pattern)
             if rng.r()<0.21-0.2*bankGrass {continue}
             let h=rng.r(0.1,0.36)*(1+0.21*bankGrass)
@@ -63,6 +76,7 @@ extension Mesh {
                     oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)
                 }
             }
+            if clear(p,0.08) {clip(v0,i0)}
         }
         return roots
     }

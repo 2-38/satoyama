@@ -5,6 +5,7 @@ func yearTest(_ many: Bool) throws {
     let now=CivilOrigin.instant(start)
     let zone=TimeZone(secondsFromGMT:9*3600)!
     try openingTest(start)
+    pathTest(start,zone)
     try clockTest(start,zone)
     try householdTest(start,zone)
     try closedConversationTest(start,zone)
@@ -105,6 +106,39 @@ func yearTest(_ many: Bool) throws {
     Study.require(Set(setups.values).count>=2)
     Study.require(completed.count*10>=seeds.count*8)
     print("calendar, natural opening, development windows and replay OK")
+}
+
+func pathTest(_ start:Date,_ zone:TimeZone) {
+    Study.require(Footpaths.Layout(Archive(seed:81).world)==nil)
+    for seed:UInt64 in [1,81,.max] {
+        var w=Archive.natural(seed:seed,at:start,zone:zone).world
+        Study.require(Footpaths.Layout(w)==nil)
+        w.season?.camp=16
+        w.season?.settled=18
+        w.lots[16]=Lot(use:.home)
+        let layout=Study.value(Footpaths.Layout(w))
+        let path=Footpaths(w,layout)
+        Study.require(path.removesPlant(w.entrance(16),0.08))
+        Study.require(path.removesPlant(P(5,-10),0.04))
+        Study.require(!path.removesPlant(P(9,0),0.25))
+        Study.require(!path.removesPlant(P(-7,-10),0.25))
+        Study.require(!path.removesPlant(P(24,-10),0.25))
+        Study.require(!path.changed(16,from:path))
+        w.era=1
+        w.lots[23]=Lot(plan:.farm,work:4)
+        let next=Footpaths(w,Study.value(Footpaths.Layout(w)))
+        Study.require(next.removesPlant(w.entrance(23),0.08))
+        Study.require(next.removesPlant(P(-4,12),0.04))
+        Study.require(next.changed(23,from:path) && path.changed(23,from:next))
+        Study.require(!next.changed(28,from:path))
+        w.lots[23]=Lot()
+        w.era=0
+        let back=Footpaths(w,Study.value(Footpaths.Layout(w)))
+        Study.require(back.distanceField==path.distanceField)
+        w.era=3
+        Study.require(Footpaths.Layout(w)==nil)
+    }
+    print("local dirt paths, vacant bank, bridge and reverse seek",3)
 }
 
 func clockTest(_ origin:Date,_ zone:TimeZone)throws {
