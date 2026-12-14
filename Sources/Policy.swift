@@ -12,7 +12,8 @@ struct Policy:Codable {
         return try! JSONDecoder().decode(Policy.self,from:Data(contentsOf:url))
     }()
     func sample(_ weights:[[Float]],_ state:[Float],_ rng:inout RNG,_ nature:V?=nil,_ evening:P = .zero)->Int {
-        #if SAVER
+        // Offscreen tests first advance a fixture with the game's real policy.
+        #if SAVER && !OFFSCREEN_TOUR
         return min(4,Int(rng.r()*5))
         #else
         var scores=weights.map{ row -> Float in

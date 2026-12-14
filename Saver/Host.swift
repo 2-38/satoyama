@@ -18,8 +18,11 @@ import AVFoundation
         withExtendedLifetime(delegate){app.run()}
     }
     func applicationDidFinishLaunching(_ notification:Notification){
-        let bundle=Bundle(path:CommandLine.arguments[1])!
-        let klass=bundle.principalClass as! ScreenSaverView.Type
+        guard CommandLine.arguments.count>1,
+              let bundle=Bundle(path:CommandLine.arguments[1]),
+              let klass=bundle.principalClass as? ScreenSaverView.Type else {
+            Study.fail("expected a loadable Satoyama.saver")
+        }
         let long=CommandLine.arguments.contains("--long")
         let clipRequested=CommandLine.arguments.contains("--clip")
         let tour=CommandLine.arguments.contains("--tour")
@@ -32,22 +35,29 @@ import AVFoundation
         if portrait {setenv("SATO_TEST_SLOW","1",1)}
         let rect=NSRect(x:90,y:90,width:large ? 2560:portrait ? 540:960,height:large ? 1440:portrait ? 960:540)
         w=NSWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
-        let direct=CommandLine.arguments.contains("--signal")
+        let pixels=CommandLine.arguments.contains("--pixels")
+        let direct=pixels || CommandLine.arguments.contains("--signal")
         if direct || clipRequested {setenv("SATO_TEST_SIGNAL","1",1)}
-        let primary=klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false)!
-        let miniature=klass.init(frame:NSRect(x:0,y:0,width:long ? 490:280,height:long ? 320:160),isPreview:!long)!
+        let primary=Study.value(klass.init(frame:NSRect(origin:.zero,size:rect.size),isPreview:false))
+        let miniature=Study.value(klass.init(frame:NSRect(x:0,y:0,width:long ? 490:280,height:long ? 320:160),isPreview:!long))
         let preview=NSWindow(contentRect:miniature.frame,styleMask:[.borderless],backing:.buffered,defer:false)
         preview.contentView=miniature;preview.makeKeyAndOrderFront(nil)
         w.contentView=primary;w.title="里山";w.makeKeyAndOrderFront(nil)
         views=[primary,miniature]
+        for v in views {
+            _=NotificationCenter.default.addObserver(forName:Notification.Name("run.kan.satoyama.stopFailure"),
+                                                   object:v,queue:nil) { _ in
+                Study.fail("saver kept drawing after stop")
+            }
+        }
         if clipRequested {clip=ClipProbe(primary,seconds:Double(duration))}
-        if direct {signal=try! SignalProbe(primary)}
-        for v in views {v.startAnimation();precondition(v.isAnimating)}
+        if direct {signal=Study.run { try SignalProbe(primary,pixels:pixels) }}
+        for v in views {v.startAnimation();Study.require(v.isAnimating)}
         print("backing",primary.convertToBacking(primary.bounds).size)
-        print("started",bundle.bundleIdentifier!,primary.animationTimeInterval,miniature.animationTimeInterval)
+        print("started",Study.value(bundle.bundleIdentifier),primary.animationTimeInterval,miniature.animationTimeInterval)
         fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline:.now()+Double(long ? duration-1:4)) {
-            miniature.stopAnimation();preview.orderOut(nil);precondition(miniature.subviews.isEmpty)
+            miniature.stopAnimation();preview.orderOut(nil);Study.require(miniature.subviews.isEmpty)
         }
         if long {
             for t in stride(from:5,through:226,by:20) {
@@ -90,8 +100,8 @@ import AVFoundation
             primary.stopAnimation()
             do { try await self.clip?.finish() } catch { print("clip failed",error);exit(1) }
             self.clip=nil
-            try! self.signal?.finish();self.signal=nil
-            precondition(!primary.isAnimating && primary.subviews.isEmpty)
+            Study.run { try self.signal?.finish() };self.signal=nil
+            Study.require(!primary.isAnimating && primary.subviews.isEmpty)
             for i in 1...(quick ? 5:1) {
                 autoreleasepool {
                     primary.startAnimation();primary.animateOneFrame();primary.stopAnimation()
@@ -103,7 +113,7 @@ import AVFoundation
                 }
                 print("cycle",i,"RSS MiB",info.resident_size/1048576);fflush(stdout)
             }
-            precondition(primary.subviews.isEmpty)
+            Study.require(primary.subviews.isEmpty)
             print("stop and restart OK");fflush(stdout)
             NSApp.terminate(nil)
         }

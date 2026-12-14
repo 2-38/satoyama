@@ -4,6 +4,15 @@ cd "$(dirname "$0")/.."
 files=(Sources/{Ambience,Anatomy,Architecture,Atlas,Basin,Birds,Butterflies,Coast,Community,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,Passer,Plumage,Policy,Relief,Render,Scenery,Sparrow,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
 if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
 mkdir -p .build
+if [[ ${1:-} == pixels ]]; then
+    dir=.build/pixel-tour
+    mkdir -p "$dir"
+    xcrun swiftc -O -parse-as-library Sources/StudyCheck.swift Saver/{PixelProbe,PixelCheck}.swift -o "$dir/check"
+    xcrun swiftc -O -whole-module-optimization -num-threads 2 -D SAVER -D OFFSCREEN_TOUR -target arm64-apple-macosx27.0 -parse-as-library \
+        "${files[@]}" Sources/StudyCheck.swift Saver/{PixelProbe,TourCheck}.swift -o "$dir/tour"
+    ditto Assets "$dir/Assets"
+    exit
+fi
 d=Satoyama.saver/Contents
 mkdir -p "$d/MacOS" "$d/Resources"
 xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaScenery -parse-as-library -whole-module-optimization -emit-object "${files[@]}" -o .build/Scenery.o
