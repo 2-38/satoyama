@@ -115,7 +115,13 @@ extension Mesh {
                     let p=V(stream(z)+side*(1.96+0.14*Float(layer)),Float(layer)*0.234+0.047,z)
                     stonework(p,V(0.34,0.138,0.312),stone*rng.r(0.77,1.24),&rng)
                     if layer==2 && rng.r()<0.63 {
-                        let o=p+up*0.15
+                        var o=p+up*0.15
+                        // Keep the rim open. Use the next course for plants
+                        // that rooted at the head of the wall by the bridge.
+                        if instanced && distance(abs(P(o.x,o.z)),Shimizu.bank)<0.902 {
+                            o.z-=1.08
+                            o.x+=stream(o.z)-stream(z)
+                        }
                         foliage(o,V(0.39,0.31,0.45),rgb(0x527438),19,&rng)
                         for _ in 0..<3 {
                             let a=o-east*side*0.34+south*rng.r(-0.21,0.21)

@@ -599,7 +599,8 @@ extension Mesh {
         pose()
         for sx:Float in [-1,1] where world.hasBridge {
             for sz:Float in [-1,1] {
-                let spring=V(3.21*sx,0.59,1.91*sz)
+                let spring=V(Shimizu.bank.x*sx,0.59,Shimizu.bank.y*sz)
+                if instanced {fountain(spring,sx,sz);continue}
                 box(spring+up*0.19,V(0.66,0.38,0.68),stone,24)
                 box(spring+up*0.386,V(0.54,0.011,0.57),rgb(0x47a0ab),7)
                 let foot=spring-east*sx*0.26

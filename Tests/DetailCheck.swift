@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -675,6 +675,27 @@ final class StageClock {
             let q=world.site(0)
             renderer.camera=Camera(center:pos(q)+up*2.3,yaw:-0.46,pitch:0.29,radius:9.65)
             if name=="reeds" {renderer.camera=Camera(center:pos(q)+V(-1.5,3.06,2.429),yaw:-0.68,pitch:0.19,radius:2.01)}
+        case "stoneNE","stoneSE","stoneNW","stoneSW":
+            renderer.camera=Shimizu.view(name.hasSuffix("W") ? -1:1,name.contains("N") ? -1:1)
+        case "spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle":
+            let south=name != "lanternwell" && name != "rinse"
+            let o=V(3.21,0.59,south ? 1.91:-1.91)
+            switch name {
+            case "bowl":renderer.camera=Camera(center:o+up*0.326,yaw:2.27,pitch:0.59,radius:0.79)
+            case "inlay":renderer.camera=Camera(center:o+V(0.214,0.258,-0.285),yaw:2.275,pitch:0.175,radius:0.286)
+            case "kakehi":renderer.camera=Camera(center:o+V(-0.139,0.718,-0.013),yaw:2.398,pitch:0.296,radius:0.355)
+            case "trickle":renderer.camera=Camera(center:o+V(0,0.542,0),yaw:2.916,pitch:0.103,radius:0.325)
+            case "bambooKnot":renderer.camera=Camera(center:o+V(-0.262,0.738,0),yaw:-2.428,pitch:0.208,radius:0.267)
+            case "mossEdge":renderer.camera=Camera(center:o+V(0.302,0.146,-0.179),yaw:1.956,pitch:0.096,radius:0.239)
+            case "washHigh":renderer.camera=Camera(center:o+up*0.392,yaw:2.656,pitch:1.282,radius:1.104)
+            case "rill":renderer.camera=Camera(center:o+V(0.094,0.376,0.015),yaw:1.183,pitch:0.094,radius:0.543)
+            case "slosh":renderer.camera=Camera(center:o+V(0.022,0.365,-0.006),yaw:1.993,pitch:0.324,radius:0.317)
+            case "lanternwell":renderer.camera=Camera(center:o+up*0.382,yaw:0.712,pitch:0.217,radius:2.154)
+            case "rinse":renderer.camera=Camera(center:o+up*0.441,yaw:-0.883,pitch:0.136,radius:1.329)
+            case "poolLip":renderer.camera=Camera(center:o+V(0.244,0.334,0.03),yaw:1.422,pitch:0.363,radius:0.364)
+            case "nozzle":renderer.camera=Camera(center:o+V(0,0.637,0),yaw:2.347,pitch:-0.115,radius:0.198)
+            default:renderer.camera=Camera(center:o+up*0.39,yaw:2.361,pitch:0.344,radius:1.273)
+            }
         case "motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn":
             world.era=4
             world.lots[0].use = .tower
@@ -2233,6 +2254,67 @@ final class StageClock {
             }
         }
     }
+    static func springFit() {
+        let pack=Mesh(instanced:true)
+        for x:Float in [-1,1] {
+            for z:Float in [-1,1] {pack.fountain(V(x*3.21,0.59,z*1.91),x,z)}
+        }
+        validate(pack)
+        Study.require(pack.parts.count==16)
+        for k in 0..<4 {
+            let bowl=pack.parts[k*4].transform
+            let nozzle=pack.parts[k*4+1].transform
+            let water=pack.parts[k*4+2].transform
+            let jet=pack.parts[k*4+3].transform
+            Study.require(nozzle.anchor==jet.anchor)
+            Study.require(water.anchor.y==bowl.anchor.y+Shimizu.level)
+            let pt=water.anchor.xyz+water.x.xyz*water.x.w
+            let q=Shimizu.inlet-Shimizu.lip
+            let impact=jet.anchor.xyz+jet.x.xyz*q.x+jet.y.xyz*q.y
+            print("spring-contact",k,pt,impact,water.x.w,Shimizu.inlet)
+            Study.require(distance(pt,impact)<0.000001)
+        }
+        let inputs=[Piece.hewnBowl,.kakehi,.springWater,.streamlet]
+        var totals=[Int](repeating:0,count:4)
+        for (j,kind) in inputs.enumerated() {
+            var tris=[Int]()
+            for l in 0...3 {
+                let m=kind.shape(l)
+                validate(m)
+                for v in m.v {
+                    Study.require(length(v.p.xyz)<pack.parts[j].radius)
+                    Study.require(abs(length(v.n.xyz)-1)<0.001)
+                }
+                if kind == .springWater {
+                    let points=m.v.filter{length($0.p.xyz)>Shimizu.reach-1e-6}
+                    let minR=Shimizu.reach*cos(Float.pi/Float(points.count))
+                    Study.require(minR>Shimizu.bore)
+                }
+                if kind == .streamlet {
+                    let path=m.v.filter{$0.n.w==173}
+                    let start=path.map{$0.p.y+Shimizu.lip.y}.max() ?? 0
+                    let end=path.map{$0.p.y+Shimizu.lip.y}.min() ?? 1
+                    Study.require(start>0.64 && end<Shimizu.level-0.012)
+                }
+                totals[l]+=m.i.count/3
+                tris.append(m.i.count/3)
+            }
+            print("spring-piece",kind,tris)
+        }
+        var error:Float=0
+        let fall=Shimizu.age(Shimizu.level)
+        let input=pow(Shimizu.radius(0),2)*hypot(Shimizu.speed,Shimizu.down)
+        for j in 0...120 {
+            let t=fall*Float(j)/120
+            let speed=hypot(Shimizu.speed,Shimizu.down+Shimizu.gravity*t)
+            let area=pow(Shimizu.radius(t),2)
+            error=max(error,abs(area*speed/input-1))
+        }
+        Study.require(error<0.000001)
+        print("spring",totals,"time",fall,"distance",Shimizu.inlet.x-Shimizu.start.x,
+              "impact",Shimizu.inlet,"radii",Shimizu.radius(0),Shimizu.radius(fall),"flow-error",error)
+    }
+
     static func streetProof() throws {
         guard let device=MTLCreateSystemDefaultDevice() else {Study.fail("missing Metal")}
         let components:[Piece]=[.tarmac,.columnLamp,.accessCover,.channel,.grate]
@@ -2367,6 +2449,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--spring-fit"] {springFit();return}
         if args==["--street-fit"] {try streetProof();return}
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}

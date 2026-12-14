@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case hewnBowl,kakehi,springWater,streamlet
     case accessCover
     case tarmac,channel,grate,columnLamp
     case carrier,hatch,minibus,carrierGlass,hatchGlass,busGlass
@@ -44,10 +45,15 @@ enum Piece:Int,CaseIterable {
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
     // Three breakpoints in projected pixels for the representative feature.
-    var glazing:Bool { self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var transparentWater:Bool {self == .springWater || self == .streamlet}
+    var glazing:Bool { transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .hewnBowl:return V(58,214,766)
+        case .kakehi:return V(26,108,378)
+        case .springWater:return V(72,244,702)
+        case .streamlet:return V(23,83,304)
         case .accessCover:return V(64,224,558)
         case .tarmac:return V(195,483,1002)
         case .channel:return V(116,268,584)
@@ -135,6 +141,10 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .hewnBowl:m.hewnBowl(level)
+        case .kakehi:m.kakehi(level)
+        case .springWater:m.springWater(level)
+        case .streamlet:m.streamlet(level)
         case .accessCover:m.manhole(level)
         case .tarmac:m.tarmac(level)
         case .channel:m.channel(level,false)
@@ -542,12 +552,12 @@ final class DetailLibrary {
             for bin in parts.chunks {
                 if !all && !frame.sees(bin.center,bin.radius) {continue}
                 let item=parts.items[bin.start],kind=item.shape
-                if offshore(kind) {continue}
+                if offshore(kind) || kind.transparentWater {continue}
                 let lod=kind.limits
                 let pixels=item.size/frame.settings.x
                 let level:Int
                 switch kind {
-                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.newel,.handrail:
+                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.newel,.handrail,.hewnBowl,.kakehi:
                     level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
                 default:level=pixels>lod.x ? 1:0
                 }
@@ -589,7 +599,7 @@ final class DetailLibrary {
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
                 for (first,n,shape) in p.spans {
-                    if hasShelf && !depth && offshore(shape) {continue}
+                    if shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
                     let index=shape.rawValue*4
                     let b=model(index)
                     if !depth {

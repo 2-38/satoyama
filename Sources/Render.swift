@@ -487,7 +487,7 @@ class Renderer {
         #if DETAIL_STUDY
         stageClock?.lap("pose")
         #endif
-        if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
+        if !dynamic.i.isEmpty || !dynamic.parts.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
         #if DETAIL_STUDY
         stageClock?.lap("upload")
         #endif
@@ -605,11 +605,12 @@ class Renderer {
         // area, above its rim. A second bowl at another height uses the sky.
         if underground.mode==0 && compareLineage==nil {
             var peak:Float=119
-            for part in dynamic.parts where part.shape == .basinWater {
+            for part in dynamic.parts where part.shape == .basinWater || part.shape == .springWater {
+                let broad=part.shape == .springWater
                 let point=part.transform.anchor.xyz,d=point-lensView.eye
                 let z=dot(d,lensView.direction)
-                if d.y >= -0.012 || !lensView.sees(d,z,0.163) {continue}
-                let size=0.316*lensView.scale/max(0.12,z)
+                if d.y >= -0.012 || !lensView.sees(d,z,broad ? 0.247:0.163) {continue}
+                let size=(broad ? 0.248:0.316)*lensView.scale/max(0.12,z)
                 if size>peak {
                     peak=size
                     u.wash=F(point,smooth(119,248,size)*smooth(0.012,0.082,-d.y))
@@ -795,7 +796,11 @@ class Renderer {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
-                if world.era==4 {fittings.glaze(e,windshield)}
+                if world.era==4 || world.hasBridge {
+                    // The river just used this slot for its flow field.
+                    e.setFragmentTexture(waterMirror ?? maps[0],index:30)
+                    fittings.glaze(e,windshield)
+                }
                 fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)

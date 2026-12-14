@@ -190,15 +190,30 @@ extension Mesh {
             let r=rng.r(0.06,0.36)
             let safe=P(min(3.22,max(-3.22,p.x)),z)
             let size=V(r*1.26,r*rng.r(0.54,1.23),r)
-            let seat=pos(safe)-up*(0.24*size.y)
+            var seat=pos(safe)-up*(0.24*size.y)
+            if instanced && !unbuilt {
+                // Bed the foundation in the bank. Leave the same boulders
+                // in their original positions before the bridge is built.
+                let gap=distance(abs(safe),Shimizu.bank)
+                if gap<0.266+1.24*size.x {
+                    seat.y=min(seat.y,0.701-1.24*size.y)
+                }
+            }
             rock(seat,size,stone*rng.r(0.62,1.19),0.98,3)
         }
         for _ in 0..<4600 {
             let z=rng.r(-30,30), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.95,3.35),z)
             if abs(z)<1.6 || abs(p.x)>3.72 { continue }
-            grasses(p,rng.r(0.15,0.64),&rng)
-            if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
+            let h=rng.r(0.15,0.64)
+            let gap=distance(abs(p),Shimizu.bank)
+            let clip=instanced && !unbuilt
+            let cut=clip ? min(h,max(0.026,(gap-0.303)*1.1)):h
+            grasses(p,cut,&rng)
+            if rng.r()<0.025 {
+                let span:Float=clip ? min(1,max(0.035,(gap-0.326)*1.24)):1
+                foliage(pos(p)+up*(0.34*span),V(0.65,0.44,0.65)*span,rgb(0x648631),26,&rng)
+            }
         }
         for (p,c) in Self.riverMaples {
             let scale = rng.r(0.82,1.26)

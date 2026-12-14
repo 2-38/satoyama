@@ -303,7 +303,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 47: trackConversation()
         case 48: reviewConversation()
         case 49: startNaturalHere()
-        case 53...59:
+        case let key where CloseLook(rawValue:key) != nil:
             guard let entry=CloseLook(rawValue:j) else {return}
             let sites=renderer.closeLooks(world,entry)
             guard !sites.isEmpty else {say("今は見つかりません");return}

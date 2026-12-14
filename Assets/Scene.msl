@@ -2192,6 +2192,58 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.62;ao=.95;
     }
     if(m==12) return float4(base*4.,0.);
+    if(m==168) {
+        // Mottled lichen on the split face. The dressed edge and bore
+        // expose the lighter stone. Ray width keeps crystals stable in 4K.
+        float3 blend=n*n;blend*=blend;blend/=max(.001,blend.x+blend.y+blend.z);
+        float3 q=p*1.91;
+        float lod=max(0.,log2(grainPitch*1.91*float(maps[15].get_width())));
+        float3 crust=maps[15].sample(repeatS,q.yz,level(lod)).rgb*blend.x+
+                     maps[15].sample(repeatS,q.xz,level(lod)).rgb*blend.y+
+                     maps[15].sample(repeatS,q.xy,level(lod)).rgb*blend.z;
+        float2 uv=blend.y>.43 ? q.xz:blend.x>blend.z ? q.zy:q.xy;
+        float2 bump=maps[16].sample(repeatS,uv,level(lod)).rg*2.-1.;
+        float3 axis=normalize(cross(n,abs(n.z)>.84 ? float3(0,1,0):float3(0,0,1)));
+        float3 across=cross(n,axis);
+        float moss=saturate(in.local.x);
+        float crystal=.5+(.5-noise(uv*223.))*(1.-smoothstep(.0006,.00167,grainPitch));
+        float dry=smoothstep(.926,.965,p.y+noise(q.xz*6.5)*.012);
+        float wet=max(1.-dry,rain*.895);
+        wet=mix(wet,rain*.55,moss*smoothstep(.27,.68,moss));
+        float grain=dot(crust,float3(.281,.514,.205));
+        float3 stone=(.71*grain+crystal*.169+.056)*float3(.911,.946,.976);
+        base=mix(stone,crust,moss*.9)*mix(1.,.52,wet);
+        n=normalize(n+(.146+.247*moss)*(axis*bump.x+across*bump.y));
+        ao=.54+.46*smoothstep(.691,.963,p.y);
+        rough=mix(.714,.27,wet);
+    }
+    if(m==169) {
+        rough=.62;ao=.79;
+        emission+=base*(.19*day*saturate(dot(-n,l)));
+    }
+    if(m==170) {
+        bool arm=in.local.x>.5;
+        float axis=arm ? abs(p.x):p.y;
+        float delta=(arm ? p.y+.341*abs(p.x):abs(p.x));
+        float2 q=float2(delta*.899+abs(p.z)*.781,axis);
+        float stain=noise(8.1*q+1.1);
+        float grain=.55*noise(q*float2(187.,13.9))+.45*noise(q*float2(661.,5.82));
+        float wet=max(rain*.865,1.-smoothstep(.9379,1.047,p.y+stain*.023));
+        float streak=(noise(q*float2(1171.,6.5))-.5)*(1.-smoothstep(.0003,.0017,grainPitch));
+        float spot=noise(q*81.)*.41+noise(q*18.)*.59;
+        float node=abs(arm ? axis-3.049:axis-1.228);
+        float band=1.-smoothstep(.004,.023,node+.002*spot);
+        base*=mix(.693,1.13,grain)+.185*streak+.36*(spot-.56)-.17*band;
+        base=mix(base,base*float3(.432,.531,.296),smoothstep(.63,.99,stain));
+        base*=1.-.46*wet;
+        rough=.39-.123*wet+.071*grain;
+        ao=.911;
+    }
+    if(m==171) {
+        float fibre=noise(p.xz*1701.+p.y*1123.);
+        base*=.692+.568*fibre;
+        rough=.928;
+    }
     if(m==50) {
         // Blended projections keep the grain continuous on rounded banks.
         float3 blend=n*n;blend*=blend;blend/=max(.001,blend.x+blend.y+blend.z);
