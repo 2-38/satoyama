@@ -9,6 +9,10 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case board,newel,handrail
+    case toro
+    case heart,bloom,vessel
+    case quarry
     case sward,oat
     case bole,trunk
     case sugi,bough
@@ -21,6 +25,14 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .board:return V(36,121,305)
+        case .newel:return V(23,110,256)
+        case .handrail:return V(24,132,295)
+        case .toro:return V(45,173,417)
+        case .heart:return V(21,92,282)
+        case .bloom:return V(21,80,253)
+        case .vessel:return V(49,130,302)
+        case .quarry:return V(47,159,396)
         case .sward:return V(30,147,427)
         case .oat:return V(29,109,389)
         case .bole:return V(23,112,373)
@@ -48,6 +60,14 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .board:m.bridgePlank(level)
+        case .newel:m.bridgeNewel(level)
+        case .handrail:m.bridgeRail(level)
+        case .toro:m.gardenLantern(level)
+        case .heart:m.heartLeaf(level)
+        case .bloom:m.flowerHead(level)
+        case .vessel:m.flowerpot(level)
+        case .quarry:m.cobble(level,true)
         case .sward:m.sward(level,false)
         case .oat:m.sward(level,true)
         case .bole:m.bole(level,false)
@@ -88,10 +108,22 @@ extension Mesh {
 
     // Equal density across a rounded, weathered stone, including the poles.
     // Map the six faces of a cube to the same continuous displaced surface.
-    func cobble(_ level:Int) {
-        let size=[2,4,9,19][level]
+    func cobble(_ level:Int,_ block:Bool=false) {
+        let size=block ? [2,5,13,25][level]:[2,4,9,19][level]
         let white=V(repeating:1)
         func position(_ q:V)->V {
+            if block {
+                // The courses interlock, while the individual blocks vary
+                // subtly at the arrises and the highly exposed top corners.
+                let q2=q*q, q4=q2*q2
+                let d=q/pow(dot(q4,q4),0.125)
+                let plane=d.x*5.74+d.z*2.89
+                let seam=0.014*abs(sin(plane*3.65+d.y*4))
+                let tip=0.93+0.051*cos(plane+d.y*0.84)+seam
+                let lip=1-0.071*pow(abs(d.y),7)
+                let wear=0.022*sin(11*d.x+4*d.z-1.4*d.y)+0.015*sin(d.y*14+6.56*d.z)
+                return d*V(lip+wear,tip,lip-wear)
+            }
             let d=normalize(q)
             let r=1+0.075*sin(dot(d,V(3,3,1)))*cos(dot(d,V(4,1,1)))
                    + 0.032*cos(dot(d,V(6,4,5))) + 0.018*sin(dot(d,V(12,-4,6)))
@@ -111,7 +143,7 @@ extension Mesh {
                         let dv=position(d+y*h)-position(d-y*h)
                         let n=normalize(cross(du,dv))
                         let k=start
-                        add(position(q),n,white,50,0,0.82+0.18*d.y)
+                        add(position(q),n,white,block ? 73:50,0,0.82+0.18*d.y)
                         if v>0 && u>0 {
                             let j=k-UInt32(size+1)
                             face(j-1,j,k,k-1)
