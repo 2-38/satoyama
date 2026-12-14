@@ -1,8 +1,34 @@
 import simd
 import Foundation
 
+// Animate free hands with joint rotations. Both segments stay at their
+// authored lengths as the arm follows the gait or emphasizes a phrase.
+// Quantities here are local to an adult before final stature scaling.
+struct ArmMotion {
+    let spread:Float
+    let forearm:V
+    let upper:V
+    init(_ side:Float,_ swing:Float,_ pace:Float,_ youth:Float,_ phase:Float,_ t:Float,
+         _ work:Bool,_ turn:ConversationPose) {
+        let emphasis=side>0 ? turn.gesture:0
+        let relax=(1-pace)*(1-emphasis)*(0.5+0.5*sin(phase+0.79*t+2*side))
+        let wave=sin(phase+side+t*1.8)*(1-pace)
+        let shoulderBend = -0.056-0.10*relax+0.034*wave-0.415*swing
+        let forward=shoulderBend+0.55*emphasis
+        let upperOut=side*(0.129+0.066*youth+0.017*relax+0.037*emphasis)
+        let upperPitch:Float=work ? 0.24+sin(t*6)*0.13:forward
+        upper=V(sin(upperOut),-cos(upperPitch)*cos(upperOut),sin(upperPitch)*cos(upperOut))
+        let lowerAngle=shoulderBend+0.36+0.305*relax+0.048*pace-0.094*swing
+        let arc=lowerAngle+1.82*emphasis
+        let pitch:Float=work ? 1.69+0.55*sin(t*6):arc
+        let across=side*(0.032+0.02*youth-0.015*relax-0.54*emphasis)
+        forearm=V(sin(across),-cos(pitch)*cos(across),sin(pitch)*cos(across))
+        spread=emphasis
+    }
+}
+
 // Garment cut in metres, local to the skeleton before age rescaling.
-// Material 33 carries cloth coordinates instead of plant wind/occlusion.
+// Cloth has its own coordinates. The fractional tag selects a seam pattern.
 struct Outfit {
     let coat,trim,belt,trousers:V
     let modern,child,worker:Bool
@@ -39,7 +65,7 @@ extension Mesh {
                 let n=cross(a,b)
                 if length_squared(n)>1e-13 {
                     let reference=outward.map{rotate($0)} ?? v[k].n.xyz
-                    v[k].n=F(normalize(n)*(dot(n,reference)>0 ? 1:-1),33)
+                    v[k].n=F(normalize(n)*(dot(n,reference)>0 ? 1:-1),v[k].n.w)
                 }
                 if r>0 && j>0 {
                     let x=UInt32(k),s=UInt32(stride)
@@ -51,47 +77,67 @@ extension Mesh {
     func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float) {
         let upper=joint-root,lower=end-joint
         let flex=sat((1-dot(normalize(upper),normalize(lower)))*0.72)
-        let n=detail ? 18:10
-        let count=detail ? 22:10
+        let n=detail ? 20:10
+        let count=detail ? 26:12
         let begin=start
-        var transverse=east
+        var transverse=abs(normalize(upper).x)>0.94 ? south:east
         for i in 0...count {
             let t=Float(i)/Float(count)
             let bend=smooth(0.36,0.64,t)
             let at=joint+(upper*(1-bend)+lower*bend)*(2*t-1)
             let axial=normalize(normalize(upper)*(1-bend)+normalize(lower)*bend)
-            transverse=normalize(transverse-axial*dot(transverse,axial))
+            let sideward=transverse-axial*dot(transverse,axial)
+            transverse=length_squared(sideward)>1e-8 ? normalize(sideward):normalize(cross(abs(axial.y)>0.94 ? east:up,axial))
             let radial=cross(transverse,axial)
             let cuff=smooth(0.84,0.94,t)
-            let cap=1-smooth(0,0.125,t)
-            var radius:Float=leg ? 0.095-0.027*t:0.084-0.026*t
+            let cap=1-smooth(0,leg ? 0.125:0.165,t)
+            var radius:Float=leg ? 0.095-0.027*t:0.074-0.025*t
             if leg {radius+=0.009*sin(t*tau)-0.013*cuff}
-            else {radius+=0.011*sin(t*3.14)-0.010*cuff}
-            if !outfit.modern {radius+=0.013*smooth(0.5,0.8,t)*(1-cuff)}
+            else {radius+=0.002*sin(t*3.14)-0.006*cuff+0.008*exp(-pow(7*(t-0.19),2))}
+            if !outfit.modern {radius+=0.010*smooth(0.34,0.70,t)*(1-cuff)}
             if !leg {
                 radius*=0.2+0.8*sqrt(max(0,1-cap*cap))
                 if outfit.modern {radius*=0.89}
             }
             let pinch=exp(-pow((t-0.51)*6,2))
+            let gathers=exp(-pow(10*(t-0.835),2))
+            let gravity=up-axial*axial.y
+            let carry=length(gravity)
+            let outer=normalize(lower)-normalize(upper)
             let col=leg ? outfit.trousers:outfit.coat
             for j in 0...n {
                 let a=Float(j)*tau/Float(n)
                 let direction=cos(a)*transverse+sin(a)*radial
-                let compression=max(0,dot(direction,normalize(lower)-normalize(upper)))
-                let gather=0.0015+0.007*pinch*(0.28+flex+compression)+0.005*exp(-pow(12*(t-0.82),2))
-                let fold=gather*sin(49*t+side*2.2*cos(a)+outfit.phase)+0.003*cos(6*a+3*t)
-                let fall:Float=leg ? 0.007:0.012
-                var p=at+direction*(radius+fold)
-                p.y-=fall*(1-cuff)*(1-cap)*(1-direction.y)
-                if !leg {p.y+=cap*0.057;p.x-=cap*side*0.039}
-                let shade:Float=1-0.18*compression*pinch-0.10*cap+fold*5
+                let inside=dot(direction,outer)
+                let compression=max(0,inside)
+                // Slack collects at the elbow and cuff. The outside stays
+                // taut as the inner sleeve buckles around a bent joint.
+                let slack:Float=pinch*(0.18+flex*compression)
+                let ripple=sin(67*t+side*2.75*cos(a)+outfit.phase)
+                let fold=(0.001+0.007*slack+0.004*gathers)*ripple
+                let drape:Float=0.0032*cos(5*a+4*t+outfit.phase)+0.002*sin(3*a-7*t)
+                let gather=fold+drape*(1-cap)*(1-cuff)*(1-0.55*pinch)
+                var p=at+direction*(radius+gather)
+                if leg {
+                    p.y-=0.007*(1-cuff)*(1-cap)*(1-direction.y)
+                } else {
+                    let sag:Float=outfit.modern ? 0.012:0.033
+                    let weight:Float=(1-cap)*(1-cuff)*(0.36+0.64*t)
+                    p-=gravity*weight*sag*(1-direction.y)
+                    // The top of the sleeve is set into the shoulder seam.
+                    // Taper it toward the neck and let the fabric fall away.
+                    p.y+=cap*0.037-weight*(1-carry)*0.008
+                    p.x-=cap*side*0.073
+                }
+                let inner:Float=leg ? 0:0.20*smooth(0.30,0.92,-side*direction.x)*(1-smooth(0.35,0.60,t))
+                let shade:Float=1-inner-0.20*slack-0.04*cap+gather*8
                 let fabric=(!leg && cuff>0.75) ? outfit.trim:col
-                add(p,direction,fabric*shade,33,a*0.078,t*(leg ? 0.83:0.55))
+                add(p,direction,fabric*shade,leg ? 33:33.125,a*0.072,t*(leg ? 0.83:0.56))
             }
         }
         cotton(begin,n,count+1)
         let axis=normalize(lower)
-        let radius:Float=leg ? 0.056:0.049
+        let radius:Float=leg ? 0.056:(outfit.modern ? 0.038:0.042)
         rod(end-axis*0.013,end+axis*0.002,radius+0.004,radius,leg ? outfit.trousers:outfit.trim,9,n)
     }
     func jacket(_ suit:Outfit,_ detail:Bool,_ swing:Float,_ crouch:Float,_ breath:Float) {
@@ -99,20 +145,25 @@ extension Mesh {
         let rows=detail ? 26:12
         let hem:Float=suit.modern ? -0.044:suit.child ? -0.092:-0.132
         func cut(_ a:Float,_ y:Float,_ ease:Float=0)->V {
-            let shoulder=smooth(0.31,0.503,y),neck=smooth(0.491,0.577,y)
+            let shoulder=smooth(0.30,0.488,y),neck=smooth(0.467,0.582,y)
             let lap=(1-smooth(hem,0.116,y))*(suit.modern ? 0.72:1)
             let chest=smooth(0.10,0.34,y)
             let fold=0.005*sin(12*a+4*y+suit.phase)+0.004*cos(7*a-6*y)
-            let crease=sin(y*65+2*cos(3*a)+suit.phase)*0.006*exp(-pow((y-0.21)*9,2))
-            let tension=0.0038*sin(65*y+7*cos(3*a)+suit.phase)*exp(-pow((y-0.31)*7,2))
-            let pleat=(fold+crease+tension)*(1-neck)
-            let w:Float=0.170+0.034*shoulder-0.131*neck+0.063*lap
-            let z:Float=0.122+0.018*chest-0.021*shoulder-0.044*neck+0.062*lap
+            let tuck=abs(sin(a))
+            let slack=exp(-pow((y-0.204)*9,2))
+            let crease=sin(y*64+2.4*cos(3*a)+suit.phase)*0.006*slack
+            let bias=0.12*tuck+0.035*cos(3*a+suit.phase)+0.024*sin(a)*swing
+            let ridge=exp(-pow((y-0.259-bias)*32,2))
+            let valley=exp(-pow((y-0.235-bias)*36,2))
+            let tension=(0.007*ridge-0.005*valley)*(0.46+tuck*0.54)
+            let pleat=(fold*(1-0.62*chest)+crease+tension)*(1-neck)
+            let w:Float=0.157+0.046*shoulder-0.129*neck+0.053*lap
+            let z:Float=0.108+0.022*chest-0.010*shoulder-0.047*neck+0.052*lap
             let x=sin(a),front=cos(a)
             let drape=lap*(0.014*sin(a*3+suit.phase)+0.021*swing*x)
             let depth=front*(z+ease+pleat)*(1+0.22*x*x)
             let step=0.038*lap*swing*x
-            return V(x*(w+ease+pleat),y+drape+neck*breath-0.022*neck*front,depth+step+0.014*lap+crouch*lap*0.065)
+            return V(x*(w+ease+pleat),y+drape+neck*(breath-0.017*front),depth+step+0.014*lap+crouch*lap*0.065)
         }
         let begin=start
         for i in 0...rows {
@@ -131,7 +182,7 @@ extension Mesh {
                 let u=Float(row)/4
                 for j in 0...n {
                     let a=Float(j)*tau/Float(n)
-                    let h=bottom+(top-bottom)*u+0.006*sin(2*a+suit.phase)
+                    let h=bottom+(top-bottom)*u+(top>0.5 ? 0.0015:0.006)*sin(2*a+suit.phase)
                     let p=cut(a,h,inset+0.003*sin(u*3.14))
                     add(p,dir(a),color*(row==0 ? 0.66:row==4 ? 1.11:1),33,a*0.18,h)
                 }
@@ -142,13 +193,17 @@ extension Mesh {
             let k=start,m=detail ? 26:10
             for i in 0...m {
                 let u=Float(i)/Float(m),h=0.576+(end-0.576)*u
-                let a=startAngle+(finish-startAngle)*u
+                // Transfer more of the facing's width onto the chest, rather
+                // than following a constant angle over the clavicle.
+                let v:Float=end<0.4 ? u+0.095*sin(Float.pi*u)*(1-u):u
+                let a=startAngle+(finish-startAngle)*v
                 for j in 0...4 {
                     let f=Float(j)/4
-                    let angle=s*(a+(f-0.5)*width)
+                    let underlap:Float=end>0.3 && startAngle>0 ? 1-0.52*smooth(0.80,1,u):1
+                    let angle=s*(a+(f-0.5)*width*underlap)
                     let p=cut(angle,h,offset+sin(f*3.14)*0.005)
                     let c=j==0 ? dye*0.50:j==4 ? dye*1.14:dye
-                    add(p,dir(angle),c,33,f*0.046,h)
+                    add(p,dir(angle),c,33.25,f*0.046,h)
                 }
             }
             cotton(k,4,m+1,south)
@@ -167,17 +222,42 @@ extension Mesh {
                 if detail {
                     let k=start
                     for i in 0...8 {
-                        let h=0.293+Float(i)*0.016
+                        let h=0.288+Float(i)*0.016
                         for j in 0...8 {
                             let angle = -0.73+Float(j)*0.065
-                            add(cut(angle,h,0.012),dir(angle),suit.coat*(i>6 ? 0.75:0.95),33,angle*0.18,h)
+                            let point=1-abs(Float(j-4))*0.25
+                            let bottom=h-point*0.011*(1-smooth(0.29,0.31,h))
+                            let fill=0.003+0.005*point
+                            let lip:Float=i==7 ? 0.006:0
+                            let edge:Float=i==8 ? 1.085:i==7 ? 0.85:i==0 ? 0.72:0.96
+                            add(cut(angle,bottom,fill+lip),dir(angle),suit.coat*edge,33,angle*0.18,h)
                         }
                     }
                     cotton(k,8,9,south)
                 }
-                let drop:Float=suit.collar==0 ? 0.482:0.505
-                let opening:Float=suit.collar==2 ? 0.40:0.29
-                for side:Float in [-1,1] {lapel(side,drop,0.88,opening,0.52,0.012,suit.trim)}
+                // Folded shirt points stand off the chest and turn over the
+                // neck band. A pointed tip and the outer edge share the fold.
+                let drop:Float=suit.collar==0 ? 0.464:0.478
+                let opening:Float=suit.collar==2 ? 0.42:0.33
+                for side:Float in [-1,1] {
+                    let k=start,m=detail ? 12:6
+                    for i in 0...5 {
+                        let u=Float(i)/5
+                        for j in 0...m {
+                            let f=Float(j)/Float(m)
+                            let a0=opening+(1.92-opening)*f
+                            let a1=0.41+1.19*f
+                            let angle=side*(a0+(a1-a0)*u)
+                            let y1=drop+0.064*sqrt(f)
+                            let h=0.578+(y1-0.578)*u
+                            let turn=0.008*sin(3.14*u)+0.003*sin(3.14*f)
+                            let clearance=0.013+turn+0.005*(1-f)*u
+                            let color=suit.coat*(i==5 ? 0.88:j==0 ? 1.18:1.06)
+                            add(cut(angle,h,clearance),dir(angle),color,33.25,0.046*u,f*0.17)
+                        }
+                    }
+                    cotton(k,m,6,south)
+                }
             } else if suit.collar==1 {
                 lapel(1,0.44,0,0,0.097,0.009,suit.trim)
                 if detail {oval(cut(0,0.475,0.018),V(0.006,0.006,0.003),suit.belt,7,8)}
@@ -185,7 +265,7 @@ extension Mesh {
         } else {
             band(hem+0.003,hem+0.019,0.006,suit.trim)
             band(0.552,0.58,0.004,suit.trim)
-            lapel(1,0.388,0.77,-0.03,0.31,0.009,suit.trim)
+            lapel(1,0.388,0.77,0.063,0.31,0.009,suit.trim)
             lapel(-1,0.111,0.77,-1.05,0.32,0.019,suit.trim)
             lapel(-1,0.126,0.91,-0.91,0.048,0.026,suit.coat*1.34)
             band(0.073,suit.worker ? 0.148:0.177,0.034,suit.belt)
@@ -243,13 +323,14 @@ extension Mesh {
 // -Z on the thumb side. Rotate distal joints first about the crease lines.
 // Flexion and reach are artistic parameters, independent of simulation state.
 extension Mesh {
-    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool){
+    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool,_ spread:Float=0){
         let mesh=Surface.get(name),begin=start
-        let tangent=normalize(cross(forearm,east))
+        let tangent=normalize(cross(forearm,abs(forearm.x)>0.99 ? up:east))
         let across=cross(tangent,forearm)
         let palm=supporting ? tangent:-across*sign
         let lateral=supporting ? across*sign:-tangent
-        let basis=simd_float3x3(columns:(palm,-forearm,lateral))
+        let twist=simd_quatf(angle:0.58*sign*spread,axis:forearm)
+        let basis=simd_float3x3(columns:(twist.act(palm),-forearm,twist.act(lateral)))
         for vertex in mesh.vertices {
             var p=vertex.p.xyz*0.88,n=vertex.n.xyz
             let d = -p.y
@@ -269,6 +350,7 @@ extension Mesh {
             curl(0.129-little*0.018,0.53*scale)
             curl(0.088-little*0.009,0.33*scale)
             p.z+=thumb*0.018*smooth(0.02,0.10,d)
+            p.z+=spread*(p.z-0.002)*0.21*smooth(0.08,0.176,d)
             p.x-=thumb*0.009
             add(wrist+basis*p,basis*n,vertex.c.xyz,vertex.n.w)
         }
@@ -286,7 +368,25 @@ extension Mesh {
                 let x=Float(k)*tau/32,z=Float(k+1)*tau/32
                 let p=east*cos(x)+tangent*sin(x),q=east*cos(z)+tangent*sin(z)
                 let low=center+axis*l.0,high=center+axis*h.0
-                quad(low+p*l.1,low+q*l.1,high+q*h.1,high+p*h.1,j==3 ? rgb(0x345676):glaze,7)
+                // At a pole the first two corners coincide. Use a triangle
+                // fan with an explicit normal instead of normalizing zero.
+                let color=j==3 ? rgb(0x345676):glaze
+                let first=start
+                if l.1==0 || h.1==0 {
+                    let bottom=l.1==0
+                    let mid=bottom ? low:high,normal=bottom ? -axis:axis
+                    let radius=max(l.1,h.1)
+                    add(mid,normal,color,7)
+                    add(mid+(bottom ? p:q)*radius,normal,color,7)
+                    add(mid+(bottom ? q:p)*radius,normal,color,7)
+                    i += [first,first+1,first+2]
+                } else {
+                    let rise=h.0-l.0,run=h.1-l.1
+                    let n=normalize(p*rise-axis*run),m=normalize(q*rise-axis*run)
+                    add(low+p*l.1,n,color,7);add(high+p*h.1,n,color,7)
+                    add(high+q*h.1,m,color,7);add(low+q*l.1,m,color,7)
+                    face(first,first+1,first+2,first+3)
+                }
             }
         }
         // Open top. The water surface remains horizontal within the angled rim.

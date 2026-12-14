@@ -237,17 +237,46 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
     if(m==7) { rough=.41; base*=.89+.18*noise(p.xz*15.+p.y*3.); }
     if(m==5){base*=.78+.19*noise(p.xy*1.28)+.035*noise(p.xy*140.);}
+    if(m==37){
+        // Tangential reeds are tied down at intervals by radial strands.
+        // Both periods wrap exactly. Suppress subpixel stripe flicker.
+        float2 st=in.local*float2(154.,151.);
+        st.y+=.22*sin(st.x*.2856)+.127*sin(st.x*.5712+st.y*.91);
+        float2 w=fwidth(st);
+        float2 fade=1.-smoothstep(.18,.62,w);
+        float warp=cos(st.x*6.283185)*fade.x;
+        float weft=cos(st.y*6.283185+.6*warp)*fade.y;
+        float over=sin(st.x*3.141593)*sin(st.y*3.141593);
+        float fleck=noise(float2(st.x*2.,st.y*.41))-.5;
+        float fiber=noise(float2(st.x*.21,st.y*5.))-.5;
+        base*=.980+.075*warp+.089*weft+.077*over*fade.x*fade.y
+             +.18*fleck*fade.x+.18*fiber*fade.y;
+        rough=.81;
+        ao=.98;
+    }
     if(m==33){
         // Cloth coordinates remain attached through every articulated pose.
-        float2 weave=in.local*float2(205.,181.);
-        float2 weight=1.-smoothstep(.17,.54,fwidth(weave));
-        float slub=.067*(noise(in.local*float2(45.,154.))-.5);
-        base*=.98+slub+.041*dot(cos(weave*6.283),weight);
-        float dash=1.-smoothstep(.15,.38,abs(fract(in.local.x*103.)-.5));
-        float stitch=1.-smoothstep(.0006,.0022,abs(fract(in.local.y*32.)-.5)/32.);
-        float weaveFade=1.-smoothstep(.08,.5,fwidth(in.local.x)*103.);
-        base+=.042*stitch*dash*weaveFade;
-        ao=.96; rough=.87;
+        float2 uv=in.local;
+        float2 footprint=max(fwidth(uv),float2(1.e-5));
+        // Subtle flecks of dye and irregular twisted fibres. Fade each
+        // spatial frequency as it falls below a pixel, also in reflections.
+        float coarse=noise(uv*float2(16.,25.))-.5;
+        float slub=(noise(uv*float2(85.,390.))-.5)*(1.-smoothstep(.2,.85,footprint.y*390.));
+        float2 cycles=float2(857.,773.);
+        float2 threads=(1.-smoothstep(.14,.51,footprint*cycles))*cos(6.283*(uv*cycles+slub));
+        base*=.973+.068*coarse+.117*slub+.023*(threads.x+threads.y);
+        // Stitch only along the facing and around the wrist.
+        if(in.m>33.08){
+            bool edge=in.m>33.20;
+            float distanceToSeam=edge ? abs(abs(uv.x-.023)-.018):abs(uv.y-.526);
+            float along=edge ? uv.y:uv.x;
+            float pixel=edge ? footprint.x:footprint.y;
+            float span=edge ? footprint.y:footprint.x;
+            float seamWidth=1.-smoothstep(.00037,.00072+pixel*.6,distanceToSeam);
+            float dash=.56+.44*cos(6.283*along*198.)*(1.-smoothstep(.001,.003,span));
+            base*=1.+seamWidth*dash*.48*(1.-smoothstep(.001,.005,pixel));
+        }
+        ao=.96; rough=.89;
     }
     if(m==9){
         float2 uv=float2(p.x+p.z,p.y);

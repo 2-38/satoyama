@@ -111,20 +111,59 @@ extension Mesh {
             }
         }
         if female { oval(origin+V(0,0.048,-0.198),V(0.057,0.054,0.066),rgb(0x251b14),21,16) }
-        if hat {
-            let straw=rgb(0xc99b53)
-            let center=up*0.805
-            rod(center,center+up*0.145,0.287,0.047,straw,9,40)
-            rod(center-up*0.009,center,0.287,0.287,rgb(0x956531),9,40)
-            for j in 1...16 {
-                let r=0.287-Float(j)*0.014
-                let o=center+up*(Float(j)*0.00845)
-                rod(o,o+up*0.002,r,r,straw*0.83,9,32)
-            }
-            for s:Float in [-1,1] {
-                rod(V(s*0.116,0.806,0.051),V(s*0.025,0.609,0.112),0.0028,0.0028,bark)
+        if hat {sedgeHat(close,nod,origin)}
+    }
+    // The crown, bound edge and underside share a single profile. Coordinates
+    // follow the straw around the head, even as the wearer turns.
+    private func sedgeHat(_ detail:Bool,_ nod:simd_float3x3,_ origin:V) {
+        let straw=rgb(0xb2925f)
+        let edge=rgb(0x997341)
+        let inner=rgb(0xba9d6c)
+        let n=detail ? 72:24
+        let rows:[(Float,Float,V)]=[
+            (0.022,0.946,edge),(0.033,0.941,straw),(0.051,0.932,straw),
+            (0.109,0.896,straw),(0.178,0.853,straw),(0.241,0.817,straw),
+            (0.251,0.812,straw),(0.253,0.812,edge),(0.255,0.811,straw),
+            (0.270,0.803,straw),(0.274,0.803,edge),(0.276,0.800,edge),
+            (0.274,0.796,edge),(0.270,0.796,inner),(0.239,0.809,inner),
+            (0.175,0.844,inner),(0.106,0.887,inner*0.85),(0.028,0.929,inner*0.72)]
+        func local(_ p:V)->V {origin+nod*(p-origin)}
+        let k=start
+        for (i,(r,y,col)) in rows.enumerated() {
+            let prev=rows[max(i-1,0)],next=rows[min(i+1,rows.count-1)]
+            let slope=next.0-prev.0,radial=prev.1-next.1
+            let factor=r/0.276
+            for j in 0...n {
+                let angle=tau*Float(j)/Float(n)
+                let d=dir(angle)
+                let ripple=0.004*sin(2*angle+0.18)+0.0015*cos(5*angle)+0.002*sin(3*angle+0.45)
+                let lift:Float=0.012*d.z+0.004*d.x+ripple*factor
+                let h=y+lift*factor
+                let p=local(V(d.x*r,h,d.z*r*1.025-0.012))
+                let normal=normalize(d*(radial-lift*slope/0.276)+up*slope)
+                let shade=0.988+0.029*sin(angle*17.0+factor)+0.014*cos(angle*9.0)
+                add(p,nod*normal,col*shade,37,Float(j)/Float(n),r)
+                if i>0 && j>0 {
+                    let a=k+UInt32(i*(n+1)+j),s=UInt32(n+1)
+                    face(a-s-1,a-s,a,a-1)
+                }
             }
         }
+        let apex=local(V(0,0.946,-0.012))
+        rod(apex-up*0.011,apex+up*0.003,0.035,0.019,edge,7,detail ? 28:12)
+        // Tie both ends under the chin, leaving the mouth and cup clear.
+        let cord=rgb(0x795838)
+        let knot=local(V(0,0.588,0.079))
+        for s:Float in [-1,1] {
+            let tie=[V(s*0.112,0.892,0.039),V(s*0.089,0.741,0.047),
+                     V(s*0.064,0.653,0.053),V(s*0.047,0.618,0.061),
+                     V(s*0.028,0.599,0.071),V(0,0.588,0.079)].map(local)
+            for (p,q) in zip(tie,tie.dropFirst()) {rod(p,q,0.0026,0.0026,cord,7,5)}
+            if detail {
+                rod(knot,local(V(s*0.013,0.562,0.097)),0.0022,0.0018,cord,7,5)
+            }
+        }
+        if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
     }
     func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,paved:Bool=false) {
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
