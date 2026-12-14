@@ -388,6 +388,23 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=maps[0].sample(repeatS,uv*.26).rgb*2.9;
         base*=.89+.18*sin(p.y*7.+noise(uv*.7)*2.);
     }
+    if(figures && m==47) {
+        // Local distances across the ridge and down the two inclines.
+        // Fade strands once they fall below a pixel, retaining broad bundles.
+        float2 q=in.local;
+        q.x+=.016*noise(q*float2(3.2,.68));
+        float tufts=noise(q*float2(6.4,3.5))-.5;
+        float bundles=noise(q*float2(30.,4.6))-.5;
+        float straws=noise(q*float2(96.,11.8))-.5;
+        float taper=1.-smoothstep(.20,1.4,fwidth(q.x)*28.);
+        float detail=1.-smoothstep(.27,1.,fwidth(q.x)*132.);
+        float fibers=bundles*taper+.81*straws*detail;
+        base*=1.+.29*tufts+.54*fibers;
+        base*=.88+.12*abs(n.y)-.19*rain;
+        n=normalize(n+float3(.21*fibers,0.,0.));
+        rough=.91-.2*rain;
+        ao=.98;
+    }
     if(m==4) rough=.62;
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
     if(m==7) { rough=.41; base*=.89+.18*noise(p.xz*15.+p.y*3.); }

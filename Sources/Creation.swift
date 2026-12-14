@@ -58,7 +58,9 @@ extension Game {
         stopTalk();showTalk=false;watchTalk=false;autoTalkEnd=nil;conversationReturn=nil;archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
         closeDetails();summaryOpen=false
         if !testing {
-            let elapsed=archive.reopen()
+            let opened=Date()
+            let elapsed=archive.reopen(at:opened)
+            returnThrough=CivilOrigin.instant(opened)
             previous=archive.world;frozen=false;last=0
             if creation==nil {say(archive.returnMessage(elapsed),7)}
         }

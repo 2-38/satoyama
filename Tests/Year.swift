@@ -148,6 +148,11 @@ func clockTest(_ origin:Date,_ zone:TimeZone)throws {
     Study.require(LiveClock.plan(start+215,now,604800,paused:false) == .catchUp(215))
     Study.require(LiveClock.plan(start-51,now,1,paused:false) == .real(0,0))
     Study.require(LiveClock.plan(start+215,now,604800,paused:true) == .paused)
+    let opening=now+45*Season.day
+    let later=Double(opening+1200)
+    Study.require(LiveClock.plan(later,now,4,paused:true,opened:opening) == .catchUp(30*Season.day))
+    Study.require(LiveClock.plan(later,now+30*Season.day,4,paused:true,opened:opening) == .catchUp(15*Season.day))
+    Study.require(LiveClock.plan(later,opening,4,paused:true,opened:opening) == .paused)
     var a=Archive.natural(seed:13,at:origin,zone:zone)
     Study.require(a.world.clockLabel=="14:00")
     for rate in Season.rates {

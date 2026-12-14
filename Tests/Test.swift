@@ -29,6 +29,11 @@ import Foundation
         Study.require(Study.launch(["--movie-frames"]) == .movieFrames)
         Study.require(Study.launch(["--saver-fixture",fixtureID.uuidString,"south"]) == .fixture(fixtureID,"south"))
         Study.require(Study.launch(["--qwen","--report","choices"]) == .report("choices"))
+        if CommandLine.arguments.dropFirst().first=="--visit" {
+            try VisitTest.child(Array(CommandLine.arguments.dropFirst(2)))
+            return
+        }
+        if CommandLine.arguments.contains("--visits") {try VisitTest.run();return}
         if CommandLine.arguments.contains("--care-years") {
             guard let years=Int(CommandLine.arguments.last ?? ""),(1...50).contains(years) else {
                 Study.fail("--care-years 1-50")
