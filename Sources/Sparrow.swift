@@ -20,6 +20,63 @@ struct SparrowFlight: Codable, Equatable {
                       spread: spread + (other.spread - spread) * ratio)
     }
 
+    /// Display-only ground hopping and landing cushion kinematics derived from flight state.
+    /// Does not modify simulation state or save/replay trajectories.
+    func groundKinematics(pace: Float, foraging: Bool, time: Float, phase: Float)
+        -> (hopLift: Float, hopForward: Float, crouch: Float, pitch: Float, legTuck: Float, landingReach: Float) {
+        let roost = height > 1.95 && spread < 0.1
+        var hopLift: Float = 0
+        var hopForward: Float = 0
+        var crouch: Float = 0
+        var pitch: Float = 0
+        var legTuck: Float = 0
+
+        // Two-footed sparrow hopping on the ground (during short ground movement or between foraging pecks).
+        let onGround = !roost && height < 0.02 && spread < 0.08
+        if onGround {
+            let movingAmp = smooth(0.04, 0.22, pace)
+            // When foraging on the ground, interleave 2 crisp two-footed hops every ~2.8 s between peck bursts.
+            let cycle = time * 0.36 + phase * 0.19
+            let cFrac = cycle - floor(cycle)
+            let burst = foraging ? (smooth(0.58, 0.62, cFrac) * (1 - smooth(0.88, 0.94, cFrac))) : 0
+            let hopAmp = max(movingAmp, burst)
+            if hopAmp > 0.001 {
+                let f = time * 4.3 + phase * 0.37
+                let u = f - floor(f)
+                let stepSign: Float = Int(floor(f)) % 2 == 0 ? 1 : -1
+                if u < 0.24 {
+                    let c = smooth(0, 0.24, u)
+                    crouch = c * hopAmp
+                    pitch = 0.18 * c * hopAmp
+                    hopForward = -0.012 * stepSign * burst
+                } else if u < 0.72 {
+                    let h = (u - 0.24) / 0.48
+                    let arc = sin(h * Float.pi)
+                    hopLift = arc * 0.024 * hopAmp
+                    legTuck = arc * 0.58 * hopAmp
+                    pitch = (0.14 - 0.22 * h) * hopAmp
+                    hopForward = (-0.012 + 0.024 * smooth(0, 1, h)) * stepSign * burst
+                } else {
+                    let c = 1 - smooth(0.72, 1.0, u)
+                    crouch = c * 0.90 * hopAmp
+                    pitch = 0.13 * c * hopAmp
+                    hopForward = 0.012 * stepSign * burst
+                }
+            }
+        }
+        // Touchdown shock absorption while wings fold right after landing on ground or branch.
+        let touchdown = (!roost && height < 0.045 && spread > 0.01)
+            ? smooth(0.01, 0.35, spread) * (1 - smooth(0.65, 0.98, spread)) * (1 - smooth(0.004, 0.045, height))
+            : 0
+        crouch = min(1, crouch + touchdown * 0.92)
+        pitch += touchdown * 0.14
+        // Anticipatory leg extension while descending onto ground/perch.
+        let landingReach: Float = (vertical < -0.05 && height > 0.005 && height < 0.18)
+            ? smooth(-0.05, -0.35, vertical) * (1 - smooth(0.04, 0.18, height))
+            : 0
+        return (hopLift, hopForward, crouch, pitch, legTuck, landingReach)
+    }
+
     mutating func rise(_ moving: Bool, _ remaining: Float, _ turn: Float, _ seconds: Float, _ id: Int,
                        _ obstacle: Float, _ roost: Float?) {
         // Use the remaining glide path to flare. A suddenly abandoned goal
