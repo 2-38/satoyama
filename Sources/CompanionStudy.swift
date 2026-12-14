@@ -375,6 +375,10 @@ func quadrupedMetrics() {
         var prevGrounded = [Bool](repeating: false, count: 4)
 
         let paws: [QuadBone] = [.frontPawL, .frontPawR, .hindPawL, .hindPawR]
+        // Independent audit of every underside vertex of the rendered
+        // high-detail sole. This does not consult the IK contact envelope.
+        let basePads:[V]=(c.kind=="dog" || isCat) ?
+            (isCat ? Piece.catPads:Piece.dogPads).shape(3).v.filter{$0.n.y<0.5}.map{$0.p.xyz}:[]
         let pawSamples = paws.map { bone in
             rig.skin.indices.filter { Int(rig.skin[$0].j0) == bone.rawValue && rig.skin[$0].w0 > 0.5 }
         }
@@ -454,7 +458,7 @@ func quadrupedMetrics() {
                     if c.kind=="dog" || isCat {
                         let ix=paws[f].rawValue
                         let pad=PawPads(rig.bones[ix],f<2,isCat)
-                        for q in isCat ? PawPads.feline:PawPads.canine {
+                        for q in basePads {
                             let joint=pose.rot[ix]*pad.sample(q)+pose.off[ix]
                             let pt=base+joint*c.size
                             contact=min(contact,1000*(pt.y-floorY(P(pt.x,pt.z))))
