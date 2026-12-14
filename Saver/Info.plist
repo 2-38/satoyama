@@ -7,7 +7,7 @@
 <key>CFBundleExecutable</key><string>SatoyamaScenery</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSPrincipalClass</key><string>SatoyamaSaver</string>
 </dict></plist>

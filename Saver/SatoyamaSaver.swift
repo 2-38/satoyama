@@ -1,6 +1,18 @@
 import ScreenSaver
 import MetalKit
 
+// Use the backing pixels of this view, including a scaled display's
+// compositor surface. A portrait display gets the same budget as landscape.
+// Never magnify a smaller preview, even if its host is on a Retina screen.
+enum SceneryResolution {
+    static func drawable(_ pixels:CGSize)->CGSize? {
+        let w=pixels.width,h=pixels.height
+        guard w.isFinite,h.isFinite,min(w,h)>=2 else {return nil}
+        let scale=min(1,5120/max(w,h),2880/min(w,h))
+        return CGSize(width:max(2,(w*scale).rounded()),height:max(2,(h*scale).rounded()))
+    }
+}
+
 // Diagnostics live only in the dedicated test host. A callback may arrive
 // after stop, so it retains this separate trace, never the view or world.
 private final class FrameTrace: @unchecked Sendable {
@@ -46,6 +58,12 @@ final class SatoyamaSaver:SaverSurface {
     private var lastShot = -1
     private var cameraStart=overview
     private var trunks=[P]()
+    private struct Obstacle {
+        let center,half:V
+        var margin:Float=0
+    }
+    private var lanes=[Obstacle]()
+    private var foreground=[Obstacle]()
     private var fallback:CAGradientLayer?
     #if OFFSCREEN_TOUR
     private let probe:String?=nil
@@ -103,6 +121,29 @@ final class SatoyamaSaver:SaverSurface {
         let discontinuity=switched || scene==nil || state?.era != w.era || abs((state?.tick ?? 0)-w.tick)>40
         still=picture;r.picture=picture
         motion=picture.map{Scenery.Playback($0)}
+        // A shot lasts 12 s, longer than a car's full round trip. Keep
+        // the entire swept lane clear even when the saved game is paused.
+        lanes.removeAll(keepingCapacity:true)
+        foreground.removeAll(keepingCapacity:true)
+        if w.era>=3 {
+            let paving=Paving.Layout(w).map(Paving.Plan.init)
+            for i in 0..<14 {
+                let mid=Car.position(i,Car.leg*0.5)
+                if w.era==4 && paving?.permitsCar(i) != false {
+                    lanes.append(Obstacle(center:V(mid.x,1.36,mid.y),
+                                          half:V(Car.leg*0.5+1.84,0.87,0.93),margin:0.14))
+                }
+                for (k,x) in Paving.lampPositions.enumerated() where paving?.lit(i,k) != false {
+                    for side:Float in [-1,1] {
+                        let center=V(mid.x<0 ? -x:x,2.43,mid.y+side*Walkway.lampOffset)
+                        foreground.append(Obstacle(center:center,half:V(0.20,1.87,0.20),margin:0.15))
+                    }
+                }
+            }
+        }
+        for j in w.lots.indices where w.lots[j].use == .farm && w.lots[j].damage==0 {
+            foreground.append(Obstacle(center:pos(w.site(j))+up*0.69,half:V(3.31,0.75,3.21)))
+        }
         if state != nil && discontinuity {r.captureTransition=true;changedAt=clock;cameraStart=shot(max(0,lastShot),w)}
         state=w;source=data;loadedAt=clock
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
@@ -118,8 +159,17 @@ final class SatoyamaSaver:SaverSurface {
         var c=Watch.view(w,time,slot)
         // Leave water, foliage and shoreline in view. Give the wing tips
         // breathing room even on a portrait display.
-        c.radius*=slot==3 ? 1.67:slot==0 ? 1.85:1.48
+        let duck=slot==FieldBird.duck.rawValue
+        c.radius*=duck ? 1.32:slot==0 ? 1.85:1.48
         if bounds.height>bounds.width {c.radius*=min(2.4,Float(bounds.height/bounds.width)*1.2)}
+        if duck {
+            // Keep the lens above the bend as the duck swims. Looking
+            // across the water at this distance puts the eye in the bank.
+            c.pitch=bounds.height>bounds.width ? 0.41:0.34
+            let reach=c.radius*cos(c.pitch)
+            let dx=stream(c.center.z+reach)+0.62-c.center.x
+            c.yaw=asin(min(0.66,max(-0.66,dx/reach)))
+        }
         return c
     }
     private func focus(_ w:World,_ j:Int)->V {
@@ -197,15 +247,53 @@ final class SatoyamaSaver:SaverSurface {
         }
         return cost
     }
+    // Test the segment to the subject and leave a little extra space
+    // immediately in front of the lens for passing cars or narrow posts.
+    private func blocked(_ c:Camera,by boxes:[Obstacle])->Bool {
+        if boxes.isEmpty {return false}
+        let eye=c.eye,d=c.center-eye
+        box: for obstacle in boxes {
+            let delta=obstacle.center-eye,half=obstacle.half,margin=obstacle.margin
+            if abs(delta.x)>half.x+c.radius+margin || abs(delta.z)>half.z+c.radius+margin {continue}
+            if abs(delta.x)<=half.x+margin && abs(delta.y)<=half.y+margin && abs(delta.z)<=half.z+margin {return true}
+            var near:Float=0,far:Float=1
+            for axis in 0..<3 {
+                let p=delta[axis],r=half[axis]
+                if abs(d[axis])<0.00001 {
+                    if abs(p)>r {continue box}
+                } else {
+                    let a=(p-r)/d[axis],b=(p+r)/d[axis]
+                    near=max(near,min(a,b));far=min(far,max(a,b))
+                    if near>far {continue box}
+                }
+            }
+            return true
+        }
+        return false
+    }
+    private func actorFrame(_ base:Camera)->Camera {
+        var c=base
+        if bounds.height>bounds.width {c.radius*=1.14}
+        return c
+    }
+    // A pavement often leaves only a few decimetres for the camera.
+    // Keep a slow push-in, reducing the lateral arc along that pavement.
+    private var walkPan:Float {lanes.isEmpty ? 1:0.18}
     private func clearView(_ w:World,_ j:Int,_ side:Float,_ pass:Int)->(camera:Camera,cost:Float)? {
         let a=w.people[j],target=focus(w,j)
         let radius:Float=a.species==0 ? 3.88:a.species==1 ? 2.05:1.52
         let wanted:Float=side*(0.62+0.34*sin(Float(pass)*1.31))
         let old=previousYaw[a.species]
         var best=Float.infinity,chosen:Camera?
+        var bearings=(0..<10).map{wanted+Float($0)*2.40}
+        if !lanes.isEmpty {
+            for direction:Float in [-1,1] {
+                let along=direction*Float.pi/2-a.heading
+                bearings.append(contentsOf:[along,along-0.13,along+0.13])
+            }
+        }
         for pitch:Float in [0.215,0.46,0.72] {
-            for n in 0..<10 {
-                let angle=wanted+Float(n)*2.40
+            for (n,angle) in bearings.enumerated() {
                 let yaw=a.heading+angle
                 let c=Camera(center:target,yaw:yaw,pitch:pitch,radius:radius)
                 let turn=abs(atan2(sin(angle),cos(angle)))
@@ -214,14 +302,16 @@ final class SatoyamaSaver:SaverSurface {
                     let swing=abs(atan2(sin(yaw-old),cos(yaw-old)))
                     cost+=1.85*(1-smooth(0.14,1.21,swing))
                 }
-                if cost>=best || coverage(c,w,j)<3 {continue}
-                cost+=framing(c,w,j)
+                let frame=actorFrame(c)
+                if cost>=best || blocked(frame,by:lanes) || blocked(frame,by:foreground) || coverage(frame,w,j)<3 {continue}
+                cost+=framing(frame,w,j)
                 if cost>=best {continue}
                 var safe=true
                 for u:Float in [0,-1,1] {
-                    var sample=c
-                    sample.yaw+=u*0.08;sample.radius*=1-u*0.06
-                    sample.center+=V(cos(yaw),0,-sin(yaw))*(u*radius*0.10)
+                    var sample=frame
+                    sample.center+=V(cos(yaw),0,-sin(yaw))*(u*sample.radius*0.10*walkPan)
+                    sample.yaw+=u*0.08*walkPan;sample.radius*=1-u*0.06
+                    if u != 0 && (blocked(sample,by:lanes) || blocked(sample,by:foreground)) {safe=false;break}
                     let tested=sample.unobstructed(w)
                     if distance(tested.eye,sample.eye)>0.1 || coverage(sample,w,j)<3 {safe=false;break}
                 }
@@ -248,13 +338,20 @@ final class SatoyamaSaver:SaverSurface {
                 // Follow the river's low horizon with a view into the grass.
                 let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:0.33
                 let c=Camera(center:p,yaw:yaw,pitch:tilt,radius:viewRadius)
-                if distance(c.eye,c.unobstructed(w).eye)>0.12 || c.eye.z>35.87 {continue}
+                let framed=actorFrame(c)
+                if blocked(framed,by:lanes) || blocked(framed,by:foreground) || distance(framed.eye,framed.unobstructed(w).eye)>0.12 || framed.eye.z>35.87 {continue}
                 let facing=abs(atan2(sin(yaw-a.heading),cos(yaw-a.heading)))
                 var cost=abs(facing-0.95)+0.028*Float((i+pass)%locals.count)
+                if kind == .heron {
+                    // Reeds start on the banks. Photograph the bird from
+                    // over the channel, even on a tall display.
+                    let lens=P(framed.eye.x,framed.eye.z)
+                    cost+=5*smooth(0.84,1.95,abs(lens.x-stream(lens.y)))
+                }
                 if w.season != nil {
                     // Use the same trunks actually submitted to Metal, not
                     // guesses about which parcels might still have trees.
-                    let lens=P(c.eye.x,c.eye.z),ray=lens-a.p
+                    let lens=P(framed.eye.x,framed.eye.z),ray=lens-a.p
                     let reach=length_squared(ray)
                     for root in trunks where distance_squared(root,a.p)<reach+5 {
                         let t=sat(dot(root-a.p,ray)/max(0.001,reach))
@@ -282,8 +379,12 @@ final class SatoyamaSaver:SaverSurface {
             isRiver=true
             // From downstream, keep the lens below the maple on the west bank.
             let target=V(0,side>0 ? 0.78:1.16,-0.82*side)
+            // The next view is often at street level. In a paved town,
+            // look into the water so the same strip of sky or lamps cannot
+            // stay at the top of both shots during the dissolve.
+            let tilt:Float=side>0 ? 0.36:w.era>=3 ? 0.34:0.137
             return Camera(center:target,yaw:side>0 ? 0:Float.pi-0.13,
-                          pitch:side>0 ? 0.36:0.137,radius:side>0 ? 8.8:6.75)
+                          pitch:tilt,radius:side>0 ? 8.8:6.75)
         }
         func animal(_ species:Int)->Camera {
             let group=w.people.indices.filter{j in
@@ -291,7 +392,7 @@ final class SatoyamaSaver:SaverSurface {
                 return a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
             }
             var best=Float.infinity,view:Camera?
-            for k in group.indices.prefix(9) {
+            for k in group.indices.prefix(lanes.isEmpty ? 9:14) {
                 let j=group[(k+pass)%group.count]
                 let key=motion.flatMap{j<$0.keys.count ? $0.keys[j]:nil}
                 let repeatCost:Float=key != nil && key==previousActor[species] ? 5.2:0
@@ -439,8 +540,8 @@ final class SatoyamaSaver:SaverSurface {
                 cameraStart.center+=(p-cameraStart.center)*0.36
                 if clock-lastCheck>0.38 {
                     lastCheck=clock
-                    let checked=cameraStart.unobstructed(w)
-                    if coverage(cameraStart,w,j)<2 || distance(checked.eye,cameraStart.eye)>0.18 {
+                    let frame=actorFrame(cameraStart),checked=frame.unobstructed(w)
+                    if coverage(frame,w,j)<2 || distance(checked.eye,frame.eye)>0.18 {
                         if clock-changedAt>2.6 {
                             r.captureTransition=true;changedAt=clock
                             cameraStart=shot(1,w)
@@ -452,15 +553,24 @@ final class SatoyamaSaver:SaverSurface {
         var c=cameraStart
         let wide=index%9==7
         if wide && w.setting.volcano {c.radius*=max(1,1.4*Float(bounds.height/bounds.width))}
-        if (subject != nil || wild != nil) && bounds.height>bounds.width {c.radius*=1.14}
+        if subject != nil || wild != nil {c=actorFrame(c)}
         let t=Float(clock),u=Float(clock-Double(index*12))/12-0.5
         let amount:Float=slow ? 0.26:1
+        let pan=subject==nil ? amount:walkPan*amount
         let side=V(cos(c.yaw),0,-sin(c.yaw))
-        c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*amount)+up*(c.radius*0.036*sin(t*0.32)*amount)
-        c.yaw+=u*amount*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
+        c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
+        c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
         if wide && !w.setting.volcano {
             c.radius=fit(c,w)*(1.035-0.065*u*amount)
         } else {c.radius*=1-0.12*u*amount}
+        // A live world can move the subject or open a lane mid-shot.
+        // Dissolve to the river rather than pushing through a vehicle.
+        let tracking=subject != nil || wild != nil
+        if c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground))) {
+            r.captureTransition=true;changedAt=clock
+            cameraStart=shot(1,w)
+            c=cameraStart
+        }
         r.camera=c
         let gain:Float=0.82-0.22*smooth(15,210,t)
         let noLights=w.season != nil && !w.hasBridge
@@ -534,9 +644,7 @@ final class SatoyamaSaver:SaverSurface {
         }
     }
     override func animateOneFrame(){
-        guard let view,bounds.width>2,bounds.height>2 else {return}
-        let scale=min(window?.backingScaleFactor ?? 1,(isPreview ? 640:1920)/bounds.width,(isPreview ? 360:1080)/bounds.height)
-        let size=CGSize(width:floor(bounds.width*scale),height:floor(bounds.height*scale))
+        guard let view,let size=SceneryResolution.drawable(view.convertToBacking(view.bounds).size) else {return}
         if view.drawableSize != size {view.drawableSize=size}
         view.draw()
     }
