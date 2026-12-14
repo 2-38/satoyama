@@ -179,7 +179,7 @@ extension Mesh {
             let x:Float=pet ? (cat ? 0.073:0.087) : 0.084
             let pad:Float=pet ? (f>0 ? 0.258 : -0.247) : f*0.236
             let q=base+rotate(V(s*x,0,pad+z)*size)
-            let height=(Paving.height(P(q.x,q.z),paved)-base.y)/size
+            let height=(Paving.height(P(q.x,q.z),paved,paving)-base.y)/size
             return V(0,height+max(0,cos(phase))*0.092*drive,z)
         }
         if detail && pet {

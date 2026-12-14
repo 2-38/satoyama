@@ -14,7 +14,7 @@ struct Footpaths {
         let bridge:Bool
         let harbour:Bool
         init?(_ w:World) {
-            guard w.season != nil,w.hasPaths,w.era<3 else {return nil}
+            guard w.season != nil,w.hasPaths else {return nil}
             seed=w.setting.seed
             parcels=w.lots.indices.reduce(UInt64(0)){value,j in
                 w.lots[j].key==0 ? value:value | (1<<j)

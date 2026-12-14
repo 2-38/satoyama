@@ -4,16 +4,13 @@ import simd
 extension Mesh {
     // Irregular, seeded woodland, including the corridors that will eventually
     // hold streets. Clear only the parcel in use, retain adjacent stands.
-    func woodland(_ j:Int,_ world:World,_ paths:Footpaths?) -> [P] {
+    func woodland(_ j:Int,_ world:World,_ paths:Footpaths?,_ paving:Paving.Plan?) -> [P] {
         let center=lotCenter(j)
         var rng=world.landRandom(j+90)
-        let paved=world.era>=3
         // Keep the sequence of plant positions stable when foot traffic
         // clears a particular patch. Restore only the geometry, never RNG.
         func clear(_ p:P,_ distance:Float) -> Bool {
-            if paved {
-                return abs(p.y-center.y)>4.05-distance || abs(p.x-center.x)>4.05-distance
-            }
+            if paving?.removesPlant(p,distance)==true {return true}
             return paths?.removesPlant(p,distance) ?? false
         }
         func clip(_ v0:Int,_ i0:Int) {

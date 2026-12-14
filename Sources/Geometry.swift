@@ -16,6 +16,7 @@ struct Footprint {
     }
 }
 class Mesh {
+    var paving:Paving.Plan?
     var footprints = [Footprint]()
     var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()
