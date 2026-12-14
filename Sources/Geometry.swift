@@ -16,7 +16,11 @@ struct Footprint {
     }
 }
 class Mesh {
+    let instanced:Bool
+    var parts=[Fitting]()
+    init(instanced:Bool=false) {self.instanced=instanced}
     var paving:Paving.Plan?
+    var riffles=[F]()
     var footprints = [Footprint]()
     var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()

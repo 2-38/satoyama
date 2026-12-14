@@ -1,0 +1,28 @@
+struct Placement {
+    float4 anchor,x,y,z,tint;
+};
+float3 piecePoint(V a,Placement b,constant U &u) {
+    float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==50.) {
+        float3 d=p-b.anchor.xyz;
+        float factor=.92+.065*sin(b.anchor.w+dot(a.p.xyz,float3(3,5,-4)));
+        p=b.anchor.xyz+factor*d;
+    }
+    return p;
+}
+vertex Mask instanceDepthVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+    V a=v[j];
+    return {u.light*float4(piecePoint(a,data[id],u),1.),float2((a.n.w-14.)*2.5,a.c.w)};
+}
+vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+    V a=v[j]; Placement b=data[id];
+    float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
+    float3 p=piecePoint(a,b,u);
+    float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));
+    float4 c=a.c*b.tint;
+    float2 st=float2(a.p.w,a.c.w);
+    if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
+    return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
+}

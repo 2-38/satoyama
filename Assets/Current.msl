@@ -1,0 +1,158 @@
+// p.y is the displaced water level in metres. The normal comes from the
+// same wave slopes as the vertices. Shorter waves only perturb reflection.
+struct FlowPoint {
+    float4 position [[position]];
+    float3 p;
+    float2 slope;
+    float2 activity;
+};
+float flowCenter(float z) {return 1.2*sin(z*.26)+.32*sin(z*.55);}
+float estuary(float z) {return 1.-smoothstep(-35.,-29.5,z);}
+float2 rapidUV(float2 p) {return (p+float2(4.,17.))/float2(8.,32.);}
+inline void addCrest(thread float3 &v, float2 x, float2 k, float phase, float height){
+    float cosine;
+    v.y+=height*sincos(dot(k,x)+phase,cosine);
+    v.xz+=height*cosine*k;
+}
+vertex FlowPoint streamVS(uint i [[vertex_id]],uint j [[instance_id]],constant U& u [[buffer(1)]],
+                           constant float4 *patch [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
+    float2 grid=float2(i%17,i/17)*(1./16.);
+    bool cone=patch[0].w>0.;
+    float2 q;
+    if(patch[0].x==0.) {
+        q=float2(float(j%8)-4.,34.-float(j/8))+grid*float2(1.,-1.);
+    } else {
+        uint cols=cone ? 96:72;
+        float x=(float(j%cols)+grid.x)-float(cols)*.5;
+        float z=float(j/cols)+grid.y;
+        if(cone) {
+            float edge=max(0.,abs(x)-36.)/12.;
+            x+=sign(x)*edge*edge*1452.;
+            float outer=max(0.,z-10.)*.1;
+            z=3.*z+1409.*outer*outer*outer;
+        } else {z=z*(1.25+z*(38./144.));}
+        q=float2(x,-31.-z);
+    }
+    float t=u.time.x, delta=length(q-u.eye.xz);
+    float mixSea=estuary(q.y);
+    float depth=smoothstep(-.2,1.,1.9-abs(q.x-flowCenter(q.y)));
+    float current=1.-mixSea;
+    float bend=.312*cos(q.y*.26)+.176*cos(q.y*.55);
+    float2 s=q+float2(-flowCenter(q.y),0.);
+    float2 lee=rapids.sample(linearS,rapidUV(q),level(0.)).rg*patch[0].y;
+    float impact=0.;
+    float3 a=float3(0.);
+    float phase=sin(s.x*1.9+.22*t+q.y*.8);
+    addCrest(a,s,float2(2.6,5.4),2.59*t+phase*.83,.0068);
+    addCrest(a,s,float2(-6.3,8.1),4.71*t+.43,-.0034);
+    addCrest(a,s,float2(15.4,12.6),6.11*t+phase,.0019+.0029*lee.y);
+    addCrest(a,s,float2(-7.5,19.2),7.94*t+2.45,.0015+.0021*lee.x);
+    a.z-=a.x*bend;
+    a*=current*(.63+.37*depth)*(.94+.18*u.time.y);
+    if(mixSea>0.) {
+        float3 sea=0.;
+        addCrest(sea,q,float2(.59,1.91),-4.04*t,.021);
+        addCrest(sea,q,float2(-1.16,.86),-3.46*t+.9,.014);
+        addCrest(sea,q,float2(-2.37,3.64),-5.21*t,.006);
+        addCrest(sea,q,float2(4.91,1.69),-6.01*t-2.6,.004);
+        a+=sea*(mixSea*(1.+u.time.y*.31)*(1.-smoothstep(58.,173.,delta)));
+    }
+    if(delta<10.) for(uint k=1;k<=uint(patch[0].z);++k) {
+        float4 fish=patch[k];float2 d=q-fish.xy;
+        if(dot(d,d)>.25) continue;
+        float2 axis=float2(sin(fish.z),cos(fish.z));
+        float dist=max(.0001,length(d));
+        float trailing=1.-smoothstep(-.12,.05,dot(d,axis));
+        float r=(.0015+.0032*saturate(fish.w))*(1.-smoothstep(.045,.5,dist))*(.4+.6*trailing);
+        float c;
+        a.y+=r*sincos(dist*41.-t*7.,c);
+        a.xz+=41.*r*c*d/dist;
+        impact+=r*125.;
+    }
+    float tide=(u.stage.w>0. || cone) ? u.stage.z*(1.-smoothstep(-34.,-30.,q.y)):0.;
+    float3 p=float3(q.x,a.y+tide,q.y);
+    return {u.vp*float4(p,1.),p,a.xz,float2(mixSea,impact)};
+}
+float3 rainCircle(float2 coord,float t) {
+    float2 cell=floor(coord);
+    float id=hash(cell), phase=fract(t+id*53.);
+    float2 center=.28*(float2(hash(cell.yx-1.7),hash(cell+37.))-.5);
+    float2 d=fract(coord)-.5-center;
+    float r=max(.0001,length(d)),u=r-.345*phase;
+    float w=exp2(-343.*u*u)*(1.-smoothstep(.32,.82,phase))*smoothstep(.0,.08,phase);
+    w*=1.-smoothstep(.28,.36,r);
+    return float3((d/r)*(w*sin(u*92.)),w);
+}
+// The previous colour is the actual riverbed, submerged rocks and wildlife
+// rasterized earlier in this pass. Fetch the same pixel in tile memory.
+fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
+    constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
+    depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
+    texture2d<float> rapids [[texture(30)]]) {
+    float3 p=in.p;
+    if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
+    float2 q=p.xz;
+    float day=u.sun.w,t=u.time.x, rain=u.time.y;
+    float3 view=normalize(u.eye.xyz-p);
+    float dist=distance(p,u.eye.xyz);
+    float sea=in.activity.x;
+    float2 lee=rapids.sample(linearS,rapidUV(q)).rg*patch[0].y;
+    float banks=abs(q.x-flowCenter(q.y))+.13*sin(q.y*1.7);
+    float shallow=(1.-sea)*smoothstep(.98,1.92,banks);
+    float2 advect=q+float2(-flowCenter(q.y),.37*t);
+    float2 flow=mix(advect,q+float2(.11*t,-.54*t),sea);
+    float close=1.-smoothstep(5.,27.,dist);
+    float2 slope=in.slope;
+    float n1=noise(flow*float2(13.,7.)),n2=noise(flow*float2(7.,14.)+.41*t);
+    float turbulence=.63+lee.x+.89*lee.y+.52*in.activity.y;
+    slope+=float2(n1-.5,n2-.5)*.105*turbulence*close;
+    float splash=0.;
+    if(rain>.1 && close>0.) {
+        float3 rings=rainCircle(q*2.51,t*1.72)+rainCircle(q*3.42+23.6,t*2.19);
+        slope+=.16*rings.xy*close;
+        splash=.023*rings.z*close;
+    }
+    float3 n=normalize(float3(-slope.x,1.,-slope.y));
+    float nv=saturate(dot(n,view));
+    float sun=shadowAt(p+n*.012,shadows,u);
+    float4 ray=u.mirror*float4(p.x,0.,p.z,1.);
+    float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
+    float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));
+    float2 shift=normal*mix(.164,.042,saturate(dist/17.));
+    float2 rr=uv+shift;
+    float edge=smoothstep(-.015,.042,min(min(rr.x,rr.y),min(1.-rr.x,1.-rr.y)));
+    float3 glint=reflection.sample(linearS,rr).rgb;
+    if(edge<1.)glint=mix(reflection.sample(linearS,uv).rgb,glint,edge);
+    float fresnel=.061+.88*pow(1.-nv,3.74);
+    float3 scatter=mix(float3(.039,.158,.135),float3(.022,.092,.115),sea);
+    float optical=mix(.54-.31*shallow,1.26,sea)/max(.66,sqrt(.426+.574*nv*nv));
+    float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
+    float3 tint=(1.-transmit)*scatter*(.31+.69*sun)*(.074+day);
+    float bands=sin(17.*flow.x+9.*flow.y+n1*5.-t)+sin(17.*flow.y+n2*5.+t*.75);
+    float caustic=pow(saturate(1.-abs(bands)*.62),6.);
+    float3 bed=min(float3(bottom.rgb),float3(.86));
+    float3 water=bed*transmit*(1.+.52*sun*caustic*close*(1.-rain))+tint;
+    float3 color=mix(water,glint,fresnel);
+    float fleck=noise(flow*float2(48.,39.)+float2(n2,n1)*1.72);
+    float mist=noise(float2(q.x*88.,flow.y*66.)+slope*5.);
+    float foam=(.81*lee.x*lee.x+.27*lee.y*lee.y);
+    float spray=foam*mix(.08,smoothstep(.54,.73,.31*n1+.44*fleck+.25*mist),.87)*close;
+    float2 coast=q*float2(.57,1.);
+    float shore=q.y+33.7-.71*sin(coast.x)-.51*sin(q.x*.21)-.18*sin(q.x*1.7);
+    if(sea>.01 && u.stage.w>0.)spray+=smoothstep(.31,.75,n1*n2*1.7)*saturate(1.-abs(shore-.22*sin(t*2.)-3.85*p.y)*1.2)*smoothstep(2.,6.,banks);
+    color=mix(color,float3(.68,.79,.79)*(.36+.64*sun)*(.06+day),saturate(spray));
+    float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,rain));
+    color+=sun*day*(1.-.92*rain)*highlight*float3(2.87,2.42,1.93)+splash*day;
+    if(u.saver.w>0. && day<1.) {
+        float gleam=pow(saturate(dot(n,normalize(view+float3(.2,.6,-.4)))),58.);
+        color+=float3(.045,.097,.17)*(1.-day)*(.14+gleam+.085*caustic);
+    }
+    color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
+    if(u.preview.w>0.) {
+        float d=distance(q,u.preview.xz);
+        color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
+    }
+    float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
+    if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
+    return half4(half3(mix(color,mix(float3(.018,.037,.072),float3(.58,.73,.84),day),fog)),1);
+}

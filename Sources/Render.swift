@@ -22,7 +22,9 @@ struct Batch {
     let verts,indices:MTLBuffer
     let count:Int
     let figures:Bool
+    let parts:Parts?
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false){
+        parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
         // Dynamic geometry changes on every frame. Check any other batch
         // just once so static props can opt into a detailed material too.
@@ -40,7 +42,9 @@ class Renderer {
     let leaves,needles,airVolume:MTLTexture
     let scene,figures,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less:MTLDepthStencilState
-    var worldBatch,river:Batch
+    var worldBatch:Batch
+    let fittings:DetailLibrary
+    let water:WaterSheet, currents:MTLRenderPipelineState
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
     private func updatePaving(_ world:World) {
@@ -106,7 +110,6 @@ class Renderer {
     var volcanicView=false
     var emptyGroves=Set<Int>()
     var forests=[Int:Batch](), details=[Int:Batch]()
-    var ocean:Batch?
     var outposts=[Int:(Int,Batch)]()
     private var port:Batch?,woodlandFloor:Batch?
     private var bareCoast=false,trailState=0
@@ -116,15 +119,12 @@ class Renderer {
         let stage=(world.hasBridge ? 1:0)+(world.hasTrails ? 2:0)
         if trailState != stage {volcano=nil;trailState=stage}
         if volcano==nil {
-            let m=Mesh()
+            let m=Mesh(instanced:true)
             m.mountain(trails:world.hasTrails)
             m.terrain(true)
             m.nature(true,true,unbuilt:!world.hasBridge)
             if world.hasHarbour {m.pier(true)}
             volcano=Batch(m,device)
-            let water=Mesh()
-            water.quad(V(-1500,0,-1500),V(-1500,0,-31),V(1500,0,-31),V(1500,0,-1500),up,8)
-            ocean=Batch(water,device)
         }
         batches.append(volcano!)
         for z in -6..<6 {
@@ -152,19 +152,16 @@ class Renderer {
         }
     }
     var baySpan:Float=72,bayCenter:Float = -66
-    var coastalGround,coast,sea,volcano:Batch?
+    var coastalGround,coast,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
-        coast=nil;sea=nil;tile=nil
+        coast=nil;tile=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
-        if coastalGround==nil {let m=Mesh();m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
+        if coastalGround==nil {let m=Mesh(instanced:true);m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
         let relief=BayRelief(r)
         baySpan=relief.span;bayCenter=relief.centerZ
         let land=Mesh();land.coastline(relief,seed)
         coast=Batch(land,device)
-        let water=Mesh()
-        water.quad(V(-36,0,-84),V(-36,0,-31),V(36,0,-31),V(36,0,-84),up,8)
-        sea=Batch(water,device)
     }
     var preview=F.zero, blast=F.zero
     var studySunHour:Float?
@@ -191,7 +188,7 @@ class Renderer {
         guard let url=satoyamaBundle.resourceURL?.appendingPathComponent("Assets") else {
             throw CocoaError(.fileNoSuchFile)
         }
-        let source=try ["Scene.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
+        let source=try ["Scene.msl","Current.msl","Instances.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func function(_ name:String) throws -> MTLFunction {
             guard let function=lib.makeFunction(name:name) else {
@@ -223,6 +220,8 @@ class Renderer {
             if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
+        fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid))
+        currents=try pipeline("streamVS","streamFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
         shadow=try pipeline("depthVS","depthFS",.invalid)
@@ -245,11 +244,9 @@ class Renderer {
                 maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
             }
         }
-        let m=Mesh(); m.terrain(); m.nature()
+        let m=Mesh(instanced:true); m.terrain(); m.nature()
         worldBatch=Batch(m,d)
-        let water=Mesh()
-        water.quad(V(-4,0,-34),V(-4,0,34),V(4,0,34),V(4,0,-34),up,8)
-        river=Batch(water,d)
+        water=try WaterSheet(d,m.riffles)
         shade=texture(4096,4096,.depth32Float)
     }
     func texture(_ w:Int,_ h:Int,_ format:MTLPixelFormat)->MTLTexture {
@@ -286,7 +283,7 @@ class Renderer {
                 let coastal = coast != nil
                 if woodlandFloor==nil || coastal != bareCoast {
                     bareCoast=coastal
-                    let m=Mesh()
+                    let m=Mesh(instanced:true)
                     m.terrain(coastal);m.nature(coastal,unbuilt:true)
                     woodlandFloor=Batch(m,device)
                 }
@@ -295,7 +292,7 @@ class Renderer {
             if let coast {
                 batches.append(coast)
                 if world.hasHarbour {
-                    if port==nil {let m=Mesh();m.pier(false);port=Batch(m,device)}
+                    if port==nil {let m=Mesh(instanced:true);m.pier(false);port=Batch(m,device)}
                     batches.append(port!)
                 }
             }
@@ -317,7 +314,7 @@ class Renderer {
                 key=lot.key*64+days
             }
             if tiles[j]?.0 != key {
-                let mesh=Mesh()
+                let mesh=Mesh(instanced:true)
                 parcelRoots[j]=nil
                 if key == -1 {
                     mesh.camp(world.site(j))
@@ -408,11 +405,13 @@ class Renderer {
             e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             return e
         }
+        fittings.prepare(batches,ViewCone(camera,w,h,shake))
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
         s.setDepthBias(0.00001,slopeScale:1.5,clamp:0.001)
         for batch in batches { batch.draw(s) }
+        fittings.encode(s,primary:false,depth:true)
         s.endEncoding()
         for main in [false,true] {
             if main { u.vp=vp; u.inv=vp.inverse; u.eye=F(camera.eye,1) }
@@ -438,9 +437,10 @@ class Renderer {
                 }
                 batch.draw(e)
             }
+            fittings.encode(e,primary:main)
             if main {
-                if current {e.setRenderPipelineState(scene)}
-                river.draw(e);(world.setting.volcano ? ocean:sea)?.draw(e)
+                e.setRenderPipelineState(currents)
+                water.draw(e,world,camera,coast != nil)
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
                     e.setRenderPipelineState(section)

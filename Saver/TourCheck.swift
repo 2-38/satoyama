@@ -60,7 +60,7 @@ class SaverSurface: NSObject {
         var gpu=[Double](),wall=[Double]()
         let tick=args.contains("--night") ? 1_180:488
         let assets=Study.value(satoyamaBundle.resourceURL).appendingPathComponent("Assets")
-        for name in ["Scene.msl","Underground.msl","policy.json","HiroshimaSpecies.json","HakodateSpecies.json"] {
+        for name in ["Scene.msl","Current.msl","Instances.msl","Underground.msl","policy.json","HiroshimaSpecies.json","HakodateSpecies.json"] {
             Study.require(FileManager.default.isReadableFile(atPath:assets.appendingPathComponent(name).path),
                           "missing asset \(name)")
         }

@@ -155,7 +155,7 @@ extension Mesh {
         var rng=RNG()
         diorama(coastal,basin)
         var stones=RNG(seed:881)
-        if !unbuilt {shore(&stones)}
+        shore(&stones,unbuilt:unbuilt)
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)
@@ -163,7 +163,9 @@ extension Mesh {
             if abs(z)<1.45 { continue }
             let r=rng.r(0.06,0.36)
             let safe=P(min(3.22,max(-3.22,p.x)),z)
-            oval(pos(safe),V(r*1.26,r*rng.r(0.54,1.23),r),stone*rng.r(0.52,1.08),3,8,0.25)
+            let size=V(r*1.26,r*rng.r(0.54,1.23),r)
+            let seat=pos(safe)-up*(0.24*size.y)
+            rock(seat,size,stone*rng.r(0.62,1.19),0.98,3)
         }
         for _ in 0..<4600 {
             let z=rng.r(-30,30), s:Float=rng.r()<0.5 ? -1:1
