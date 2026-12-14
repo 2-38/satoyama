@@ -52,6 +52,7 @@ struct QuadSkinVertex {
 final class QuadRig {
     let bones: [QuadBoneDef]
     let skin: [QuadSkinVertex]
+    private static let rigLock = NSLock()
     private static var cache = [String: QuadRig?]()
 
     private init(bones: [QuadBoneDef], skin: [QuadSkinVertex]) {
@@ -60,6 +61,8 @@ final class QuadRig {
     }
 
     static func get(_ name: String) -> QuadRig? {
+        rigLock.lock()
+        defer { rigLock.unlock() }
         if let entry = cache[name] { return entry }
         guard let url = satoyamaBundle.url(forResource: name, withExtension: "rig", subdirectory: "Assets"),
               let data = try? Data(contentsOf: url),
@@ -133,6 +136,7 @@ struct QuadMotionState {
 }
 
 enum QuadMotionCache {
+    static let lock = NSLock()
     static var states = [Int: QuadMotionState]()
 
     static func key(species: Int, identity: Int) -> Int {
@@ -140,6 +144,8 @@ enum QuadMotionCache {
     }
 
     static func reset() {
+        lock.lock()
+        defer { lock.unlock() }
         states.removeAll(keepingCapacity: true)
     }
 }
@@ -322,7 +328,15 @@ enum QuadSolver {
         let cacheKey = QuadMotionCache.key(species: speciesCode, identity: identity)
         var state: QuadMotionState
         var dt: Float = 0
-        if useCache, let prev = QuadMotionCache.states[cacheKey],
+        let cachedPrev: QuadMotionState?
+        if useCache {
+            QuadMotionCache.lock.lock()
+            cachedPrev = QuadMotionCache.states[cacheKey]
+            QuadMotionCache.lock.unlock()
+        } else {
+            cachedPrev = nil
+        }
+        if let prev = cachedPrev,
            t > prev.lastTime && (t - prev.lastTime) <= 0.25 {
             state = prev
             dt = t - prev.lastTime
@@ -349,9 +363,9 @@ enum QuadSolver {
             } else if isCat {
                 initCycle = gait * (0.56 / max(0.16, size)) * 1.05
             } else if isFox {
-                initCycle = gait * (0.86 / max(0.20, size)) * 1.35
+                initCycle = gait * (0.715 / max(0.20, size)) * 1.35
             } else {
-                initCycle = gait * (0.49 / max(0.15, size)) * 1.65
+                initCycle = gait * (0.55 / max(0.15, size)) * 1.65
             }
             state = QuadMotionState(
                 lastTime: t, lastBase: base, lastHeading: heading, lastGait: gait,
@@ -434,7 +448,7 @@ enum QuadSolver {
             }
         } else if isFox {
             // Red Fox canid locomotion: poised lateral-sequence walk -> brisk level single-track trot -> swift chase gallop.
-            let vFroude = speed / sqrt(max(0.24, size / 0.86))
+            let vFroude = speed / sqrt(max(0.24, size / 0.715))
             trotWeight = smooth(0.78, 1.12, vFroude) * (1.0 - smooth(1.62, 1.95, vFroude))
             gallopWeight = smooth(1.62, 1.95, vFroude)
             let walkWeight = max(0, 1.0 - trotWeight - gallopWeight)
@@ -671,12 +685,12 @@ enum QuadSolver {
             let hopAmp: Float = 0.115 + 0.075 * flee
             hareAirLift = inFlight * hopAmp * drive
 
-            // Cozy crouched hare rest posture when stationary (drive -> 0)
+            // Cozy crouched hare rest posture when stationary (wildcoat bind pose is already crouched)
             hareCrouch = (1.0 - drive)
             let breath = 0.0025 * sin(t * 3.1 + Float(identity & 63)) * (1.0 - drive * 0.5)
             // During push-off/gather pelvis dips slightly before launching upward
-            let coilDip = -0.022 * sin(Float.pi * sat(cycleU / max(0.1, dutyHind))) * drive
-            pelvisPos.y += avgGround + hareAirLift + coilDip - 0.048 * hareCrouch + breath
+            let coilDip = -0.020 * sin(Float.pi * sat(cycleU / max(0.1, dutyHind))) * drive
+            pelvisPos.y += avgGround + hareAirLift + coilDip - 0.006 * hareCrouch + breath
 
             // Characteristic lagomorph spine flexion (deeply rounded gather) & extension (stretched flight)
             // cycleU ~ 0.25..0.48: extended launch/flight; cycleU ~ 0.68..0.95: gathered round back
@@ -685,9 +699,9 @@ enum QuadSolver {
             // Positive pitch rotates +z toward -y (nose down); negative pitches nose up!
             // At launch (u ~ 0.20), pelvis pitches nose-up (-), lumbar opens (-);
             // at forelimb landing/gather (u ~ 0.72), pelvis tucks under (+), lumbar rounds (+)
-            pelvisPitch = slopePitch * 0.7 + (-0.22 * flexDrive) + 0.12 * hareCrouch
-            lumbarPitch = (-0.26 * flexDrive) + 0.15 * hareCrouch
-            thoraxPitch = slopePitch * 0.3 + (0.14 * flexDrive) - 0.08 * hareCrouch + 0.18 * feeding
+            pelvisPitch = slopePitch * 0.7 + (-0.22 * flexDrive) + 0.04 * hareCrouch
+            lumbarPitch = (-0.26 * flexDrive) + 0.05 * hareCrouch
+            thoraxPitch = slopePitch * 0.3 + (0.14 * flexDrive) - 0.04 * hareCrouch + 0.18 * feeding
 
             pelvisRoll = 0.015 * sin(state.cycle) * drive
             thoraxYaw = max(-0.24, min(0.24, state.turnRate * 0.12))
@@ -1048,16 +1062,16 @@ enum QuadSolver {
                 }
             } else {
                 // Hare Z-leg mechanics:
-                // - Rest crouch: metatarsus drops nearly flat (plantigrade, hock ~0.045m above ground)
+                // - Rest crouch: wildcoat metatarsus rests nearly flat (plantigrade bindMetaAngle)
                 // - Launch push-off: unfolds dramatically into digitigrade thrust!
                 // - Mid-air tuck: folds smoothly under belly
-                let crouchAngle: Float = 1.32 // nearly horizontal along ground
+                let crouchAngle: Float = bindMetaAngle
                 if drive < 0.01 {
                     desiredMetaAngle = crouchAngle
                 } else if fs.grounded {
-                    // Rapidly unfold from crouched landing (1.15 rad) to digitigrade launch (0.35 rad)
+                    // Rapidly unfold from crouched landing to digitigrade launch (0.38 rad)
                     let unfold = smooth(0.15, 0.95, fs.stanceProgress)
-                    desiredMetaAngle = (1.18 - 0.82 * unfold) * drive + crouchAngle * hareCrouch
+                    desiredMetaAngle = (crouchAngle - (crouchAngle - 0.38) * unfold) * drive + crouchAngle * hareCrouch
                 } else {
                     // Trail extended right after launch, then fold into tight mid-air tuck
                     let tuck = smooth(0.18, 0.72, fs.swingProgress) * (1.0 - 0.22 * smooth(0.80, 1.0, fs.swingProgress))
@@ -1213,8 +1227,10 @@ enum QuadSolver {
             state.lastBase = base
             state.lastHeading = heading
             state.lastGait = gait
+            QuadMotionCache.lock.lock()
             if QuadMotionCache.states.count > 256 { QuadMotionCache.states.removeAll(keepingCapacity: true) }
             QuadMotionCache.states[cacheKey] = state
+            QuadMotionCache.lock.unlock()
         }
 
         let earScale: Float = isPet ? (1.0 + coat.ear * 0.65) : (1.0 + wildEarGene * 0.35)

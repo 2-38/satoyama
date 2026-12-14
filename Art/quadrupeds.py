@@ -4,6 +4,7 @@ from scipy import sparse
 from scipy.ndimage import map_coordinates
 from skimage.measure import marching_cubes
 from common import export, export_rig, smooth, mix
+from wildcoat import form as wildcoat_form, pigment as wildcoat_pigment
 
 # Canonical 28-bone quadruped skeleton indices
 B_PELVIS = 0
@@ -109,31 +110,30 @@ def build_skeleton(kind):
         return bones, head
 
     if kind == 'hare':
-        # Japanese Hare (Lepus brachyurus) landmarks in hare bind space (adult scale = 0.49).
-        # Semi-crouched neutral bind pose with cleanly separated Z-shaped hind legs,
-        # short slender forelegs, rounded arched lumbar, and tall backward-swept V-ears.
-        head = np.array([0.0, 0.468, 0.278])
+        # Japanese Hare (Lepus brachyurus) landmarks matched to Art/wildcoat.py (adult scale = 0.55).
+        # Head origin matches Orbit.swift / Anatomy.swift (0, 0.524, 0.306).
+        head = np.array([0.0, 0.524, 0.306])
         def side_pair(sign):
             s = float(sign)
             return dict(
-                ear=(head + [s * 0.044, 0.068, -0.026], head + [s * 0.088, 0.345, -0.128], 0.024),
-                scap=([s * 0.054, 0.385, 0.118], [s * 0.066, 0.282, 0.174], 0.032),
-                hum=([s * 0.066, 0.282, 0.174], [s * 0.066, 0.180, 0.128], 0.026),
-                rad=([s * 0.066, 0.180, 0.128], [s * 0.066, 0.062, 0.168], 0.020),
-                fpaw=([s * 0.066, 0.062, 0.168], [s * 0.066, 0.000, 0.200], 0.020),
-                fem=([s * 0.094, 0.342, -0.200], [s * 0.106, 0.252, -0.052], 0.054),
-                tib=([s * 0.106, 0.252, -0.052], [s * 0.102, 0.088, -0.272], 0.032),
-                meta=([s * 0.102, 0.088, -0.272], [s * 0.102, 0.026, -0.145], 0.022),
-                hpaw=([s * 0.102, 0.026, -0.145], [s * 0.102, 0.000, -0.072], 0.022),
+                ear=(head + [s * 0.042, 0.068, -0.046], head + [s * 0.095, 0.250, -0.129], 0.024),
+                scap=([s * 0.062, 0.360, 0.122], [s * 0.070, 0.268, 0.154], 0.036),
+                hum=([s * 0.070, 0.268, 0.154], [s * 0.070, 0.175, 0.148], 0.030),
+                rad=([s * 0.070, 0.175, 0.148], [s * 0.070, 0.052, 0.182], 0.022),
+                fpaw=([s * 0.070, 0.052, 0.182], [s * 0.070, 0.000, 0.222], 0.022),
+                fem=([s * 0.103, 0.290, -0.205], [s * 0.103, 0.175, -0.128], 0.056),
+                tib=([s * 0.103, 0.175, -0.128], [s * 0.103, 0.064, -0.265], 0.036),
+                meta=([s * 0.103, 0.064, -0.265], [s * 0.103, 0.028, -0.140], 0.026),
+                hpaw=([s * 0.103, 0.028, -0.140], [s * 0.103, 0.000, -0.075], 0.024),
             )
         L, R = side_pair(+1), side_pair(-1)
         bones = [
-            ('pelvis', -1, [0.0, 0.345, -0.205], [0.0, 0.395, -0.052], 0.112),
-            ('lumbar', B_PELVIS, [0.0, 0.395, -0.052], [0.0, 0.340, 0.105], 0.108),
-            ('thorax', B_LUMBAR, [0.0, 0.340, 0.105], [0.0, 0.378, 0.194], 0.092),
-            ('neckLower', B_THORAX, [0.0, 0.378, 0.194], [0.0, 0.424, 0.240], 0.072),
-            ('neckUpper', B_NECK_LO, [0.0, 0.424, 0.240], head.tolist(), 0.068),
-            ('head', B_NECK_HI, head.tolist(), (head + [0.0, -0.042, 0.126]).tolist(), 0.078),
+            ('pelvis', -1, [0.0, 0.295, -0.190], [0.0, 0.312, -0.055], 0.120),
+            ('lumbar', B_PELVIS, [0.0, 0.312, -0.055], [0.0, 0.304, 0.110], 0.114),
+            ('thorax', B_LUMBAR, [0.0, 0.304, 0.110], [0.0, 0.365, 0.180], 0.104),
+            ('neckLower', B_THORAX, [0.0, 0.365, 0.180], [0.0, 0.435, 0.245], 0.082),
+            ('neckUpper', B_NECK_LO, [0.0, 0.435, 0.245], head.tolist(), 0.078),
+            ('head', B_NECK_HI, head.tolist(), (head + [0.0, -0.047, 0.158]).tolist(), 0.088),
             ('earL', B_HEAD, L['ear'][0], L['ear'][1], L['ear'][2]),
             ('earR', B_HEAD, R['ear'][0], R['ear'][1], R['ear'][2]),
             ('scapulaL', B_THORAX, L['scap'][0], L['scap'][1], L['scap'][2]),
@@ -152,10 +152,10 @@ def build_skeleton(kind):
             ('tibiaR', B_FEM_R, R['tib'][0], R['tib'][1], R['tib'][2]),
             ('metatarsusR', B_TIB_R, R['meta'][0], R['meta'][1], R['meta'][2]),
             ('hindPawR', B_META_R, R['hpaw'][0], R['hpaw'][1], R['hpaw'][2]),
-            ('tail0', B_PELVIS, [0.0, 0.352, -0.320], [0.0, 0.378, -0.372], 0.044),
-            ('tail1', B_TAIL0, [0.0, 0.378, -0.372], [0.0, 0.402, -0.410], 0.040),
-            ('tail2', B_TAIL1, [0.0, 0.402, -0.410], [0.0, 0.420, -0.432], 0.030),
-            ('tail3', B_TAIL2, [0.0, 0.420, -0.432], [0.0, 0.432, -0.444], 0.016),
+            ('tail0', B_PELVIS, [0.0, 0.261, -0.343], [0.0, 0.285, -0.382], 0.044),
+            ('tail1', B_TAIL0, [0.0, 0.285, -0.382], [0.0, 0.308, -0.422], 0.040),
+            ('tail2', B_TAIL1, [0.0, 0.308, -0.422], [0.0, 0.322, -0.445], 0.030),
+            ('tail3', B_TAIL2, [0.0, 0.322, -0.445], [0.0, 0.332, -0.462], 0.016),
         ]
         return bones, head
 
@@ -210,32 +210,30 @@ def build_skeleton(kind):
         return bones, head
 
     if kind == 'fox':
-        # Japanese Red Fox (Vulpes vulpes japonica) landmarks in fox bind space (adult scale = 0.86).
-        # Slender upright canid build: distinct forward-down femur to crisp stifle (knee),
-        # lean tibia angled back to a HIGH sharp hock (calcaneus), and a long nearly vertical
-        # metatarsus down to compact oval paws, balanced by a long bushy horizontal tail.
-        head = np.array([0.0, 0.595, 0.360])
+        # Honshu Red Fox (Vulpes vulpes japonica) landmarks matched to Art/wildcoat.py (adult scale = 0.715).
+        # Head origin matches Orbit.swift / Anatomy.swift (0, 0.599, 0.352).
+        head = np.array([0.0, 0.599, 0.352])
         def side_pair(sign):
             s = float(sign)
             return dict(
-                ear=(head + [s * 0.064, 0.072, -0.014], head + [s * 0.106, 0.212, -0.032], 0.020),
-                scap=([s * 0.058, 0.525, 0.148], [s * 0.072, 0.415, 0.214], 0.036),
-                hum=([s * 0.072, 0.415, 0.214], [s * 0.070, 0.286, 0.150], 0.030),
-                rad=([s * 0.070, 0.286, 0.150], [s * 0.070, 0.108, 0.194], 0.021),
-                fpaw=([s * 0.070, 0.108, 0.194], [s * 0.070, 0.000, 0.232], 0.020),
-                fem=([s * 0.072, 0.442, -0.220], [s * 0.076, 0.302, -0.138], 0.044),
-                tib=([s * 0.076, 0.302, -0.138], [s * 0.072, 0.168, -0.268], 0.027),
-                meta=([s * 0.072, 0.168, -0.268], [s * 0.072, 0.036, -0.254], 0.019),
-                hpaw=([s * 0.072, 0.036, -0.254], [s * 0.072, 0.000, -0.218], 0.020),
+                ear=(head + [s * 0.073, 0.057, -0.022], head + [s * 0.095, 0.215, -0.040], 0.022),
+                scap=([s * 0.064, 0.485, 0.146], [s * 0.073, 0.385, 0.184], 0.038),
+                hum=([s * 0.073, 0.385, 0.184], [s * 0.073, 0.275, 0.152], 0.030),
+                rad=([s * 0.073, 0.275, 0.152], [s * 0.073, 0.082, 0.195], 0.022),
+                fpaw=([s * 0.073, 0.082, 0.195], [s * 0.073, 0.000, 0.233], 0.020),
+                fem=([s * 0.073, 0.422, -0.228], [s * 0.073, 0.288, -0.160], 0.046),
+                tib=([s * 0.073, 0.288, -0.160], [s * 0.073, 0.147, -0.299], 0.028),
+                meta=([s * 0.073, 0.147, -0.299], [s * 0.073, 0.042, -0.274], 0.020),
+                hpaw=([s * 0.073, 0.042, -0.274], [s * 0.073, 0.000, -0.236], 0.020),
             )
         L, R = side_pair(+1), side_pair(-1)
         bones = [
-            ('pelvis', -1, [0.0, 0.452, -0.228], [0.0, 0.454, -0.072], 0.094),
-            ('lumbar', B_PELVIS, [0.0, 0.454, -0.072], [0.0, 0.458, 0.118], 0.088),
-            ('thorax', B_LUMBAR, [0.0, 0.458, 0.118], [0.0, 0.498, 0.228], 0.102),
-            ('neckLower', B_THORAX, [0.0, 0.498, 0.228], [0.0, 0.546, 0.296], 0.076),
-            ('neckUpper', B_NECK_LO, [0.0, 0.546, 0.296], head.tolist(), 0.068),
-            ('head', B_NECK_HI, head.tolist(), (head + [0.0, -0.056, 0.242]).tolist(), 0.082),
+            ('pelvis', -1, [0.0, 0.428, -0.229], [0.0, 0.450, -0.075], 0.096),
+            ('lumbar', B_PELVIS, [0.0, 0.450, -0.075], [0.0, 0.422, 0.095], 0.090),
+            ('thorax', B_LUMBAR, [0.0, 0.422, 0.095], [0.0, 0.465, 0.205], 0.106),
+            ('neckLower', B_THORAX, [0.0, 0.465, 0.205], [0.0, 0.530, 0.285], 0.084),
+            ('neckUpper', B_NECK_LO, [0.0, 0.530, 0.285], head.tolist(), 0.076),
+            ('head', B_NECK_HI, head.tolist(), (head + [0.0, -0.061, 0.214]).tolist(), 0.088),
             ('earL', B_HEAD, L['ear'][0], L['ear'][1], L['ear'][2]),
             ('earR', B_HEAD, R['ear'][0], R['ear'][1], R['ear'][2]),
             ('scapulaL', B_THORAX, L['scap'][0], L['scap'][1], L['scap'][2]),
@@ -254,10 +252,10 @@ def build_skeleton(kind):
             ('tibiaR', B_FEM_R, R['tib'][0], R['tib'][1], R['tib'][2]),
             ('metatarsusR', B_TIB_R, R['meta'][0], R['meta'][1], R['meta'][2]),
             ('hindPawR', B_META_R, R['hpaw'][0], R['hpaw'][1], R['hpaw'][2]),
-            ('tail0', B_PELVIS, [0.0, 0.448, -0.312], [0.0, 0.415, -0.448], 0.056),
-            ('tail1', B_TAIL0, [0.0, 0.415, -0.448], [0.0, 0.352, -0.592], 0.068),
-            ('tail2', B_TAIL1, [0.0, 0.352, -0.592], [0.0, 0.288, -0.735], 0.064),
-            ('tail3', B_TAIL2, [0.0, 0.288, -0.735], [0.0, 0.242, -0.858], 0.036),
+            ('tail0', B_PELVIS, [0.0, 0.422, -0.289], [0.0, 0.308, -0.455], 0.056),
+            ('tail1', B_TAIL0, [0.0, 0.308, -0.455], [0.0, 0.209, -0.621], 0.068),
+            ('tail2', B_TAIL1, [0.0, 0.209, -0.621], [0.0, 0.128, -0.787], 0.064),
+            ('tail3', B_TAIL2, [0.0, 0.128, -0.787], [0.0, 0.065, -0.953], 0.036),
         ]
         return bones, head
 
@@ -475,6 +473,137 @@ def bake_ao(grid, lo, step, m):
     return ao / total
 
 
+def wildcoat_primitives(kind, bones, head):
+    """Bone-tagged anatomical primitives matching Art/wildcoat.py for skin weight computation."""
+    prims = []
+    lapine = kind == 'hare'
+    bone_map = {b[0]: (np.array(b[2], dtype=np.float32), np.array(b[3], dtype=np.float32)) for b in bones}
+
+    def m(bone, center, size, angle=0.0, roll=0.0):
+        prims.append((bone, 'muscle', np.asarray(center, dtype=np.float32), tuple(float(v) for v in size), float(angle), float(roll)))
+
+    def f(bone, x, y, z, size, angle=0.0, roll=0.0):
+        m(bone, head + np.array([x, y, z], dtype=np.float32), size, angle, roll)
+
+    def c(bone, a, bpt, r0, r1, aspect=(1.0, 1.0)):
+        prims.append((bone, 'capsule', np.asarray(a, dtype=np.float32), np.asarray(bpt, dtype=np.float32),
+                      float(r0), float(r1), tuple(float(v) for v in aspect)))
+
+    if lapine:
+        m(B_PELVIS, (0, .287, -.173), (.145, .209, .214), .16)
+        m(B_LUMBAR, (0, .312, -.008), (.127, .169, .233), -.13)
+        m(B_THORAX, (0, .30, .131), (.121, .174, .17), .046)
+        m(B_NECK_LO, (0, .385, .188), (.098, .164, .104), -.53)
+        m(B_NECK_LO, (0, .332, .236), (.083, .095, .064))
+        m(B_NECK_HI, (0, .424, .247), (.091, .112, .111))
+        f(B_HEAD, 0, .009, -.012, (.093, .098, .114))
+        f(B_HEAD, 0, -.032, .042, (.092, .069, .09), .34)
+        f(B_HEAD, 0, -.035, .091, (.051, .044, .067), .397)
+        f(B_HEAD, 0, -.079, .091, (.042, .027, .042))
+        for s, tag in ((1, 'L'), (-1, 'R')):
+            ear_b = B_EAR_L if s > 0 else B_EAR_R
+            f(B_HEAD, .061 * s, -.042, .034, (.037, .051, .053))
+            f(B_HEAD, .025 * s, -.063, .118, (.032, .032, .041))
+            f(B_HEAD, .061 * s, .034, .051, (.031, .023, .035), 0, -s * .21)
+            for j in range(19):
+                t = j / 18
+                wide = np.sqrt(max(.01, 1 - ((t - .48) / .56) ** 2))
+                x = s * (.041 + .054 * t)
+                y = .067 + (.183 + .009 * s) * t
+                z = -.046 - (.083 + .015 * s) * t + .013 * np.sin(t * 2.7)
+                f(B_HEAD if t < 0.10 else ear_b, x, y, z, (.037 * wide, .027 - .008 * t, .017 * wide + .003), .44, -.29 * s)
+            b_scap, b_hum, b_rad, b_fpaw = (B_SCAP_L, B_HUM_L, B_RAD_L, B_FPAW_L) if s > 0 else (B_SCAP_R, B_HUM_R, B_RAD_R, B_FPAW_R)
+            b_fem, b_tib, b_meta, b_hpaw = (B_FEM_L, B_TIB_L, B_META_L, B_HPAW_L) if s > 0 else (B_FEM_R, B_TIB_R, B_META_R, B_HPAW_R)
+            c(b_scap, *bone_map[f'scapula{tag}'], .034, .036, (0.85, 1.20))
+            c(b_hum, *bone_map[f'humerus{tag}'], .032, .026, (0.90, 1.10))
+            c(b_rad, *bone_map[f'radius{tag}'], .024, .018, (0.92, 1.08))
+            c(b_fpaw, *bone_map[f'frontPaw{tag}'], .020, .022)
+            x = s * .070
+            m(b_fpaw, (x, .036, .208), (.032, .029, .063))
+            for j in (-1, 0, 1):
+                m(b_fpaw, (x + j * .017, .019, .25 - .009 * abs(j)), (.014, .018, .035))
+            b = s * .103
+            m(b_fem, (b, .227, -.185), (.064, .174, .144), .54)
+            c(b_fem, *bone_map[f'femur{tag}'], .056, .042, (0.85, 1.30))
+            m(b_tib, (b, .132, -.153), (.054, .106, .096), -.79)
+            m(b_tib, (b, .085, -.249), (.036, .052, .106), .45)
+            c(b_tib, *bone_map[f'tibia{tag}'], .042, .026, (0.88, 1.15))
+            m(b_meta, (b, .041, -.206), (.033, .037, .114), .03)
+            m(b_meta, (b, .029, -.121), (.039, .027, .084))
+            c(b_meta, *bone_map[f'metatarsus{tag}'], .026, .024)
+            c(b_hpaw, *bone_map[f'hindPaw{tag}'], .024, .022)
+            for j in (-1, 0, 1):
+                m(b_hpaw, (b + j * .018, .018, -.061 - .007 * abs(j)), (.014, .017, .038))
+    else:
+        m(B_PELVIS, (0, .428, -.229), (.100, .136, .151), -.13)
+        m(B_LUMBAR, (0, .456, -.069), (.091, .103, .243))
+        m(B_THORAX, (0, .412, .091), (.109, .158, .214), .17)
+        m(B_THORAX, (0, .456, .2), (.119, .17, .132), -.34)
+        m(B_NECK_LO, (0, .504, .27), (.108, .163, .102), -.61)
+        m(B_NECK_HI, (0, .56, .31), (.093, .118, .129), -.45)
+        f(B_HEAD, 0, .019, -.022, (.094, .094, .113), .01)
+        f(B_HEAD, 0, -.032, .023, (.093, .069, .080), .03)
+        f(B_HEAD, 0, -.016, .097, (.041, .044, .09), .36)
+        f(B_HEAD, 0, -.049, .128, (.04, .031, .087), .20)
+        f(B_HEAD, 0, -.077, .116, (.033, .024, .078), .2)
+        for s, tag in ((1, 'L'), (-1, 'R')):
+            ear_b = B_EAR_L if s > 0 else B_EAR_R
+            f(B_HEAD, s * .064, -.025, .016, (.041, .051, .088), -.16, -.12 * s)
+            f(B_HEAD, s * .055, .021, .059, (.033, .023, .034), .2, -.41 * s)
+            f(B_HEAD, s * .021, -.06, .169, (.027, .025, .046), .29)
+            for j in range(18):
+                t = j / 17
+                f(B_HEAD if t < 0.12 else ear_b, s * (.073 + .022 * t), .057 + .158 * t, -.022 - .018 * t,
+                  (.061 - .054 * t, .033 - .021 * t, .038 - .031 * t))
+            f(ear_b, s * .056, .095, .006, (.014, .026, .018))
+            b_scap, b_hum, b_rad, b_fpaw = (B_SCAP_L, B_HUM_L, B_RAD_L, B_FPAW_L) if s > 0 else (B_SCAP_R, B_HUM_R, B_RAD_R, B_FPAW_R)
+            b_fem, b_tib, b_meta, b_hpaw = (B_FEM_L, B_TIB_L, B_META_L, B_HPAW_L) if s > 0 else (B_FEM_R, B_TIB_R, B_META_R, B_HPAW_R)
+            x = s * .073
+            m(b_scap, (x, .385, .178), (.047, .141, .074), -.24)
+            c(b_scap, *bone_map[f'scapula{tag}'], .038, .038, (0.85, 1.22))
+            m(b_hum, (x, .305, .154), (.032, .082, .039), -.34)
+            c(b_hum, *bone_map[f'humerus{tag}'], .034, .026, (0.88, 1.12))
+            m(b_rad, (x, .188, .175), (.024, .134, .029), .15)
+            m(b_rad, (x, .071, .195), (.019, .055, .022), .06)
+            c(b_rad, *bone_map[f'radius{tag}'], .024, .018, (0.90, 1.10))
+            c(b_fpaw, *bone_map[f'frontPaw{tag}'], .019, .020)
+            m(b_fpaw, (x, .033, .216), (.032, .028, .048), -.15)
+            m(b_fem, (x, .385, -.222), (.051, .164, .092), .35)
+            m(b_fem, (x, .288, -.164), (.038, .068, .059), -.45)
+            c(b_fem, *bone_map[f'femur{tag}'], .046, .036, (0.85, 1.28))
+            m(b_tib, (x, .226, -.223), (.029, .120, .036), -.728)
+            c(b_tib, *bone_map[f'tibia{tag}'], .032, .022, (0.88, 1.14))
+            m(b_meta, (x, .147, -.299), (.024, .041, .025))
+            m(b_meta, (x, .086, -.287), (.020, .072, .022), .16)
+            c(b_meta, *bone_map[f'metatarsus{tag}'], .020, .018)
+            c(b_hpaw, *bone_map[f'hindPaw{tag}'], .019, .020)
+            m(b_hpaw, (x, .033, -.26), (.032, .028, .048), -.15)
+            for z, pb in ((.216, b_fpaw), (-.26, b_hpaw)):
+                for j in (-1.5, -.5, .5, 1.5):
+                    m(pb, (x + j * .014, .018, z + .043 - .009 * abs(j)), (.011, .017, .024))
+    return prims
+
+
+def load_mesh_asset(name):
+    with open('Assets/' + name + '.mesh', 'rb') as f:
+        hdr = np.frombuffer(f.read(8), '<u4')
+        vc, ic = int(hdr[0]), int(hdr[1])
+        vdata = np.frombuffer(f.read(vc * 48), '<f4').reshape(vc, 12)
+        idata = np.frombuffer(f.read(ic * 4), '<u4').reshape(-1, 3)
+    return trimesh.Trimesh(vertices=vdata[:, :3], faces=idata, process=False)
+
+
+def rig_existing(kind):
+    """Compute and export 28-bone .rig files directly for existing Assets/{kind}{Near,Far}.mesh."""
+    bones, head = build_skeleton(kind)
+    primitives = wildcoat_primitives(kind, bones, head)
+    for level, smooth_iters in [('Near', 6), ('Far', 3)]:
+        m = load_mesh_asset(kind + level)
+        joints_u8, weights_u8 = compute_skin_weights(m, bones, primitives, head, kind, smooth_iters)
+        export_rig(kind + level, bones, joints_u8, weights_u8)
+        print('rigged', kind + level, len(m.vertices), m.bounds)
+
+
 def make_rigged(kind):
     dog = kind == 'dog'
     cat = kind == 'cat'
@@ -484,9 +613,9 @@ def make_rigged(kind):
     bones, head = build_skeleton(kind)
     bone_map = {b[0]: (np.array(b[2], dtype=np.float32), np.array(b[3], dtype=np.float32)) for b in bones}
 
-    lo = np.array([-.20, -.04, -.46], dtype=np.float32)
-    hi = np.array([.20, 1.08, .78], dtype=np.float32)
-    step = .0028 if companion else .0030
+    lo = np.array([-.20, -.04, -.46], dtype=np.float32) if companion else np.array([-.192, -.04, -.44], dtype=np.float32)
+    hi = np.array([.20, 1.08, .78], dtype=np.float32) if companion else np.array([.192, 1.08, .78], dtype=np.float32)
+    step = .0028
     grid = np.ones(tuple(np.ceil((hi - lo) / step).astype(int)), np.float32)
     primitives = []
 
@@ -697,179 +826,16 @@ def make_rigged(kind):
             for j in [-1, 0, 1]:
                 muscle((hp1[0] + j * .018, .021, paw_z + .030 - .008 * abs(j)), (.014, .018, .026), .004, bone=b_hpaw)
 
-    elif fox:
-        # Japanese Red Fox (Vulpes vulpes japonica): sleek athletic trunk, long pointed vulpine muzzle,
-        # tall triangular ears, tall straight forelegs, and upright canid hindlegs with crisp forward stifle,
-        # lean tibia, high sharp hock, and long nearly vertical metatarsus (fixes legacy inverted-pitch bug!).
-        muscle((0, .446, -.226), (.096, .124, .145), .044, 0.0, 0.0, bone=B_PELVIS)
-        muscle((0, .450, -.068), (.082, .106, .225), .052, 0.0, 0.0, bone=B_LUMBAR)
-        muscle((0, .436, .118), (.096, .142, .196), .050, .06, 0.0, bone=B_THORAX)
-        muscle((0, .498, .228), (.080, .134, .102), .048, .44, 0.0, bone=B_NECK_LO)
-        muscle((0, .548, .296), (.072, .102, .106), .042, .28, 0.0, bone=B_NECK_HI)
-        # Bushy tail root stump blended smoothly into pelvis
-        muscle((0, .448, -.310), (.054, .054, .062), .028, 0.0, 0.0, bone=B_TAIL0)
-
-        # Vulpine skull: narrow cranium, pronounced cheek ruff, long sharp tapering muzzle
-        face(0, .018, -.014, (.094, .092, .106), .032, bone=B_HEAD)
-        face(0, -.032, .016, (.092, .068, .080), .028, bone=B_HEAD)
-        face(0, -.036, .118, (.044, .036, .096), .018, -.16, bone=B_HEAD)
-        face(0, -.054, .158, (.034, .028, .088), .016, -.12, bone=B_HEAD)
-        face(0, -.084, .132, (.034, .020, .092), .012, -.14, bone=B_HEAD)
-
-        for s, tag in [(1, 'L'), (-1, 'R')]:
-            ear_b = B_EAR_L if s > 0 else B_EAR_R
-            face(s * .058, -.032, .036, (.054, .044, .054), .026, bone=B_HEAD)
-            face(s * .044, .018, .066, (.038, .026, .032), .020, 0.0, -s * .20, bone=B_HEAD)
-            face(s * .020, -.058, .196, (.024, .024, .038), .010, -.10, bone=B_HEAD)
-            face(s * .044, .003, .096, (.024, .018, .022), .010, 0.0, -s * .18, subtract=True, bone=B_HEAD)
-            # Large tall pointed triangular fox ears
-            for j in range(18):
-                u = j / 17.0
-                ex = .064 + .042 * u + .006 * np.sin(2.4 * u)
-                ey = .072 + .142 * u
-                ez = -.012 - .020 * u + .014 * np.sin(u * 2.2)
-                face(s * ex, ey, ez, (.056 - .050 * u, .034 - .022 * u, .034 - .025 * u), .006,
-                     bone=B_HEAD if u < 0.12 else ear_b)
-            face(s * .086, .148, .016, (.028, .066, .024), .005, -.14, -s * .22, subtract=True, bone=ear_b)
-
-            # Tall slender canid forelimb
-            b_scap = B_SCAP_L if s > 0 else B_SCAP_R
-            b_hum = B_HUM_L if s > 0 else B_HUM_R
-            b_rad = B_RAD_L if s > 0 else B_RAD_R
-            b_fpaw = B_FPAW_L if s > 0 else B_FPAW_R
-            sh0, sh1 = bone_map[f'scapula{tag}']
-            hu0, hu1 = bone_map[f'humerus{tag}']
-            ra0, ra1 = bone_map[f'radius{tag}']
-            fp0, fp1 = bone_map[f'frontPaw{tag}']
-            capsule(sh0, sh1, .038, .040, .030, aspect=(0.82, 1.24), bone=b_scap)
-            capsule(hu0, hu1, .035, .028, .022, aspect=(0.88, 1.12), bone=b_hum)
-            capsule(ra0, ra1, .025, .018, .014, aspect=(0.90, 1.08), bone=b_rad)
-            capsule(fp0, np.array([fp1[0], 0.032, fp1[2] - 0.010]), .018, .018, .010, aspect=(0.94, 1.06), bone=b_fpaw)
-            muscle((fp1[0], .032, fp1[2] - 0.002), (.028, .025, .046), .010, bone=b_fpaw)
-            for j in [-1, 0, 1]:
-                muscle((fp1[0] + j * .016, .020, fp1[2] + .028 - .008 * abs(j)), (.013, .016, .026), .004, bone=b_fpaw)
-
-            # Tall crisp canid hindlimb: clear forward-pointing stifle, lean tibia, high sharp hock, long upright metatarsus
-            b_fem = B_FEM_L if s > 0 else B_FEM_R
-            b_tib = B_TIB_L if s > 0 else B_TIB_R
-            b_meta = B_META_L if s > 0 else B_META_R
-            b_hpaw = B_HPAW_L if s > 0 else B_HPAW_R
-            fe0, fe1 = bone_map[f'femur{tag}']
-            ti0, ti1 = bone_map[f'tibia{tag}']
-            me0, me1 = bone_map[f'metatarsus{tag}']
-            hp0, hp1 = bone_map[f'hindPaw{tag}']
-            capsule(fe0, fe1, .048, .036, .030, aspect=(0.82, 1.32), bone=b_fem)
-            capsule(ti0, ti1, .033, .020, .016, aspect=(0.86, 1.16), bone=b_tib)
-            # Crisp high calcaneal hock prominence
-            muscle(ti1, (.021, .028, .028), .010, bone=b_meta)
-            # Long slender upright metatarsus
-            capsule(me0, me1, .019, .017, .010, aspect=(0.92, 1.08), bone=b_meta)
-            # Compact oval hind paw resting on y = 0
-            paw_z = -0.244
-            muscle((hp1[0], .032, paw_z), (.028, .025, .046), .010, bone=b_hpaw)
-            for j in [-1, 0, 1]:
-                muscle((hp1[0] + j * .016, .020, paw_z + .028 - .008 * abs(j)), (.013, .016, .026), .004, bone=b_hpaw)
-
-    elif hare:
-        # Japanese Hare (Lepus brachyurus): rounded high-arched lumbar & strong haunches,
-        # slender compact chest, deeply folded Z-shaped hind legs, short delicate forelegs,
-        # Roman-nosed lagomorph skull, and tall backward-swept hollow V-ears.
-        # Haunches / pelvis
-        muscle((0, .355, -.205), (.118, .148, .155), .045, .14, 0.0, bone=B_PELVIS)
-        # High arched lumbar back (characteristic hare hump)
-        muscle((0, .385, -.055), (.112, .152, .188), .055, -.12, 0.0, bone=B_LUMBAR)
-        # Compact tapered ribcage / chest
-        muscle((0, .332, .102), (.092, .122, .152), .048, .22, 0.0, bone=B_THORAX)
-        # Short muscular neck bridging into skull
-        muscle((0, .378, .192), (.076, .096, .092), .042, .38, 0.0, bone=B_NECK_LO)
-        muscle((0, .426, .240), (.072, .086, .088), .038, .22, 0.0, bone=B_NECK_HI)
-        # Tail root stump
-        muscle((0, .352, -.322), (.042, .044, .048), .022, 0.0, 0.0, bone=B_TAIL0)
-
-        # Lagomorph skull: rounded cranium, arched Roman nasal bridge, soft jowls, compact split muzzle
-        face(0, .016, -.016, (.086, .086, .098), .030, bone=B_HEAD)
-        face(0, -.026, .016, (.084, .064, .076), .028, bone=B_HEAD)
-        # Roman nasal bridge (slightly convex profile)
-        face(0, -.014, .068, (.044, .044, .068), .022, -.32, bone=B_HEAD)
-        face(0, -.042, .086, (.046, .036, .054), .020, -.12, bone=B_HEAD)
-        # Lower jaw
-        face(0, -.068, .066, (.038, .022, .052), .014, -.10, bone=B_HEAD)
-
-        for s, tag in [(1, 'L'), (-1, 'R')]:
-            ear_b = B_EAR_L if s > 0 else B_EAR_R
-            # Cheek jowl, brow ridge, whisker pad, lateral eye socket
-            face(s * .050, -.026, .032, (.044, .040, .048), .024, bone=B_HEAD)
-            face(s * .044, .024, .044, (.038, .026, .032), .018, 0.0, -s * .22, bone=B_HEAD)
-            face(s * .022, -.048, .106, (.026, .024, .032), .010, bone=B_HEAD)
-            # Shallow eye orbit (more lateral than dog)
-            face(s * .048, .004, .064, (.022, .019, .024), .010, 0.0, -s * .35, subtract=True, bone=B_HEAD)
-
-            # Tall, gracefully curved hollow hare pinnae swept back & slightly outward
-            e0, e1 = bone_map[f'ear{tag}']
-            ear_vec = e1 - e0
-            for j in range(18):
-                u = j / 17.0
-                pos = e0 + ear_vec * u
-                # Gentle natural bow
-                pos = pos + np.array([s * 0.010 * np.sin(u * np.pi), 0.0, 0.014 * np.sin(u * np.pi)])
-                # Wider mid-ear (spoon-shaped hare pinna), tapering smoothly to rounded tip
-                w_lat = (0.022 + 0.016 * np.sin(u * np.pi)) * (1.0 - 0.58 * u * u)
-                w_len = 0.026 * (1.0 - 0.45 * u)
-                w_thk = (0.024 + 0.012 * np.sin(u * np.pi)) * (1.0 - 0.62 * u * u)
-                muscle(pos, (w_lat, w_len, w_thk), .007, angle=.34, roll=-s * .20,
-                       bone=B_HEAD if u < 0.10 else ear_b)
-            # Hollow the front-inner face of the ear pinna
-            for j in range(3, 15):
-                u = j / 17.0
-                pos = e0 + ear_vec * u + np.array([s * (0.008 + 0.008 * np.sin(u * np.pi)), 0.0, 0.020 + 0.010 * np.sin(u * np.pi)])
-                w_lat = (0.015 + 0.010 * np.sin(u * np.pi)) * (1.0 - 0.55 * u * u)
-                muscle(pos, (w_lat, 0.022, 0.016), .005, angle=.34, roll=-s * .20, subtract=True, bone=ear_b)
-
-            # Slender, shorter forelimb: scapula -> humerus -> radius -> small front paw
-            b_scap = B_SCAP_L if s > 0 else B_SCAP_R
-            b_hum = B_HUM_L if s > 0 else B_HUM_R
-            b_rad = B_RAD_L if s > 0 else B_RAD_R
-            b_fpaw = B_FPAW_L if s > 0 else B_FPAW_R
-            sh0, sh1 = bone_map[f'scapula{tag}']
-            hu0, hu1 = bone_map[f'humerus{tag}']
-            ra0, ra1 = bone_map[f'radius{tag}']
-            fp0, fp1 = bone_map[f'frontPaw{tag}']
-            capsule(sh0, sh1, .034, .036, .028, aspect=(0.82, 1.25), bone=b_scap)
-            capsule(hu0, hu1, .031, .025, .020, aspect=(0.88, 1.12), bone=b_hum)
-            capsule(ra0, ra1, .024, .017, .014, aspect=(0.90, 1.08), bone=b_rad)
-            capsule(fp0, np.array([fp1[0], 0.028, fp1[2] - 0.010]), .017, .017, .010, bone=b_fpaw)
-            muscle((fp1[0], .028, fp1[2] - 0.004), (.024, .022, .038), .008, bone=b_fpaw)
-            for j in [-1, 0, 1]:
-                muscle((fp1[0] + j * .013, .020, fp1[2] + .022 - .006 * abs(j)), (.011, .014, .022), .003, bone=b_fpaw)
-
-            # Huge powerful Z-shaped hindlimb: broad thigh -> long angled tibia -> prominent hock -> long hind foot
-            b_fem = B_FEM_L if s > 0 else B_FEM_R
-            b_tib = B_TIB_L if s > 0 else B_TIB_R
-            b_meta = B_META_L if s > 0 else B_META_R
-            b_hpaw = B_HPAW_L if s > 0 else B_HPAW_R
-            fe0, fe1 = bone_map[f'femur{tag}']
-            ti0, ti1 = bone_map[f'tibia{tag}']
-            me0, me1 = bone_map[f'metatarsus{tag}']
-            hp0, hp1 = bone_map[f'hindPaw{tag}']
-            # Muscular haunch/femur
-            capsule(fe0, fe1, .062, .048, .034, aspect=(0.82, 1.38), bone=b_fem)
-            # Long powerful calf/tibia tapering cleanly toward calcaneal hock
-            capsule(ti0, ti1, .044, .024, .018, aspect=(0.84, 1.20), bone=b_tib)
-            # Prominent calcaneal hock (heel)
-            muscle(ti1, (.024, .028, .030), .011, bone=b_meta)
-            # Long slender hind foot (metatarsus) running forward-down
-            capsule(me0, me1, .022, .021, .010, aspect=(0.95, 1.05), bone=b_meta)
-            # Long hind toes resting flat on y = 0
-            capsule(me1, np.array([hp1[0], 0.024, hp1[2] - 0.012]), .021, .017, .009, aspect=(1.12, 0.88), bone=b_hpaw)
-            for j in [-1, 0, 1]:
-                muscle((hp1[0] + j * .015, .020, hp1[2] + .004 - .008 * abs(j)), (.012, .015, .032), .004, bone=b_hpaw)
+    else:
+        wildcoat_form(kind, muscle, face)
+        primitives = wildcoat_primitives(kind, bones, head)
 
     v, f, _, _ = marching_cubes(grid, 0)
     mesh = trimesh.Trimesh(v * step + lo, f)
     mesh = max(mesh.split(only_watertight=False), key=lambda m: len(m.faces))
     mesh.fix_normals()
 
-    lod_spec = [('Near', 35500 if companion else 30000, 6), ('Far', 2600 if companion else 2200, 3)]
+    lod_spec = [('Near', 35500 if companion else 47800, 6), ('Far', 2600 if companion else 3720, 3)]
     for level, count, smooth_iters in lod_spec:
         m = mesh.simplify_quadric_decimation(face_count=count)
         m = max(m.split(only_watertight=False), key=lambda part: len(part.faces))
@@ -926,59 +892,12 @@ def make_rigged(kind):
             c = mix(c, [.818, .539, .513], inside)
             ao = bake_ao(grid, lo, step, m)
             c *= (1 - .69 * ao)[:, None]
-        elif fox:
-            # Japanese Red Fox coat: vibrant russet-orange body, deeper dorsal ridge,
-            # cream belly/bib/cheeks/lower jaw, signature dark stockings on lower legs & dark ear backs.
-            h = .446
-            c = np.tile([.78, .355, .122], (len(x), 1))
-            dorsal = smooth(.42, .58, y) * smooth(.28, .04, z) * smooth(.11, .02, ax)
-            c = mix(c, [.55, .22, .072], .48 * dorsal)
-            cream = np.array([.935, .875, .78])
-            ventral = smooth(h - .055, h - .145, y) * smooth(.26, .15, np.abs(z)) * smooth(.095, .045, ax)
-            bib = smooth(.18, .32, z) * smooth(-.018, -.095, dy) * smooth(.11, .045, ax)
-            cheek = smooth(-.015, -.068, dy) * smooth(-.02, .08, dz) * smooth(.11, .045, ax)
-            jaw = smooth(.04, .18, dz) * smooth(-.052, -.095, dy)
-            c = mix(c, cream, np.maximum.reduce([ventral, bib, cheek, jaw]))
-            # Signature dark fox "stockings" on slender lower limbs (below carpus/hock)
-            stockings = smooth(.175, .095, y) * smooth(.10, .18, np.abs(z))
-            c = mix(c, [.19, .135, .105], .82 * stockings)
-            # Subtle pale toe accents
-            c = mix(c, cream, .22 * smooth(.038, .012, y) * smooth(.12, .20, np.abs(z)))
-            # Dark eye orbit and vulpine tear stripe
-            orbit = np.hypot(ax - .044, dy - .002)
-            c = mix(c, [.20, .13, .09], .80 * smooth(.030, .012, orbit) * smooth(.045, .085, dz))
-            # Tall fox ears: dark brown-black backs, warm cream inner tufts
-            ear_mask = smooth(.062, .115, dy)
-            ear_back = ear_mask * smooth(.012, -.018, dz)
-            ear_inner = ear_mask * smooth(-.012, .018, dz) * bell((ax - .086) / .034)
-            c = mix(c, [.18, .12, .095], .86 * ear_back)
-            c = mix(c, cream, .72 * ear_inner)
-            ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .62 * ao)[:, None]
         else:
-            # Japanese Hare natural agouti coat: warm tawny brown, darker dorsal saddle,
-            # cream underbelly & inner legs, pale eye-ring, pinkish inner pinna, and dark ear tips.
-            base_fur = np.tile([.535, .418, .295], (len(x), 1))
-            dorsal = smooth(.32, .48, y) * smooth(.26, .05, z) * smooth(.12, .02, ax)
-            c = mix(base_fur, [.355, .265, .185], .52 * dorsal)
-            cream = np.array([.905, .845, .745])
-            belly = smooth(.28, .18, y) * smooth(.22, .08, np.abs(z + 0.04)) * smooth(.11, .04, ax)
-            throat = smooth(.16, .27, z) * smooth(-.02, -.085, dy) * smooth(.085, .035, ax)
-            paw_cream = smooth(.065, .018, y) * 0.55
-            c = mix(c, cream, np.maximum.reduce([belly, throat, paw_cream]))
-            # Pale eye-ring and dark orbit rim
-            eye_dist = np.hypot(ax - .050, dy - .004)
-            eye_ring = bell((eye_dist - .028) / .012) * smooth(.035, .075, dz)
-            c = mix(c, cream, .65 * eye_ring)
-            c = mix(c, [.24, .17, .12], .72 * smooth(.022, .011, eye_dist) * smooth(.040, .075, dz))
-            # Ears: warm buff outer, pinkish inner hollow, signature dark brown-black tips
-            ear_mask = smooth(.055, .105, dy)
-            ear_tip = smooth(.245, .315, dy) * ear_mask
-            ear_inner = ear_mask * smooth(-.09, -.01, dz) * smooth(.02, .06, ax) * (1.0 - ear_tip)
-            c = mix(c, [.68, .50, .40], .42 * ear_inner)
-            c = mix(c, [.18, .14, .11], .82 * ear_tip)
+            h = .347 if hare else .422
+            ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, np.abs(z)) * smooth(.104, .065, ax)
+            c = wildcoat_pigment(kind, m, head, ventral)
             ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .58 * ao)[:, None]
+            c *= (1 - .69 * ao)[:, None]
 
         joints_u8, weights_u8 = compute_skin_weights(m, bones, primitives, head, kind, smooth_iters)
         export(kind + level, m, c, 15)
@@ -986,193 +905,15 @@ def make_rigged(kind):
         print(kind, level, len(m.vertices), m.bounds)
 
 
-def make_legacy(kind):
-    lo = np.array([-.192, -.04, -.44])
-    cat = kind == 'cat'
-    hare = kind == 'hare'
-    fox = kind == 'fox'
-    dog = kind == 'dog'
-    slim = cat or fox
-    h = .344 if cat else .347 if hare else .422
-    head = np.array([0, h + (.146 if cat else .177), .352 if not hare else .245])
-    companion = dog or cat
-    step = .0028 if companion else .004
-    grid = np.ones(tuple(np.ceil((np.array([.192, 1.08, .78]) - lo) / step).astype(int)), np.float32)
-
-    def muscle(center, size, k=.019, angle=0, roll=0, subtract=False):
-        center = np.asarray(center)
-        d = max(size) + k
-        low = np.maximum(0, np.floor((center - lo - d) / step).astype(int))
-        high = np.minimum(grid.shape, np.ceil((center - lo + d) / step).astype(int))
-        slices = tuple(slice(a, b) for a, b in zip(low, high))
-        x, y, z = np.ogrid[slices]
-        x = x * step + lo[0] - center[0]
-        y = y * step + lo[1] - center[1]
-        z = z * step + lo[2] - center[2]
-        if angle:
-            y, z = y * np.cos(angle) - z * np.sin(angle), y * np.sin(angle) + z * np.cos(angle)
-        if roll:
-            x, y = x * np.cos(roll) - y * np.sin(roll), x * np.sin(roll) + y * np.cos(roll)
-        field = (np.sqrt((x / size[0]) ** 2 + (y / size[1]) ** 2 + (z / size[2]) ** 2) - 1) * min(size)
-        old = grid[slices]
-        if subtract:
-            old = -old
-        soft = np.maximum(0, k - np.abs(field - old)) / k
-        grid[slices] = (np.minimum(old, field) - soft ** 2 * k * .25) * (-1 if subtract else 1)
-
-    width = .101 if slim else .124
-    muscle((0, h, -.224), (width, .149, .148), .049)
-    muscle((0, h + .009, -.063), (width * .86, .127, .243), .061)
-    muscle((0, h - .012, .127), (width, .166, .211), .056, .06)
-    if companion:
-        muscle((0, h + .068, .221), (width * .88, .17, .108), .058, .48)
-        muscle((0, h + .06, .253), (width * .77, .137, .122), .055)
-    else:
-        muscle((0, h + .087, .239), (width * .81, .197, .103), .055, .54)
-        muscle((0, h + .096, .286), (width * .82, .132, .139), .036)
-    if hare:
-        muscle((0, h, -.092), (.156, .206, .27), .06)
-
-    def face(x, y, z, size, *args, **kwargs):
-        muscle(head + [x, y, z], size, *args, **kwargs)
-
-    if companion:
-        face(0, .024, -.006, (.112, .106, .111) if cat else (.112, .108, .114), .037)
-        face(0, -.036, .012, (.105, .071, .077) if cat else (.108, .082, .083), .035)
-        if cat:
-            face(0, -.019, .087, (.028, .053, .043), .014, -.29)
-            face(0, -.091, .074, (.043, .026, .049), .014, -.08)
-        else:
-            face(0, -.039, .12, (.045, .035, .082), .019, -.205)
-            face(0, -.058, .117, (.057, .038, .084), .026, -.16)
-            face(0, -.093, .116, (.046, .026, .076), .012, -.15)
-    else:
-        face(0, .019, -.019, (.107, .114, .123), .032)
-        face(0, -.037, .027, (.104, .083, .092), .031)
-        nose = .121 if hare else .238
-        face(0, -.055, nose * .52, (.052, .048, nose * .48), .023, -.16)
-        face(0, -.089, nose * .53, (.052, .026, nose * .41), .017, -.17)
-
-    for s in [-1, 1]:
-        if companion:
-            face(s * .060, -.031, .047, (.052 if cat else .055, .049, .056), .031)
-            face(s * .049, .017, .068, (.044, .030, .032), .027, 0, -s * .21)
-            if cat:
-                face(s * .022, -.061, .099, (.032, .030, .039), .008)
-                face(s * .043, .001, .112, (.029, .023, .026), .013, 0, -s * .19, subtract=True)
-            else:
-                face(s * .026, -.057, .155, (.035, .036, .047), .013, -.11)
-                face(s * .046, .000, .11, (.027, .020, .023), .012, 0, -s * .14, subtract=True)
-            for j in range(17):
-                u = j / 16
-                x = .071 + (.042 if cat else .024) * u + .007 * np.sin(2.5 * u)
-                y = .074 + (.117 if cat else .109) * u
-                z = -.008 - .014 * u + .016 * np.sin(u * 2.3)
-                face(s * x, y, z, (.058 - .051 * u, .034 - .022 * u, .033 - .024 * u), .006)
-            face(s * (.094 if cat else .084), .130, .022, (.027, .053, .024), .004, -.13, -s * (.29 if cat else .18), subtract=True)
-            face(s * .060, .101, .013, (.010, .035, .011), .006, -.14, -s * .19)
-        else:
-            face(s * .028, -.066, nose - .038, (.037, .034, .042), .012)
-            face(s * .054, .018, .077, (.049, .035, .039), .013)
-            face(s * .047, -.002, .101, (.022, .016, .023), .006, subtract=True)
-            if hare:
-                face(s * .077, .141, -.017, (.046, .209, .035), .015, -.14, -s * .28)
-            else:
-                for i in range(9):
-                    u = i / 8
-                    face(s * (.069 + .04 * u), .078 + .119 * u, -.014 - .02 * u, (.059 - .053 * u, .039 - .03 * u, .039 - .033 * u), .008)
-            face(s * .09, .16, .014, (.033, .19 if hare else .082, .025), .008, -.14, -s * .28, subtract=True)
-
-        x = s * (.073 if slim else .087)
-        if companion:
-            muscle((x, h - .014, .191), (.048, .148, .079), .037, -.224)
-            muscle((x, h - .104, .166), (.041, .088, .047), .025, -.39)
-            muscle((x, h * .45, .192), (.031, h * .31, .036), .019, .18)
-            muscle((x, .099, .212), (.025, .079, .027), .011, .14)
-            muscle((x, h - .039, -.209), (.058, .158, .088), .037, .315)
-            stifle = 0.646 * h
-            hock = 0.32 * h
-            muscle((x, stifle, -.178), (.043, .070, .056), .026, -.45)
-            angle = -np.arctan2(.109, stifle - hock)
-            mid = (stifle + hock) / 2
-            length = .5 * np.hypot(.109, stifle - hock)
-            muscle((x, mid, -.232), (.034, length + .039, .039), .017, angle)
-            muscle((x, hock, -.284), (.029, .046, .033), .013, -.27)
-            muscle((x, (hock + .04) / 2, -.277), (.024, (hock - .04) / 2 + .032, .026), .012, .152)
-        else:
-            muscle((x, h - .016, .191), (.048, .148, .079), .037, .24)
-            muscle((x, h - .104, .166), (.042, .093, .048), .023, -.39)
-            muscle((x, h * .45, .192), (.032, h * .31, .036), .017, -.185)
-            muscle((x, .099, .212), (.024, .079, .025), .011, .14)
-            muscle((x, h - .041, -.211), (.058, .158, .088), .036, -.48)
-            muscle((x, h - .14, -.177), (.046, .103, .054), .018, .36)
-            muscle((x, h * .464, -.238), (.033, .105, .037), .016, .69)
-            muscle((x, .102, -.288), (.025, .101, .028), .012, -.11)
-        for z in [.236, -.263]:
-            muscle((x, .04, z), (.039, .034, .06), .012)
-            for j in [-1, 0, 1]:
-                muscle((x + j * .021, .022, z + .036 - .01 * abs(j)), (.017, .021, .032), .004)
-
-    v, f, _, _ = marching_cubes(grid, 0)
-    mesh = trimesh.Trimesh(v * step + lo, f)
-    mesh = max(mesh.split(only_watertight=False), key=lambda m: len(m.faces))
-    mesh.fix_normals()
-    for level, count in [('Near', 35500 if companion else 30000), ('Far', 2600 if companion else 2200)]:
-        m = mesh.simplify_quadric_decimation(face_count=count)
-        if companion:
-            m = max(m.split(only_watertight=False), key=lambda part: len(part.faces))
-            m.fix_normals()
-            if not (m.is_watertight and m.is_winding_consistent):
-                raise ValueError("invalid coat topology")
-        x, y, z = m.vertices.T
-        ax = abs(x)
-        dx, dy, dz = (m.vertices - head).T
-        ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, abs(z)) * smooth(.104, .065, ax)
-        if not companion:
-            c = np.tile([.77, .343, .118] if fox else [.54, .446, .339], (len(x), 1))
-            c *= (1 - .21 * smooth(h, h + .16, y) * (z < .215))[:, None]
-            cream = np.array([.926, .851, .729])
-            bib = smooth(.21, .31, z) * smooth(-.018, -.09, dy)
-            cheek = smooth(-.02, -.062, dy) * smooth(.239, .455, z) * smooth(.082, .047, abs(dx))
-            c = mix(c, cream, np.maximum.reduce([ventral, bib, cheek, smooth(.156, .062, y)]))
-            c = mix(c, cream, .79 * np.exp(-((ax - .047) / .023) ** 2 - ((dy - .034) / .011) ** 2) * smooth(.024, .066, dz))
-            c = mix(c, [.276, .181, .127], smooth(.029, .015, np.sqrt((ax - .047) ** 2 + dy ** 2)) * smooth(.045, .08, dz))
-            c = mix(c, [.46, .253, .209], smooth(.095, .16, dy) * smooth(-.014, .001, dz))
-        else:
-            def bell(x):
-                return np.exp(-x * x)
-            ear = smooth(.060, .11, dy) * smooth(.029, .011, dz)
-            inside = ear * smooth(-.012, .003, dz) * bell((ax - .092) / .038)
-            sep = np.clip((y - h + .08) / .20, 0., 1.)
-            c = np.tile([.634, .37, .178] if dog else [.509, .459, .412], (len(x), 1))
-            c = mix(c, [.452, .211, .067] if dog else [.32, .269, .24], .62 * sep * smooth(.37, .07, z))
-            cream = np.array([.913, .831, .72] if dog else [.879, .853, .803])
-            bib = smooth(.22, .325, z) * smooth(-.025, -.101, dy) * smooth(.118, .067, ax)
-            cheek = smooth(-.015, -.066, dy + .14 * (ax - .075)) * smooth(.0, .060, dz) * smooth(.15, .094, ax)
-            stop = smooth(.120, .193, dz) * smooth(-.019, -.06, dy) if dog else smooth(.087, .132, dz) * smooth(-.009, -.057, dy)
-            jaw = smooth(.301, .378, z) * smooth(-.044, -.096, dy)
-            c = mix(c, cream, np.maximum.reduce([ventral, bib, cheek, stop, jaw, smooth(.146, .047, y)]))
-            if dog:
-                c = mix(c, cream, .83 * bell((ax - .053) / .019) * bell((dy - .032 - .132 * (ax - .05)) / .011) * smooth(.038, .067, dz))
-            else:
-                c = mix(c, cream, .74 * bell((ax - .042) / .028) * bell((dy + .011) / .029) * smooth(.045, .079, dz))
-            orbit = np.hypot(ax - (.046 if dog else .043), dy + .001)
-            c = mix(c, [.19, .103, .066], .79 * smooth(.034, .011, orbit) * smooth(.045, .078, dz))
-            c = mix(c, [.239, .116, .067] if dog else [.246, .199, .171], .80 * ear)
-            c = mix(c, [.775, .486, .315] if dog else [.818, .539, .513], inside)
-            ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .69 * ao)[:, None]
-        export(kind + level, m, c, 15)
-        print(kind, level, len(m.vertices), m.bounds)
-
-
 def make(kind):
-    if kind in ('dog', 'cat', 'fox', 'hare'):
-        make_rigged(kind)
+    make_rigged(kind)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args and args[0] == "--rig-only":
+        for name in args[1:]:
+            rig_existing(name)
     else:
-        make_legacy(kind)
-
-
-if __name__ == '__main__':
-    for name in sys.argv[1:]:
-        make(name)
+        for name in args:
+            make(name)

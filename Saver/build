@@ -1,9 +1,19 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-files=(Sources/{Paving,Construction,Footpaths,Woodland,Seasons,Ambience,Anatomy,Architecture,Atlas,Basin,Birds,Butterflies,Coast,Community,CompanionCoat,CompanionFace,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,Passer,Plumage,Policy,Relief,Render,Scenery,Sparrow,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
+files=(Sources/{TimberBridge,Granite,Blossom,Sward,Bark,Evergreen,Canopy,Facades,Engawa,Kawara,Egret,Orbit,Groom,Details,RiverLife,Current,Paving,Construction,Footpaths,Woodland,Seasons,Ambience,Anatomy,Architecture,Atlas,AvianSkeleton,Basin,Birds,Butterflies,Coast,Community,CompanionCoat,CompanionFace,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,Passer,Plumage,Policy,Relief,Render,Scenery,Skeleton,Sparrow,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
 if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
 mkdir -p .build
+if [[ ${1:-} == display ]]; then
+    if [[ $# -lt 2 || $# -gt 5 ]];then
+        echo "usage: bash Saver/build display PATH/TO/Satoyama.saver [--cadence] [--fixture UUID]" >&2
+        exit 1
+    fi
+    codesign --verify --strict --deep "$2"
+    xcrun swiftc -O -parse-as-library Sources/StudyCheck.swift Saver/DrawableCheck.swift -o .build/display-check
+    .build/display-check "$2" "${@:3}"
+    exit
+fi
 # Optional packaging for an in-place upgrade. Keep the prior, signed
 # module's assets at the same paths. Do not modify that module or its host.
 if [[ ${1:-} == compatible ]]; then
@@ -15,6 +25,36 @@ if [[ ${1:-} == compatible ]]; then
     old="$previous/Contents/Resources/Assets"
     test -s "$old/Scene.msl"
     test -z "$(find "$old" -type l -print -quit)"
+    # v6 and v7/v8 have different layouts and bindings. Verify and
+    # retain both while the new module uses a separate copy of its art.
+    current="$previous/Contents/Resources/Woodland9.bundle"
+    if [[ -e "$current" || -L "$current" ]]; then
+        test -d "$current" && test ! -L "$current" || exit 1
+        test -z "$(find "$current" -type l -print -quit)"
+        diff -qr Assets "$current/Contents/Resources/Assets"
+    fi
+    shared="$previous/Contents/Resources/Woodland7.bundle"
+    if [[ -e "$shared" || -L "$shared" ]]; then
+        test -d "$shared" && test ! -L "$shared" || exit 1
+        test -z "$(find "$shared" -type l -print -quit)"
+        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$shared/Contents/Info.plist")" = run.kan.satoyama.woodland7
+        test -s "$shared/Contents/Resources/Assets/Scene.msl"
+    fi
+    woodland="$previous/Contents/Resources/Woodland6.bundle"
+    if [[ -e "$woodland" || -L "$woodland" ]]; then
+        test -d "$woodland" && test ! -L "$woodland" || exit 1
+        test -z "$(find "$woodland" -type l -print -quit)"
+        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$woodland/Contents/Info.plist")" = run.kan.satoyama.woodland6
+        test -s "$woodland/Contents/Resources/Assets/Scene.msl"
+    fi
+fi
+if [[ ${1:-} == detail ]]; then
+    dir=.build/detail
+    mkdir -p "$dir"
+    xcrun swiftc -O -whole-module-optimization -num-threads 4 -D SAVER -D OFFSCREEN_TOUR -D DETAIL_STUDY \
+        -target arm64-apple-macosx27.0 -parse-as-library "${files[@]}" Sources/StudyCheck.swift Tests/DetailCheck.swift -o "$dir/detail"
+    ditto Assets "$dir/Assets"
+    exit
 fi
 if [[ ${1:-} == pixels ]]; then
     dir=.build/pixel-tour
@@ -36,18 +76,26 @@ xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaSce
 xcrun swiftc -target arm64-apple-macosx27.0 -Xlinker -bundle .build/Scenery.o -o "$d/MacOS/SatoyamaScenery"
 if [[ ${1:-} == compatible ]]; then
     # Only resources go here. There is no loadable code in this bundle.
-    art="$d/Resources/Woodland6.bundle/Contents"
+    art="$d/Resources/Woodland9.bundle/Contents"
     mkdir -p "$art/Resources"
     cat > "$art/Info.plist" <<'BUNDLE'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland6</string>
+<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland9</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleName</key><string>Woodland</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>9</string>
 </dict></plist>
 BUNDLE
     ditto Assets "$art/Resources/Assets"
+    if [[ -d "$shared" ]]; then
+        ditto "$shared" "$d/Resources/Woodland7.bundle"
+        diff -qr "$shared" "$d/Resources/Woodland7.bundle"
+    fi
+    if [[ -d "$woodland" ]]; then
+        ditto "$woodland" "$d/Resources/Woodland6.bundle"
+        diff -qr "$woodland" "$d/Resources/Woodland6.bundle"
+    fi
     ditto "$old" "$d/Resources/Assets"
     diff -qr "$old" "$d/Resources/Assets"
     diff -qr Assets "$art/Resources/Assets"

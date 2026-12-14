@@ -1,0 +1,307 @@
+import Metal
+import simd
+import Foundation
+
+// Local axes include physical scale. The camera never moves a root to
+// obtain a cheaper model. All levels retain the same placement and seed.
+struct Placement {
+    var anchor,x,y,z,tint:F
+}
+enum Piece:Int,CaseIterable {
+    case pebble
+    case board,newel,handrail
+    case toro
+    case heart,bloom,vessel
+    case quarry
+    case sward,oat
+    case bole,trunk
+    case sugi,bough
+    case spray
+    case windowBay,blindBay,balustrade,outdoor,cistern
+    case reedBundle,reedEaves
+    case screen,light,firewood,splitLog
+    case pantile,eaveTile,crownTile
+    // Three breakpoints in projected pixels for the representative feature.
+    var limits:V {
+        switch self {
+        case .pebble:return V(21,58,178)
+        case .board:return V(36,121,305)
+        case .newel:return V(23,110,256)
+        case .handrail:return V(24,132,295)
+        case .toro:return V(45,173,417)
+        case .heart:return V(21,92,282)
+        case .bloom:return V(21,80,253)
+        case .vessel:return V(49,130,302)
+        case .quarry:return V(47,159,396)
+        case .sward:return V(30,147,427)
+        case .oat:return V(29,109,389)
+        case .bole:return V(23,112,373)
+        case .trunk:return V(23,112,373)
+        case .sugi:return V(154,505,1120)
+        case .bough:return V(154,505,1120)
+        case .spray:return V(85,222,640)
+        case .windowBay:return V(40,132,281)
+        case .blindBay:return V(40,132,281)
+        case .balustrade:return V(39,108,291)
+        case .outdoor:return V(30,92,237)
+        case .cistern:return V(44,121,247)
+        case .reedBundle:return V(23,78,192)
+        case .reedEaves:return V(23,69,174)
+        case .screen:return V(36,126,355)
+        case .light:return V(30,74,174)
+        case .firewood:return V(15,48,156)
+        case .splitLog:return V(15,48,156)
+        case .pantile:return V(18,55,141)
+        case .eaveTile:return V(19,47,133)
+        case .crownTile:return V(17,43,132)
+        }
+    }
+    func shape(_ level:Int)->Mesh {
+        let m=Mesh()
+        switch self {
+        case .pebble:m.cobble(level)
+        case .board:m.bridgePlank(level)
+        case .newel:m.bridgeNewel(level)
+        case .handrail:m.bridgeRail(level)
+        case .toro:m.gardenLantern(level)
+        case .heart:m.heartLeaf(level)
+        case .bloom:m.flowerHead(level)
+        case .vessel:m.flowerpot(level)
+        case .quarry:m.cobble(level,true)
+        case .sward:m.sward(level,false)
+        case .oat:m.sward(level,true)
+        case .bole:m.bole(level,false)
+        case .trunk:m.bole(level,true)
+        case .sugi:m.branchFan(level,false)
+        case .bough:m.branchFan(level,true)
+        case .spray:m.mapleSpray(level)
+        case .windowBay:m.windowUnit(level,false)
+        case .blindBay:m.windowUnit(level,true)
+        case .balustrade:m.balconyUnit(level)
+        case .outdoor:m.outdoorUnit(level)
+        case .cistern:m.waterTank(level)
+        case .reedBundle:m.thatch(level,false)
+        case .reedEaves:m.thatch(level,true)
+        case .screen:m.noren(level)
+        case .light:m.chochin(level)
+        case .firewood:m.logSection(level)
+        case .splitLog:m.logSection(level,true)
+        case .pantile:m.kawara(level,false)
+        case .eaveTile:m.kawara(level,true)
+        case .crownTile:m.ridgeCap(level)
+        }
+        return m
+    }
+}
+struct Fitting {
+    let shape:Piece
+    let transform:Placement
+    let size:Float,radius:Float
+}
+extension Mesh {
+    func fit(_ shape:Piece,_ point:V,_ x:V,_ y:V,_ z:V,_ color:V,
+             size:Float,bounds:Float,phase:Float=0,wind:Float=0,offset:Float=0,info:Float=0) {
+        let t=Placement(anchor:F(base+rotate(point),phase),x:F(rotate(x),wind),y:F(rotate(y),offset),
+                        z:F(rotate(z),info),tint:F(color,1))
+        parts.append(Fitting(shape:shape,transform:t,size:size,radius:bounds))
+    }
+
+    // Equal density across a rounded, weathered stone, including the poles.
+    // Map the six faces of a cube to the same continuous displaced surface.
+    func cobble(_ level:Int,_ block:Bool=false) {
+        let size=block ? [2,5,13,25][level]:[2,4,9,19][level]
+        let white=V(repeating:1)
+        func position(_ q:V)->V {
+            if block {
+                // The courses interlock, while the individual blocks vary
+                // subtly at the arrises and the highly exposed top corners.
+                let q2=q*q, q4=q2*q2
+                let d=q/pow(dot(q4,q4),0.125)
+                let plane=d.x*5.74+d.z*2.89
+                let seam=0.014*abs(sin(plane*3.65+d.y*4))
+                let tip=0.93+0.051*cos(plane+d.y*0.84)+seam
+                let lip=1-0.071*pow(abs(d.y),7)
+                let wear=0.022*sin(11*d.x+4*d.z-1.4*d.y)+0.015*sin(d.y*14+6.56*d.z)
+                return d*V(lip+wear,tip,lip-wear)
+            }
+            let d=normalize(q)
+            let r=1+0.075*sin(dot(d,V(3,3,1)))*cos(dot(d,V(4,1,1)))
+                   + 0.032*cos(dot(d,V(6,4,5))) + 0.018*sin(dot(d,V(12,-4,6)))
+                   + 0.008*sin(dot(d,V(11,21,19)))*cos(18*d.x)
+            return V(d.x,d.y*(1.105-0.12*d.y*d.y),d.z)*r
+        }
+        for (a,b,c) in [(east,up,south),(up,south,east),(south,east,up)] {
+            for sign:Float in [-1,1] {
+                for v in 0...size {
+                    for u in 0...size {
+                        let q=a*sign+b*((2*Float(u)/Float(size)-1)*sign)+c*(2*Float(v)/Float(size)-1)
+                        let d=normalize(q)
+                        let t=normalize(cross(d,abs(d.y)<0.85 ? up:east))
+                        let y=cross(d,t)
+                        let h:Float=0.013+0.24/Float(size)
+                        let du=position(d+t*h)-position(d-t*h)
+                        let dv=position(d+y*h)-position(d-y*h)
+                        let n=normalize(cross(du,dv))
+                        let k=start
+                        add(position(q),n,white,block ? 73:50,0,0.82+0.18*d.y)
+                        if v>0 && u>0 {
+                            let j=k-UInt32(size+1)
+                            face(j-1,j,k,k-1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    func rock(_ p:V,_ size:V,_ col:V,_ moss:Float,_ legacy:Float) {
+        if !instanced {oval(p,size,col,legacy,8,legacy==3 ? 0.25:0.27);return}
+        let angle=dot(p,V(10.932,27.727,17.52))
+        let z=dir(angle),x=cross(up,z)
+        let radius=max(size.x,max(size.y,size.z))
+        fit(.pebble,p,x*size.x,up*size.y,z*size.z,col,
+            size:radius*2,bounds:radius*1.24,phase:angle,info:moss)
+    }
+}
+
+// Spatial bins belong to the same lifetime as their parcel. A rebuild of
+// one lot never invalidates the assemblies in another one.
+final class Parts {
+    struct Chunk {
+        let start,end:Int
+        let center:V
+        let radius:Float
+    }
+    let items:[Fitting],chunks:[Chunk]
+    let transforms:MTLBuffer
+    let spans:[(Int,Int,Piece)]
+    init(_ src:[Fitting],_ device:MTLDevice) {
+        struct Bin:Hashable {
+            let shape:Piece
+            let cell:SIMD3<Int32>
+        }
+        var buckets=[Bin:Int](),groups=[[Fitting]]()
+        for item in src {
+            let key=Bin(shape:item.shape,cell:SIMD3<Int32>(floor(item.transform.anchor.xyz/3)))
+            if let i=buckets[key] {groups[i].append(item)}
+            else {buckets[key]=groups.count;groups.append([item])}
+        }
+        var list=[Fitting](),bounds=[Chunk](),pieces=[(Int,Int,Piece)]()
+        list.reserveCapacity(src.count)
+        for shape in Piece.allCases {
+            let head=list.count
+            for group in groups where group.first?.shape==shape {
+                let first=list.count
+                var a=V(repeating:1e6),b = -a
+                for s in group {
+                    let c=s.transform.anchor.xyz
+                    a=min(a,c-s.radius); b=max(b,c+s.radius)
+                    list.append(s)
+                }
+                bounds.append(Chunk(start:first,end:list.count,center:(a+b)*0.5,radius:length(b-a)*0.5))
+            }
+            if head<list.count {pieces.append((head,list.count-head,shape))}
+        }
+        items=list;chunks=bounds;spans=pieces
+        transforms=device.makeBuffer(bytes:list.map{$0.transform},length:list.count*MemoryLayout<Placement>.stride)!
+    }
+}
+
+struct ViewCone {
+    let eye,direction,across,vertical:V
+    let width,height,side,top,scale:Float
+    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V) {
+        eye=camera.eye+shift
+        direction=normalize(camera.center-camera.eye)
+        across=normalize(cross(direction,up))
+        vertical=cross(across,direction)
+        width=Float(w)/Float(h)/2.14
+        height=1/2.14
+        side=sqrt(1+width*width);top=sqrt(1+height*height)
+        scale=Float(h)*1.07
+    }
+    func sees(_ displacement:V,_ distance:Float,_ r:Float)->Bool {
+        distance+r>0 && abs(dot(displacement,across))<=width*distance+r*side
+            && abs(dot(displacement,vertical))<=height*distance+r*top
+    }
+}
+
+final class DetailLibrary {
+    let device:MTLDevice
+    let surface,shadow:MTLRenderPipelineState
+    private var template=[Int:Batch]()
+    private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
+    private var main=[(Batch,MTLBuffer,Int)]()
+    private var backdrop=[Parts]()
+    private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
+    init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState) {
+        self.device=device;self.surface=surface;self.shadow=shadow
+    }
+    func model(_ index:Int)->Batch {
+        if let mesh=template[index] {return mesh}
+        let piece=Piece.allCases[index/4]
+        let model=piece.shape(index%4)
+        let b=Batch(model,device)
+        template[index]=b
+        return b
+    }
+    func prepare(_ batches:[Batch],_ view:ViewCone) {
+        main.removeAll(keepingCapacity:true)
+        backdrop.removeAll(keepingCapacity:true)
+        for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
+        for batch in batches {
+            guard let parts=batch.parts else {continue}
+            backdrop.append(parts)
+            for bin in parts.chunks {
+                let p=bin.center-view.eye
+                if !view.sees(p,dot(p,view.direction),bin.radius) {continue}
+                for k in bin.start..<bin.end {
+                    let item=parts.items[k]
+                    let d=item.transform.anchor.xyz-view.eye
+                    let z=dot(d,view.direction)
+                    if !view.sees(d,z,item.radius) {continue}
+                    // A branch may extend a whole metre toward the lens.
+                    // Its terminal growth gets the same detail as its stem.
+                    let along:Float
+                    switch item.shape {
+                    case .spray,.sugi,.bough:
+                        along=min(0,dot(item.transform.z.xyz,view.direction))*0.74
+                    default:along=0
+                    }
+                    let pixels=view.scale*item.size/max(0.05,z+along)
+                    let lod=item.shape.limits
+                    let level=pixels<lod.x ? 0:pixels<lod.y ? 1:pixels<lod.z ? 2:3
+                    let j=item.shape.rawValue*4+level
+                    close[j].append(item.transform)
+                }
+            }
+        }
+        for j in close.indices where !close[j].isEmpty {
+            let item=model(j),n=close[j].count
+            let bytes=device.makeBuffer(bytes:close[j],length:n*MemoryLayout<Placement>.stride)!
+            main.append((item,bytes,n))
+            submitted[j]=item.count/3*n
+        }
+    }
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false) {
+        if backdrop.isEmpty {return}
+        e.setRenderPipelineState(depth ? shadow:surface)
+        func issue(_ b:Batch,_ n:Int,_ from:Int) {
+            e.setVertexBuffer(b.verts,offset:0,index:0)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,indexBuffer:b.indices,
+                indexBufferOffset:0,instanceCount:n,baseVertex:0,baseInstance:from)
+        }
+        if primary {
+            for (model,buffer,n) in main {
+                e.setVertexBuffer(buffer,offset:0,index:3)
+                issue(model,n,0)
+            }
+        } else {
+            // Coarse silhouettes keep the shadow and the planar reflection
+            // independent of the primary lens, including off-camera casters.
+            for p in backdrop {
+                e.setVertexBuffer(p.transforms,offset:0,index:3)
+                for (first,n,shape) in p.spans {issue(model(shape.rawValue*4),n,first)}
+            }
+        }
+    }
+}

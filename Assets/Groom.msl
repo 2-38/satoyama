@@ -1,0 +1,192 @@
+// Each group fans out from one triangle of the animated skin. The first
+// strands remain identical when a second or third layer comes into view.
+struct GuardHair {
+    float4 position [[position]];
+    float3 p;
+    half3 normal;
+    half3 pigment;
+    half3 comb;
+};
+using Tuft = metal::mesh<GuardHair,void,176,144,metal::topology::triangle>;
+uint strandBits(uint x) {
+    x^=x>>16; x*=0x7feb352du;
+    x^=x>>15; x*=0x846ca68bu;
+    return x^(x>>16);
+}
+float2 strandPair(uint h) {return float2(h&65535u,h>>16)*(.99999/65536.);}
+float3 gentle(float3 x,float3 fallback){
+    float v=dot(x,x);
+    return v>1.e-14 ? x*rsqrt(v):fallback;
+}
+[[mesh]] void coatMS(Tuft out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                     device const uint *ix [[buffer(2)]],constant float4 *patch [[buffer(3)]],
+                     device atomic_uint *meter [[buffer(4)]],
+                     uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint j=tile.x*3;
+    V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
+    float3 p=(a.p.xyz+b.p.xyz+c.p.xyz)/3.;
+    float3 axis=b.p.xyz-a.p.xyz,edge=c.p.xyz-a.p.xyz;
+    float3 away=u.eye.xyz-p;
+    float4 clip=u.vp*float4(p,1.);
+    float size=patch[0].w;
+    float margin=.144*size;
+    float3 mid=gentle(a.n.xyz+b.n.xyz+c.n.xyz,float3(0.,1.,0.));
+    float metric=u.screen.y*1.07*size/max(.067,length(away));
+    bool visible=clip.w>0.035 && all(abs(clip.xy)<clip.ww+margin) && dot(mid,away)>-.29*length(away);
+    float area=length(cross(axis,edge))/(size*size);
+    if(!visible || metric<278. || area<1.e-10) {
+        if(tid==0)out.set_primitive_count(0);
+        return;
+    }
+    uint seed=strandBits(tile.x*71u+1771u);
+    uint kind=uint(patch[2].x);
+    bool tail=patch[1].w>0.;
+    bool cat=kind==1u, fox=kind==2u, hare=kind==3u, passer=kind==4u;
+    float2 shift=strandPair(seed);
+    float factor=clamp(sqrt(area*18000.),.44,1.39);
+    float density=passer ? .038:.022;
+    float target=min(48.,max(0.,(metric-278.)*density)*factor);
+    uint count=uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
+    uint rings=metric>1200. ? 5:(metric>620. ? 3:2);
+    uint verts=2*rings+1,faces=2*rings-1;
+    if(tid==0) {
+        out.set_primitive_count(count*faces);
+        if(count>0 && patch[2].y>0.) {
+            atomic_fetch_add_explicit(meter+kind*4,count,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+kind*4+(tail ? 2:1),count*faces,memory_order_relaxed);
+        }
+    }
+    if(tid>=count)return;
+    uint id=tid+tile.y*16u;
+    float2 turn=fract(shift+(float(id)+.5)*float2(.75487767,.56984029));
+    float s=sqrt(turn.x);
+    float3 w=float3(1.-s,s*(1.-turn.y),s*turn.y);
+    float3 root=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z;
+    float3 n=gentle(a.n.xyz*w.x+b.n.xyz*w.y+c.n.xyz*w.z,mid);
+    float3 base=a.c.xyz*w.x+b.c.xyz*w.y+c.c.xyz*w.z;
+    float3 view=normalize(u.eye.xyz-root);
+    float3 forward=patch[1].xyz,right=float3(forward.z,0.,-forward.x),vertical=float3(0,1,0);
+    float2 r=strandPair(strandBits(seed+id*1999u));
+    float2 r2=strandPair(strandBits(seed^((id+1u)*712567u)));
+    float3 comb=-forward;
+    float stretch=1., puff=.55, ear=0.;
+    bool guard=r.y>.81;
+    if(passer) {
+        float z=dot(w,float3(a.p.w,b.p.w,c.p.w));
+        float y=dot(w,float3(a.c.w,b.c.w,c.c.w));
+        float crown=smoothstep(19.,33.,y);
+        float mask=smoothstep(35.,47.,z)*smoothstep(15.,22.,y);
+        float breast=(1.-smoothstep(6.,19.,y))*smoothstep(8.,33.,z);
+        float tuft=noise(float2(z,y)*.48);
+        comb=-forward+vertical*mix(-.65,.23,crown)+right*(tuft-.5)*.55;
+        comb=mix(comb,-vertical-forward*.42,breast);
+        stretch=(.74+.39*breast-.21*crown)*(.71+.48*tuft)*(1.-.957*mask);
+        puff=.61-.25*crown;
+        base*=.968+.136*tuft;
+    } else if(tail) {
+        float da=a.c.w,db=b.c.w,dc=c.c.w;
+        float u0=dot(w,float3(da,db,dc));
+        comb=gentle(axis*(db-da)+edge*(dc-da)+(edge-axis)*(dc-db),-forward);
+        stretch=(hare ? 1.4:(cat ? .88:fox ? 1.96:1.24))*(1.-.37*smoothstep(.89,1.,u0));
+        puff=fox ? .85:.72;
+    } else {
+        float3 h=float3(dot(w,float3(a.p.w,b.p.w,c.p.w)),dot(w,float3(a.c.w,b.c.w,c.c.w)),
+                         2.*(dot(w,float3(a.n.w,b.n.w,c.n.w))-float(kind<2u ? 39u+kind:49u+kind)));
+        float x=abs(h.x),y=h.y,z=h.z;
+        float face=smoothstep(-.083,.055,z)*smoothstep(-.146,-.056,y);
+        float chest=(1.-smoothstep(.105,.155,x))*smoothstep(-.206,-.068,z)*(1.-smoothstep(-.153,-.07,y));
+        float limb=1.-smoothstep(-.395,-.209,y);
+        ear=smoothstep(.062,.133,y)*(1.-smoothstep(.035,.108,z));
+        float3 fan=right*(h.x*9.)+vertical*(.32+y*10.)-.68*forward;
+        float3 ruff=-forward*.43-vertical*1.2+right*h.x*4.;
+        comb=mix(-forward-vertical*(.27+.46*abs(dot(right,n))),fan,face);
+        comb=mix(comb,ruff,chest);
+        comb=mix(comb,-vertical,limb);
+        comb=mix(comb,vertical+right*(h.x*2.)-forward*.32,ear);
+        float snout=smoothstep(.053,.126,z)*(1.-smoothstep(.018,.061,y));
+        float2 iris=hare ? float2(.084,.011):fox ? float2(.052,.001):float2(cat ? .043:.046,.002);
+        float lid=length((float2(x,y)-iris)/(hare ? float2(.036,.027):float2(.027,.020)));
+        float clean=max(face*snout,(1.-smoothstep(.61,1.18,lid))*smoothstep(-.012,.038,z));
+        stretch=(fox ? 1.32:hare ? 1.45:cat ? .93:1.08)+.68*chest;
+        stretch*=1.-.55*face-.34*ear;
+        stretch*=1.-.64*limb;
+        stretch*=1.-.95*clean;
+        float tuft=noise(h.yz*48.+h.x*24.);
+        stretch*=.79+.43*tuft;
+        comb+=right*.41*(tuft-.5)+vertical*.24*(noise(h.xy*74.-h.z*16.)-.5);
+        stretch=max(.012,stretch);
+        puff+=.17*chest-.09*face;
+        if(kind<2)base=coatColour(base,h,cat,.0015);
+        else if(hare)base*=.79+.36*noise(h.zy*45.+h.x*17.)+.11*r2.x;
+        else base*=.91+.18*noise(h.zy*32.+h.x*17.);
+    }
+    float3 tangent=comb-n*dot(n,comb);
+    float3 fallback=gentle(cross(n,(abs(n.y)>.95 ? right:vertical)),right);
+    float3 along=gentle(tangent,fallback);
+    float3 across=cross(n,along);
+    float curl=(r.x-.5)*.54;
+    float wave=sin(u.time.x*2.2+root.z*14.+root.y*8.9)*.073;
+    float damp=u.time.y;
+    float wear=.62+.48*r2.x+(guard ? .37:0.);
+    float reach=.0136*size*stretch*wear*(1.-.08*damp);
+    float lift=puff*(.68+.43*r2.y)*(1.-.45*damp);
+    float3 initial=along*.33+across*(curl*.32)+n*(1.63*lift);
+    float3 terminal=along*(1.37+.25*r2.x)+across*(curl+wave)-n*(.55*lift);
+    float width=size*min(.00044,.000084+.21/metric)*(.81+.43*r2.y);
+    width*=min(1.,.085+stretch*1.36);
+    float3 lateral=gentle(cross(view,initial+terminal),across);
+    float gain=passer ? .956+.123*r2.y:.895+.221*r2.y+(guard ? .061:0.);
+    float3 tint=base*gain;
+    uint start=tid*verts;
+    for(uint i=0;i<=rings;i++){
+        float f=float(i)/float(rings);
+        float3 pos=root+reach*(initial*f+.5*(terminal-initial)*f*f)-n*(.055*reach);
+        float3 vNormal=gentle(n+.126*f*along+.22*curl*across,n);
+        float3 direction=gentle(mix(initial,terminal,f),along);
+        float3 side=lateral*width*(1.-.86*f*f);
+        half3 pigment=half3(tint*(.79+.276*f));
+        uint k=start+i*2;
+        for(uint h=0;h<(i==rings ? 1u:2u);h++){
+            float3 q=i==rings ? pos:pos+(h==0 ? -side:side);
+            GuardHair hair={u.vp*float4(q,1.),pos,half3(vNormal),pigment,half3(direction)};
+            out.set_vertex(k+h,hair);
+        }
+    }
+    for(uint i=0;i<faces;i++){
+        uint k=(tid*faces+i)*3;
+        out.set_index(k,start+i);
+        out.set_index(k+1,start+i+1+(i&1u));
+        out.set_index(k+2,start+i+2-(i&1u));
+    }
+}
+fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]]) {
+    float3 v=normalize(u.eye.xyz-in.p);
+    float3 n=float3(in.normal),l=u.sun.xyz;
+    float day=u.sun.w,rain=u.time.y;
+    float sun=shadowAt(in.p+n*.018,shadows,u);
+    float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
+    if(mass>.001 && u.cave.x==0. && u.drip.y==0.) {
+        float cloud=noise(in.p.xz*.047+u.time.x*float2(.011,.002));
+        sun*=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
+    }
+    float nl=saturate(dot(n,l));
+    float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
+    float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));
+    float3 pigment=max(float3(in.pigment),float3(.0002));
+    float3 a=pow(pigment,float3(2.2));
+    float3 fiber=float3(in.comb);
+    float along=dot(fiber,normalize(v+l));
+    float edge=pow(1.-saturate(dot(n,v)),3.);
+    float halo=saturate(dot(v,-l));
+    float shine=exp(-23.*along*along);
+    float3 col=a*(ambient*(.72+rain*.2)+light*(sun*nl*1.13*(1.-.9*rain)));
+    col+=a*(.12+.11*saturate(n.y))*(1.-nl)*sun;
+    col+=pigment*(.014+edge*(.024+.13*halo)*(.38+.62*sun));
+    col+=light*(.001+.022*sun)*pigment*shine*(.23+.77*nl);
+    col=col*day+a*float3(.084,.139,.266)*(1.-day);
+    if(u.saver.w>0. && day<1.){
+        float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
+        col+=float3(.47,.64,1.)*(1.-day)*(1.-.41*rain)*(a*(.20+.26*lunar)+pigment*(.026+.044*lunar));
+    }
+    return half4(half3(col),1);
+}

@@ -274,11 +274,17 @@ extension Mesh {
         }
         let lantern=V(-doorSide*(x-0.27),plate-0.36,z+0.62)
         rod(lantern,lantern+up*0.53,0.016,0.012,slat)
-        oval(lantern,V(0.163,0.25,0.163),rgb(0xf2a951),6,12)
-        for side:Float in [-1,1] {
-            rod(lantern+up*side*0.194,lantern+up*side*0.241,0.121,0.116,bark,2,9)
+        if instanced {
+            fit(.light,lantern,east*0.836,up*0.72,south*0.836,rgb(0xf6c37a),size:0.39,bounds:0.32)
+            var logs=finish
+            woodPile(V(-doorSide*(x-0.62),0.386,z+0.424),0.785,&logs)
+        } else {
+            oval(lantern,V(0.163,0.25,0.163),rgb(0xf2a951),6,12)
+            for side:Float in [-1,1] {
+                rod(lantern+up*side*0.194,lantern+up*side*0.241,0.121,0.116,bark,2,9)
+            }
+            stack(V(-doorSide*(x-0.62),0.36,z+0.238),0.92,slat,3)
         }
-        stack(V(-doorSide*(x-0.62),0.36,z+0.238),0.92,slat,3)
         for s:Float in [-1,1] {
             for i in 0..<5 {
                 let p=V((x+0.36)*s,0.38,Float(i)*0.762-1.99)
@@ -294,13 +300,30 @@ extension Mesh {
             let low=V(0,eaves,sign*depth)
             let axis=(up*ridge-low)/length,n=V(0,depth,sign*(ridge-eaves))/length
             block(low+axis*length*0.5,east*width,n*0.069,axis*length*0.5,bark,2)
+            var bedding=RNG(seed:rng.seed ^ 0xB0AF1101)
             for k in 0..<8 {
                 let shade=color*rng.r(0.94,1.04)
                 if k>=4 && !covered {continue}
                 let u=Float(k)/8
                 let middle=low+axis*(u+0.065)*length+n*(0.123+0.097*u)
+                if instanced {
+                    let span=width+0.046-0.07*u
+                    let number=Int(round(2*span/0.284))
+                    let w=span*2/Float(number)
+                    let z=length/8
+                    for j in 0..<number {
+                        let x=(Float(j)+0.5)*w-span
+                        let foot=low+axis*(u*length+bedding.r(-0.033,0.035))+east*x
+                        let seed=bedding.r(0,tau)
+                        let dither:Float=0.007*sin(6.4*x+2*u)+bedding.r(-0.0042,0.0046)
+                        let point=foot+n*(0.296+0.097*u+dither)
+                        let reedTint=shade*bedding.r(0.948,1.056)*(1.0-u*0.162)
+                        fit(k==0 ? .reedEaves:.reedBundle,point,east*(w/0.284*(j%2==0 ? 1:-1)),n,
+                            axis*(z/0.456),reedTint,size:0.345,bounds:0.733,phase:seed)
+                    }
+                }
                 let first=v.count
-                block(middle,east*(width+0.046-0.07*u),n*0.17,axis*(0.072*length),shade,47)
+                block(middle,east*(width+0.046-0.07*u),n*0.17,axis*(0.072*length),shade*(instanced ? V(0.823,0.815,0.804):V(repeating:1)),47)
                 for index in first..<v.count {
                     let d=v[index].p.xyz-base
                     v[index].p.w=dot(d,right)
@@ -313,16 +336,23 @@ extension Mesh {
                 let fringe=0.018*sin(3.64*x)+rng.r(0.067,0.18)
                 let o=low+east*x-axis*fringe+n*rng.r(0.012,0.238)
                 let shade=color*rng.r(0.36,0.97)
-                rod(o,o+axis*0.41+n*0.026,0.017,0.024,shade,0,4)
+                if !instanced {rod(o,o+axis*0.41+n*0.026,0.017,0.024,shade,0,4)}
                 let top=low+east*x-axis*fringe+n*0.266
                 let d=axis*rng.r(0.18,0.27)+n*rng.r(-0.021,0.015)
                 let across=east*rng.r(0.012,0.028)
-                quad(top-across,top+across,top+d+across,top+d-across,shade,0,n)
+                if !instanced {quad(top-across,top+across,top+d+across,top+d-across,shade,0,n)}
             }
             if covered {
                 for k in -3...3 {
                     let o=east*Float(k)*0.54+up*(ridge+0.526)
-                    rod(o,o+n*0.061+V(0,-0.496,sign*0.6),0.05,0.045,timber,2,6)
+                    let bar=n*0.061+V(0,-0.496,sign*0.6)
+                    rod(o,o+bar,0.05,0.045,timber,2,instanced ? 14:6)
+                    if instanced {
+                        for j in 0...5 {
+                            let v=o+bar*(0.083+Float(j)*0.014)
+                            rod(v,v+bar*0.011,0.054,0.054,color*(0.75+0.048*Float(j)),0,12)
+                        }
+                    }
                 }
             }
         }
