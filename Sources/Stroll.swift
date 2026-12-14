@@ -1,6 +1,32 @@
 import Foundation
 import simd
 
+// Only a pair already at rest within sight of each other has time to
+// exchange a nod. This is a visual cue, never evidence of a completed walk.
+struct BridgeGreeting:Codable {
+    let began,until:Int
+    let helper,receiver:Float
+    var interrupted:Int?
+
+    init?(_ a:Person,_ b:Person,_ tick:Int,_ time:Int) {
+        guard (40...58).contains(time-tick),
+              a.intent=="待ち合わせ",b.intent=="待ち合わせ",
+              a.pace==0,b.pace==0,a.crossing==nil,b.crossing==nil,
+              a.atCup==nil,b.atCup==nil,
+              distance_squared(a.p,a.goal)<0.20*0.20,distance_squared(b.p,b.goal)<0.20*0.20,
+              Walkway.visible(a.p,b.p), distance_squared(a.p,b.p)>0.66*0.66 else {return nil}
+        // Record each shortest turn once. Re-evaluating atan2 near the
+        // +/-pi boundary can change the foot that initiates the turn.
+        func turn(_ person:Person,_ other:Person)->Float {
+            let d=other.p-person.p
+            let theta=atan2(d.x,d.y)-person.heading
+            return atan2(sin(theta),cos(theta))
+        }
+        began=tick;until=time-2
+        helper=turn(a,b);receiver=turn(b,a)
+    }
+}
+
 extension Meeting {
     var meetingPoint:P {plannedWalk==true ? P(site.x,2.12):site}
     static func label(_ tick:Int)->String {String(8+(tick%2400)/100)+"時"}
@@ -116,6 +142,14 @@ extension World {
         if job.phase==11 && (tick<target-walkIn || (bounded && rain)) {return}
         if job.phase==11 {job.phase=12;job.at=tick}
         let side:Float=p.x>0 ? 1:-1
+        if job.phase==12 && m.bridgeArrival==true && !rain {
+            if job.greeting==nil {
+                job.greeting=BridgeGreeting(people[i],people[j],tick,target)
+            } else if let greet=job.greeting,tick<greet.until,greet.interrupted==nil,
+                      people[i].pace>0.1 || people[j].pace>0.1 || distance_squared(a,b)>1.25*1.25 {
+                job.greeting?.interrupted=tick
+            }
+        }
         if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 && (!bounded || (distance(a,b)>=0.50 && distance(a,b)<1.68)) {
             if bounded {job.progress=WalkLog(a,b)}
             job.phase=13;job.at=tick

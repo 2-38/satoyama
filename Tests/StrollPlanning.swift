@@ -1,13 +1,13 @@
 import Foundation
 import simd
 
-// The same pair chose the same time in two on-device recordings. A few
+// The same pair chose the same time in multiple on-device recordings. A few
 // ticks' difference in their answer used to send one walker over the bridge
 // and straight back into a queue. Reapply the recorded decision without AI.
 func returnTripTests() throws {
     let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer {try? FileManager.default.removeItem(at:url)}
-    for (start,reply) in [(2545,2563),(2549,2566)] {
+    for (start,reply) in [(2545,2562),(2545,2563),(2549,2566)] {
         var a=Archive(seed:13)
         while a.world.tick<start {a.forward()}
         guard var m=a.world.invitation(ahead:18) else {preconditionFailure("invitation")}
@@ -21,13 +21,22 @@ func returnTripTests() throws {
         let decision=Event(tick:reply,kind:10,p:m.site,agreement:oldJob)
         recorded.world.act(decision)
         recorded.commands.append(decision)
-        precondition(a.resolve(m,response) && a.dynamics==5)
+        var previous=a
+        var oldPlan=oldJob.meeting
+        oldPlan.plannedWalk=true
+        let previousJob=Agreement(meeting:oldPlan,answer:response,phase:10,at:reply)
+        let previousEvent=Event(tick:reply,kind:10,p:m.site,agreement:previousJob)
+        previous.dynamics=5
+        previous.commands.append(previousEvent)
+        previous.world.act(previousEvent)
+        precondition(a.resolve(m,response) && a.dynamics==6)
+        var yielded=false
         var arrived=0
         var closest:Float=5, speed:Float=0
         let ids=[m.receiver,m.helper]
         for tick in reply+1...3452 {
             let before=a.world
-            a.forward();recorded.forward()
+            a.forward();recorded.forward();previous.forward()
             let w=a.world
             guard let job=w.council else {preconditionFailure("decision")}
             if tick==3135 {
@@ -42,11 +51,30 @@ func returnTripTests() throws {
                     precondition(visitor.goal==goal)
                 }
             }
-            if tick==3210 || tick==3412 {
-                let store=Store(url:url.appendingPathComponent("\(start)-\(tick)"))
+            if reply==2562 && tick==3330 {
+                let pet=w.people.first(where:{$0.actorKey=="pet:5"})!
+                yielded=pet.intent=="道を譲る" && pet.goal.y<pet.p.y
+            }
+            if reply==2562 && tick==3364 {
+                guard let turn=job.greeting else {preconditionFailure("missing greeting")}
+                precondition(turn.began==3342 && turn.until==3398 && turn.interrupted==nil)
+                precondition(abs(turn.helper)>2.9 && abs(turn.receiver)<0.6 && job.phase==12)
+                precondition(previous.world.council?.greeting==nil)
+                var pass=w
+                let i=pass.people.firstIndex{$0.identity==m.helper}!
+                pass.people[i].pace=1
+                pass.step()
+                precondition(pass.council?.greeting?.interrupted==pass.tick)
+                var wet=w
+                wet.rain=true
+                wet.step()
+                precondition(wet.council?.phase==6 && wet.council?.progress==nil)
+            }
+            if tick==3210 || tick==3330 || tick==3364 || tick==3412 {
+                let store=Store(url:url.appendingPathComponent("\(start)-\(reply)-\(tick)"))
                 try store.save(&a)
                 a=try store.load()
-                precondition(a.dynamics==5 && a.world.council?.meeting.plannedWalk==true)
+                precondition(a.dynamics==6 && a.world.council?.meeting.bridgeArrival==true)
                 try Test.same(a.world,w)
             }
             if job.phase==13 && arrived==0 {arrived=tick}
@@ -63,13 +91,24 @@ func returnTripTests() throws {
             }
         }
         precondition(recorded.dynamics==4 && recorded.world.council?.meeting.plannedWalk==nil)
-        precondition(recorded.world.council?.phase==(reply==2563 ? 6:14))
-        precondition(recorded.world.council?.at==(reply==2563 ? 3445:3446))
+        if reply != 2562 {
+            precondition(recorded.world.council?.phase==(reply==2563 ? 6:14))
+            precondition(recorded.world.council?.at==(reply==2563 ? 3445:3446))
+        }
+        let store=Store(url:url.appendingPathComponent("previous-\(reply)"))
+        try store.save(&previous)
+        previous=try store.load()
+        precondition(previous.dynamics==5 && previous.world.council?.meeting.bridgeArrival==nil)
+        precondition(previous.world.council?.phase==(reply==2562 ? 6:14))
+        if reply==2562 {
+            precondition(yielded && previous.world.council?.at==3445)
+            precondition(previous.world.council?.receipt.hasPrefix("集合時刻")==true)
+        }
         let job=a.world.council!
         print("return",reply,"met",arrived,"finish",job.at,"phase",job.phase,"advance",job.progress?.together ?? 0,"gap",closest,"step",speed)
         precondition(arrived==3400 && job.phase==14 && job.progress?.completed==true)
         precondition(closest>0.45 && speed<0.18)
-        for var copy in [a,recorded] {
+        for var copy in [a,recorded,previous] {
             copy.snapshots=[]
             try Test.same(copy.world,copy.past(copy.world.tick).world)
         }
@@ -124,7 +163,7 @@ private struct WalkCounts {
               "positions",positions,"under45cm",tight,"stepsOver21cm",large,"maxStep",worst,"outside",unsafe,"car",car)
     }
 }
-func compareWalks(_ first:Int,_ count:Int) {
+func compareWalks(_ first:Int,_ count:Int,fromPrevious:Bool=false) {
     precondition(first>0 && count>0)
     var old=WalkCounts(),new=WalkCounts()
     for seed in first..<(first+count) {
@@ -138,12 +177,39 @@ func compareWalks(_ first:Int,_ count:Int) {
                 var copy=m
                 copy.rendezvous=t
                 let yes=Answer(ask:true,agree:true,request:"夕方、散歩しようよ。",reply:Meeting.label(t)+"に橋で会おう。",proposed:t,confirmed:true)
+                if fromPrevious {copy.plannedWalk=true}
                 old.trial(w,Agreement(meeting:copy,answer:yes,phase:10,at:w.tick))
                 copy.plannedWalk=true
+                copy.bridgeArrival=true
                 new.trial(w,Agreement(meeting:copy,answer:yes,phase:10,at:w.tick))
             }
         }
     }
-    old.report("legacy")
+    old.report(fromPrevious ? "build94":"legacy")
     new.report("current")
+}
+
+// Move only the acceptance time. The three recordings above cover real
+// decisions; this is a sensitivity check on one village, not 46 players.
+func compareArrivalTimes() {
+    var source=World(seed:13)
+    while source.tick<2545 {source.step()}
+    var m=source.invitation(ahead:18)!
+    m.rendezvous=3400
+    m.plannedWalk=true
+    let yes=Answer(ask:true,agree:true,request:"夕方、一緒に散歩しない？",
+        reply:"うん、いいよ。じゃあ18時に橋でね。",proposed:3400,confirmed:true)
+    var old=WalkCounts(),current=WalkCounts()
+    for t in 2555...2600 {
+        while source.tick<t {source.step()}
+        guard source.permits(m) else {continue}
+        old.trial(source,Agreement(meeting:m,answer:yes,phase:10,at:t))
+        var next=m
+        next.bridgeArrival=true
+        current.trial(source,Agreement(meeting:next,answer:yes,phase:10,at:t))
+    }
+    old.report("build94")
+    current.report("current")
+    precondition(current.proposals==46 && current.finished>=old.finished)
+    precondition(current.tight<=old.tight && current.large==0 && current.unsafe==0 && current.car==0)
 }

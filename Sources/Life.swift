@@ -37,15 +37,27 @@ extension Mesh {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
             let z=(cos(phase)<0 ? asin(sin(phase))*0.191:0.30*sin(phase))*amp, lift=max(0,cos(phase))*0.113*amp
-            let foot=base+rotate(V(x,0,z))
-            let ankle=V(x,0.084+lift+Paving.height(P(foot.x,foot.z),modern)-base.y,z)
+            let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
+            let dx=cos(pivot.x)*x,dz=z-sin(pivot.x)*x
+            let foot=base+rotate(V(dx,0,dz))
+            let ground=Paving.height(P(foot.x,foot.z),modern)
+            let ankle=V(dx,0.084+lift+pivot.y+ground-base.y,dz)
             let hip=body+east*x
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
             let knee=(ankle+hip)*0.5+normalize(cross(east,axis))*bend
             sleeve(hip,knee,ankle,clothes,detail,true,s)
-            oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
-            oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
+            // Rotate the sole around the ankle as well as placing it.
+            let origin=base,lateral=right,front=forward
+            var sole=ankle
+            if pivot.x != 0 {
+                let point=base+rotate(ankle)
+                pose(point,atan2(front.x,front.z)+pivot.x)
+                sole = .zero
+            }
+            oval(sole+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
+            oval(sole+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
+            base=origin;right=lateral;forward=front
             let active=turn.engaged && s>0 ? turn.gesture:0
             let breath:Float=0.003*cos(2.1*t+identity)+0.006*active
             let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.030+0.014*active)
@@ -323,6 +335,7 @@ extension Mesh {
                 }
                 let figure=picture?.figure(j)
                 let turn=figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                if let pivot=turn.pivot {pose(base,a.heading+pivot.yaw)}
                 let serve:ServicePose?
                 if let figure {
                     serve=figure.service ?? ServicePose(legacy:a.intent,point:exchange)

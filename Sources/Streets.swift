@@ -84,9 +84,33 @@ extension World {
         guard let job=council,city || job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
               a.flee<tick,a.crossing==nil,a.trip==nil,
               a.identity != job.meeting.receiver,a.identity != job.meeting.helper,
-              a.p.x*job.meeting.site.x>0,abs(a.p.x)<4.6,a.p.y>1.15,a.p.y<9.15 else {return}
+              a.p.x*job.meeting.site.x>0,abs(a.p.x)<4.6,a.p.y>0.92,a.p.y<9.15 else {return}
         if job.meeting.plannedWalk==true {
-            guard a.p.y>1.30 || abs(a.p.x)<=Walkway.bankMax else {return}
+            guard a.p.y>Walkway.crossLimit || abs(a.p.x)<=Walkway.bankMax else {return}
+        }
+        // A passer-by at the mouth of the towpath can move back to the
+        // plaza. Sending them on through a waiting walker pushes the two
+        // friends apart. People already on the narrow path keep going.
+        let atMouth=job.meeting.bridgeArrival==true && job.phase==12 && a.p.y<=Walkway.crossLimit
+        func waitingHere(_ p:Person)->Bool {
+            (p.identity==job.meeting.helper || p.identity==job.meeting.receiver) && p.p.x*a.p.x>0
+        }
+        if a.p.y<=1.15 {
+            // Let a casual walker ahead of both residents clear the corner
+            // before entering the narrow strip. Leave errands alone.
+            guard atMouth,a.intent=="散歩",a.goal.y>=1.70,a.goal.x*a.p.x>0,
+                  people.contains(where:{p in
+                      waitingHere(p) && abs(p.p.x)<4.77 && p.p.y>0.71 && distance_squared(p.p,a.p)<1.32*1.32
+                  }) else {return}
+        } else if atMouth,people.count(where:{p in
+            waitingHere(p) && abs(p.p.x)<=Walkway.bankMax+0.01 && p.p.y>a.p.y+0.15 && p.p.y<5.1
+        })==1 {
+            // Only one friend is ahead. Leave the way open for the second.
+            // If both are through, nobody needs to reverse into the plaza.
+            a.goal=P(copysign(4.78,a.p.x),0.50)
+            a.next=tick+5
+            a.intent="道を譲る"
+            return
         }
         a.goal=P(copysign(Walkway.bankX,a.p.x),9.6)
         a.next=tick+3
