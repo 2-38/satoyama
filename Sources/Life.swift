@@ -171,10 +171,10 @@ extension Mesh {
         let old=base,torso=v.count
         base+=rotate(body)
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
-        let facial=v.count
+        let facial=v.count, skinStart=i.count
         let female=member?.female ?? (j%3==1)
         let eyes=EyeMotion(t,j,turn,service)
-        portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
+        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
         if let member {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
@@ -244,6 +244,16 @@ extension Mesh {
                 if y<0 {p.y*=1-0.23*youth}
                 p.x*=1+(female ? -0.041:0.034)+youth*0.05
                 p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
+                if v[k].n.w==38 && y>0.005 && v[k].c.w < -0.14 {
+                    let f=smooth(-0.306,-0.174,v[k].c.w)
+                    let part:Float = (j & 2)==0 ? 1:-1
+                    let swept=maturity*0.011+(genes[1]-0.5)*0.0074
+                    let rim=1-smooth(0.043,0.076,a)
+                    p.y+=f*rim*(swept-0.0047*youth)
+                    p.z-=f*rim*swept*0.43
+                    p.x+=part*f*rim*(0.015*(genes[2]-0.5)+0.006*maturity)
+                    p.x+=f*f*0.0018*sin(t*2.2+identity+p.x*18)
+                }
                 if v[k].n.w==38 && y>0.028 {
                     p.y-=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
                     p.x+=smooth(0.028,0.104,y)*(0.0013*sin(t*2.2+identity)+0.009*(genes[2]-0.5))
@@ -272,8 +282,15 @@ extension Mesh {
                 if v[k].n.w==21 {v[k].n.w=32}
                 v[k].p=F(base+rotate(p+lens),v[k].p.w)
             }
+        } else if detail {
+            let neutral=Surface.get(female ? "female":"male").vertices
+            for (index,skin) in neutral.enumerated() {
+                let rest=skin.p.xyz,k=facial+index
+                v[k].p.w=rest.x+Float(age)*0.25;v[k].c.w=rest.y
+                v[k].n.w=31+max(-0.23,min(0.12,rest.z))
+            }
         }
-        neckline(facial,female,detail,member != nil,youth)
+        neckline(facial,female,detail,member != nil || detail,youth)
         if crouch>0 {
             for k in torso..<v.count {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz
@@ -293,6 +310,21 @@ extension Mesh {
         }
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         rescale(first,V(repeating:renderedSize))
+        if detail,instanced,let hatBase {mountKasa(hatBase)}
+        if detail && strands {
+            let key=female ? "female":"male", head=Surface.get(key)
+            let comb=Surface.get(key+"Comb"), lashes=Surface.get(key+"Lids")
+            let skinEnd=skinStart+head.indices.count
+            let scalp=skinEnd+lashes.indices.count
+            let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
+            let diameter=0.22*renderedSize*(1+0.77*youth)
+            let focus=(v[eye].p.xyz+v[eye+13*32].p.xyz)*0.5-forward*diameter*0.285
+            patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
+                                  guideStart:facial+head.vertices.count,
+                                  guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0))
+            pelts.append(Pelt(start:scalp,faces:comb.indices.count/3,root:F(focus,diameter*2.45),
+                              direction:F(forward,0),kind:5))
+        }
         if detail {
             let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
             footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet))

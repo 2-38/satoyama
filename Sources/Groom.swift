@@ -18,8 +18,18 @@ extension Mesh {
                           direction:F(forward,tail ? 1:0),kind:kind))
     }
 }
+// A closed surface uses a common step on both sides of every edge.
+// The position buffer already includes age, expression and head pose.
+struct Relief {
+    let range:Range<Int>
+    let center:V
+    let width:Float
+    let guideStart,guideCount:Int
+}
 final class Groom {
     let pipeline:MTLRenderPipelineState
+    let portrait:MTLRenderPipelineState?
+    let brows:MTLRenderPipelineState?
     let scratch:MTLBuffer
     #if DETAIL_STUDY
     var measure=false
@@ -34,20 +44,89 @@ final class Groom {
         guard let b=device.makeBuffer(length:256,options:.storageModeShared) else {throw CocoaError(.coderValueNotFound)}
         scratch=b
         pipeline=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+        let constants=MTLFunctionConstantValues()
+        var figures=true
+        constants.setConstantValue(&figures,type:.bool,index:0)
+        var kind:Int32=31
+        constants.setConstantValue(&kind,type:.int,index:1)
+        desc.meshFunction=library.makeFunction(name:"portraitMS")
+        desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
+        if desc.meshFunction != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            portrait=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            portrait=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+        } else {portrait=nil}
+        kind=32
+        constants.setConstantValue(&kind,type:.int,index:1)
+        desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
+        desc.meshFunction=library.makeFunction(name:"lashMS")
+        if desc.meshFunction != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            brows=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            brows=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+        } else {brows=nil}
+    }
+    var recording:Float {
+        #if DETAIL_STUDY
+        return measure ? 1:0
+        #else
+        return 0
+        #endif
+    }
+    func startFrame() {
+        #if DETAIL_STUDY
+        if measure {memset(scratch.contents(),0,256)}
+        #endif
+    }
+    func faces(_ e:MTLRenderCommandEncoder,_ batch:Batch,_ u:inout Uniforms,_ view:ViewCone,_ usual:MTLRenderPipelineState) {
+        guard u.cave.x != 1,let portrait else {batch.draw(e);return}
+        var index=0
+        for patch in batch.patches {
+            let delta=patch.center-view.eye
+            guard view.sees(delta,dot(delta,view.direction),patch.width) else {continue}
+            let span=patch.width*view.scale/max(0.068,length(delta)-patch.width*0.27)
+            if span<168 {continue}
+            let steps=min(15,max(2,Int(span/73)))
+            batch.draw(e,index..<patch.range.lowerBound)
+            e.setRenderPipelineState(portrait)
+            e.setMeshBuffer(batch.verts,offset:0,index:0)
+            e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+            e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
+            var data=F(Float(steps),smooth(168,442,span),patch.width/0.22,recording)
+            e.setMeshBytes(&data,length:MemoryLayout<F>.stride,index:3)
+            e.setMeshBuffer(scratch,offset:0,index:4)
+            e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),
+                threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
+                threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+            index=patch.range.upperBound
+            // Both CC0 eyelid assets use 263 brow and 231 lash guides.
+            // A future asset with another topology keeps its base mesh.
+            if span>306,patch.guideCount==8892*3,let brows {
+                e.setRenderPipelineState(brows)
+                e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
+                var strand=F(patch.width/0.22,span,0,recording)
+                e.setMeshBytes(&strand,length:MemoryLayout<F>.stride,index:3)
+                e.drawMeshThreadgroups(MTLSize(width:494,height:1,depth:1),
+                    threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
+                    threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+                index+=patch.guideCount
+            }
+            e.setRenderPipelineState(usual)
+        }
+        batch.draw(e,index..<batch.count)
     }
     func encode(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone) {
         var bound=false
-        var meter:Float=0
-        #if DETAIL_STUDY
-        if measure {
-            meter=1
-            memset(scratch.contents(),0,256)
-        }
-        #endif
+        let meter=recording
         for batch in batches where !batch.pelts.isEmpty {
             for patch in batch.pelts {
                 let size=patch.root.w
-                let v=patch.root.xyz+up*size*0.38-view.eye
+                let locks=patch.kind==5
+                let v=patch.root.xyz+up*size*(locks ? 0:0.38)-view.eye
                 let radius=size*1.16
                 let z=dot(v,view.direction)
                 if !view.sees(v,z,radius) {continue}
@@ -61,7 +140,7 @@ final class Groom {
                 }
                 e.setMeshBuffer(batch.verts,offset:0,index:0)
                 e.setMeshBuffer(batch.indices,offset:patch.start*4,index:2)
-                let layers=span<910 ? 1:span<1610 ? 2:3
+                let layers=locks ? (span<675 ? 1:span<1060 ? 2:span<1510 ? 3:4):(span<910 ? 1:span<1610 ? 2:3)
                 let data=[patch.root,patch.direction,F(Float(patch.kind),meter,0,0)]
                 data.withUnsafeBytes{b in e.setMeshBytes(b.baseAddress!,length:b.count,index:3)}
                 e.drawMeshThreadgroups(MTLSize(width:patch.faces,height:layers,depth:1),
