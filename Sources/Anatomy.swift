@@ -143,8 +143,14 @@ extension Mesh {
         if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
     }
     func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
+        let assetName = type + (detail ? "Near" : "Far")
+        if let rig = QuadRig.get(assetName) {
+            mammalRigged(type, rig, Surface.get(assetName), bodySize, gait, pace, eat, t, detail,
+                         waterHeight, lap: lap, paved: paved, daylight: daylight, identity: identity, genes: genes)
+            return
+        }
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
-        let surface=Surface.get(type+(detail ? "Near":"Far")), k=start
+        let surface=Surface.get(assetName), k=start
         let h:Float=cat ? 0.344:hare ? 0.347:0.422
         let head=V(0,h+(cat ? 0.146:0.177),hare ? 0.245:0.352)
         let pet = cat || type=="dog"
@@ -306,10 +312,227 @@ extension Mesh {
         }
         sweep(rings,hare ? rgb(0xe8e0ce):rgb(0xb46327),15,12,0.001)
     }
+
+    // Skeleton-driven quadruped rendering path (used by dog & hare, extensible to cat & fox).
+    // Performs analytic limb IK, biological gait synthesis, 4-bone SIMD LBS with rotated normals,
+    // bind-space groom preservation, articulated face/drinking contact, and pelvis-locked tail.
+    private func mammalRigged(
+        _ type: String, _ rig: QuadRig, _ surface: Surface,
+        _ bodySize: Float, _ gait: Float, _ pace: Float, _ eat: Float, _ t: Float, _ detail: Bool,
+        _ waterHeight: Float?, lap: Float, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
+    ) {
+        let isDog = type == "dog"
+        let k = start
+        let coat = CompanionCoat(cat: false, genes: isDog ? genes : nil)
+        let hareSizeGene: Float = isDog ? 1.0 : (genes.map { 0.93 + 0.14 * $0[2] } ?? 1.0)
+        let hareEarGene: Float = isDog ? 0.0 : (genes.map { ($0[3] - 0.5) * 0.64 } ?? 0.0)
+        let size = bodySize * (isDog ? coat.size : hareSizeGene)
+        let skull = CompanionSkull(false, bodySize)
+        let phase = Float(identity & 127) * 0.9314
+
+        let pose = QuadSolver.solve(
+            kind: type, rig: rig, bodySize: bodySize, size: size,
+            gait: gait, pace: pace, eat: eat, t: t, waterHeight: waterHeight,
+            paved: paved, paving: paving, base: base, right: right, forward: forward,
+            identity: identity, skull: skull, coat: coat, hareEarGene: hareEarGene
+        )
+
+        if detail && isDog {
+            footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld))
+        }
+
+        let bindHead = rig.bones[QuadBone.head.rawValue].head
+        let earLHead = rig.bones[QuadBone.earL.rawValue].head
+        let earRHead = rig.bones[QuadBone.earR.rawValue].head
+        let earLDir = rig.bones[QuadBone.earL.rawValue].dir
+        let earRDir = rig.bones[QuadBone.earR.rawValue].dir
+        let earLOrigin = (isDog && skull.young > 0) ? bindHead + skull.local(earLHead - bindHead) : earLHead
+        let earROrigin = (isDog && skull.young > 0) ? bindHead + skull.local(earRHead - bindHead) : earRHead
+        let applyPuppy = isDog && skull.young > 0.001
+        let earScaleDelta = pose.earScale - 1.0
+        let applyEarScale = abs(earScaleDelta) > 0.001
+
+        let headIdx = UInt8(QuadBone.head.rawValue)
+        let earLIdx = UInt8(QuadBone.earL.rawValue)
+        let earRIdx = UInt8(QuadBone.earR.rawValue)
+        let rot = pose.rot
+        let off = pose.off
+
+        let verts = surface.vertices
+        let skin = rig.skin
+        let count = min(verts.count, skin.count)
+        v.reserveCapacity(v.count + count)
+
+        for idx in 0..<count {
+            let a = verts[idx]
+            let s = skin[idx]
+            var p = a.p.xyz
+            let vn = a.n.xyz
+
+            if applyPuppy || applyEarScale {
+                var wHead: Float = 0
+                var wEarL: Float = 0
+                var wEarR: Float = 0
+                if s.j0 == headIdx { wHead += s.w0 } else if s.j0 == earLIdx { wEarL += s.w0 } else if s.j0 == earRIdx { wEarR += s.w0 }
+                if s.w1 > 0 {
+                    if s.j1 == headIdx { wHead += s.w1 } else if s.j1 == earLIdx { wEarL += s.w1 } else if s.j1 == earRIdx { wEarR += s.w1 }
+                    if s.w2 > 0 {
+                        if s.j2 == headIdx { wHead += s.w2 } else if s.j2 == earLIdx { wEarL += s.w2 } else if s.j2 == earRIdx { wEarR += s.w2 }
+                        if s.w3 > 0 {
+                            if s.j3 == headIdx { wHead += s.w3 } else if s.j3 == earLIdx { wEarL += s.w3 } else if s.j3 == earRIdx { wEarR += s.w3 }
+                        }
+                    }
+                }
+                if applyPuppy {
+                    let wCranium = wHead + wEarL + wEarR
+                    if wCranium > 0.001 {
+                        p += (bindHead + skull.local(p - bindHead) - p) * wCranium
+                    }
+                }
+                if applyEarScale {
+                    if wEarL > 0.001 {
+                        let along = max(0, dot(p - earLOrigin, earLDir))
+                        p += earLDir * (along * earScaleDelta * wEarL)
+                    }
+                    if wEarR > 0.001 {
+                        let along = max(0, dot(p - earROrigin, earRDir))
+                        p += earRDir * (along * earScaleDelta * wEarR)
+                    }
+                }
+            }
+
+            let i0 = Int(s.j0)
+            var q = (rot[i0] * p + off[i0]) * s.w0
+            var n = (rot[i0] * vn) * s.w0
+            if s.w1 > 0 {
+                let i1 = Int(s.j1)
+                q += (rot[i1] * p + off[i1]) * s.w1
+                n += (rot[i1] * vn) * s.w1
+                if s.w2 > 0 {
+                    let i2 = Int(s.j2)
+                    q += (rot[i2] * p + off[i2]) * s.w2
+                    n += (rot[i2] * vn) * s.w2
+                    if s.w3 > 0 {
+                        let i3 = Int(s.j3)
+                        q += (rot[i3] * p + off[i3]) * s.w3
+                        n += (rot[i3] * vn) * s.w3
+                    }
+                }
+            }
+            let normal = length_squared(n) > 1e-8 ? normalize(n) : vn
+
+            if isDog {
+                let rest = a.p.xyz - bindHead
+                let z = rest.z + min(0, rest.z + 0.061) * (coat.length - 1)
+                add(q * size, normal, coat.color(a.c.xyz, rest), 39 + 0.5 * z, rest.x, rest.y)
+            } else {
+                add(q * size, normal, a.c.xyz, 15)
+            }
+        }
+        for index in surface.indices { i.append(index + k) }
+
+        if detail {
+            var rng = RNG(seed: 233)
+            for j in stride(from: Int(k), to: Int(k) + count, by: 2) {
+                let a = v[j], n = a.n.xyz
+                let p = a.p.xyz
+                let rest = verts[j - Int(k)].p.xyz - bindHead
+                let cheek: Float = isDog ? smooth(-0.079, 0.042, rest.z) : 0
+                let skirt: Float = isDog ? smooth(-0.08, -0.19, rest.y) * smooth(-0.32, -0.15, rest.z) : 0
+                let density = 1 - 0.71 * cheek + 0.51 * skirt
+                if isDog && cheek > 0.78 && abs(rest.y) < 0.041 && abs(rest.x) < 0.075 { continue }
+                let r = 0.00077 * size * min(1, density + 0.18)
+                let length = rng.r(0.004, 0.012) * size * density
+                var flow = forward * (-0.7) - up * (0.33 + skirt)
+                if isDog {
+                    flow += (right * (rest.x * 8) + up * (rest.y * 12 + 0.57)) * cheek
+                    flow += right * rng.r(-0.21, 0.21)
+                }
+                let out = flow - n * dot(n, flow)
+                var tangent = cross(n, out)
+                if length_squared(tangent) < 0.0001 { tangent = cross(n, abs(n.x) > 0.95 ? up : east) }
+                let width = normalize(tangent) * r
+                let tip = p + (n * 0.49 + out) * length
+                let b = start
+                v.append(Vertex(p: F(p - width, a.p.w), n: a.n, c: a.c))
+                v.append(Vertex(p: F(p + width, a.p.w), n: a.n, c: a.c))
+                v.append(Vertex(p: F(tip, a.p.w), n: a.n, c: F(a.c.xyz * 1.12, a.c.w)))
+                i.append(b); i.append(b + 1); i.append(b + 2)
+            }
+        }
+
+        let feeding = eat * (1 - sat(pace / (isDog ? 0.35 : 0.28)))
+        func mark(_ localPt: V) -> V { (pose.headPos + pose.headRot * localPt) * size }
+
+        if isDog {
+            companionFace(cat: false, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
+                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail)
+            let lowerLip = skull.local(V(0, -0.093, 0.193))
+            if let height = waterHeight, feeding > 0.86 {
+                let lip = mark(lowerLip)
+                let dip = smooth(0.86, 1, feeding) * lap
+                let y = (lip.y - height + 0.0015) * dip
+                let tip = lip + V(0, -y, 0.005 + 0.016 * dip)
+                let root = lip + V(0, 0.005, -0.012)
+                let middle = (root + tip) * 0.5 + V(0, 0.001, 0.003)
+                let w: Float = 0.007
+                sweep([(root, w, w * 0.47), (middle, w * 1.26, w * 0.45), (tip, w * 0.77, w * 0.42),
+                       (tip + V(0, 0.0009, 0.0016), w * 0.22, w * 0.18)], rgb(0xbc7269), 22, 9)
+            }
+            companionTailRigged(coat, pose, size, detail)
+        } else {
+            // Hare lagomorph face features locked to the posed head bone
+            let iris = rgb(0x523118), dark = rgb(0x1a1310), noseCol = rgb(0x4b332d)
+            for s: Float in [-1, 1] {
+                let eye = V(s * 0.049, 0.005, 0.062)
+                oval(mark(eye), V(0.016, 0.016, 0.016) * size, dark, 22, 12)
+                oval(mark(eye + V(s * 0.005, 0, 0.006)), V(0.012, 0.013, 0.011) * size, iris, 22, 12)
+                oval(mark(eye + V(s * 0.008, 0, 0.011)), V(0.008, 0.010, 0.006) * size, dark, 22, 10)
+                oval(mark(eye + V(s * 0.006, 0.005, 0.015)), V(repeating: 0.0018 * size), rgb(0xf0e9dc), 6, 8)
+                for l in -2...2 {
+                    let q = V(s * 0.034, -0.048 + Float(l) * 0.0035, 0.112)
+                    rod(mark(q), mark(q + V(s * 0.068, 0.010 * Float(l), -0.008)), 0.00075 * size, 0.00010 * size, rgb(0xdccab7), 0, 3)
+                }
+            }
+            // Characteristic compact hare nose & split philtrum
+            oval(mark(V(0, -0.041, 0.125)), V(0.016, 0.011, 0.010) * size, noseCol, 22, 12)
+            rod(mark(V(0, -0.049, 0.124)), mark(V(0, -0.063, 0.118)), 0.0018 * size, 0.0014 * size, dark, 0, 4)
+
+            // Fluffy upturned hare tail locked directly to pelvis -> tail0..tail3 bone chain
+            let tPts = [
+                pose.pos[QuadBone.tail0.rawValue],
+                pose.pos[QuadBone.tail1.rawValue],
+                pose.pos[QuadBone.tail2.rawValue],
+                pose.pos[QuadBone.tail3.rawValue],
+                pose.tip[QuadBone.tail3.rawValue]
+            ]
+            var rings = [(V, Float, Float)]()
+            let segs = detail ? 12 : 7
+            for step in 0...segs {
+                let u = Float(step) / Float(segs)
+                let sf = u * Float(tPts.count - 1)
+                let idx = min(tPts.count - 2, Int(floor(sf)))
+                let frac = sf - Float(idx)
+                let pt = tPts[idx] + (tPts[idx + 1] - tPts[idx]) * frac
+                let r = (0.042 + 0.022 * sin(u * Float.pi)) * size * (1 - 0.85 * smooth(0.75, 1.0, u))
+                rings.append((pt * size, r, r))
+            }
+            let firstTail = v.count
+            sweep(rings, rgb(0xe8e0ce), 15, detail ? 12 : 8, 0.001)
+            // Darker dorsal stripe on top of hare tail (classic Lepus brachyurus tail marking)
+            for j in firstTail..<v.count {
+                let ny = v[j].n.y
+                if ny > 0.15 {
+                    let darkMix = smooth(0.15, 0.72, ny) * 0.58
+                    v[j].c = F(v[j].c.xyz * (1 - darkMix) + rgb(0x453325) * darkMix, v[j].c.w)
+                }
+            }
+        }
+    }
 }
 
 extension Mesh {
-    func markings(_ first:Int,_ genes:Inheritance?,_ fur:Bool,_ fox:Bool=false) {
+    func markings(_ first:Int,_ genes:Inheritance?,_ fur:Bool,_ fox:Bool=false, rescale:Bool=true) {
         guard let g=genes else {return}
         let tone=0.65+0.61*g[0],spot=0.21+g[1]*0.47
         let size=0.93+0.14*g[2],ear=(g[3]-0.5)*0.32
@@ -317,10 +540,12 @@ extension Mesh {
         for j in first..<v.count {
             let d=v[j].p.xyz-base
             var q=V(dot(d,right),d.y,dot(d,forward))
-            if fur && q.z>0.08 {
-                q.y+=ear*max(0,q.y-0.41)*smooth(0.09,0.24,q.z)
+            if rescale {
+                if fur && q.z>0.08 {
+                    q.y+=ear*max(0,q.y-0.41)*smooth(0.09,0.24,q.z)
+                }
+                v[j].p=F(base+rotate(q*size),v[j].p.w)
             }
-            v[j].p=F(base+rotate(q*size),v[j].p.w)
             if v[j].n.w==22 || v[j].n.w==12 {continue}
             let patch=sin(q.z*scale+q.y*11)*cos(q.x*scale+q.y*19)
             let factor=tone*(1-0.36*smooth(spot,spot+0.18,patch))

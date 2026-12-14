@@ -14,14 +14,14 @@ extension Mesh {
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}
             if s == .sparrow {o=FieldBird.sparrowCenter(w,a,t,scale)}
             if s == .butterfly {o=a.focus(t)}
-            if s == .hare {o.y+=max(0,sin(a.phase*1.6))*0.085*sat(a.pace)}
             pose(o,a.heading)
             let startIndex=v.count
             let close=distance(o,eye)<5.5
             switch s {
             case .hare,.fox:
                 let id=s == .hare ? "hare":"fox"
-                mammal(id,scale*(s == .hare ? 0.49:0.86),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close)
+                mammal(id,scale*(s == .hare ? 0.49:0.86),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close,
+                       identity:a.id,genes:s == .hare ? a.genes:nil)
             case .fish:
                 let k=scale*0.19
                 var rings=[(V,Float,Float)]()
@@ -76,7 +76,7 @@ extension Mesh {
                 }
                 rescale(startIndex,V(0.25,0.28,0.25))
             }
-            markings(startIndex,a.genes,s == .hare || s == .fox,s == .fox)
+            markings(startIndex,a.genes,s == .fox,s == .fox,rescale:s != .hare)
         }
         pose()
     }

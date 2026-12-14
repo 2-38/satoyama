@@ -472,6 +472,7 @@ extension World {
             let delta=b.heading-a.heading
             copy.ecology.animals[j].heading=a.heading+atan2(sin(delta),cos(delta))*t
             copy.ecology.animals[j].phase=a.phase+(b.phase-a.phase)*t
+            copy.ecology.animals[j].pace=a.pace+(b.pace-a.pace)*t
             if let from = a.flight, let to = b.flight {
                 copy.ecology.animals[j].flight = from.between(to, t)
             }
