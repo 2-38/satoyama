@@ -3,7 +3,7 @@ import ScreenSaver
 import MetalKit
 
 // Load a built module like a host does. Nothing is ordered onto the desktop.
-// Observe only the drawables the test module submits for its built-in scene.
+// Use the built-in scene or a test UUID. Never load the player's shared record.
 @main @MainActor
 struct DrawableCheck {
     private final class Sample: @unchecked Sendable {
@@ -11,14 +11,25 @@ struct DrawableCheck {
         var stopped=true
     }
     static func main() {
-        let cadence=CommandLine.arguments.dropFirst(2).elementsEqual(["--cadence"])
-        guard CommandLine.arguments.count==2 || cadence,
-              let bundle=Bundle(url:URL(fileURLWithPath:CommandLine.arguments[1])),
+        var args=CommandLine.arguments.dropFirst()
+        guard let path=args.popFirst(),
+              let bundle=Bundle(url:URL(fileURLWithPath:path)),
               bundle.bundleIdentifier=="run.kan.satoyama.scenery" else {
             Study.fail("expected a Satoyama.saver bundle")
         }
-        setenv("SATO_SAVER_TEST","size",1)
-        setenv("SATO_TEST_SIGNAL","1",1)
+        let cadence=args.first=="--cadence"
+        if cadence {args.removeFirst()}
+        var suite="size"
+        if !args.isEmpty {
+            guard args.popFirst()=="--fixture",let input=args.popFirst(),
+                  let id=UUID(uuidString:input),args.isEmpty else {
+                Study.fail("expected [--cadence] [--fixture UUID]")
+            }
+            suite=id.uuidString
+        }
+        Study.require(setenv("SATO_SAVER_TEST",suite,1)==0 && setenv("SATO_TEST_SIGNAL","1",1)==0)
+        unsetenv("SATO_TEST_TOUR")
+        unsetenv("SATO_TEST_SLOW")
         let app=NSApplication.shared
         Study.require(app.setActivationPolicy(.accessory),"hidden host unavailable")
         guard let type=bundle.principalClass as? ScreenSaverView.Type else {
@@ -37,7 +48,7 @@ struct DrawableCheck {
             probe.sizes.append(CGSize(width:texture.width,height:texture.height))
         }
         let stop=center.addObserver(forName:Notification.Name("run.kan.satoyama.stopFailure"),
-                                    object:saver,queue:nil){ _ in probe.stopped=false }
+                                    object:nil,queue:nil){ _ in probe.stopped=false }
         defer {center.removeObserver(token);center.removeObserver(stop)}
         // Use the actual backing scale to exercise resizing in one view.
         // Never change display settings, load the player's save or lock the screen.
@@ -66,6 +77,33 @@ struct DrawableCheck {
         saver.animateOneFrame()
         Study.require(!saver.isAnimating && saver.subviews.isEmpty && probe.stopped && end==probe.sizes.count)
         print("hidden module, rotation, resize and stop OK")
+        // A host thumbnail may itself be larger than the old preview cap.
+        let preview=Study.value(type.init(frame:container.bounds,isPreview:true))
+        container.addSubview(preview)
+        let small=Sample()
+        let thumbnail=center.addObserver(forName:Notification.Name("run.kan.satoyama.testDrawable"),
+                                         object:preview,queue:nil){ event in
+            guard let texture=event.userInfo?["texture"] as? MTLTexture else {return}
+            small.sizes.append(CGSize(width:texture.width,height:texture.height))
+        }
+        defer {center.removeObserver(thumbnail)}
+        for size in [CGSize(width:560,height:320),CGSize(width:1280,height:720)] {
+            preview.setFrameSize(preview.convertFromBacking(NSRect(origin:.zero,size:size)).size)
+            preview.layoutSubtreeIfNeeded()
+            let count=small.sizes.count
+            if !preview.isAnimating {preview.startAnimation()}
+            for _ in 0..<5 where small.sizes.count==count {
+                preview.animateOneFrame()
+                RunLoop.current.run(until:Date(timeIntervalSinceNow:0.11))
+            }
+            Study.require(!window.isVisible && small.sizes.count>count && small.sizes.last==size)
+            print("thumbnail",size,"interval",preview.animationTimeInterval)
+        }
+        Study.require(abs(preview.animationTimeInterval-0.1)<0.0001)
+        preview.stopAnimation()
+        preview.removeFromSuperview()
+        Study.require(probe.stopped && preview.subviews.isEmpty && !preview.isAnimating)
+        Study.require(abs(saver.animationTimeInterval-0.05)<0.0001)
         guard cadence else {return}
         // Let ScreenSaverView fire its own timer, including the first camera
         // change. Do not force draws or infer presentation from completion.
