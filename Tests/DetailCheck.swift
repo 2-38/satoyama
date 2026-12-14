@@ -1395,7 +1395,9 @@ final class StageClock {
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
         if args==["--stability"] {try stability();return}
-        let ebb=args.contains("--ebb"),testSheet=args.contains("--water-test")
+        let mirrorTest=args.contains("--mirror-test")
+        WaterSheet.fullMirror=args.contains("--full-mirror")
+        let ebb=args.contains("--ebb"),testSheet=args.contains("--water-test") || mirrorTest
         let waterAudit=args.contains("--water-audit"),depthAudit=args.contains("--depth-test")
         let farOnly=args.contains("--far-sun"),allCasters=args.contains("--all-casters")
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
@@ -1624,6 +1626,7 @@ final class StageClock {
                         }
                         let areas=renderer.water.patches(volcano:w.setting.volcano,bay:renderer.coast != nil)
                         let faces=renderer.water.count/3
+                        print("reflection-percent",key,renderer.mirrorPercent)
                         print("visible-water",key,renderer.waterPatches.river*faces,renderer.waterPatches.sea*faces)
                         print("river",areas.river*faces,"sea",areas.sea*faces,"tiles",(renderer.tiles[0]?.1.count ?? 0)/3)
                     }
@@ -1642,11 +1645,12 @@ final class StageClock {
                         }
                         let clipped=read()
                         func sample(_ unculled:Bool)->[UInt8] {
-                            WaterSheet.wholeSheet=unculled
+                            WaterSheet.wholeSheet=unculled && !mirrorTest
+                            WaterSheet.fullMirror=unculled && mirrorTest
                             let reference=renderer.draw(w,out)
                             reference.commit();reference.waitUntilCompleted()
                             Study.require(reference.status == .completed)
-                            WaterSheet.wholeSheet=false
+                            WaterSheet.wholeSheet=false;WaterSheet.fullMirror=false
                             return read()
                         }
                         if waterAudit {
@@ -1656,10 +1660,20 @@ final class StageClock {
                             try emit(0,clipped)
                             for j in 1...6 {try emit(j,sample(j==2 || j==3 || j==6))}
                         }
+                        // Compare steady-state passes with the same sampler state.
+                        // Also report the very first render separately.
+                        let trimmed=mirrorTest ? sample(false):clipped
+                        if mirrorTest {
+                            var cold=0
+                            for i in trimmed.indices where trimmed[i] != clipped[i] {
+                                cold=max(cold,abs(Int(trimmed[i])-Int(clipped[i])))
+                            }
+                            print("cold-repeat",key,cold)
+                        }
                         let whole=sample(true)
                         var changed=0,maximum=0
-                        for index in whole.indices where clipped[index] != whole[index] {
-                            let d=abs(Int(whole[index])-Int(clipped[index]))
+                        for index in whole.indices where trimmed[index] != whole[index] {
+                            let d=abs(Int(whole[index])-Int(trimmed[index]))
                             maximum=max(maximum,d)
                             if d>1 {changed+=1}
                         }

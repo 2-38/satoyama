@@ -195,6 +195,9 @@ class Renderer {
             }
         }
     }
+    #if DETAIL_STUDY
+    private(set) var mirrorPercent:Float=100
+    #endif
     private(set) var waterPatches=(river:0,sea:0)
     private var seafloor:MTLTexture?
     var baySpan:Float=72,bayCenter:Float = -66
@@ -609,7 +612,12 @@ class Renderer {
             stageClock?.lap("detail")
             #endif
         }
+        let window=WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,ref.width,ref.height)
+        #if DETAIL_STUDY
+        mirrorPercent=window.map{Float($0.width*$0.height)*100/Float(ref.width*ref.height)} ?? 0
+        #endif
         for pass in 0...2 {
+            if pass==0 && window==nil {continue}
             let main=pass==2,basin=pass==1
             if basin {
                 if u.wash.w<=0 {continue}
@@ -619,6 +627,7 @@ class Renderer {
             }
             if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye,1)}
             let e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
+            if pass==0,let window {e.setScissorRect(window)}
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
@@ -632,7 +641,7 @@ class Renderer {
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)
-            e.setFragmentTexture(main ? ref:maps[0],index:22)
+            e.setFragmentTexture(main && window != nil ? ref:maps[0],index:22)
             e.setFragmentTexture(main ? waterMirror ?? maps[0]:maps[0],index:30)
             if main {groom?.startFrame()}
             let plane:Float?=main ? nil:basin ? u.wash.y:0

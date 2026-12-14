@@ -6,7 +6,7 @@ import simd
 // where the river exits into a tidal bay. Static topology, animated heights.
 struct WaterSheet {
     #if DETAIL_STUDY
-    static var wholeSheet=false
+    static var wholeSheet=false,fullMirror=false
     #endif
     let indices:MTLBuffer
     let rapids:MTLTexture
@@ -63,6 +63,73 @@ struct WaterSheet {
         guard let map=device.makeTexture(descriptor:desc) else {throw CocoaError(.coderValueNotFound)}
         field.withUnsafeBytes {map.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:w*2)}
         rapids=map
+    }
+
+    // Only streamFS reads the planar reflection. Project a conservative
+    // envelope of the wave surface through the actual (shaken) camera.
+    // Clip tests use the wave crest. The sampling rectangle uses the
+    // corresponding mean water level with the full normal-dependent shift.
+    static func mirrorWindow(_ vp:M,_ view:ViewCone,_ volcano:Bool,_ bay:Bool,
+                             _ tide:Float,_ width:Int,_ height:Int)->MTLScissorRect? {
+        let full=MTLScissorRect(x:0,y:0,width:width,height:height)
+        #if DETAIL_STUDY
+        if wholeSheet || fullMirror {return full}
+        #endif
+        // Volcano coast cells extend nonlinearly to the horizon.
+        if volcano {return full}
+        let (cx,cy,cz,_)=vp.columns
+        let gain=length(P(cx.x,cz.x))
+        let unit=P(repeating:1)
+        var left=P(repeating:2),right=P(repeating:-1)
+        func band(_ nx:Int,_ nz:Int,_ stepX:Float,_ stepZ:Float,_ z:Float) {
+            let extent=P(stepX*0.5,stepZ*0.5)
+            let wide=abs(cx)*extent.x+abs(cz)*extent.y
+            let forward=cx*stepX
+            let rise=abs(cy)*0.481
+            for j in 0..<nz {
+                let localZ=z-stepZ*(Float(j)+0.5)
+                let tidal=bay && localZ-extent.y < -30
+                let fringe=tidal && localZ+extent.y > -34
+                let stage:Float=tidal ? (fringe ? tide*0.5:tide):0
+                let room=fringe ? abs(tide)*0.5:0
+                let bound=wide+abs(cy)*room
+                // .48 m already covers waves, tide, wakes and the duck.
+                let crest=wide+rise
+                let first=stepX*(0.5-Float(nx)*0.5)
+                let origin=vp*F(first,0,localZ,1)
+                for i in 0..<nx {
+                    let q=origin+forward*Float(i)
+                    let furthest=q.w+crest.w+0.002
+                    if furthest<=0 || abs(q.x)>furthest+crest.x || abs(q.y)>furthest+crest.y {continue}
+                    let ray=q+cy*stage
+                    let nearest=ray.w-bound.w
+                    if nearest<0.004 {left = .zero;right=unit;return}
+                    let hi=P(ray.x+bound.x,-ray.y+bound.y)
+                    let lo=P(ray.x-bound.x,-ray.y-bound.y)
+                    let far=ray.w+bound.w
+                    let localX=first+Float(i)*stepX
+                    let offset=abs(P(localX-view.eye.x,localZ-view.eye.z))
+                    let depth=max(length(max(offset-extent,P.zero)),q.w-crest.w)
+                    let shift=gain*(0.164-0.122*min(1,depth/17))+0.002
+                    let low=0.5*min(lo/nearest,lo/far)+P(repeating:0.5-shift)
+                    let high=0.5*max(hi/nearest,hi/far)+P(repeating:0.5+shift)
+                    // Sampling clamps each edge, even when the mean plane is
+                    // outside the frame but the moving surface is visible.
+                    left=min(left,clamp(low,min:.zero,max:unit))
+                    right=max(right,clamp(high,min:.zero,max:unit))
+                    if left == .zero && right == unit {return}
+                }
+            }
+        }
+        band(4,34,2,2,34)
+        if bay && (left != .zero || right != unit) {band(18,14,4,4,-31)}
+        if left.x>right.x || left.y>right.y {return nil}
+        // Include one full 8x8 boundary group around every bilinear tap.
+        let x=max(0,(Int(left.x*Float(width)) & ~7)-8)
+        let y=max(0,(Int(left.y*Float(height)) & ~7)-8)
+        let x1=min(width,(Int(right.x*Float(width)) & ~7)+16)
+        let y1=min(height,(Int(right.y*Float(height)) & ~7)+16)
+        return MTLScissorRect(x:x,y:y,width:x1-x,height:y1-y)
     }
 
     // The entire bay, including the distant side of a close-up, uses
