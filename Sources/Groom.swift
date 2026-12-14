@@ -25,6 +25,7 @@ struct Relief {
     let center:V
     let width:Float
     let guideStart,guideCount:Int
+    let roots:Range<Int>
 }
 final class Groom {
     let pipeline:MTLRenderPipelineState
@@ -133,9 +134,14 @@ final class Groom {
                     bound=true
                 }
                 e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
-                var strand=F(patch.width/0.22,span,0,recording)
+                let relative=patch.roots.lowerBound-patch.guideStart
+                let bundles=patch.roots.count/14
+                let hairs=min(13,max(2,Int(span/142)))
+                // Send the exact fan-out used by this dispatch. The shader
+                // must not recover an array index by rounding projected size.
+                var strand=F(patch.width/0.22,span,Float(relative),recording>0 ? Float(hairs):-Float(hairs))
                 e.setMeshBytes(&strand,length:MemoryLayout<F>.stride,index:3)
-                e.drawMeshThreadgroups(MTLSize(width:494,height:1,depth:1),
+                e.drawMeshThreadgroups(MTLSize(width:494+bundles*hairs,height:1,depth:1),
                     threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                     threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
             }

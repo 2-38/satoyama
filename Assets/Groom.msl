@@ -118,35 +118,78 @@ float cutaneous(float2 st,float age,float front) {
 float3 rimCenter(device const V *v,uint index){
     return (v[index].p.xyz+v[index+1].p.xyz+v[index+2].p.xyz)/3.;
 }
+// Guides wind around the skull and follow each expression and head turn.
+// Split them only after deformation. Catmull-Rom interpolation and a
+// continuous lateral offset keep the strand attached in motion.
+float3 hairPoint(device const V *v,uint first,int row,float across){
+    uint ix=first+2u*uint(clamp(row,0,6));
+    return mix(v[ix].p.xyz,v[ix+1].p.xyz,across);
+}
 using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
                      uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    bool scalp=tile.x>=494u;
     bool brow=tile.x<263u;
-    uint hair=brow ? tile.x:tile.x-263u;
-    uint g=brow ? hair*12u:3156u+hair*9u;
-    float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
-    float3 b=rimCenter(v,brow ? g+3u:g);
-    float3 c=rimCenter(v,brow ? g+6u:g+3u);
-    float3 d=rimCenter(v,brow ? g+9u:g+6u);
     float2 variation=strandPair(strandBits(tile.x*13u));
     float t=float(tid)/15.,r=1.-t;
-    float3 pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
-    float3 tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
+    float3 pos,tangent,color;
+    float width;
+    if(scalp) {
+        uint count=uint(abs(settings.w));
+        uint strand=tile.x-494u,first=uint(settings.z)+14u*(strand/count);
+        uint id=(strand/count)*16u+(strand%count);
+        variation=strandPair(strandBits(id*43u+311u));
+        float2 variant=strandPair(strandBits(133u+id*7u));
+        bool loose=v[first].c.w<-.118;
+        float3 n=v[first+4u].n.xyz;
+        float3 root=v[first+4u].p.xyz;
+        if(dot(n,normalize(u.eye.xyz-root))<-.37) {
+            if(tid==0u)out.set_primitive_count(0u);
+            return;
+        }
+        float across=(variant.x-.5)*(loose ? 5.3:3.6)+.5;
+        float a=min(5.99999,t*6.*(loose ? .84+.16*variation.y:1.));
+        int row=int(a);
+        float x=a-float(row);
+        float3 h0=hairPoint(v,first,row-1,across),h1=hairPoint(v,first,row,across);
+        float3 h2=hairPoint(v,first,row+1,across),h3=hairPoint(v,first,row+2,across);
+        float3 ca=(h2-h0)*.5,cb=h0-2.5*h1+2.*h2-.5*h3,cc=1.5*(h1-h2)+.5*(h3-h0);
+        pos=h1+x*(ca+x*(cb+x*cc));
+        tangent=gentle(ca+x*(2.*cb+3.*x*cc),float3(0,1,0));
+        float3 side=gentle(cross(tangent,n),float3(1,0,0));
+        float wobble=(variation.x-.5)*sin(8.*t+variation.y*2.);
+        float spread=loose ? .00167*t:.00054*sin(3.14159*t);
+        pos+=settings.x*spread*(side*wobble*1.73+n*(variant.y-.42)*2.);
+        width=settings.x*(loose ? .000036:.000041)*(.71+.62*variation.y);
+        width*=loose ? (1.-.94*t*t):.72+.28*smoothstep(.0,.23,t);
+        width*=smoothstep(306.,538.,settings.y);
+        color=v[first].c.xyz*(.81+.4*variation.x);
+    } else {
+        uint hair=brow ? tile.x:tile.x-263u;
+        uint g=brow ? hair*12u:3156u+hair*9u;
+        float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
+        float3 b=rimCenter(v,brow ? g+3u:g);
+        float3 c=rimCenter(v,brow ? g+6u:g+3u);
+        float3 d=rimCenter(v,brow ? g+9u:g+6u);
+        pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
+        tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
+        float sub=clamp(700./settings.y,.18,1.);
+        width=settings.x*(brow ? .000057:.000043)*(.83+.61*variation.y)*(1.-.92*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:.025)+.026*sub;
+    }
     float4 center=u.vp*float4(pos,1.);
     float4 line=u.vp*float4(tangent,0.);
     float2 dp=(line.xy*center.w-center.xy*line.w)*u.screen.xy;
     float2 axis=float2(-dp.y,dp.x)*rsqrt(max(dot(dp,dp),1.e-15));
-    float sub=clamp(700./settings.y,.18,1.);
     float fy=length(float3(u.vp[0].y,u.vp[1].y,u.vp[2].y));
-    float width=settings.x*(brow ? .000057:.000043)*(.83+.61*variation.y)*(1.-.92*t*t);
     float radius=width*fy*.5*u.screen.y/max(.015,center.w);
-    float3 color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:.025)+.026*sub;
     if(tid==0u){
         out.set_primitive_count(30u);
         if(settings.w>0.) {
-            atomic_fetch_add_explicit(meter+28,1,memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+29,30,memory_order_relaxed);
+            uint index=scalp ? 40u:28u;
+            atomic_fetch_add_explicit(meter+index,1,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+index+1u,30,memory_order_relaxed);
         }
     }
     for(uint i=0;i<2;i++) {
@@ -191,7 +234,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float target=min(locks ? 64.:48.,max(0.,(metric-278.)*density)*factor);
     if(locks) {
         float y=(a.c.w+b.c.w+c.c.w)/3.;
-        target*=y<-.14 ? .6:y<0. ? .039:.085+.915*smoothstep(.003,.018,y+shift.x*.004);
+        target*=y<-.14 ? .51:y<0. ? .096:.14+.86*smoothstep(.003,.016,y+shift.x*.003);
     }
     uint count=uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
     uint rings=locks && metric>1670. ? 7:metric>1200. ? 5:(metric>620. ? 3:2);
@@ -231,10 +274,11 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float hairline=1.-smoothstep(.003,.024,uv.y-.0048*(notch-.5));
         float edgeLocks=smoothstep(.081,.154,abs(uv.x))*(1.-smoothstep(.16,.237,abs(uv.x)));
         float bundle=noise(uv*float2(272.,16.));
-        comb+=cross(n,comb)*((notch-.5)*.37+(bundle-.5)*.18);
+        float rootDrift=uv.y>=0. && uv.y<.064 ? (.55+.17*bundle)*tanh(uv.x*27.)*hairline:0.;
+        comb+=cross(n,comb)*((notch-.5)*.37+(bundle-.5)*.18-rootDrift);
         float fly=step(.986,r.y);
         stretch=(1.19+1.87*notch+.42*fly)*(1.-.49*hairline);
-        if(uv.y<0.)stretch=.58+1.54*notch;
+        if(uv.y<0.)stretch=(.49+1.24*notch)*(.68+.33*r.x);
         if(uv.y<-.14) {
             stretch*=(.68+.32*notch)*(1.-.84*smoothstep(-.224,-.177,uv.y));
             hairline=.26;

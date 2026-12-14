@@ -1343,8 +1343,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float clump=(noise(float2(strand*217.,st.y*13.))-.5)*(1.-smoothstep(.0015,.01,footprint));
         base*=1.27+.74*clump+.85*fine;
         if(st.y>0. && st.y<.017){
-            float roots=(1.-smoothstep(.0015,.012,st.y+.0027*fine+.0015*clump));
-            base=mix(base,float3(.632,.432,.341),roots*.80);
+            float grain=noise(float2(strand*1140.,st.y*25.));
+            float spread=noise(float2(strand*392.,st.y*27.));
+            float grad=st.y+.0038*clump+.003*fine+.0029*(spread-.5);
+            float roots=1.-smoothstep(.0042,.0142,grad);
+            float wisps=1.-smoothstep(.0022,.0102,grad+.0047*(grain-.48));
+            base=mix(base,float3(.71,.488,.354),roots*.55+.39*wisps);
         }
         rough=.67+.09*fine;
         ao=.88;

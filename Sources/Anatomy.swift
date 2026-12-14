@@ -3,6 +3,7 @@ import simd
 
 struct Surface {
     let vertices:[Vertex], indices:[UInt32]
+    let hairGuides:Int
     private static let surfaceLock=NSLock()
     private static var cache=[String:Surface]()
     static func get(_ name:String)->Surface {
@@ -28,7 +29,21 @@ struct Surface {
             }
             vertices[j].n=F(length_squared(ns)>1e-10 ? normalize(ns):up,vertices[j].n.w)
         }
-        let result=Surface(vertices:vertices,indices:indices)
+        // Accept only complete 7-station ribbons at the very end.
+        // Previous assets (and any other topology) retain all their faces.
+        var guides=0
+        if name=="maleComb" || name=="femaleComb" {
+            func guide(_ v:Vertex)->Bool {v.c.w > -0.125 && v.c.w < -0.075}
+            if let root=vertices.firstIndex(where:guide) {
+                let n=(vertices.count-root)/14
+                let faces=n*36
+                if n>0,root+14*n==vertices.count,indices.count>=faces,
+                   vertices[root...].allSatisfy(guide),
+                   indices.dropLast(faces).allSatisfy({$0<root}),
+                   indices.suffix(faces).allSatisfy({$0>=root && $0<vertices.count}) {guides=n}
+            }
+        }
+        let result=Surface(vertices:vertices,indices:indices,hairGuides:guides)
         cache[name]=result
         return result
     }
@@ -60,14 +75,16 @@ extension Mesh {
             }
             add(origin+nod*(p*reflection),nod*(x.n.xyz*reflection),x.c.xyz,38,x.p.w,x.c.w)
         }
+        let strokes=fineRoots && close && strands ? hair.hairGuides:0
+        let finish=hair.indices.count-36*strokes
         if mirror {
-            for k in stride(from:0,to:hair.indices.count,by:3) {
+            for k in stride(from:0,to:finish,by:3) {
                 i.append(hair.indices[k]+offset)
                 i.append(hair.indices[k+2]+offset)
                 i.append(hair.indices[k+1]+offset)
             }
         } else {
-            for index in hair.indices {i.append(index+offset)}
+            for index in hair.indices.prefix(finish) {i.append(index+offset)}
         }
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)

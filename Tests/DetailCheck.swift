@@ -675,6 +675,20 @@ class SaverSurface:NSObject {
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
+        for name in ["maleComb","femaleComb"] {
+            let comb=Surface.get(name)
+            Study.require(comb.hairGuides==730 && Surface.get(name+"Low").hairGuides==0)
+            let start=comb.vertices.count-14*comb.hairGuides
+            for i in 0..<comb.hairGuides {
+                let first=start+14*i
+                for j in 0..<7 {
+                    let a=comb.vertices[first+2*j],b=comb.vertices[first+2*j+1]
+                    Study.require(a.c.w==b.c.w && length(a.p.xyz-b.p.xyz)<0.003)
+                    if j>0 {Study.require(a.c.w>comb.vertices[first+2*j-2].c.w)}
+                }
+            }
+            print("hair",name,comb.hairGuides,"guides",7*comb.hairGuides,"stations")
+        }
         var worst:Float=0,checked=0
         for id in 0..<4 {
             let first=Study.value((0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999})
@@ -844,7 +858,7 @@ class SaverSurface:NSObject {
                     if j==0 {
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

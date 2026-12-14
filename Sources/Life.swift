@@ -330,11 +330,13 @@ extension Mesh {
             let scalp=skinEnd+lashes.indices.count
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
             let diameter=0.22*renderedSize*(1+0.77*youth)
+            let roots=fineRoots ? comb.hairGuides:0
             let focus=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5-forward*diameter*0.285
             patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                   guideStart:facial+head.vertices.count,
-                                  guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0))
-            pelts.append(Pelt(start:scalp,faces:comb.indices.count/3,root:F(focus,diameter*2.45),
+                                  guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
+                                  roots:(eye-14*roots)..<eye))
+            pelts.append(Pelt(start:scalp,faces:comb.indices.count/3-12*roots,root:F(focus,diameter*2.45),
                               direction:F(forward,0),kind:5))
         }
         if detail && !seated {

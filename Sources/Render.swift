@@ -364,6 +364,7 @@ class Renderer {
         }
         if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh(instanced:true,strands:groom != nil)
+        dynamic.fineRoots=groom?.brows != nil && groom?.portrait != nil
         if animalWorld != world.setting.seed || world.tick < (previousTick ?? world.tick) {
             poses=PoseHistory()
             animalWorld=world.setting.seed

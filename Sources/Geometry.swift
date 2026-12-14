@@ -27,6 +27,7 @@ class Mesh {
     var pelts=[Pelt]()
     var gauze:Mesh?
     var patches=[Relief]()
+    var fineRoots=false
     init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
     var paving:Paving.Plan?
     var riffles=[F]()
