@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -154,6 +154,40 @@ class SaverSurface:NSObject {
             print("observed",name,"triangles",m.i.count/3)
         }
     }
+    static let coastViews=["port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static func moor(_ key:String,_ r:Renderer)->World {
+        let north=["islandNorth","northHarbor"].contains(key)
+        let bay=Region.japan(north)
+        let setting=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
+        var w=World(seed:81,setting:setting)
+        r.region(bay,81)
+        let pickup=["mooring","lading","port","launch"].contains(key)
+        w.tick=pickup ? 43:key=="return" ? 484:165
+        w.era=["wheel","cabinBoat","return","launch","northHarbor"].contains(key) ? 3:2
+        w.ferry.phase=w.tick
+        w.ferry.cargo=w.era==3 ? 6:3
+        w.ferry.passengers=2
+        let f=w.ferry.fraction
+        let p=V(5-16*f,w.tide,-40-4*f)
+        switch key {
+        case "port":r.camera=Camera(center:V(4,0.61,-38),yaw:0.74,pitch:0.28,radius:10)
+        case "sail","cabinBoat":r.camera=Camera(center:p+up*1.27,yaw:-0.53,pitch:0.136,radius:5.72)
+        case "return":r.camera=Camera(center:p+up*1.01,yaw:0.86,pitch:0.17,radius:5.31)
+        case "hold":r.camera=Camera(center:p+V(-0.88,0.69,-0.22),yaw:-0.97,pitch:0.42,radius:2.11)
+        case "wheel":r.camera=Camera(center:p+V(0.33,1.02,0),yaw:-0.616,pitch:0.17,radius:2.18)
+        case "sailWake":r.camera=Camera(center:p+up*0.46,yaw:1.78,pitch:0.36,radius:4.14)
+        case "lading","launch":r.camera=Camera(center:p+V(0.87,1.12,0.32),yaw:1.01,pitch:0.236,radius:3.2)
+        case "mooring":r.camera=Camera(center:V(4.04,0.515,-37.34),yaw:-0.58,pitch:0.213,radius:2.38)
+        case "wharf":r.camera=Camera(center:V(-11,0.87,-48),yaw:0.712,pitch:0.369,radius:9.7)
+        case "shed":r.camera=Camera(center:V(-10.91,0.961,-48.2),yaw:0.259,pitch:0.147,radius:3.94)
+        case "island","islandNorth":r.camera=Camera(center:V(1,1.72,-63),yaw:0.27,pitch:0.391,radius:27)
+        case "strait":r.camera=Camera(center:V(-2,2.64,-53),yaw:-0.263,pitch:0.057,radius:13)
+        case "beach":r.camera=Camera(center:V(-4,0.59,-35),yaw:2.82,pitch:0.182,radius:6.73)
+        case "northHarbor":r.camera=Camera(center:V(-11,1,-48),yaw:0.07,pitch:0.91,radius:33)
+        default:r.camera=coastalView
+        }
+        return w
+    }
     static func setup(_ name:String,_ renderer:Renderer)->World {
         var world=World()
         world.tick=88
@@ -161,6 +195,7 @@ class SaverSurface:NSObject {
         renderer.studySunHour=9.45
         renderer.showScale=false
         renderer.camera=overview
+        if coastViews.contains(name) {return moor(name,renderer)}
         if let (north,slot)=lookouts[name] {
             let bay=Region.japan(north)
             let setting=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
@@ -367,6 +402,62 @@ class SaverSurface:NSObject {
             Study.require(p.radius>0 && p.size>0 && (p.radius+p.size).isFinite)
         }
     }
+    static func berthTest() {
+        var w=World(seed:81)
+        var minSole:Float=2,maxSole:Float=0
+        for kind in [Piece.wabune,.motorLaunch] {
+            let model=kind.shape(3)
+            // Lower extreme in each 1 cm x/z cell. Check the entire hull
+            // against conservative full-width rectangles at the two piers.
+            var cells=[P:V]()
+            for v in model.v {
+                let p=v.p.xyz
+                if p.y>1.12 {continue}
+                let key=P(round(p.x*100),round(p.z*100))
+                if cells[key]==nil || p.y < (cells[key]?.y ?? 9) {cells[key]=p}
+            }
+            let hull=Array(cells.values)
+            var clearance:Float=10
+            var speed:Float=0,rotation:Float=0
+            var prior:Passage?
+            var food:Float=450
+            var trip=Ferry()
+            let modelRider=Person(species:0,p:.zero,goal:.zero)
+            for j in 6...7 {
+                for detail in [true,false] {
+                    let passenger=Mesh(instanced:true,strands:true)
+                    passenger.human(modelRider,j,kind == .motorLaunch,7.5,detail,seated:true)
+                    validate(passenger)
+                    Study.require(passenger.footprints.isEmpty)
+                    let sole=passenger.v.reduce(Float(2)){min($0,$1.p.y)}
+                    minSole=min(minSole,sole);maxSole=max(maxSole,sole)
+                    Study.require(abs(sole)<0.003)
+                }
+            }
+            for frame in 0...2250 {
+                w.tick=frame/3
+                if frame>0 && frame%3==0 {trip.sail(false,&food,5)}
+                w.ferry=trip
+                let t=w.seconds+Float(frame%3)/30
+                let p=Passage(w,t)
+                if let old=prior {
+                    speed=max(speed,length(old.center-p.center))
+                    rotation=max(rotation,length(dir(p.yaw)-dir(old.yaw)))
+                }
+                prior=p
+                if min(abs(p.center.x-5),abs(p.center.x+11))>4.68 {continue}
+                let rot=p.cant*simd_float3x3(simd_quatf(angle:p.yaw,axis:up))
+                for v in hull {
+                    let q=p.center+rot*v
+                    if abs(q.x-5)<1.52 {clearance=min(clearance,-39.113-q.z)}
+                    if abs(q.x+11)<1.52 {clearance=min(clearance,q.z+45.169)}
+                }
+            }
+            print("seated soles (m)",minSole,maxSole)
+            print("berths",kind,hull.count,"min metres",clearance,"max-step",speed,rotation)
+            Study.require(clearance>0.075 && speed<0.110 && rotation<0.053)
+        }
+    }
     static func countModels() {
         var counts=[Piece:[Int]]()
         for shape in Piece.allCases {
@@ -377,10 +468,20 @@ class SaverSurface:NSObject {
             }
             print("assembly",shape,counts[shape] ?? [])
         }
-        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple"] {
+        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch"] {
             let m=Mesh(instanced:true,strands:true)
             var rng=RNG()
             switch name {
+            case "pier":m.pier(false)
+            case "passage","launch","hull","pilot":
+                var w=World()
+                let modern=name=="pilot" || name=="launch"
+                w.era=modern ? 3:2
+                if name=="passage" || name=="launch" {
+                    w.ferry.cargo=modern ? 6:3
+                    w.ferry.passengers=2
+                }
+                m.ferryBoat(w,8.8)
             case "cabin":m.build(0,early())
             case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
             case "cedar":m.cedar(.zero,5.7,&rng,false)
@@ -486,6 +587,7 @@ class SaverSurface:NSObject {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
         if args==["--stability"] {try stability();return}
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
@@ -550,6 +652,11 @@ class SaverSurface:NSObject {
                         renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
                         renderer.fraction=1+Float(step%3)/3
                         w.tick+=step/3
+                        if ["sail","cabinBoat","return","sailWake","hold","wheel"].contains(key) {
+                            w.ferry.phase+=step/3
+                            let x=w.ferry.fraction-base.ferry.fraction
+                            renderer.camera.center=cam.center+V(-16*x,w.tide-base.tide,-4*x)
+                        }
                         if let point=lookouts[key] {
                             let t=w.seconds+(renderer.fraction-1)*0.1
                             renderer.camera=perched(w,t,key,point.slot)

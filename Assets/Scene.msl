@@ -423,6 +423,57 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(tex.b>.45) base=float3(.29,.17,.09);
         ao=.96; m=4;
     }
+    if(m==104) {
+        float2 uv=in.local*float2(1.62,.491);
+        uv.x+=.007*(noise(uv*float2(17.,4.))-.5);
+        float3 boards=maps[3].sample(repeatS,uv).rgb;
+        float3 fibre=maps[4].sample(repeatS,uv).rgb*2.-1.;
+        float light=dot(boards,float3(.37,.49,.14));
+        float wet=1.-smoothstep(.01,.16,p.y-u.stage.z);
+        float cut=noise(uv*float2(74.,14.));
+        base*=float3(.99,.956,.934)*(.375+.967*light)*(.917+.142*cut)*(1.-.38*wet);
+        float3 lateral=normalize(cross(n,abs(n.y)>.83 ? float3(0,0,1):float3(0,1,0)));
+        n=normalize(n+.28*(fibre.x*lateral+fibre.y*cross(n,lateral)));
+        rough=.65-.23*rain-.19*wet;
+        ao=.954;
+    }
+    if(m==105 || m==111) {
+        float wet=1.-smoothstep(.01,.173,p.y-u.stage.z);
+        float grain=noise(in.local*float2(82.,116.));
+        float scar=smoothstep(.81,.91,grain)*smoothstep(.54,.82,noise(in.local*12.));
+        base*=1.018-.063*grain-.16*wet-.37*scar;
+        rough=(m==105 ? .33:.76)-.17*wet;
+        ao=.96;
+    }
+    if(m==106) {
+        float2 q=in.local;
+        float2 d=min(q,1.-q);
+        float rim=smoothstep(.0,.035,min(d.x,d.y));
+        float2 depth=q-float2(dot(cross(float3(0,1,0),n),view),view.y)*.41;
+        float glow=smoothstep(.26,.29,depth.y)*(1.-smoothstep(.76,.79,depth.y));
+        float frame=1.-smoothstep(.032,.046,abs(fract(depth.x*1.45+.039)-.5));
+        base*=(.231+.341*glow)*(1.-.84*frame);
+        rough=.081;
+        ao=rim;
+        emission=(1.-day)*rim*glow*float3(.31,.155,.037)*(1.-.76*frame);
+    }
+    if(m==107) {rough=.77;ao=.872+.107*noise(in.local*301.);}
+    if(m==108) {
+        float2 uv=in.local;
+        float2 yarn=uv*float2(971.,1200.);
+        float seam=1.-smoothstep(.007,.021,abs(fract(6.*uv.x+.5)-.5));
+        float2 hem=min(uv,1.-uv);
+        float edge=1.-smoothstep(.011,.017,min(hem.x,hem.y));
+        float fray=sin(yarn.x*6.28)*sin(yarn.y*6.28);
+        float weave=1.-smoothstep(.24,.78,max(fwidth(yarn.x),fwidth(yarn.y)));
+        float shade=(.903+.098*noise(uv*16.3))*(1.-.063*seam-.143*edge+.057*weave*fray);
+        base*=shade;
+        rough=.86;
+        ao=1.;
+        emission=.21*day*base*max(0.,-dot(n,l))*(1.-.55*edge-.34*seam);
+    }
+    if(m==109) {rough=.216;ao=.94;}
+    if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}
     if(m==103) {
         float2 q=in.local;
         float2 ring=float2(cos(6.283185*q.x),sin(6.283185*q.x));
@@ -1431,6 +1482,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float blue=smoothstep(-.26,.54,r.y);
         float damp=.18+.82*rain;
         color+=float3(.079,.115,.164)*(.18+.82*blue)*(.27+.73*damp)*day*ao*(.18+.82*pow(1.-nv,2.));
+    }
+    if(m==106 || m==109 || m==105) {
+        float3 r=reflect(-view,n);
+        float skyWeight=smoothstep(-.09,.096,r.y);
+        float3 skyTint=mix(float3(.07,.162,.187),sky(r,u),skyWeight);
+        float shine=pow(1.-nv,4.);
+        if(m==106)color+=skyTint*ao*day*(.14+.58*shine);
+        if(m==109)color=mix(color,skyTint*day*.68,.24+.52*shine);
+        if(m==105)color+=skyTint*day*(.018+.059*shine);
     }
     if(m==62 || m==63) {
         float fresnel=pow(1.-nv,3.9);

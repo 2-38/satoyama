@@ -114,37 +114,6 @@ extension Mesh {
             box(p+V(0,0.68,0.79),V(0.73,0.48,0.06),rgb(0xfcc47f),5)
         }
     }
-    func ferryBoat(_ w:World,_ t:Float) {
-        let f=w.ferry.fraction
-        let q=V(5-16*f,w.tide+0.062+sin(t*2.6)*0.052,-40-4*f)
-        pose(q,w.ferry.phase<400 ? -1.815:1.326)
-        let white=rgb(0xeee6cf)
-        let hull=w.era<3 ? timber:rgb(0x214e6e)
-        for j in 0..<22 {
-            let u=Float(j)/22
-            let r=0.72*pow(max(0.015,sin((0.058+u*0.942)*Float.pi)),0.52)
-            box(V(0,0.159,u*3.74-1.9),V(r*2,0.45+0.22*u*u,0.175),hull,2)
-        }
-        if w.era<3 {
-            rod(up*0.4,up*3.09,0.045,0.023,bark)
-            quad(V(0,0.79,0),V(0,0.81,1.48),V(0,1.29,1.25),V(0,3,0),white,9,east)
-        } else {
-            box(V(0,0.85,-0.37),V(1.15,0.94,1.67),white)
-            box(V(0,1.04,-0.37),V(1.18,0.38,1.7),rgb(0x35576a),11)
-            box(V(0,1.4,-0.37),V(1.24,0.1,1.86),white)
-            rod(V(0,1.4,0),V(0,2.26,0),0.034,0.023,bark)
-        }
-        for j in 0..<Int(w.ferry.cargo) {
-            box(V(Float(j%3)*0.29-0.32,0.61+Float(j/3)*0.27,0.82),V(0.25,0.25,0.27),rgb(0xc68a49),2)
-        }
-        for j in 0..<w.ferry.passengers {
-            let o=V(Float(j)*0.51-0.26,0.48,-1.29)
-            rod(o,o+up*0.65,0.164,0.187,rgb(0x933d34))
-            for s:Float in [-1,1] {rod(o+east*s*0.11,o+east*s*0.11+south*0.42,0.08,0.065,bark)}
-            oval(o+up*0.78,V(0.095,0.126,0.115),rgb(0xe2ae7a))
-        }
-        pose()
-    }
     func marine(_ w:World,_ t:Float) {
         if w.hasHarbour {ferryBoat(w,t)}
         let slots=Watch.slots(w)

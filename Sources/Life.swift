@@ -1,7 +1,7 @@
 import simd
 import Foundation
 extension Mesh {
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false) {
         let first=v.count
         let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
 
@@ -29,7 +29,8 @@ extension Mesh {
         let sipAmount=smooth(14,16,hold)*(1-smooth(0,gradual ? 4:1.6,release))
         let swirl=0.94+0.06*sin(4*t)
         let tilt=a.atCup==nil ? 0.5+0.5*sin(3*t):sipAmount*swirl
-        let y=0.913+bob-0.572*crouch, shift=sin(g)*0.03*amp
+        let seatHeight:Float=j%3==1 ? 0.538:0.511
+        let y=(seated ? seatHeight:0.913)+(seated ? bob*0.34:bob)-0.572*crouch, shift=sin(g)*0.03*amp
         let rest=(1-amp)*(1-crouch)
         let body=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
         var soles = [V]()
@@ -42,7 +43,7 @@ extension Mesh {
             let dx=cos(pivot.x)*x,dz=z-sin(pivot.x)*x
             let foot=base+rotate(V(dx,0,dz))
             let ground=Paving.height(P(foot.x,foot.z),modern,paving)
-            let ankle=V(dx,0.084+lift+pivot.y+ground-base.y,dz)
+            let ankle=seated ? V(s*0.116,0.085,0.468+0.026*s):V(dx,0.084+lift+pivot.y+ground-base.y,dz)
             let hip=body+east*x
             let axis=normalize(hip-ankle)
             let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
@@ -146,6 +147,11 @@ extension Mesh {
                     vessel=cup
                 }
             }
+            if seated {
+                let target=V(0.128*s,0.634+breath,0.242+0.012*s)
+                let joint=armPose(shoulder,target,s)
+                elbow=joint.elbow;wrist=joint.wrist
+            }
             handTrace?(s,shoulder,elbow,wrist,plate ?? vessel,portion?.tilt ?? tilt,body)
             sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
@@ -163,7 +169,7 @@ extension Mesh {
             } else if detail {
                 let curl:Float=carry ? 0.25:0.71+0.085*sin(identity+t*2+s)-0.33*motion.spread
                 let support=normalize(V(-0.198,0.04,0.98))
-                let palm:V=carry ? normalize(hand+(support-hand)*(portion?.taking ?? 0)):hand
+                let palm:V=seated ? normalize(V(-0.18*s,-0.151,0.95)):carry ? normalize(hand+(support-hand)*(portion?.taking ?? 0)):hand
                 relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
@@ -325,7 +331,7 @@ extension Mesh {
             pelts.append(Pelt(start:scalp,faces:comb.indices.count/3,root:F(focus,diameter*2.45),
                               direction:F(forward,0),kind:5))
         }
-        if detail {
+        if detail && !seated {
             let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
             footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet))
         }

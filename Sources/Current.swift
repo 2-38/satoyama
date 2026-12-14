@@ -87,6 +87,16 @@ struct WaterSheet {
                 }
             }
         }
+        // Follow the same interpolated hull used by the geometry. Append
+        // after the optional duck packet to keep both wakes independent.
+        let ferry=world.setting.coastline && world.hasHarbour
+        let leg=ferry ? Passage(world,t):nil
+        if let leg,leg.speed>0 {
+            let f=dir(leg.yaw)
+            packet.append(F(leg.center.x,leg.center.z,f.x,f.z))
+            packet.append(F(leg.speed,world.era>=3 ? 1:0,0,0))
+            packet[0].w+=2
+        }
         encoder.setVertexTexture(rapids,index:0)
         encoder.setFragmentTexture(rapids,index:30)
         func surface(_ sea:Bool,_ patches:Int) {
