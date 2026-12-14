@@ -9,6 +9,8 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case accessCover
+    case tarmac,channel,grate,columnLamp
     case carrier,hatch,minibus,carrierGlass,hatchGlass,busGlass
     case castWheel,piercedWheel
     case upperTeeth,lowerTeeth
@@ -46,6 +48,11 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .accessCover:return V(64,224,558)
+        case .tarmac:return V(195,483,1002)
+        case .channel:return V(116,268,584)
+        case .grate:return V(68,206,495)
+        case .columnLamp:return V(95,244,515)
         case .carrier:return V(204,405,872)
         case .hatch:return V(204,405,872)
         case .minibus:return V(204,405,872)
@@ -128,6 +135,11 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .accessCover:m.manhole(level)
+        case .tarmac:m.tarmac(level)
+        case .channel:m.channel(level,false)
+        case .grate:m.channel(level,true)
+        case .columnLamp:m.columnLamp(level)
         case .carrier:m.coach(level,0,false)
         case .hatch:m.coach(level,1,false)
         case .minibus:m.coach(level,2,false)
@@ -289,6 +301,31 @@ final class Parts {
     let items:[Fitting],chunks:[Chunk]
     let transforms:MTLBuffer
     let spans:[(Int,Int,Piece)]
+    private var paved:Parts?
+    private var layout:Paving.Layout?
+    private var checkedRoad=false
+    private lazy var grass=spans.contains{Parts.verge($0.2)}
+    static func verge(_ shape:Piece)->Bool {
+        switch shape {
+        case .sward,.oat,.shingle,.trefoil,.undergrass,.clover:return true
+        default:return false
+        }
+    }
+    // Old short-cycle worlds reuse their original lawn through all
+    // eras. Keep its buffers intact so going back in time restores it.
+    // Only refresh the clips when construction actually reaches a lane.
+    func besideRoad(_ plan:Paving.Plan?,_ device:MTLDevice)->Parts? {
+        if !grass {return self}
+        if checkedRoad && layout==plan?.layout {return paved ?? (hidden ? nil:self)}
+        layout=plan?.layout;checkedRoad=true
+        paved=nil;hidden=false
+        let remain=items.filter{!RoadBed.prunes($0,plan)}
+        if remain.count==items.count {return self}
+        if remain.isEmpty {hidden=true;return nil}
+        paved=Parts(remain,device)
+        return paved
+    }
+    private var hidden=false
     init(_ src:[Fitting],_ device:MTLDevice) {
         struct Bin:Hashable {
             let shape:Piece
@@ -422,7 +459,7 @@ final class DetailLibrary {
         default:return false
         }
     }
-    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?) {
+    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil) {
         hasShelf=shelf != nil
         mirror.removeAll(keepingCapacity:true)
         for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
@@ -430,7 +467,7 @@ final class DetailLibrary {
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
         for batch in batches {
-            guard let parts=batch.parts else {continue}
+            guard let parts=urban ? batch.parts?.besideRoad(plan,device):batch.parts else {continue}
             backdrop.append(parts)
             for bin in parts.chunks {
                 let p=bin.center-view.eye

@@ -3,31 +3,6 @@ struct PoolPoint {
     float3 p;
     float4 site [[flat]];
 };
-// A drop depresses the film, then lifts a ring with a smaller wake.
-// Differentiating its radial section keeps moving reflections attached
-// to the surface even when it spans only a few millimetres in depth.
-float3 rainTrace(float2 q,float time) {
-    const float pitch=.247;
-    float2 base=floor(q/pitch-.5);
-    float3 value=0.;
-    for(int j=0;j<4;j++) {
-        float2 cell=base+float2(j&1,j>>1);
-        float phase=time*(1.72+.88*hash(cell+11.279))+hash(cell+.744);
-        float age=fract(phase);
-        float2 id=cell+floor(phase)*float2(8.05,-5.28);
-        float2 center=(cell+.17+.66*float2(hash(id),hash(id+12.883)))*pitch;
-        float2 offset=q-center;
-        float r=sqrt(dot(offset,offset)+.000001);
-        float front=.124*age;
-        float x=(r-front)*120.;
-        float gain=(.00029+.000388*hash(id+17.10))*smoothstep(0.,.069,age)*(1.-smoothstep(.095,.955,age));
-        float h=exp(-.49*x*x)*gain;
-        float wake=x+1.74;
-        float tail=exp(-.43*wake*wake)*gain*.62;
-        value+=float3(h-tail,(tail*.86*wake-.98*x*h)*120.*offset/r);
-    }
-    return value;
-}
 float3 pawWave(float2 q,constant float4 *events) {
     float3 v=0.;
     for(int i=0;i<int(events[0].x);i++) {
@@ -120,7 +95,8 @@ vertex Bead splashVS(uint id [[vertex_id]],uint particle [[instance_id]],
     constexpr uint rays=13;
     float4 hit=sheets[2u*(particle/rays)];
     float pressure=hit.w;
-    float base=sheets[2u*(particle/rays)+1u].x;
+    float4 emitter=sheets[2u*(particle/rays)+1u];
+    float base=emitter.x;
     float2 key=floor(241.*hit.xy)+float(particle%rays)*float2(2.107,4.5);
     float scatter=hash(key+.2),scale=hash(key+14.78);
     float turn=6.2831853*(float(particle%rays)+.76*hash(key))/float(rays);
@@ -131,6 +107,14 @@ vertex Bead splashVS(uint id [[vertex_id]],uint particle [[instance_id]],
     if(t<0. || t>vy*.20387)return {float4(0,0,2,1),float3(0),float3(0,1,0),hit.xy};
     float3 offset=d*(.013+.035*pressure);
     float3 velocity=d*(.12+.39*hash(key-16.1))+float3(0,vy,0);
+    if(emitter.y!=0.) {
+        // A shallow fan thrown out and back from each contact patch.
+        // Outboard motion is independent of a car's direction of travel.
+        offset=float3(-.017*emitter.z,0.,emitter.y*(.013+.077*scale));
+        velocity.x=-emitter.z*(.22+.741*hash(key-16.1))*pressure;
+        velocity.z=emitter.y*(.21+.82*hash(key+7.389))*pressure;
+        r*=1.18*smoothstep(.003,.083,pressure);
+    }
     float3 pos=float3(hit.x,base,hit.y)+offset+(velocity-float3(0,4.903*t,0))*t;
     float theta=6.2831853*float(id%13u)/12.;
     float phi=3.14159265*float(id/13u)/8.;
@@ -145,7 +129,7 @@ fragment half4 splashFS(Bead in [[stage_in]],half4 backdrop [[color(0)]],
                          constant U& u [[buffer(1)]],texture2d<float> paths [[texture(29)]]) {
     float2 source=in.origin;
     float margin=abs(source.x-flowCenter(source.y))+.13*sin(source.y*1.7);
-    if(margin<2.62 || abs(source.x)<3.46 || roadSurface(source,u,paths).w<.58)discard_fragment();
+    if(u.screen.w<3. && (margin<2.62 || abs(source.x)<3.46 || roadSurface(source,u,paths).w<.58))discard_fragment();
     float3 view=normalize(u.eye.xyz-in.p);
     float3 n=normalize(in.n);
     float v=dot(n,view);

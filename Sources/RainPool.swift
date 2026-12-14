@@ -80,6 +80,57 @@ struct RainPool {
         }
         return sites
     }
+    // Recreate the short trail from the car's pose at each splash.
+    // The age of a bead comes from simulation time, including rewind.
+    static func spray(_ time:Float,_ view:ViewCone,_ plan:Paving.Plan?)->[F] {
+        guard time>=0 && view.eye.y<7 && abs(view.eye.z)<34 && abs(view.eye.x)<37 else {return []}
+        var hits=[F]()
+        let span:Float=0.046
+        for j in 0..<14 where plan?.permitsCar(j) != false {
+            let recent=MotorPose(j,time)
+            let check=V(recent.p.x,0.68,recent.p.y)-view.eye
+            if length_squared(check)>100 || !view.sees(check,dot(check,view.direction),3.37) {continue}
+            let geometry=MotorPose.axles(recent.model)
+            let facing:Float=j%2==0 ? -1:1
+            for axle in [geometry.x,geometry.y] {
+                for side:Float in [-1,1] {
+                    let spin=Float(j)*0.011+side*0.007+axle*0.002
+                    let last=floor((time+spin)/span)*span-spin
+                    for sample in 0..<6 {
+                        let birth=last-span*Float(sample)
+                        if birth<0 {continue}
+                        let then=MotorPose(j,birth)
+                        let force=smooth(0.72,4.83,abs(then.speed))
+                        if force<0.035 {continue}
+                        let direction=facing*(then.speed<0 ? -1:1)
+                        let x=then.p.x+facing*axle-direction*0.056
+                        let z=then.p.y+side*(recent.model==0 ? 0.644:0.646)
+                        let delta=V(x,0.61,z)-view.eye
+                        let cameraRange=length(delta)
+                        if cameraRange>7.3 || !view.sees(delta,dot(delta,view.direction),0.519) {continue}
+                        let intensity=force*smooth(7.3,3.27,cameraRange)
+                        if intensity<0.02 {continue}
+                        hits.append(F(x,z,max(0,time-birth),intensity))
+                        hits.append(F(RoadBed.plane,side,direction,abs(then.speed)))
+                    }
+                }
+            }
+        }
+        return hits
+    }
+    func spray(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ time:Float,_ lens:ViewCone,_ plan:Paving.Plan?) {
+        let trail=Self.spray(time,lens,plan)
+        if trail.isEmpty {return}
+        e.setRenderPipelineState(state)
+        trail.withUnsafeBytes { bytes in
+            for start in stride(from:0,to:bytes.count,by:2048) {
+                let n=min(2048,bytes.count-start)
+                e.setVertexBytes(bytes.baseAddress!.advanced(by:start),length:n,index:0)
+                e.drawIndexedPrimitives(type:.triangle,indexCount:12*8*6,indexType:.uint16,indexBuffer:bead,
+                                        indexBufferOffset:0,instanceCount:(n/32)*13)
+            }
+        }
+    }
     func splash(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ sites:[F],_ rings:[F]) {
         var bursts=[F]()
         for hit in rings.dropFirst() where hit.z<0.269 && hit.w>=0.185 {

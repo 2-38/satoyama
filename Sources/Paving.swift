@@ -123,13 +123,26 @@ enum Paving {
             return parts.filter{!$0.stripe && $0.overlaps(c,P(5.6,6.2))}
         }
     }
+    // The road foundation grades the surrounding 56 cm. Use the same
+    // distance profile in the immutable terrain copy and at each foot.
+    static func formation(_ y:Float,_ edge:Float)->Float {
+        if edge>=0.56 {return y}
+        let grade=max(0.526,min(y,0.544))
+        return grade+(y-grade)*smooth(0.208,0.56,edge)
+    }
     static func height(_ p:P,_ paved:Bool,_ plan:Plan?=nil)->Float {
-        var h=floorY(p)
-        if !paved || abs(p.x)<3.26 || abs(p.x)>reach || abs(p.y)>31.59 {return h}
-        for part in plan?.parts ?? slabs where part.overlaps(p) {
-            h=max(h,part.center.y+part.size.y*0.5)
+        let ground=floorY(p)
+        if !paved || abs(p.x)<2.70 || abs(p.x)>reach+0.56 || abs(p.y)>32.15 {return ground}
+        var surface:Float=0,margin:Float=0.56
+        for part in plan?.parts ?? slabs {
+            let dx=abs(p.x-part.center.x)-part.size.x*0.5
+            let dz=abs(p.y-part.center.z)-part.size.z*0.5
+            let edge=max(dx,dz)
+            if edge<=0 {surface=max(surface,part.center.y+part.size.y*0.5)}
+            if !part.stripe {margin=min(margin,edge)}
         }
-        return h
+        if surface>0 {return max(surface,bridge(p) ? ground:0)}
+        return bridge(p) ? ground:formation(ground,margin)
     }
 }
 

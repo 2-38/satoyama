@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -675,7 +675,7 @@ final class StageClock {
             let q=world.site(0)
             renderer.camera=Camera(center:pos(q)+up*2.3,yaw:-0.46,pitch:0.29,radius:9.65)
             if name=="reeds" {renderer.camera=Camera(center:pos(q)+V(-1.5,3.06,2.429),yaw:-0.68,pitch:0.19,radius:2.01)}
-        case "motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","lampHead","socket","grating","gutter","road","wetTurn":
+        case "motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn":
             world.era=4
             world.lots[0].use = .tower
             world.lots[1].use = .flat
@@ -708,6 +708,11 @@ final class StageClock {
             case "shuttle":renderer.camera=carView(0,0.781,0.106,0.958,0.149,3.538)
             case "passing":renderer.camera=Camera(center:V(14,1.23,-0.25),yaw:-1.001,pitch:0.159,radius:3.74)
             case "roadCurve":renderer.camera=Camera(center:V(16,1.89,0),yaw:1.451,pitch:0.384,radius:6.39)
+            case "northEdge":renderer.camera=Camera(center:V(-16.583,0.594,-31.46),yaw:-1.12,pitch:0.154,radius:1.517)
+            case "eastEnd":renderer.camera=Camera(center:V(22,0.613,31.41),yaw:1.3,pitch:0.319,radius:2.993)
+            case "seal":renderer.camera=Camera(center:V(18.5,0.603,0),yaw:0.219,pitch:0.882,radius:0.742)
+            case "poleSide":renderer.camera=Camera(center:V(22,2.271,-1.94),yaw:0.79,pitch:0.11,radius:4.93)
+            case "curbView":renderer.camera=Camera(center:V(20,0.856,0.24),yaw:1.775,pitch:0.047,radius:4.61)
             case "lampHead":renderer.camera=Camera(center:V(13,4.24,1.164),yaw:-2.303,pitch:-0.323,radius:1.307)
             case "socket":renderer.camera=Camera(center:V(13,0.759,1.937),yaw:-2.392,pitch:0.24,radius:0.501)
             case "gutter":renderer.camera=Camera(center:V(16.58,0.648,1.457),yaw:-2.114,pitch:0.255,radius:1.023)
@@ -2228,8 +2233,141 @@ final class StageClock {
             }
         }
     }
+    static func streetProof() throws {
+        guard let device=MTLCreateSystemDefaultDevice() else {Study.fail("missing Metal")}
+        let components:[Piece]=[.tarmac,.columnLamp,.accessCover,.channel,.grate]
+        for kind in components {
+            var levels=[Int]()
+            for l in 0...3 {
+                let geometry=kind.shape(l)
+                validate(geometry)
+                if kind == .tarmac {
+                    // Exterior walls cap the 27 mm transition even at level zero.
+                    for v in geometry.v where v.n.w==161 {Study.require(v.p.y==0)}
+                }
+                levels.append(geometry.i.count/3)
+            }
+            print("street-profile",kind,levels)
+            Study.require(levels[3]>levels[0])
+        }
+        func inspect(_ plan:Paving.Plan?) {
+            let roads=Mesh(instanced:true)
+            roads.streets(4,plan)
+            validate(roads)
+            var lamps=0
+            var covers=0
+            var area:Float=0
+            var marks=0
+            var worst:Float=0
+            for item in roads.parts {
+                let center=item.transform.anchor.xyz
+                if item.shape == .columnLamp {
+                    lamps+=1
+                } else if item.shape == .accessCover {
+                    covers+=1
+                } else if item.shape == .tarmac || item.shape == .channel || item.shape == .grate {
+                    let asphalt=item.shape == .tarmac
+                    let shape=item.transform
+                    let height=asphalt ? length(shape.z.xyz):0.22
+                    let width=length(shape.x.xyz)
+                    area+=width*height
+                    let q=P(center.x,center.z)
+                    let plane=Paving.height(q,true,plan)
+                    // 8.5 mm embed at crossings, 10 mm enamelled stripes.
+                    worst=max(worst,abs(plane-center.y))
+                    Study.require(plane+0.0001>=center.y)
+                }
+            }
+            let segments=plan?.parts ?? Paving.slabs
+            let expected=segments.reduce(Float(0)){$0+($1.stripe ? 0:$1.size.x*$1.size.z)}
+            let lights=plan?.lights ?? SIMD4<UInt32>(repeating:0x3fff)
+            for k in 0..<4 {marks+=lights[k].nonzeroBitCount*2}
+            print("street-check square-metres",area,expected,"lamps",lamps,"of",marks,"covers",covers,"worst mm",worst*1000)
+            Study.require(abs(area-expected)<0.082 && marks==lamps && worst<0.0186)
+        }
+        inspect(nil)
+        for coastal in [false,true] {
+            let land=Mesh(instanced:true)
+            land.terrain(coastal)
+            let batch=Batch(land,device)
+            let earth=Study.value(Grading(batch,nil,device))
+            let grid=earth.modified.contents().assumingMemoryBound(to:Vertex.self)
+            let original=earth.source.contents().assumingMemoryBound(to:Vertex.self)
+            var checked=0
+            var high:Float=0,before:Float=0,after:Float=0
+            for j in land.v.indices {
+                Study.require(land.v[j].p==original[j].p)
+                let q=grid[j].p
+                let r=P(q.x,q.z)
+                Study.require(q.x==original[j].p.x && q.z==original[j].p.z && length(grid[j].n.xyz).isFinite)
+                let travel=Paving.slabs.contains{!$0.stripe && $0.overlaps(r,P(repeating:0.20001))}
+                if !travel {continue}
+                checked+=1
+                high=max(high,q.y)
+                before=max(before,land.v[j].p.y)
+                after=max(after,q.y+0.02473)
+            }
+            print("street-grade coastal",coastal,"vertices",checked,"prior",before,"new",high,"including signal",after)
+            Study.require(checked>38000 && after<0.569)
+        }
+        let roots=Mesh(instanced:true)
+        roots.nature()
+        for j in 0..<16 {roots.plot(j,Lot())}
+        let plants=Parts(roots.parts,device)
+        let initial=plants.items.count
+        var total=0
+        var maximum=0
+        for seed:UInt64 in [1,81,.max] {
+            var w=World(seed:seed,setting:Setting(origin:CivilOrigin(Date(timeIntervalSince1970:1768000000),TimeZone(secondsFromGMT:0)!)))
+            w.season?.camp=16
+            w.season?.settled=18
+            for lot in [0,3,6,9,16,17,28] {w.lots[lot]=Lot(use:.home)}
+            for day in [258,273,301,343,366,258,343] {
+                w.era=day>=360 ? 4:3
+                w.season?.elapsed=day*Season.day
+                let layout=Study.value(Paving.Layout(w))
+                let plan=Paving.Plan(layout)
+                if seed==1 {inspect(plan)}
+                let after=Study.value(plants.besideRoad(plan,device))
+                Study.require(after===plants.besideRoad(plan,device))
+                Study.require(after.items.count==initial-roots.parts.filter{RoadBed.prunes($0,plan)}.count)
+                for item in after.items where Parts.verge(item.shape) {
+                    let o=item.transform.anchor.xyz
+                    let r=item.shape == .sward || item.shape == .oat ? item.size*0.52:0
+                    Study.require(!plan.removesPlant(P(o.x,o.z),r))
+                }
+                maximum=max(maximum,initial-after.items.count)
+                total+=1
+            }
+            let old=Study.value(plants.besideRoad(nil,device))
+            Study.require(plants.items.count==initial && old.items.count<initial)
+        }
+        var beads=0
+        var maxBeads=0
+        for t in 0...360 {
+            let moment=Float(t)/60+6
+            let car=MotorPose(7,moment)
+            let view=ViewCone(Camera(center:V(car.p.x,0.788,car.p.y+0.631),yaw:1.449,pitch:0.11,radius:1.27),3840,2160,.zero)
+            let hits=RainPool.spray(moment,view,nil)
+            Study.require(hits.count%2==0 && hits==RainPool.spray(moment,view,nil))
+            let revision=RainPool.spray(moment+0.5,view,nil)
+            Study.require(revision.count%2==0 && hits==RainPool.spray(moment,view,nil))
+            for j in stride(from:0,to:hits.count,by:2) {
+                let burst=hits[j],dir=hits[j+1]
+                let q=P(burst.x,burst.y)
+                Study.require(burst.z<=0.277 && burst.z>=0 && abs(dir.y)==1 && abs(dir.z)==1 && dir.w>0)
+                Study.require(abs(Paving.height(q,true)-dir.x)<0.0001)
+            }
+            beads+=hits.count/2;maxBeads=max(maxBeads,hits.count/2)
+        }
+        print("street-spray",beads,"emissions, max",maxBeads,"in one pose, time order invariant")
+        Study.require(beads>1000)
+        print("street-regrowth",total,"layouts","placements",initial,"pruned up to",maximum)
+        Study.require(maximum>0 && total==21)
+    }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--street-fit"] {try streetProof();return}
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
         if args==["--comb-fit"] {combTest();return}

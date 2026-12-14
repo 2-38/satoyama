@@ -36,7 +36,8 @@ extension Mesh {
             return
         }
         for part in plan?.parts ?? Paving.slabs {
-            if part.stripe {box(part.center,part.size,rgb(0xd5cfc3))}
+            if instanced {pave(part)}
+            else if part.stripe {box(part.center,part.size,rgb(0xd5cfc3))}
             else {box(part.center,part.size,rgb(0x58595a),3)}
         }
         for s:Float in [-1,1] {
@@ -46,6 +47,10 @@ extension Mesh {
                     for (k,x) in Paving.lampPositions.enumerated() {
                         if plan?.lit(Paving.lane(s,row),k)==false {continue}
                         let root=V(s*x,0.58,z+Walkway.lampOffset*side)
+                        if instanced {
+                            fit(.columnLamp,root+up*1.91,east*(-side),up,south*(-side),V(repeating:1),size:0.741,bounds:2.176)
+                            continue
+                        }
                         rod(root,root+up*3.7,0.058,0.034,rgb(0x47494c),7)
                         let o=root+up*3.7
                         rod(o,o-south*side*0.72,0.047,0.035,rgb(0x47494c),7)

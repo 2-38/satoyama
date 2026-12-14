@@ -534,18 +534,56 @@ inline float4 roadSurface(float2 q,constant U& u,texture2d<float> parcelWear) {
     if(u.lens.w==1. || u.lens.w==2.)wear=0.;
     return float4(tuft,fleck,border,wear);
 }
+// A drop depresses the film, then lifts a ring with a smaller wake.
+// Differentiating its radial section keeps moving reflections attached
+// to the surface even when it spans only a few millimetres in depth.
+float3 rainTrace(float2 q,float time) {
+    const float pitch=.247;
+    float2 base=floor(q/pitch-.5);
+    float3 value=0.;
+    for(int j=0;j<4;j++) {
+        float2 cell=base+float2(j&1,j>>1);
+        float phase=time*(1.72+.88*hash(cell+11.279))+hash(cell+.744);
+        float age=fract(phase);
+        float2 id=cell+floor(phase)*float2(8.05,-5.28);
+        float2 center=(cell+.17+.66*float2(hash(id),hash(id+12.883)))*pitch;
+        float2 offset=q-center;
+        float r=sqrt(dot(offset,offset)+.000001);
+        float front=.124*age;
+        float x=(r-front)*120.;
+        float gain=(.00029+.000388*hash(id+17.10))*smoothstep(0.,.069,age)*(1.-smoothstep(.095,.955,age));
+        float h=exp(-.49*x*x)*gain;
+        float wake=x+1.74;
+        float tail=exp(-.43*wake*wake)*gain*.62;
+        value+=float3(h-tail,(tail*.86*wake-.98*x*h)*120.*offset/r);
+    }
+    return value;
+}
+// Offset a second sample and rotate it along the lane. Switch at
+// irregular intervals so a conspicuous crack cannot repeat every 3 m.
+inline float weatheredAsphalt(float2 p) {
+    float s=.72*noise(p*.617)+.28*noise(float2(.29,1.92)*p+31.27);
+    return smoothstep(.419,.586,s);
+}
+inline float2 turnPavement(float2 q) {return float2(-q.y+.703,q.x+.291);}
+inline float2 pavementUV(float2 p) {
+    return p/3.+float2(.092,.216)*sin(float2(p.y,p.x)*float2(.238,.489)+.54);
+}
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
   texture2d<float> reflection [[texture(22)]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
   texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]],
-  depth2d<float> fineShade [[texture(31)]]) {
+  depth2d<float> fineShade [[texture(31)]],array<texture2d<float>,3> aggregate [[texture(32)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
         if(u.eye.w==-1. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
-        if(u.eye.w==-2. && (p.y<u.wash.y-.0005 || int(in.m+.5)==45)) discard_fragment();
+        if(u.eye.w==-2.) {
+            bool road=abs(u.wash.y-.597)<.00021 && in.m>=161. && in.m<=164. && p.y<.618;
+            if(road || p.y<u.wash.y-.0005 || int(in.m+.5)==45) discard_fragment();
+        }
     }
     float3 base=in.c.xyz;
     int m=fixedKind == -2 ? 4:fixedKind>0 ? fixedKind:int(in.m+.5);
@@ -612,6 +650,78 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 tangent=normalize(cross(n,abs(n.x)>.8 ? float3(0,0,1):float3(1,0,0)));
         n=normalize(n+(tangent*bump.y+cross(n,tangent)*bump.x)*.65);
         ao*=arm.x; rough=clamp(arm.y,.32,1.);
+    }
+    float film=0.;
+    if(m==161 || m==162) {
+        // Use the same metric UVs as the displaced mesh. Tiny, exposed
+        // chips stay light after the binder around them takes on water.
+        float2 q=pavementUV(p.xz);
+        Span2 footprint2=footprint(n,view,pixel);
+        gradient2d g=gradient2d(footprint2.a/3.,footprint2.b/3.);
+        float3 tile=aggregate[0].sample(repeatS,q,g).rgb;
+        float3 grain=aggregate[1].sample(repeatS,q,g).xyz*2.-1.;
+        float2 stone=aggregate[2].sample(repeatS,q,g).rg;
+        float2 q2=turnPavement(q);
+        float blend=weatheredAsphalt(p.xz);
+        float2 a=footprint2.a,b=footprint2.b;
+        gradient2d h=gradient2d(float2(-a.y,a.x)/3.,float2(-b.y,b.x)/3.);
+        tile=mix(tile,aggregate[0].sample(repeatS,q2,h).rgb,blend);
+        float3 rotated=aggregate[1].sample(repeatS,q2,h).xyz*2.-1.;
+        grain=mix(grain,float3(-rotated.y,rotated.x,rotated.z),blend);
+        stone=mix(stone,aggregate[2].sample(repeatS,q2,h).rg,blend);
+        float2 mark=p.xz*float2(1.46,2.15);
+        float lane=abs(p.z-round(p.z*.1)*10.);
+        float rut=1.-smoothstep(.082,.313,abs(.645-lane));
+        float patches=.72*noise(mark)+.28*noise(3.665*mark);
+        float fleck=.55*noise(p.xz*12.)+.45*stone.x;
+        film=rain*smoothstep(.13,.669,.296+patches*.61-.31*fleck+rut*.272);
+        float grit=1.-.931*film;
+        if(m==162) {
+            float dust=noise(mark*9.64);
+            float bare=1.-smoothstep(.16,.33,stone.x*.64+dust*.36);
+            float3 paint=base*(.781+.219*stone.x);
+            base=mix(paint,tile,bare*.89)*(.95+.09*patches);
+            grit*=.591;
+        } else {
+            base=tile*float3(.91,.939,.995)*(.927+patches*.151-rut*.056);
+        }
+        base*=1.-.26*rain-.083*film;
+        float2 relief=float2(grain.x,-grain.y)*(.43*grit+.03);
+        if(rain>0. && film>.21 && grainPitch<.012 && u.eye.w>0.) {
+            relief-=rainTrace(p.xz,t).yz*smoothstep(.21,.97,film)*(1.-smoothstep(.003,.012,grainPitch));
+        }
+        n=normalize(n+float3(relief.x,0.,relief.y));
+        ao=.627+.373*stone.x;
+        rough=mix(clamp(stone.y,.37,.91),.26,film);
+    }
+    if(m==163 || m==164 || m==165) {
+        float2 q=abs(n.y)>.6 ? p.xz:abs(n.z)>.6 ? p.xy:p.zy;
+        float stains=noise(q*10.4);
+        float chisels=noise(q*86.14);
+        float pits=noise(q*262.29);
+        float grain=1.-smoothstep(.002,.009,grainPitch);
+        float grit=grain*(chisels-.5+.54*(pits-.5));
+        float flake=smoothstep(.54,.923,stains*.7+.39*chisels);
+        float3 tones=m==164 ? float3(.48,.245,.096):float3(.191,.191,.152);
+        base=mix(base,tones,m==165 ? .063*flake:.32*flake);
+        base*=(.946+.116*stains+(m==165 ? .071:.224)*grit)*(1.-.21*rain);
+        if(m==163) {
+            rough=.849-.11*rain+.11*grit;
+            base*=.966+.17*grit;
+        } else {
+            rough=(m==165 ? .384:.509)+.17*flake+.067*grit;
+        }
+        if(n.y>.71) {
+            film=rain*(m==165 ? .147:.173+.244*stains);
+            n=normalize(n+float3(chisels-.5,0.,pits-.5)*grain*(m==165 ? .012:.069));
+        }
+    }
+    if(m==166 || m==167) {
+        float lens=saturate(dot(n,view));
+        float on=1.-smoothstep(.06,.654,day-.24*rain);
+        emission=float3(1.0,.759,.47)*(m==167 ? 15.4:3.11)*on*(.341+lens*.659);
+        rough=.158;
+        base*=.714+.357*lens;
     }
     if(figures && (m==34)){
         float2 earth=p.xz/2.2+.16*float2(noise(p.xz*.64),noise(p.xz*.74));
@@ -2461,7 +2571,33 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(u.lens.w==0. && abs(p.z)<4. && abs(p.x)<14. && p.y<3.8 && m!=8){
         float2 lantern=float2(min(abs(abs(p.x)-5.),abs(abs(p.x)-10.8)),p.z+1.95);
         float glow=(.13+.96*exp(-.104*dot(lantern,lantern)))*(1.-day);
-        color+=albedo*glow*float3(.98,.71,.44)*(.69+.31*max(0.,n.y));
+        color+=albedo*glow*float3(.98,.71,.44)*(.69+.31*max(0.,n.y))*(u.screen.w>=3. ? .14:1.);
+    }
+    if(m==164 || m==165 || m==167) {
+        float3 r=reflect(-view,n);
+        float edge=pow(1.-nv,3.);
+        color+=laneDome(p,r,u,.18)*(.31+.69*day)*(.049+.218*edge)*(.97-rough*.58);
+    }
+    if(film>.005 && u.eye.w>0.) {
+        float3 r=reflect(-view,n);
+        float3 reflected=sky(r,u);
+        if(u.wash.w>0. && abs(u.wash.y-.597)<.00021 && p.y>=.579 && p.y<.618) {
+            float4 flat=u.vp*float4(p.x,u.wash.y,p.z,1.);
+            float3 stepRay=r-reflect(-view,float3(0.,1.,0.));
+            float4 bend=flat+u.vp*float4(stepRay.x,-stepRay.y,stepRay.z,0.)*min(.43,.41*dist);
+            float2 screen=.5+float2(.5,-.5)*bend.xy/max(.004,bend.w);
+            float2 feather=min(screen,1.-screen);
+            float live=u.wash.w*smoothstep(.002,.056,min(feather.x,feather.y));
+            float2 d=float2(1.48,2.76)*(1.69-film)/u.screen.xy;
+            float3 nearby=closeMirror.sample(linearS,screen).rgb*.376;
+            nearby+=closeMirror.sample(linearS,screen+d).rgb*.156;
+            nearby+=closeMirror.sample(linearS,screen-d).rgb*.156;
+            nearby+=closeMirror.sample(linearS,screen+float2(-d.x,d.y)*1.61).rgb*.156;
+            nearby+=closeMirror.sample(linearS,screen+float2(d.x,-d.y)*1.61).rgb*.156;
+            reflected=mix(reflected,nearby,live);
+        }
+        float fresnel=.039+.868*pow(1.-saturate(dot(view,n)),3.734);
+        color=mix(color,reflected,film*fresnel);
     }
     if(u.screen.w==4. && p.y>.51 && p.y<.637 && n.y>.58 && abs(p.x)>3.21 && abs(p.x)<30.2) {
         int row=clamp(int(round(p.z*.1)),-3,3);
@@ -2491,13 +2627,35 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             }
         }
     }
-    if(u.screen.w>=3. && p.y<4.4 && abs(p.z)<32. && m!=8) {
+    if(u.screen.w>=3. && p.y<4.27 && abs(p.z)<33. && m!=8 && day<1.) {
         int row=clamp(int(round(p.z*.1)),-3,3);
         uint lane=uint((row+3)*2+(p.x>0. ? 1:0));
-        float4 d=abs(abs(p.x)-float4(5.,13.,22.,29.));
-        d=select(float4(100.),d,(u.lights & (1u<<lane)) != 0u);
-        float2 lamp=float2(min(min(d.x,d.y),min(d.z,d.w)),abs(p.z-float(row)*10.)-.8);
-        color+=albedo*float3(1.2,.82,.42)*(1.-day)*exp(-dot(lamp,lamp)*.42);
+        float4 span=float4(5.,13.,22.,29.)-abs(p.x);
+        float4 d=select(float4(100.),abs(span),(u.lights & (1u<<lane)) != 0u);
+        float best=min(min(d.x,d.y),min(d.z,d.w));
+        float dx=d.x==best ? span.x:(d.y==best ? span.y:(d.z==best ? span.z:span.w));
+        if(best<7.6) {
+            float3 incident=0.;
+            for(int j=-1;j<=1;j+=2) {
+                float3 v=float3(sign(p.x)*dx,4.215-p.y,float(j)*1.193+float(row)*10.-p.z);
+                float r2=dot(v,v);
+                float3 ray=v*rsqrt(max(r2,.00001));
+                float cone=smoothstep(.21,.87,ray.y);
+                float spill=.087*(1.-smoothstep(3.9,4.2,p.y));
+                float irradiance=8.98*(cone+spill)/(2.57+r2);
+                float incidence=saturate(dot(n,ray));
+                float3 b=albedo*(incidence+.14)*ao;
+                if((m>=145 && m<=165) || m<=3) {
+                    float response=dot(reflect(-view,n),ray);
+                    float width=clamp(rough+.125,.13,1.);
+                    float spec=min(1.77,.068/(width*width))*pow(max(.0001,response),3.8/(width*width));
+                    float polish=(m==145 || m==146 || m==165) ? 1.:.35;
+                    b+=spec*polish*incidence;
+                }
+                incident+=irradiance*b;
+            }
+            color+=float3(1.06,.814,.546)*incident*(1.-day)*(1.-smoothstep(6.,7.6,best));
+        }
     }
     if((u.lens.w==0. || u.screen.w>=2.) && u.stage.y>0. && max(abs(p.x),abs(p.z))>38. && m!=8 && day<.94){
         float x=abs(p.x),z=p.z;
@@ -2513,7 +2671,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float d=distance(p.xz,u.preview.xz);
         color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
-    if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && m<=3)
+    if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && (m<=3 || (m>=161 && m<=164)))
         color*=contactShadow(p,n,contacts);
     float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
     if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
@@ -2526,6 +2684,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==39 || m==40 || m==35 || m==36 || m==38 || m==32 || m==53 || m==54))response*=.23;
     if(m==8 || m==45 || m==30 || m==120 || m==62)response*=.3;
     if(m==4 || m==17)response*=.6;
+    response*=1.-.41*film;
     // A strand can be narrower than one output pixel. Only its own
     // undercoat participates in the same reconstruction at the end.
     bool undercoat=figures && (m==39 || m==40 || m==51 || m==52 || m==38 || m==32 ||

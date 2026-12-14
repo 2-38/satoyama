@@ -99,7 +99,7 @@ float3 bladePoint(float4 a,float kind,float lane,constant U& u) {
     return glassPoint(q/float2(.616,cabHeight(model)),model)+float3(0.,0.,a.z);
 }
 
-float3 piecePoint(V a,Placement b,constant U &u) {
+float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
     if(a.n.w==160.) {
         float3 offset=bladePoint(a.p,a.c.w,b.anchor.w,u);
         return b.anchor.xyz+b.x.xyz*offset.x+b.y.xyz*offset.y+b.z.xyz*offset.z;
@@ -123,6 +123,15 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
     // Bury each piece of gravel below the deepest local rut. The top
     // edge stays at the same height at every distance.
+    if(a.n.w==161.) {
+        float margin=.5-max(abs(a.p.x),abs(a.p.z));
+        float2 q=pavementUV(p.xz);
+        float h=mix(aggregate.sample(repeatS,q,level(0.)).r,
+                    aggregate.sample(repeatS,turnPavement(q),level(0.)).r,weatheredAsphalt(p.xz));
+        // Pin all edge vertices to the same plane, including the crossing
+        // streets and the sides of removable concrete shoulders.
+        p.y+=smoothstep(0.,.057,margin)*clamp((h-.62)*.0063,-.0026,.0013);
+    }
     if(a.n.w==147.)p.y=max(p.y,.59725);
     if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
     if(a.n.w==142.) p-=b.y.xyz*(.00387*(1.-smoothstep(.16,.91,b.anchor.w)));
@@ -189,15 +198,17 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     return p;
 }
 vertex Mask instanceDepthVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
-              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
+              texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j];
-    return {u.light*float4(piecePoint(a,data[id],u),1.),float2((a.n.w-14.)*2.5,a.c.w)};
+    return {u.light*float4(piecePoint(a,data[id],u,aggregate),1.),float2((a.n.w-14.)*2.5,a.c.w)};
 }
 vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
-              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
+              texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j]; Placement b=data[id];
     float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
-    float3 p=piecePoint(a,b,u);
+    float3 p=piecePoint(a,b,u,aggregate);
     float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);

@@ -22,10 +22,11 @@ struct Uniforms {
     var cars=M(diagonal:.zero)
 }
 struct Batch {
-    let verts,indices:MTLBuffer
+    var verts:MTLBuffer
+    let indices:MTLBuffer
     let count:Int
     let figures:Bool
-    let parcels:[DrawRange]
+    var parcels:[DrawRange]
     let masked:Bool
     let parts:Parts?
     let pelts:[Pelt]
@@ -95,6 +96,7 @@ class Renderer {
     #endif
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
+    private var grading:Grading?
     private func updatePaving(_ world:World) {
         let next=Paving.Layout(world)
         guard next != paving?.layout else {return}
@@ -323,15 +325,17 @@ class Renderer {
         let load=MTKTextureLoader(device:d)
         airVolume=try Self.daylight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
-        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path"] {
+        for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path","asphalt_02"] {
             for type in ["diff","nor_gl","arm"] {
                 let fine=name=="stony_dirt_path"
-                let soil=fine || name=="forest_ground_04" || name=="grass_path_2"
+                let soil=fine || name=="asphalt_02" || name=="forest_ground_04" || name=="grass_path_2"
                 let resolution=fine && type != "arm" ? "4k":soil ? "2k":"1k"
                 let path=url.appendingPathComponent(name+"_"+type+"_"+resolution+".jpg")
                 maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
             }
         }
+        maps.append(try load.newTexture(URL:url.appendingPathComponent("asphalt_02_disp_2k.jpg"),
+                                             options:[.SRGB:false,.generateMipmaps:true]))
         let m=Mesh(instanced:true); m.terrain(); m.nature()
         worldBatch=Batch(m,d)
         water=try WaterSheet(d,m.riffles)
@@ -429,6 +433,16 @@ class Renderer {
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }
+        let urban=fixedStreets && world.era>=3
+        if urban,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
+            if grading?.source !== batches[slot].verts || grading?.layout != paving?.layout {
+                grading=Grading(batches[slot],paving,device)
+            }
+            if let grading {
+                batches[slot].verts=grading.modified
+                batches[slot].parcels=grading.parcels
+            }
+        } else {grading=nil}
         let dynamic=Mesh(instanced:true,strands:groom != nil)
         swap(&dynamic.v,&points);swap(&dynamic.i,&order)
         defer {
@@ -583,6 +597,7 @@ class Renderer {
             let e=cmd.makeRenderCommandEncoder(descriptor:p)!
             e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+            e.setVertexTexture(maps[27],index:8)
             return e
         }
         let lensView=ViewCone(camera,w,h,shake)
@@ -621,6 +636,9 @@ class Renderer {
             let size=lensView.scale*0.54/max(0.033,distance)
             u.wash=F(site.xyz,site.w*smooth(90,216,size))
         }
+        if urban && world.rain && u.wash.w==0 && underground.mode==0 && compareLineage==nil {
+            u.wash=RoadBed.mirror(lensView,paving)
+        }
         if u.wash.w>0 {
             if waterMirror?.width != w/3 || waterMirror?.height != h/3 {
                 waterMirror=texture(max(1,w/3),max(1,h/3),.rgba16Float)
@@ -629,7 +647,7 @@ class Renderer {
         } else if waterMirror != nil {
             waterMirror=nil;waterDepth=nil
         }
-        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide)
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving)
         #if DETAIL_STUDY
         stageClock?.lap("placement")
         #endif
@@ -696,7 +714,8 @@ class Renderer {
             e.setFragmentTexture(shade,index:0)
             e.setFragmentTexture(solarDepth ?? shade,index:31)
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
-            e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
+            e.setFragmentTextures(Array(maps[21..<24]),range:25..<28)
+            e.setFragmentTextures(Array(maps[24..<27]),range:32..<35)
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)
             e.setFragmentTexture(main && window != nil ? ref:maps[0],index:22)
             e.setFragmentTexture(main ? waterMirror ?? maps[0]:maps[0],index:30)
@@ -769,6 +788,9 @@ class Renderer {
                     e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
                     pool.draw(e,pools,pressure)
                     if pressure.count>1 {pool.splash(e,splash,pools,pressure)}
+                }
+                if urban && world.era==4 && world.rain && u.cave.x==0 && compareLineage==nil {
+                    pool.spray(e,splash,u.time.x,lensView,paving)
                 }
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
