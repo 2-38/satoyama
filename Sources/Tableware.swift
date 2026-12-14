@@ -180,3 +180,47 @@ extension Mesh {
         base=old
     }
 }
+
+extension Mesh {
+    // An open coopered vessel. A solid cylinder capped at the water line
+    // intersects the disk and leaves alternating wedges of wood and water.
+    func waterBasin(_ o:V, _ guest:Person?, _ tick:Int, _ fraction:Float, _ detail:Bool) {
+        let count=detail ? 56:24
+        let rings:[(r:Float,h:Float)] = [
+            (0.108,0),(0.122,0.002),(0.125,0.01),(0.157,0.052),(0.171,0.078),
+            (0.172,0.083),(0.168,0.087),(0.162,0.087),(0.159,0.084),(0.158,0.075),
+            (0.137,0.045),(0.112,0.014)]
+        for j in 1..<rings.count {
+            let a=rings[j-1], b=rings[j]
+            let k=start
+            let tint=j<5 ? rgb(0x986339):j<9 ? rgb(0xcc985c):rgb(0x795136)
+            for l in 0...count {
+                let d=dir(Float(l)*tau/Float(count))
+                let n=normalize(d*(b.h-a.h)-up*(b.r-a.r))
+                let angle=Float(l)/Float(count)
+                add(o+d*a.r+up*a.h,n,tint,46,angle,a.h)
+                add(o+d*b.r+up*b.h,n,tint,46,angle,b.h)
+                if l>0 {
+                    let e=k+UInt32(2*l)
+                    face(e-2,e,e+1,e-1)
+                }
+            }
+        }
+        var signal=V.zero
+        var m:Float=45
+        if let a=guest, a.species>0 {
+            let motion=a.drinkingMotion(fraction)
+            let lip=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.076)
+            signal=V(lip.x,lip.y,motion.phase)
+            m+=0.25*motion.ripple
+        }
+        let disk=start
+        let plane=o+up*0.075
+        add(plane,up,signal,m,0,0)
+        for l in 0..<count {
+            let q=dir(Float(l)*tau/Float(count))*0.1581
+            add(plane+q,up,signal,m,q.x,q.z)
+            i += [disk,disk+1+UInt32(l),disk+1+UInt32((l+1)%count)]
+        }
+    }
+}

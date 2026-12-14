@@ -15,13 +15,17 @@ struct Camera: Codable {
 }
 struct Uniforms {
     var vp,light,mirror,inv:M
-    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver:F
+    var eye,sun,time,screen,blast,preview,globe,stage,cave,moisture,drip,air,saver,lens:F
 }
 struct Batch {
     let verts,indices:MTLBuffer
     let count:Int
-    init(_ mesh:Mesh,_ device:MTLDevice){
+    let figures:Bool
+    init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false){
         count=mesh.i.count
+        // Dynamic geometry changes on every frame. Check any other batch
+        // just once so static props can opt into a detailed material too.
+        figures=dynamic || mesh.v.contains{$0.n.w>=29.5}
         verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
         indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
     }
@@ -33,7 +37,7 @@ struct Batch {
 class Renderer {
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume:MTLTexture
-    let scene,shadow,sky,post,planet,section:MTLRenderPipelineState
+    let scene,figures,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
     var road:(Int,Batch)?
@@ -42,6 +46,8 @@ class Renderer {
     var color,depth,ref,refDepth,shade:MTLTexture!
     var saver=F.zero, captureTransition=false
     var outgoing:MTLTexture?
+    private var farColor,farBlur:MTLTexture?
+    var depthOfField=true
     var camera=overview
     var caption=""
     var reportHUD:MTLTexture?
@@ -126,31 +132,56 @@ class Renderer {
         return volume
     }
     init(_ d:MTLDevice) throws {
-        device=d; queue=d.makeCommandQueue()!
-        let url=satoyamaBundle.resourceURL!.appendingPathComponent("Assets")
+        guard let commands=d.makeCommandQueue() else {throw CocoaError(.coderValueNotFound)}
+        device=d; queue=commands
+        guard let url=satoyamaBundle.resourceURL?.appendingPathComponent("Assets") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         let source=try ["Scene.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
-        func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float) throws ->MTLRenderPipelineState {
+        func function(_ name:String) throws -> MTLFunction {
+            guard let function=lib.makeFunction(name:name) else {
+                throw NSError(domain:"Satoyama.Render",code:1,
+                              userInfo:[NSLocalizedDescriptionKey:"Missing Metal function \(name)"])
+            }
+            return function
+        }
+        func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float,
+                      characters:Bool=false) throws ->MTLRenderPipelineState {
             let p=MTLRenderPipelineDescriptor()
-            p.vertexFunction=lib.makeFunction(name:vertex)!
-            if let frag { p.fragmentFunction=lib.makeFunction(name:frag)!; p.colorAttachments[0].pixelFormat=format }
+            p.vertexFunction=try function(vertex)
+            if let frag {
+                if frag=="sceneFS" {
+                    let values=MTLFunctionConstantValues()
+                    var animated=characters
+                    values.setConstantValue(&animated,type:.bool,index:0)
+                    p.fragmentFunction=try lib.makeFunction(name:frag,constantValues:values)
+                } else {
+                    p.fragmentFunction=try function(frag)
+                }
+                p.colorAttachments[0].pixelFormat=format
+            }
             if frag=="planetFS" {
                 p.colorAttachments[0].isBlendingEnabled=true
                 p.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
                 p.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
             }
-            if frag != "postFS" && frag != "planetFS" { p.depthAttachmentPixelFormat = .depth32Float }
+            if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
         scene=try pipeline("sceneVS","sceneFS")
+        figures=try pipeline("sceneVS","sceneFS",characters:true)
         shadow=try pipeline("depthVS","depthFS",.invalid)
         sky=try pipeline("screenVS","skyFS")
         section=try pipeline("screenVS","caveFS")
         planet=try pipeline("screenVS","planetFS",.bgra8Unorm)
         post=try pipeline("screenVS","postFS",.bgra8Unorm)
+        separate=try pipeline("screenVS","separateFS")
+        aperture=try pipeline("screenVS","apertureFS")
         let state=MTLDepthStencilDescriptor()
         state.depthCompareFunction = .less; state.isDepthWriteEnabled=true
-        less=d.makeDepthStencilState(descriptor:state)!
+        guard let depthState=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
+        less=depthState
         let load=MTKTextureLoader(device:d)
         airVolume=try Self.daylight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
@@ -177,7 +208,7 @@ class Renderer {
         defer {if compareLineage != nil {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
-            outgoing=nil;captureTransition=false
+            outgoing=nil;captureTransition=false;farColor=nil;farBlur=nil
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
@@ -214,7 +245,7 @@ class Renderer {
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
-        if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device)) }
+        if !dynamic.i.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
         if let id=compareLineage {
             let plate=Mesh()
             if plate.specimens(world,id) {
@@ -236,12 +267,27 @@ class Renderer {
         let mirror=vp*M(diagonal:F(1,-1,1,1))
         matrix=vp
         let weather=world.atmosphere ?? Atmosphere()
+        let closeup = depthOfField && underground.mode==0 && compareLineage==nil &&
+                      !showWater && globe==nil && transition==0 && camera.radius<4.8
+        let radius=camera.radius
+        let lensSize:Float = closeup ? min(0.014,0.006/max(0.25,radius))*Float(h) : 0
+        let power=smooth(4.8,1.95,radius)*smooth(1.1,3.3,lensSize)
+        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),0)
+        var contacts=[F.zero]
+        if compareLineage==nil && camera.radius<10 && !dynamic.footprints.isEmpty {
+            let eye=camera.eye
+            let close=dynamic.footprints.sorted{distance_squared(eye,$0.center)<distance_squared(eye,$1.center)}
+            for item in close.prefix(6) {
+                let opacity=smooth(7,3.2,distance(eye,item.center))*smooth(10,6,radius)
+                if opacity>0 {item.write(&contacts,opacity);contacts[0].x+=1}
+            }
+        }
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
                        sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
                        screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
-                       air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver)
+                       air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
         let cmd=queue.makeCommandBuffer()!
         if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
             if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}
@@ -277,13 +323,24 @@ class Renderer {
             e.setFragmentTexture(airVolume,index:28)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
+            contacts.withUnsafeBytes { bytes in
+                e.setFragmentBytes(bytes.baseAddress!,length:bytes.count,index:2)
+            }
             e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)
             e.setFragmentTexture(shade,index:0)
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(main ? ref:maps[0],index:22)
-            for batch in batches { batch.draw(e) }
+            var current=false
+            for batch in batches {
+                if current != batch.figures {
+                    current=batch.figures
+                    e.setRenderPipelineState(current ? figures:scene)
+                }
+                batch.draw(e)
+            }
             if main {
+                if current {e.setRenderPipelineState(scene)}
                 river.draw(e);(world.setting.volcano ? ocean:sea)?.draw(e)
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
@@ -294,7 +351,26 @@ class Renderer {
             }
             e.endEncoding()
         }
+        if power>0 {
+            let ax=max(1,(w+3)/4),ay=max(1,(h+3)/4)
+            if farColor==nil || farBlur==nil {
+                farColor=texture(ax,ay,.rgba16Float); farBlur=texture(ax,ay,.rgba16Float)
+            }
+            // Downsample only the out-of-focus surface. Premultiplied
+            // coverage keeps a sharp whisker from leaking into a bright sky.
+            let split=encoder(farColor,nil)
+            split.setRenderPipelineState(separate)
+            split.setFragmentTexture(color,index:0);split.setFragmentTexture(depth,index:1)
+            split.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+            split.endEncoding()
+            let blur=encoder(farBlur,nil)
+            blur.setRenderPipelineState(aperture)
+            blur.setFragmentTexture(farColor,index:0)
+            blur.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+            blur.endEncoding()
+        }
         let e=encoder(output,nil)
+        e.setFragmentTexture(power>0 ? farBlur:maps[0],index:4)
         e.setRenderPipelineState(post)
         e.setFragmentTexture(outgoing ?? maps[0],index:3)
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)

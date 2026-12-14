@@ -32,6 +32,7 @@ extension Mesh {
         let y=0.913+bob-0.572*crouch, shift=sin(g)*0.03*amp
         let rest=(1-amp)*(1-crouch)
         let body=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
+        var soles = [V]()
         let lean=simd_float3x3(simd_quatf(angle:1.16*crouch,axis:east))
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
@@ -57,6 +58,7 @@ extension Mesh {
             }
             oval(sole+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(sole+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
+            if detail {soles.append(base+rotate(sole+V(0,-0.084,0.049))-origin)}
             base=origin;right=lateral;forward=front
             let active=turn.engaged && s>0 ? turn.gesture:0
             let breath:Float=0.003*cos(2.1*t+identity)+0.006*active
@@ -289,7 +291,12 @@ extension Mesh {
                 v[k].p=F(base+q,v[k].p.w)
             }
         }
-        rescale(first,V(repeating:member?.stature(tick) ?? (female ? 0.899:0.965)))
+        let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
+        rescale(first,V(repeating:renderedSize))
+        if detail {
+            let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
+            footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet))
+        }
     }
     static func passing(_ world:World,_ fraction:Float)->V? {
         guard let c=world.council,
@@ -344,16 +351,7 @@ extension Mesh {
                       exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1)
             }
             else {
-                let begin=v.count
-                let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0
-                var water=a.atCup?.height
-                if world.era>=3, let visit=a.atCup,
-                   let gift=world.gifts.first(where:{$0.rim==true && $0.name==visit.key}) {
-                    water=world.footing(gift.p).y+0.075-base.y
-                }
-                mammal(a.species==1 ? "dog":"cat",a.animalScale(world.tick),a.gait,a.pace,
-                       a.atCup==nil ? eating:a.dip,time,close,water,paved:world.era>=3)
-                markings(begin,a.pet?.genes,true)
+                companion(a, j, world, fraction, close)
             }
         }
         pose()
@@ -371,21 +369,38 @@ extension Mesh {
         for (index,g) in world.gifts.enumerated() {
             let o=world.footing(g.p)
             if g.rim==true {
-                if !occupied.contains(index) {
+                let guest = world.people.first { a in
+                    guard let key=a.atCup?.key else {return false}
+                    return g.name==key || (key.isEmpty && distance(g.p,a.p)<0.58)
+                }
+                if guest?.species==0 && !occupied.contains(index) {
                     teaCup(o+up*0.097,0,0)
                 }
-                rod(o,o+up*0.013,0.122,0.125,bark,2,28)
-                rod(o+up*0.011,o+up*0.075,0.123,0.173,rgb(0x947453),2,32)
-                rod(o+up*0.071,o+up*0.075,0.158,0.158,rgb(0x62858b),7,32)
-                for j in 0..<28 {
-                    let h=o+up*0.079
-                    rod(h+dir(Float(j)*tau/28)*0.168,h+dir(Float(j+1)*tau/28)*0.168,0.008,0.008,rgb(0xc29c71),2,6)
-                }
+                waterBasin(o,guest,world.tick,fraction,distance(eye,o)<5)
                 continue
             }
             rod(o,o+up*0.093,0.21,0.26,bark,2,20)
             rod(o+up*0.093,o+up*0.1,0.217,0.217,g.kind==1 ? rgb(0xf8d988):rgb(0x46b6ed),0,20)
             if g.kind==1 { for i in 0..<9 { oval(o+up*0.124+dir(Float(i)*2.4)*0.12,V(0.057,0.053,0.057),rgb(0xf6bd67)) } }
         }
+    }
+}
+
+extension Mesh {
+    // The rendering probe and the world take precisely the same path from
+    // a simulation tick to the articulated head, muzzle and paws.
+    func companion(_ a: Person, _ j: Int, _ world: World, _ fraction: Float, _ close: Bool) {
+        let time=world.seconds+(fraction-1)*0.1
+        let eating:Float=a.intent=="ごはん" || a.intent=="水飲み" ? 1:0
+        var water=a.atCup?.height
+        if world.era>=3, let visit=a.atCup,
+           let gift=world.gifts.first(where:{$0.rim==true && $0.name==visit.key}) {
+            water=world.footing(gift.p).y+0.075-base.y
+        }
+        let motion = a.drinkingMotion(fraction)
+        mammal(a.species==1 ? "dog":"cat",a.animalScale(world.tick),a.gait,a.pace,
+               a.atCup==nil ? eating:motion.dip,time,close,water,lap:motion.lap,paved:world.era>=3,
+               daylight:smooth(5.5,8,world.hour)*smooth(19.2,16,world.hour)*(world.rain ? 0.56 : 1),
+               identity:a.pet?.id ?? j,genes:a.pet?.genes)
     }
 }

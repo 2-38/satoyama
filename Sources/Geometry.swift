@@ -3,7 +3,20 @@ import simd
 struct Vertex {
     var p,n,c:F
 }
+// One contact hull per close character. Foot locations are the same
+// articulated positions used to draw the paws and shoes.
+struct Footprint {
+    let center:V, direction:V
+    let size:Float
+    let paws:[V]
+    func write(_ packed:inout [F], _ amount:Float) {
+        packed.append(F(center,size))
+        packed.append(F(direction.x,direction.z,Float(paws.count),amount))
+        for q in paws { packed.append(F(q,0)) }
+    }
+}
 class Mesh {
+    var footprints = [Footprint]()
     var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()
     var base = V.zero, right = east, forward = south
