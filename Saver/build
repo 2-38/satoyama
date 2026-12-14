@@ -5,8 +5,8 @@ files=(Sources/{Paving,Construction,Footpaths,Woodland,Seasons,Ambience,Anatomy,
 if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
 mkdir -p .build
 if [[ ${1:-} == display ]]; then
-    if [[ $# != 2 ]] && [[ $# != 3 || $3 != --cadence ]];then
-        echo "usage: bash Saver/build display PATH/TO/Satoyama.saver [--cadence]" >&2
+    if [[ $# -lt 2 || $# -gt 5 ]];then
+        echo "usage: bash Saver/build display PATH/TO/Satoyama.saver [--cadence] [--fixture UUID]" >&2
         exit 1
     fi
     codesign --verify --strict --deep "$2"
@@ -26,7 +26,15 @@ if [[ ${1:-} == compatible ]]; then
     test -s "$old/Scene.msl"
     test -z "$(find "$old" -type l -print -quit)"
     # v6 may still be loaded next to a v2 host. Its shader has a distinct
-    # uniform layout. Only the compatible v6 package has a nested bundle.
+    # uniform layout. Retain v6 beside the common v7/v8 artwork. Verify
+    # the shared artwork before an in-place upgrade from that generation.
+    shared="$previous/Contents/Resources/Woodland7.bundle"
+    if [[ -e "$shared" || -L "$shared" ]]; then
+        test -d "$shared" && test ! -L "$shared" || exit 1
+        test -z "$(find "$shared" -type l -print -quit)"
+        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$shared/Contents/Info.plist")" = run.kan.satoyama.woodland7
+        diff -qr Assets "$shared/Contents/Resources/Assets"
+    fi
     woodland="$previous/Contents/Resources/Woodland6.bundle"
     if [[ -e "$woodland" || -L "$woodland" ]]; then
         test -d "$woodland" && test ! -L "$woodland" || exit 1

@@ -379,10 +379,15 @@ final class SatoyamaSaver:SaverSurface {
             isRiver=true
             // From downstream, keep the lens below the maple on the west bank.
             let target=V(0,side>0 ? 0.78:1.16,-0.82*side)
-            // The next view is often at street level. In a paved town,
-            // look into the water so the same strip of sky or lamps cannot
-            // stay at the top of both shots during the dissolve.
-            let tilt:Float=side>0 ? 0.36:w.era>=3 ? 0.34:0.137
+            // Keep the horizon or a lit shop window out of consecutive
+            // shots. The upstream view sits closer to the bridge. The
+            // downstream view only needs a steeper pitch on tall screens.
+            let tilt:Float
+            if w.era>=3 {
+                tilt=side>0 ? (bounds.height>bounds.width ? 0.51:0.36):0.54
+            } else {
+                tilt=side>0 ? 0.36:0.137
+            }
             return Camera(center:target,yaw:side>0 ? 0:Float.pi-0.13,
                           pitch:tilt,radius:side>0 ? 8.8:6.75)
         }
