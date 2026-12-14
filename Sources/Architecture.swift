@@ -219,8 +219,11 @@ extension Mesh {
         }
         pose()
     }
+    func storeys(_ use:Use,_ j:Int,_ rng:inout RNG)->Int {
+        use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
+    }
     func urban(_ use:Use,_ j:Int,_ rng:inout RNG){
-        let floors=use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
+        let floors=storeys(use,j,&rng)
         let h=Float(floors)*2.85
         let color=use == .mill ? rgb(0x915c44):rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*rng.r(0.84,1)
         if j%4==0 {

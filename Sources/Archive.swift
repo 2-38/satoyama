@@ -342,8 +342,11 @@ extension Archive {
 // normal speed. A chosen multiplier applies only to time being watched.
 struct LiveClock {
     enum Plan:Equatable {case paused, real(Int,Double), speed, catchUp(Int)}
-    static func plan(_ now:Double, _ cursor:Int, _ rate:Int, paused:Bool) -> Plan {
+    static func plan(_ now:Double, _ cursor:Int, _ rate:Int, paused:Bool, opened:Int?=nil) -> Plan {
         let whole=Int(floor(now))
+        // A pause on the first frame can hold the new session. It cannot
+        // erase the remainder of an absence that preceded the session.
+        if let opened,opened>cursor {return .catchUp(min(30*Season.day,opened-cursor))}
         guard !paused else {return .paused}
         let gap=max(0,whole-cursor)
         if gap>15 {return .catchUp(min(30*Season.day,gap))}
@@ -355,7 +358,10 @@ struct LiveClock {
 extension Archive {
     @discardableResult
     mutating func reopen(at date:Date=Date())->Int {
-        let delta=resume(at:CivilOrigin.instant(date))
+        // Keep the first annual construction window (including winter
+        // delays and a leap day) in a single visit. Very old saves can keep
+        // catching up in 30-day parts when the first frame becomes available.
+        let delta=resume(at:CivilOrigin.instant(date),limit:2*Season.year)
         if delta>0 {lastRead=serial}
         return delta
     }
@@ -364,10 +370,19 @@ extension Archive {
     func returnMessage(_ elapsed:Int) -> String {
         let days=elapsed/Season.day,hours=elapsed/Season.hour,minutes=elapsed/600
         let gap=days>0 ? "\(days)日":hours>0 ? "\(hours)時間": "\(minutes)分"
-        if world.season != nil && minutes>0 {
-            let previous=(world.season?.elapsed ?? elapsed)-elapsed
-            let recent=history.last { e in (e.day ?? 0)>previous/Season.day+1 && [0,1,4].contains(e.category) }
-            return "\(gap)ぶりの里山　"+(recent?.title ?? world.settlement)+"　J でできごと"
+        if let current=world.season, minutes>0 {
+            let previous=max(0,current.elapsed-elapsed)/Season.day
+            // The journal is intentionally bounded. Its last news item
+            // can be a birth even on a visit that saw the first tower.
+            let headline:String
+            if let day=current.highRise,day>previous {headline="最初のビルが完成しました"}
+            else if let day=current.settled,day>previous {headline="最初の家が建ちました"}
+            else if current.camp != nil && current.arrival>previous {headline="人が訪れ、野営を始めました"}
+            else {
+                let recent=history.last { e in (e.day ?? 0)>previous+1 && [0,1,4].contains(e.category) }
+                headline=recent?.title ?? world.settlement
+            }
+            return "\(gap)ぶりの里山　"+headline+"　J でできごと"
         }
         if world.season==nil {return "前の集落から再開　別の世界を自然から始めるには ⇧⌘N"}
         return "前回の続き　"+world.settlement+"　"+world.clockLabel

@@ -79,6 +79,7 @@ final class Game:MTKView,MTKViewDelegate {
     let chart=FamilyChart()
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
     let conversationPanel=ConversationPanel()
+    var returnThrough:Int?
     var conversationReturn:ConversationReturn?
     var autoTalkEnd:Double?
     let log=NSTextField(wrappingLabelWithString:""), controls=NSView(), top=NSView()
@@ -103,7 +104,9 @@ final class Game:MTKView,MTKViewDelegate {
             let offer = !preferences.bool(forKey:"nature-introduced-v1")
             let seed=UInt64.random(in:1...99_999_999)
             do {
-                let open=try store.openWorld(seed:seed,offerNature:offer)
+                let opened=Date()
+                let open=try store.openWorld(seed:seed,offerNature:offer,at:opened)
+                returnThrough=CivilOrigin.instant(opened)
                 archive=open.archive;store=open.store;away=open.elapsed;keptCity=open.keptCity
                 preferences.set(store.url.lastPathComponent,forKey:"currentSlot")
                 preferences.set(true,forKey:"nature-introduced-v1")
@@ -533,7 +536,8 @@ final class Game:MTKView,MTKViewDelegate {
         }
         let now=Date().timeIntervalSince1970*10
         let held=frozen || creation != nil || replay != nil || stillUI
-        let plan=LiveClock.plan(now,cursor,effectiveRate,paused:held)
+        if let date=returnThrough,cursor>=date {returnThrough=nil}
+        let plan=LiveClock.plan(now,cursor,effectiveRate,paused:held,opened:returnThrough)
         if case let .catchUp(limit)=plan {
             if talkTask != nil {stopTalk()}
             let actor=follow.flatMap { world.people.indices.contains($0) ? world.people[$0].actorKey:nil }

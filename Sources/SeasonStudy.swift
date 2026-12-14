@@ -21,8 +21,29 @@ func seasonStudy(_ r:Renderer) throws {
     let woods=Camera(center:V(-1.7,1,1),yaw:-0.63,pitch:0.6,radius:49)
     r.camera=gulf ? coastalView:village
     r.showScale=false
+    if args.contains("--construction") {
+        try buildingVisits(r,&a,start)
+        return
+    }
     if args.contains("--film") {
         try returnVisits(r,&a,start,creek)
+        return
+    }
+    if args.contains("--cost") {
+        try pictureCost(r,a.world,"wild")
+        r.camera=creek
+        try pictureCost(r,a.world,"stream")
+        for d in [31,155,365,385] {
+            a.resume(at:CivilOrigin.instant(start)+d*Season.day)
+            let w=a.world
+            r.camera=gulf ? coastalView:village
+            try pictureCost(r,w,"settlement-\(d)")
+            if d==31,let j=w.season?.camp {
+                let p=w.site(j)
+                r.camera=Camera(center:pos(p)+up,yaw:p.y>0 ? 2.58:-0.52,pitch:0.52,radius:15)
+                try pictureCost(r,w,"porch")
+            }
+        }
         return
     }
     try capture(r,a.world,"begin.png",1920,1080)
@@ -166,4 +187,79 @@ func replayReturn(_ r:Renderer) throws {
     let reloaded=try encoder.encode(a.world),played=try encoder.encode(p.world)
     Study.require(reloaded==played)
     print("whole replay matches",a.world.tick,"frames",frames.count*3)
+}
+
+// Look ahead only to choose where to point the lens. Each frame below
+// comes from a fresh visit on the real calendar code path.
+private func buildingVisits(_ r:Renderer,_ archive:inout Archive,_ start:Date) throws {
+    let then=CivilOrigin.instant(start)
+    var scout=archive
+    var tilled:Int?,sowing:Int?
+    for day in 1...140 {
+        scout.resume(at:then+day*Season.day)
+        if let j=scout.world.lots.firstIndex(where:{$0.plan == .farm}) {
+            tilled=j;sowing=day;break
+        }
+    }
+    let field=Study.value(tilled),firstRow=Study.value(sowing)
+    for day in [295,395] { scout.resume(at:then+day*Season.day) }
+    let clock=Study.value(scout.world.season)
+    let cabin=Study.value(clock.camp)
+    let tower=Study.value(scout.world.lots.firstIndex(where:{$0.use == .tower}))
+    let first=Study.value(clock.highRise)
+    let d0=clock.arrival
+    var lastFloors:Float=0
+    let samples=Array(d0...d0+12)+Array(firstRow...firstRow+9)+Array(354...first+1)
+    for day in samples {
+        archive.resume(at:then+day*Season.day)
+        let w=archive.world
+        let site=day<30 ? cabin:day<160 ? field:tower
+        let parcel=w.site(site),lot=w.lots[site],tilt:Float=parcel.y>0 ? 2.58:-0.52
+        let under=lot.work>0, tall=day>=354
+        var rng=RNG(seed:UInt64(site+112))
+        let full=Float(Mesh().storeys(.tower,site,&rng))*2.85
+        r.camera=Camera(center:pos(parcel)+up*(tall ? full*0.5+1.75:1.24),yaw:tall ? tilt+0.97:tilt,
+                        pitch:tall ? 0.42:day<30 ? 0.49:0.71,radius:tall ? full*1.57+6:13)
+        let building=Mesh()
+        if lot.key != 0 {building.build(site,w)}
+        else if w.season?.camp==site {building.camp(parcel)}
+        Study.require(building.i.allSatisfy{ Int($0)<building.v.count })
+        Study.require(building.v.allSatisfy {length_squared($0.p).isFinite && length_squared($0.n).isFinite && length_squared($0.c).isFinite})
+        let height=(building.v.map{$0.p.y}.max() ?? 0.56)-0.56
+        if tall {
+            if under {
+                Study.require(height>=lastFloors-0.01 && height<full+4.3)
+                lastFloors=height
+            }
+            if day<first {Study.require(lot.use != .tower)}
+            if day==first {Study.require(lot.use == .tower && height>full)}
+        }
+        let label=day<30 ? "cabin":tall ? "tower":"field"
+        print("project",day,label,"site",site,"days left",lot.work,lot.plan,lot.use,"height",height,"triangles",building.i.count/3)
+        fflush(stdout)
+        if day==d0+5 || day==firstRow+1 || day==first-4 {
+            let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer{try? FileManager.default.removeItem(at:root)}
+            let store=Store(url:root.appendingPathComponent("work.plist"))
+            let elapsed=Study.value(w.season).elapsed
+            var save=archive
+            try store.save(&save)
+            let restored=try store.openWorld(seed:31,offerNature:true,at:start.addingTimeInterval(Double(elapsed)/10))
+            Study.require(restored.elapsed==0 && restored.archive.id==archive.id)
+            let encoder=JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let left=try encoder.encode(w),right=try encoder.encode(restored.archive.world)
+            Study.require(left==right)
+            archive=restored.archive
+            print("construction reloaded",day,label)
+        }
+        try capture(r,w,"\(label)-\(day).png",1600,900)
+    }
+    archive.snapshots=[]
+    let encoder=JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let live=try encoder.encode(archive.world)
+    let repeatVisit=try encoder.encode(archive.past(archive.world.tick).world)
+    Study.require(live==repeatVisit)
+    print("return with projects replayed from zero",live==repeatVisit)
 }

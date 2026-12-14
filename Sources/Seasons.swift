@@ -222,6 +222,25 @@ extension World {
         water=min(180,max(0,water+((rain ? 17:12)+draw-human*0.37-companions*0.085)/80))
     }
 
+    // Weather can add time to site preparation, but cannot speed up
+    // the sequence of visible building stages or shorten the work.
+    func workDays(_ use:Use,_ parcel:Int,_ camp:Int) -> Int {
+        let carry=distance(site(parcel),site(camp))
+        let travel=Int(max(0,carry-9)/5)
+        switch use {
+        case .tower: return 10+travel
+        case .flat: return 9+travel
+        case .farm: return 4+travel/3
+        default: return 7+travel/3
+        }
+    }
+
+    func constructed(_ lot:Lot,_ j:Int) -> Float {
+        guard let camp=season?.camp,lot.work>0 else {return 1}
+        let days=workDays(lot.plan,j,camp)
+        return sat(1-Float(lot.work)/Float(days))
+    }
+
     // Elapsed days open opportunities. Shortages, evacuations and repairs
     // can postpone the next project.
     mutating func settle() {
@@ -302,10 +321,8 @@ extension World {
         guard let parcel = homes.isEmpty && lots[camp].key==0 ? camp:chooseLand(target,around:camp) else {return}
         // Larger foundations away from the settlement take longer.
         // The first residential block needs at least ten full work days.
-        let carry=distance(site(parcel),site(camp))
-        let initial = target == .tower ? 10:target == .flat ? 9:target == .farm ? 4:7
-        let travel = Int(max(0,carry-9)/5)
-        let duration = initial + (target == .tower || target == .flat ? travel+Int(max(0,6-temperature)/5):travel/3)
+        let winter=target == .tower || target == .flat ? Int(max(0,6-temperature)/5):0
+        let duration=workDays(target,parcel,camp)+winter
         lots[parcel]=Lot(plan:target,work:duration)
         s.started=d;s.nextProject=d+(target == .tower || target == .flat ? 48:14)
         food-=1;water-=1

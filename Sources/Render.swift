@@ -296,7 +296,13 @@ class Renderer {
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
-            let key=tent && lot.key==0 ? -1:lot.key==0 && world.season != nil && world.era<3 ? -2:lot.key
+            let key:Int
+            if lot.key==0 {
+                key=tent ? -1:world.season != nil && world.era<3 ? -2:0
+            } else {
+                let days=world.season == nil ? 0:max(0,min(63,lot.work))
+                key=lot.key*64+days
+            }
             if tiles[j]?.0 != key {
                 let mesh=Mesh()
                 parcelRoots[j]=nil
@@ -304,6 +310,8 @@ class Renderer {
                     mesh.camp(world.site(j))
                 } else if world.season != nil && lot.key==0 {
                     parcelRoots[j]=mesh.woodland(j,world,footpaths)
+                } else if world.season != nil {
+                    mesh.build(j,world)
                 } else {mesh.plot(j,lot,world.site(j))}
                 tiles[j]=(key,Batch(mesh,device))
             }
