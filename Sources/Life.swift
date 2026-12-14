@@ -12,7 +12,8 @@ extension Mesh {
         let identity=Float(j)*4.71
         let amp=sat(a.pace*1.25), g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24-0.018*cos(g*2)*amp
-        let work=a.intent=="普請" && a.pace<0.1
+        let work=a.intent=="普請" && a.pace<0.1 && !turn.engaged
+        let atSource=a.pace<0.08 && (a.atCup != nil || !turn.engaged)
         let hold=max(0,Float(a.atCup?.hold ?? 0)+fraction-1)
         let release=a.atCup?.leaving.map{Float($0)+fraction} ?? 0
         let approach=smooth(0,6,hold)
@@ -42,21 +43,24 @@ extension Mesh {
             sleeve(hip,knee,ankle,clothes,detail,true,s)
             oval(ankle+V(0,-0.032,0.044),V(0.062,0.054,0.136),modern ? hair:linen,9)
             oval(ankle+V(0,-0.064,0.049),V(0.069,0.022,0.143),bark,2)
-            let breath:Float=(a.intent=="返事" || a.intent=="頼む") ? 0.014*sin(5*t+identity):0.003*cos(3*t+identity)
-            let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.032+breath*s)
-            var elbow=shoulder+V(s*(0.072+youth*0.075),-0.28+0.082*youth,0.041*sin(identity+s+t*1.8)-swing*0.14)
-            var wrist=elbow+V(s*0.007,work ? 0.02+sin(t*6)*0.16:-0.242,work ? 0.29:0.075-swing*0.139)
-            if !turn.engaged && a.atCup==nil {
-                let relax=rest*(0.49+0.43*sin(identity+0.79*t+2*s))
-                wrist+=V(-s*0.005,0.041,0.098)*relax
-                elbow.z-=relax*0.044
+            let active=turn.engaged && s>0 ? turn.gesture:0
+            let breath:Float=0.003*cos(2.1*t+identity)+0.006*active
+            let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.030+0.014*active)
+            // The mesh is widened above the legs and shortened below
+            // the waist in early childhood. Work in the final proportions.
+            let widen=1+youth*0.084,shorten=youth*0.155
+            func shaped(_ q:V)->V {
+                V(q.x*widen,q.y-min(q.y,0.9)*shorten,q.z*widen)
             }
-            if turn.engaged && s>0 {
-                elbow+=V(0.028,0.085,0.093)*turn.gesture
-                wrist+=V(-0.136,0.438,0.241)*turn.gesture
+            func unshaped(_ q:V)->V {
+                V(q.x/widen,min(q.y/(1-shorten),q.y+0.9*shorten),q.z/widen)
             }
+            let motion=ArmMotion(s,swing,amp,youth,identity,t,work,turn)
+            let joint=shaped(shoulder)+motion.upper*0.296
+            var elbow=unshaped(joint)
+            var wrist=unshaped(joint+motion.forearm*0.268)
             var vessel:V?
-            if a.pace<0.08 && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
+            if atSource && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
                 wrist=shoulder+V(-0.13,0.04+0.085*sin(t*3),0.17)
                 if a.intent=="水飲み" {
                     let size=member?.stature(tick) ?? 1
@@ -76,7 +80,7 @@ extension Mesh {
                     if a.atCup==nil || (a.atCup?.hold ?? 0)>0 {vessel=center}
                 }
             }
-            if s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
+            if !turn.engaged && s>0 && ["水を運ぶ","水を渡す","食事を運ぶ","食事を渡す","受け取る","取り分け","食事を味わう","水を飲む"].contains(a.intent) {
                 wrist=shoulder+V(-0.085,-0.323,a.intent.hasSuffix("運ぶ") ? 0.21:0.381)
                 if let handoff {
                     let local=(handoff-base)/(member?.stature(tick) ?? 1)
@@ -103,15 +107,6 @@ extension Mesh {
             }
             if a.atCup != nil {
                 if s<0 {wrist+=V(-0.08,0.24,0.18)*crouch}
-                // Solve in the final body proportions. The youth transform below
-                // compresses only below the waist and would shorten a lowered arm.
-                let widen=1+youth*0.084,shorten=youth*0.155
-                func shaped(_ q:V)->V {
-                    V(q.x*widen,q.y-min(q.y,0.9)*shorten,q.z*widen)
-                }
-                func unshaped(_ q:V)->V {
-                    V(q.x/widen,min(q.y/(1-shorten),q.y+0.9*shorten),q.z/widen)
-                }
                 let arm=armPose(shaped(shoulder),shaped(wrist),s)
                 elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
                 if let center=vessel {
@@ -122,8 +117,16 @@ extension Mesh {
                     teaCup(cup,tilt,smooth(5,8,hold)*(1-smooth(16,29,hold)))
                     vessel=cup
                 }
-                handTrace?(s,shoulder,elbow,wrist,vessel,tilt,body)
-            } else if let center=vessel {teaCup(center,tilt,0.9)}
+            } else if atSource && s>0 && (a.intent=="水飲み" || a.intent=="ごはん") {
+                let arm=armPose(shaped(shoulder),shaped(wrist),s)
+                elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
+                if vessel != nil {
+                    let cup=wrist+V(-0.068,0.033,0.018)
+                    teaCup(cup,tilt,0.9)
+                    vessel=cup
+                }
+            }
+            handTrace?(s,shoulder,elbow,wrist,vessel,tilt,body)
             sleeve(shoulder,elbow,wrist,clothes,detail,false,s)
             let hand=normalize(wrist-elbow)
             let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
@@ -131,9 +134,12 @@ extension Mesh {
             if detail {
                 rod(wrist-hand*0.024,wrist+hand*0.018,0.031,0.027,skin,20,12)
             }
-            if detail && a.pace<0.08 && a.intent=="水飲み" && s>0 {
+            if detail && atSource && a.intent=="水飲み" && s>0 {
                 grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand)
-            } else if detail { relaxedHand(name,wrist,hand,s,carry ? 0.38:0.92+0.10*sin(identity+t*2+s),carry) }
+            } else if detail {
+                let curl:Float=carry ? 0.38:0.71+0.085*sin(identity+t*2+s)-0.33*motion.spread
+                relaxedHand(name,wrist,hand,s,curl,carry,motion.spread)
+            }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
         }
         let old=base,torso=v.count
