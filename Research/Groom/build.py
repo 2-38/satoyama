@@ -61,7 +61,10 @@ class Scalp:
         phi = np.arctan2(np.sin(a), np.cos(a))
         if self.female:
             phi = phi + .031*np.sin(2*phi) + .057*np.sin(phi)**6
-        return self.root(abs(phi)) + .022*np.sin(a*7+.8) + .012*np.cos(a*17) + .006*np.sin(46*a-.9)
+        temple = np.exp(-((abs(phi)-.889)/.27)**2)
+        return (self.root(abs(phi)) + .022*np.sin(a*7+.8) + .012*np.cos(a*17)
+                + .006*np.sin(46*a-.9) + (.069 if self.female else .094)*temple
+                + .039*np.sin(3*a-.71)*np.exp(-((phi+.06)/.84)**2))
 
     def scalp(self, d, h):
         lon = np.arctan2(d[...,0], d[...,2])
@@ -129,7 +132,7 @@ class Groom:
             shift = .39*np.sin(region)+.29*np.sin(2.*region)
             shift += .12*np.sin(a-.82)
         else:
-            shift = -.55*np.cos(a)-.24*np.sin(a)-.18*np.sin(2.*region)
+            shift = -.39*np.cos(a)+.09*np.sin(a)+.32*np.sin(2.*region)
         lon = a+shift*np.sin(PI*t)
         lip = skin.line(lon)
         theta = lip + t*(PI/2-lip)
@@ -148,20 +151,20 @@ class Groom:
         # Use a finer angular step at the temples, where the hairline turns.
         a = np.linspace(-1.81,1.81,count)[:,None,None]
         a += self.rng.uniform(-.005,.005,a.shape)
-        start = self.skin.line(a) + self.rng.uniform(-.017,.073,a.shape)
-        span = self.rng.uniform(.105,.245,a.shape)
-        drift = .047*np.tanh((a-self.skin.part)*5)+self.rng.normal(0,.031,a.shape)
+        start = self.skin.line(a) + self.rng.uniform(-.053,.101,a.shape)
+        span = self.rng.uniform(.156,.442,a.shape)
+        drift = .13*np.tanh((a-self.skin.part)*8)+self.rng.normal(0,.031,a.shape)
         if not self.skin.female:
-            drift -= .094*np.cos(a)
+            drift -= .12*np.cos(a)
         t = np.linspace(0,1,6)[None,:,None]
         side = np.array([-1,1])[None,None,:]
-        lon = a + side*self.rng.uniform(.0011,.004,a.shape)*(.04+np.sqrt(t)) + t*drift
+        lon = a + side*self.rng.uniform(.00085,.0025,a.shape)*(.35+np.sqrt(t)) + t*drift
         theta = start+t*span
         d = direction(lon,theta)
         rise = ramp((theta-self.skin.line(lon)) * 6)
-        p = self.skin.scalp(d,self.skin.volume(d)*rise+.26+1.95*np.sin(PI*t))
+        p = self.skin.scalp(d,self.skin.volume(d)*rise+.18+2.35*np.sin(PI*t))
         for j in range(count):
-            self.patch(p[j],d[j],side[0]*.2+81*a[j],t[0]*34,self.rng.uniform(1.07,1.77))
+            self.patch(p[j],d[j],side[0]*.2+81*a[j],t[0]*34-60,self.rng.uniform(1.15,1.84))
 
     def nape(self):
         # Taper both edges below the ear. The narrow end hugs the
@@ -179,7 +182,45 @@ class Groom:
         rise = ramp((theta-lip)*6)
         p = self.skin.scalp(d,self.skin.volume(d)*rise+.68+2.15*np.sin(PI*t))
         for j in range(count):
-            self.patch(p[j],d[j],side[0]*.55+83*a[j],t[0]*34+63,self.rng.uniform(.99,1.42))
+            self.patch(p[j],d[j],side[0]*.55+83*a[j],t[0]*34-60,self.rng.uniform(.99,1.42))
+
+    def fringe(self):
+        # Locks spring from either edge of the part. These are laid
+        # curves with transverse camber. A few finer hairs carry past
+        # the end of the main group onto forehead and temple.
+        t = np.linspace(0,1,17)[:,None]
+        s = np.linspace(-1,1,4)[None,:]
+        part = self.skin.part
+        for side in (-1,1):
+            for i in range(28):
+                across = (i+self.rng.random())/28
+                peak = (0.7+.51*across if self.skin.female else .61+.61*across)
+                terminal = part + side*(across*1.49+.052)
+                radius = (.048 if self.skin.female else .057)*self.rng.uniform(.68,1.14)
+                drop = self.rng.uniform(-.022,.119)+.061*across**4
+                drop -= .062*np.exp(-(across/.27)**2)
+                if self.skin.female:
+                    drop = drop*.81-.083+.146*across**5
+                # The medial locks sweep away from the part.
+                root = part + side*(.015+.46*across**2)
+                lon = root+(terminal-root)*t
+                lon += side*t**2*(.192-.166*across)
+                if not self.skin.female:
+                    lon += .11*t*t*(1.-across)
+                lon = lon+s*radius*(.67+t)**.65*(1-.975*t**2)
+                lon += .036*side*np.sin(t*TAU+.25*i)
+                lip = self.skin.line(lon)
+                theta = peak*(1.-t)+t*(lip-drop)+.024*s*t
+                d = direction(lon,theta)
+                rise = ramp((theta-lip+.113)*5.9)
+                # Begin inside the cap. The tips follow the forehead.
+                lifted = 4.4+3.8*self.rng.random()
+                billow = (lifted + 2.15*(1-s*s))*np.sin(PI*t)**.81
+                h = self.skin.volume(d)*rise + billow + (2.34*t-2.1)
+                p = self.skin.scalp(d,h)
+                across_uv = 83*terminal + 7*s + .58*np.cos(7*t+i)
+                shade = (.97+.14*(1-s*s)) * self.rng.uniform(.91,1.23)
+                self.patch(p,d,across_uv,-310+132*t,shade)
 
     def knot(self):
         # The tied length coils around the back of the head. Indent the
@@ -202,7 +243,8 @@ class Groom:
         if self.skin.female:
             self.knot()
         if self.near:
-            self.roots(274)
+            self.fringe()
+            self.roots(394)
             self.nape()
         v = np.concatenate(self.vertices).astype('<f4')
         i = np.concatenate(self.indices).astype('<u4')
