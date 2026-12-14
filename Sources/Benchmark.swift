@@ -54,7 +54,7 @@ extension Game {
         hud.cacheDisplay(in:hud.bounds,to:image)
         let overlay=CIImage(cgImage:image.cgImage!).transformed(by:CGAffineTransform(scaleX:size.width/CGFloat(image.pixelsWide),y:size.height/CGFloat(image.pixelsHigh)))
         let result=overlay.composited(over:bg)
-        try! context.writePNGRepresentation(of:result,to:URL(fileURLWithPath:name+".png"),format:.RGBA8,colorSpace:space)
+        Study.run { try context.writePNGRepresentation(of:result,to:URL(fileURLWithPath:name+".png"),format:.RGBA8,colorSpace:space) }
     }
     func benchmark(){
         func after(_ t:Double,_ action:@escaping ()->Void){DispatchQueue.main.asyncAfter(deadline:.now()+t,execute:action)}
@@ -104,7 +104,7 @@ extension Game {
                 var past=archive
                 past.snapshots=[]
                 let played=past.past(world.tick).world
-                precondition((try? codec.encode(played)) == (try? codec.encode(world)))
+                Study.require((try? codec.encode(played)) == (try? codec.encode(world)))
                 print("day-replay",world.tick,archive.commands.filter{$0.kind==10}.map{$0.tick},archive.history.filter{$0.category==8}.map{$0.title})
                 stopTalk();useTalk=false
                 NSApp.terminate(nil)
@@ -125,7 +125,7 @@ extension Game {
             after(12){[self] in
                 let codec=JSONEncoder();codec.outputFormatting = .sortedKeys
                 let played=archive.past(world.tick).world
-                precondition((try? codec.encode(played)) == (try? codec.encode(world)))
+                Study.require((try? codec.encode(played)) == (try? codec.encode(world)))
                 print("street replay",world.tick,archive.commands.filter{$0.kind==10}.map{$0.tick})
                 stopTalk();useTalk=false
                 NSApp.terminate(nil)
@@ -180,7 +180,7 @@ extension Game {
             agentMode=3
             let id=archive.id.uuidString
             let aim=agentRequest(["op":"follow","target":target,"request":"track","world":id])
-            precondition(aim["ok"] as? Bool==true)
+            Study.require(aim["ok"] as? Bool==true)
             if close {
                 renderer.camera.radius=target=="person:2" ? 2.86:1.68
                 renderer.camera.pitch=0.30
@@ -189,7 +189,7 @@ extension Game {
                 captureOwnWindow("rim",movie:true)
                 let water=agentRequest(["op":"water","target":target,"request":"kan-pet-drink1","world":id])
                 print("placement",water)
-                precondition(water["ok"] as? Bool==true)
+                Study.require(water["ok"] as? Bool==true)
             }
             after(2.12){[self] in frozen=false}
             after(12.7){[self] in

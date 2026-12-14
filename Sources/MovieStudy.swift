@@ -27,7 +27,7 @@ func movieStudy(_ renderer: Renderer) throws {
         if $0.isMultiple(of: 10) { print("export", $0); fflush(stdout) }
     }
     let after = try encoder.encode(a)
-    precondition(progress == Array(0...99) && before == after && !ticket.cancel())
+    Study.require(progress == Array(0...99) && before == after && !ticket.cancel())
     renderer.camera = overview
     try capture(renderer, a.past(0).world, "first.png")
     try capture(renderer, a.world, "last.png")
@@ -40,14 +40,14 @@ func movieStudy(_ renderer: Renderer) throws {
     let early = MovieTimeline(earliest: cursor - 31, through: cursor, days: 0, seconds: 30)!
     let silent = MovieRequest(archive: a, endpoint: a.past(cursor).world, timeline: early, camera: Camera(), underground: Subsurface(),
                               showWater: false, sound: false)
-    precondition(silent.archive.commands.count == 1)
+    Study.require(silent.archive.commands.count == 1)
     let url = root.appendingPathComponent("再生中.mp4")
     guard !FileManager.default.fileExists(atPath: url.path) else { throw MovieFailure.settings }
     try MovieJob().write(silent, to: MovieDestination(url)) { _ in }
     let previous = a.past(cursor).world
     let actual = silent.archive.past(cursor).world
     let check = try encoder.encode(previous) == encoder.encode(actual)
-    precondition(check)
+    Study.require(check)
     renderer.camera = Camera()
     try capture(renderer, previous, "cursor.png")
     print("cursor", cursor, "frames", early.frames, "last state OK")
@@ -62,7 +62,7 @@ func movieStudy(_ renderer: Renderer) throws {
     let record = MovieRequest(archive: old, endpoint: old.past(expected.tick).world, timeline: legacy,
                               camera: Camera(), underground: Subsurface(), showWater: false, sound: false)
     let same = try encoder.encode(record.archive.past(expected.tick).world) == encoder.encode(expected)
-    precondition(record.archive.commands.isEmpty && same)
+    Study.require(record.archive.commands.isEmpty && same)
     print("movie before street migration OK")
 
     let cancel = root.appendingPathComponent("cancel.mp4")
@@ -70,23 +70,23 @@ func movieStudy(_ renderer: Renderer) throws {
     let job = MovieJob()
     do {
         try job.write(movie, to: MovieDestination(cancel)) { if $0 >= 2 { job.cancel() } }
-        preconditionFailure("cancel committed a result")
+        Study.fail("cancel committed a result")
     } catch {
         let existing = try Data(contentsOf: cancel)
-        precondition(job.isCancelled && existing == proof)
+        Study.require(job.isCancelled && existing == proof)
     }
     let conflict = root.appendingPathComponent("conflict.mp4")
     let target = try MovieDestination(conflict)
     try proof.write(to: conflict, options: .withoutOverwriting)
     do {
         try MovieJob().write(silent, to: target) { _ in }
-        preconditionFailure("late file was replaced")
+        Study.fail("late file was replaced")
     } catch let error as CocoaError {
         let existing = try Data(contentsOf: conflict)
-        precondition(error.code == .fileWriteFileExists && existing == proof)
+        Study.require(error.code == .fileWriteFileExists && existing == proof)
     }
     let final = try encoder.encode(a)
-    precondition(final == before)
+    Study.require(final == before)
     try FileManager.default.removeItem(at: cancel)
     try FileManager.default.removeItem(at: conflict)
     print("cancel preserves original, later file protected, no change to archive")
@@ -97,9 +97,9 @@ extension Game {
     /// empty, newly-created directory in the isolated study is accepted.
     func moviePanelStudy() {
         guard testing, let bar = NSApp.mainMenu, let window else { return }
-        let t = bar.items.first { $0.title == "時間" }!.submenu!
+        let t = Study.value(bar.items.first { $0.title == "時間" }?.submenu, "time menu unavailable")
         let index = t.indexOfItem(withTag: 46)
-        precondition(index >= 0)
+        Study.require(index >= 0)
         frozen = true
         archive = Archive(seed: 81)
         let last = CommandLine.arguments.contains("--album-history") ? 155_000 : 7_200
@@ -109,7 +109,7 @@ extension Game {
         renderer.camera = overview
         window.setContentSize(NSSize(width: 1040, height: 700))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
-            precondition(validateMenuItem(t.items[index]))
+            Study.require(validateMenuItem(t.items[index]))
             t.performActionForItem(at: index)
         }
         Task { @MainActor [self] in
@@ -128,8 +128,8 @@ extension Game {
                         seen = true
                         captureOwnWindow("writing", subject: panel.window)
                     } else if seen && panel.job == nil {
-                        precondition(panel.bar.doubleValue == 100 && archive.world.tick > last)
-                        print("movie from sheet", archive.world.tick, panel.action.title)
+                        Study.require(panel.bar.doubleValue == 100 && archive.world.tick > last)
+                        print("movie from test options", archive.world.tick, panel.action.title)
                         try? await Task.sleep(for: .milliseconds(450))
                         captureOwnWindow("finished", subject: panel.window)
                         try? await Task.sleep(for: .milliseconds(700))
@@ -138,57 +138,31 @@ extension Game {
                     }
                 }
             }
-            print("movie test timed out")
-            NSApp.terminate(nil)
+            Study.fail("movie test timed out")
         }
     }
 
-    func chooseStudyMovie(_ panel: NSSavePanel, _ options: MovieOptions, _ deliver: @escaping (URL) -> Void) {
-        precondition(testing)
+    // A test must not open a system sheet or synthesize a press of the
+    // save button. NSSavePanel can be hosted outside the game process.
+    func chooseStudyMovie(_ options: MovieOptions, _ deliver: (URL) -> Void) {
+        Study.require(testing)
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let output = root.appendingPathComponent("movie-study", isDirectory: true)
-        try! FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
-        panel.directoryURL = output
-        panel.nameFieldStringValue = "里山の移り変わり.mp4"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [self] in
-            let directory = panel.directoryURL?.resolvingSymlinksInPath()
-            guard directory == output.resolvingSymlinksInPath(),
-                  panel.nameFieldStringValue == "里山の移り変わり.mp4" else {
-                print("unexpected save panel location or name")
-                panel.cancel(nil)
-                NSApp.terminate(nil)
-                return
-            }
-            options.period.selectItem(withTag: 0)
-            options.angle.selectItem(withTag: 2)
-            options.duration.selectItem(withTag: CommandLine.arguments.contains("--long-movie") ? 60 : 10)
-            options.sound.state = .on
-            options.update()
-            precondition(options.timeline?.first == 0 && options.timeline?.last == world.tick)
-            precondition((options.timeline?.album != nil) == CommandLine.arguments.contains("--album-history"))
-            options.layoutSubtreeIfNeeded()
-            if let image = options.bitmapImageRepForCachingDisplay(in: options.bounds) {
-                options.cacheDisplay(in: options.bounds, to: image)
-                try! image.representation(using: .png, properties: [:])?.write(
-                    to: root.appendingPathComponent("options.png"), options: .withoutOverwriting)
-            }
-            print("authorized study folder, range", options.frame.size, options.duration.title, options.angle.title)
-            fflush(stdout)
-            frozen = false
-            // A remote save panel may not expose an actionable default
-            // button to its client. Do not drive the desktop in that case.
-            if let button = panel.defaultButtonCell?.controlView as? NSButton, button.isEnabled,
-               button.title == panel.prompt {
-                print("using save button")
-                button.performClick(nil)
-            } else {
-                print("remote save panel, verifying app completion separately")
-                panel.cancel(nil)
-                let file = output.appendingPathComponent("里山の移り変わり.mp4")
-                precondition(!FileManager.default.fileExists(atPath: file.path))
-                deliver(file)
-            }
+        Study.run {
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
         }
+        options.period.selectItem(withTag: 0)
+        options.angle.selectItem(withTag: 2)
+        options.duration.selectItem(withTag: CommandLine.arguments.contains("--long-movie") ? 60 : 10)
+        options.sound.state = .on
+        options.update()
+        Study.require(options.timeline?.first == 0 && options.timeline?.last == world.tick)
+        Study.require((options.timeline?.album != nil) == CommandLine.arguments.contains("--album-history"))
+        let file = output.appendingPathComponent("里山の移り変わり.mp4")
+        Study.require(!FileManager.default.fileExists(atPath: file.path))
+        print("test destination",options.duration.title,options.angle.title)
+        frozen = false
+        deliver(file)
     }
 }
 

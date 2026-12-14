@@ -11,17 +11,17 @@ func tailoringStudy(_ renderer:Renderer) throws {
     while village.world.tick<2563 {village.forward()}
     let answer=Answer(ask:true,agree:true,request:"夕方、一緒に散歩しない？",
         reply:"うん、いいよ。じゃあ、18時に橋で会おうね。",proposed:3400,confirmed:true)
-    precondition(village.resolve(request,answer))
+    Study.require(village.resolve(request,answer))
     for tilt:Float in [0,0.45,1] {
         let mesh=Mesh()
         mesh.teaCup(.zero,tilt,0.8)
-        precondition(mesh.v.allSatisfy{length_squared($0.n).isFinite})
+        Study.require(mesh.v.allSatisfy{length_squared($0.n).isFinite})
         // The cup has two closed flat bases with opposite normals.
         let axis=normalize(V(0,1,-0.70*tilt))
         func cap(_ height:Float,_ normal:V) -> Bool {
             mesh.v.contains {length_squared($0.p.xyz-axis*height)<1e-10 && dot($0.n.xyz,normal)>0.99}
         }
-        precondition(cap(-0.045,-axis) && cap(-0.039,axis))
+        Study.require(cap(-0.045,-axis) && cap(-0.039,axis))
     }
     var frames=[World]()
     for _ in 0...72 {
@@ -65,12 +65,12 @@ func tailoringStudy(_ renderer:Renderer) throws {
                 }
                 var arms=Set<Float>()
                 mesh.handTrace={side,root,middle,end,_,_,_ in
-                    precondition(arms.insert(side).inserted)
+                    Study.require(arms.insert(side).inserted)
                     let a=adjusted(root),b=adjusted(middle),c=adjusted(end)
                     let upper=distance(a,b)*1000,lower=distance(b,c)*1000
                     let row=[upper,lower,a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z]
-                    precondition(row.allSatisfy{$0.isFinite})
-                    precondition(abs(upper-size*296)<0.002 && abs(lower-size*268)<0.002)
+                    Study.require(row.allSatisfy{$0.isFinite})
+                    Study.require(abs(upper-size*296)<0.002 && abs(lower-size*268)<0.002)
                     range[0]=min(range[0],upper);range[1]=max(range[1],upper)
                     range[2]=min(range[2],lower);range[3]=max(range[3],lower)
                     if let prev=last[side] {jump=max(jump,distance(prev,c)*1000)}
@@ -79,9 +79,9 @@ func tailoringStudy(_ renderer:Renderer) throws {
                 }
                 let pose=ConversationPose(w,p,fraction)
                 mesh.human(p,resident.id,false,w.seconds+(fraction-1)*0.1,i%2==0,resident,w.tick,nil,pose,fraction)
-                precondition(arms==[-1,1])
+                Study.require(arms==[-1,1])
                 func finite(_ v:Vertex) -> Bool { (length_squared(v.p)+length_squared(v.n)+length_squared(v.c)).isFinite }
-                precondition(mesh.v.allSatisfy(finite), "Invalid \(label) mesh, age \(age), frame \(i)")
+                Study.require(mesh.v.allSatisfy(finite), "Invalid \(label) mesh, age \(age), frame \(i)")
                 if age==28 && (mode==0 && i==30 || mode==1 && (i==0 || i==96) || mode==3 && i==8) {
                     let angle:Float=i==96 ? 0.57:-0.20
                     camera(w,fraction,angle,1.32,1.31)

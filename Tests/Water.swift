@@ -23,7 +23,7 @@ func waterTrials() throws {
     c.inject(2,c.world.people[0].p,request:"pair",legacy:true)
     for _ in 0..<40 {c.forward()}
     let confirmed=Set((c.world.sips ?? []).filter{$0.selected==true}.map{$0.actor})
-    precondition(confirmed.contains("person:0") && confirmed.contains("person:3"))
+    Study.require(confirmed.contains("person:0") && confirmed.contains("person:3"))
     let data=try PropertyListEncoder().encode(c)
     let loaded=try PropertyListDecoder().decode(Archive.self,from:data)
     try Test.same(c.world,loaded.past(c.world.tick).world)
@@ -35,7 +35,7 @@ func waterTrials() throws {
     nearby.world.people[0].next=55
     nearby.world.people[0].goal=p
     nearby.forward()
-    precondition(nearby.world.sips?.first{$0.actor=="person:0"}?.selected==false)
+    Study.require(nearby.world.sips?.first{$0.actor=="person:0"}?.selected==false)
     print("water evidence OK",confirmed.sorted())
 }
 
@@ -52,7 +52,7 @@ func visitorReplay()throws {
     for _ in 0..<488 {a.forward()}
     let key="kan-pet-drink1",target="pet:4"
     let cat=a.world.people.first{$0.actorKey==target}!
-    precondition(cat.species==2)
+    Study.require(cat.species==2)
     a.inject(2,cat.p,request:key,recipient:target,legacy:true)
     while a.world.tick<592 {
         a.forward()
@@ -67,27 +67,27 @@ func visitorReplay()throws {
     let loaded=try store.load()
     let w=loaded.past(592).world
     try Test.same(w,a.world)
-    precondition(w.tick==observed["tick"] as! Int && w.era==observed["era"] as! Int && w.rain==observed["rain"] as! Bool)
+    Study.require(w.tick==observed["tick"] as! Int && w.era==observed["era"] as! Int && w.rain==observed["rain"] as! Bool)
     func number(_ record:[String:Any],_ field:String)->Float {(record[field] as! NSNumber).floatValue}
-    precondition(w.food==number(observed,"food") && w.water==number(observed,"water"))
+    Study.require(w.food==number(observed,"food") && w.water==number(observed,"water"))
     let people=observed["people"] as! [[String:Any]],animals=observed["wildlife"] as! [[String:Any]]
     let lots=observed["lots"] as! [[String:Any]],drinks=observed["drinks"] as! [[String:Any]]
-    precondition(w.people.count==people.count && w.ecology.animals.count==animals.count && w.lots.count==lots.count && w.sips?.count==drinks.count)
+    Study.require(w.people.count==people.count && w.ecology.animals.count==animals.count && w.lots.count==lots.count && w.sips?.count==drinks.count)
     for (a,p) in zip(w.people,people){
-        precondition(a.actorKey==p["id"] as? String && a.thirst==number(p,"thirst") && a.hunger==number(p,"hunger"))
-        precondition(a.p==P(number(p,"x"),number(p,"z")) && a.intent==p["intent"] as! String)
+        Study.require(a.actorKey==p["id"] as? String && a.thirst==number(p,"thirst") && a.hunger==number(p,"hunger"))
+        Study.require(a.p==P(number(p,"x"),number(p,"z")) && a.intent==p["intent"] as! String)
     }
     for (a,p) in zip(w.ecology.animals,animals){
-        precondition("wild:"+String(a.id)==p["id"] as! String && a.energy==number(p,"energy"))
-        precondition(a.p==P(number(p,"x"),number(p,"z")) && a.state==p["state"] as! String)
+        Study.require("wild:"+String(a.id)==p["id"] as! String && a.energy==number(p,"energy"))
+        Study.require(a.p==P(number(p,"x"),number(p,"z")) && a.state==p["state"] as! String)
     }
     for (a,p) in zip(w.lots,lots){
-        precondition(String(describing:a.use)==p["use"] as! String && Float(a.damage)==number(p,"damage"))
+        Study.require(String(describing:a.use)==p["use"] as! String && Float(a.damage)==number(p,"damage"))
     }
     for (e,p) in zip(w.sips!,drinks) {
-        precondition(e.actor==p["actor"] as! String && e.tick==p["tick"] as! Int && e.request==key)
-        precondition(e.before==number(p,"before") && e.after==number(p,"after"))
-        precondition((e.selected==true)==(p["source"] as! String=="selectedGift"))
+        Study.require(e.actor==p["actor"] as! String && e.tick==p["tick"] as! Int && e.request==key)
+        Study.require(e.before==number(p,"before") && e.after==number(p,"after"))
+        Study.require((e.selected==true)==(p["source"] as! String=="selectedGift"))
     }
     print("external observation + disk + replay OK",w.tick,people.count,animals.count,lots.count,drinks.count)
 }
@@ -100,23 +100,23 @@ func rimTrials()throws {
     for target in ["pet:4","pet:5","person:2"] {
         var a=baseline
         let p=a.world.people.first{$0.actorKey==target}!.p
-        guard let bowl=a.inject(2,p,request:"rim",recipient:target) else {fatalError("placement")}
+        guard let bowl=a.inject(2,p,request:"rim",recipient:target) else {Study.fail("placement")}
         print("placed",target,p,bowl)
         var control=a.world
         for i in control.people.indices {control.people[i].flee=control.tick+30}
         for _ in 0..<22 {control.step()}
-        precondition((control.sips ?? []).isEmpty)
+        Study.require((control.sips ?? []).isEmpty)
         var minDistance:Float=99,minOther:Float=99
         for j in 1...160 {
             a.forward()
             for sip in a.world.sips ?? [] where sip.tick==a.world.tick {
                 let actor=a.world.people.first{$0.actorKey==sip.actor}!
-                precondition((actor.atCup?.hold ?? 0)>=(actor.species==0 ? 17:7))
-                precondition(abs(distance(actor.p,bowl)-actor.reach(a.world.tick))<0.026)
+                Study.require((actor.atCup?.hold ?? 0)>=(actor.species==0 ? 17:7))
+                Study.require(abs(distance(actor.p,bowl)-actor.reach(a.world.tick))<0.026)
             }
             if j==13 {a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))}
             let active=a.world.people.filter{$0.atCup != nil}
-            precondition(active.count<=1)
+            Study.require(active.count<=1)
             for b in a.world.people {
                 let d=distance(b.p,bowl)
                 minDistance=min(minDistance,d)
@@ -125,7 +125,7 @@ func rimTrials()throws {
             }
         }
         print("min",minDistance,minOther,"sips",(a.world.sips ?? []).map{($0.actor,$0.tick,$0.before,$0.after)})
-        precondition(a.world.sips?.first?.actor==target && minOther>=0.36)
+        Study.require(a.world.sips?.first?.actor==target && minOther>=0.36)
         try Test.same(a.world,a.past(a.world.tick).world)
     }
 }
@@ -154,14 +154,14 @@ func cupTiming()throws {
                 interruption.people[idx].flee=interruption.tick+30
                 let prior=interruption.sips?.first?.after
                 interruption.step()
-                precondition(interruption.people[idx].atCup==nil && interruption.people[idx].intent != "水飲み")
-                precondition(interruption.sips?.first?.after==prior)
+                Study.require(interruption.people[idx].atCup==nil && interruption.people[idx].intent != "水飲み")
+                Study.require(interruption.sips?.first?.after==prior)
                 print("cup interrupted",current,interruption.people[idx].intent)
             }
             if let step=subject.atCup?.leaving {
                 release+=1
                 if step==0 {thirst=subject.thirst}
-                precondition(abs(subject.thirst-(thirst!+Float(step)*0.00082))<0.00001)
+                Study.require(abs(subject.thirst-(thirst!+Float(step)*0.00082))<0.00001)
                 if step==3 {
                     let copy=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
                     try Test.same(copy.past(copy.world.tick).world,a.world)
@@ -170,8 +170,8 @@ func cupTiming()throws {
             }
         }
         print("cup return ticks",current,release)
-        precondition(release==(current ? 23:6))
-        precondition(a.world.sips?.filter{$0.actor=="person:2" && $0.request=="timing"}.count==1)
+        Study.require(release==(current ? 23:6))
+        Study.require(a.world.sips?.filter{$0.actor=="person:2" && $0.request=="timing"}.count==1)
         try Test.same(a.world,a.past(a.world.tick).world)
     }
 }

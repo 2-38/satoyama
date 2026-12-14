@@ -8,7 +8,7 @@ func familyTests()throws {
             w.step()
             if t%5000==0 {
                 let ids=w.people.compactMap{$0.identity}
-                precondition(Set(ids).count==w.population && w.lineage!.members.filter{$0.alive}.count==w.population)
+                Study.require(Set(ids).count==w.population && w.lineage!.members.filter{$0.alive}.count==w.population)
             }
             if t==13000 {w=try PropertyListDecoder().decode(World.self,from:PropertyListEncoder().encode(w))}
         }
@@ -20,14 +20,14 @@ func familyTests()throws {
         }
         for m in f.members {
             for p in m.parents {
-                precondition(p<m.id && m.born>=f.members[p].born+18*yearTicks)
+                Study.require(p<m.id && m.born>=f.members[p].born+18*yearTicks)
                 relatives.append(delta(m,f.members[p]))
                 if let b=f.members.first(where:{!f.related($0.id,m.id)}){strangers.append(delta(m,b))}
             }
             if m.children.count>1 {siblings.append(delta(f.members[m.children[0]],f.members[m.children[1]]))}
             var last=0
             for u in m.unions {
-                precondition(!f.related(m.id,u.partner) && u.start>=last && m.age(u.start)>=18 && (u.start-m.born)>=18*yearTicks)
+                Study.require(!f.related(m.id,u.partner) && u.start>=last && m.age(u.start)>=18 && (u.start-m.born)>=18*yearTicks)
                 last=u.end ?? Int.max
             }
         }
@@ -35,7 +35,7 @@ func familyTests()throws {
         let gen=f.members.map{$0.generation}.max()!
         print("kin",seed,"members",f.members.count,"generations",gen,"births",relatives.count/2,"mean difference parents unrelated siblings",avg(relatives),avg(strangers),avg(siblings))
         fflush(stdout)
-        precondition(gen>=4 && avg(relatives)<avg(strangers) && avg(siblings)>0)
+        Study.require(gen>=4 && avg(relatives)<avg(strangers) && avg(siblings)>0)
     }
     compareKin(wild,false)
     compareKin(pets,true)
@@ -58,7 +58,7 @@ func compareKin(_ trials:[Stock],_ pets:Bool) {
                     (0..<8).map{abs(child.genes[$0]-q.genes[$0])}.reduce(0,+)/8
                 }
                 for parent in [child.mother,child.father] {
-                    precondition(parent<child.id && stock.family[parent]?.kind==kind)
+                    Study.require(parent<child.id && stock.family[parent]?.kind==kind)
                     paired.append(delta(stock.family[parent]!))
                     baseline.append(delta(controls[(parent+child.id)%controls.count]))
                 }
@@ -70,5 +70,5 @@ func compareKin(_ trials:[Stock],_ pets:Bool) {
     func mean(_ a:[Float])->Float {a.reduce(0,+)/Float(max(1,a.count))}
     print("animal kin pets",pets,paired.count,mean(paired),"other seed",mean(baseline),"siblings",litters.count,mean(litters))
     fflush(stdout)
-    precondition(mean(paired)<mean(baseline) && mean(litters)>0)
+    Study.require(mean(paired)<mean(baseline) && mean(litters)>0)
 }

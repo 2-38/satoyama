@@ -64,6 +64,6 @@ func memoryStudy(_ renderer:Renderer,_ write:Bool) throws {
     let result=try encoder.encode(g.world)
     let bytes=try Data(contentsOf:store.url)
     let replayed=try encoder.encode(g.archive.past(8300).world)
-    precondition(result==expected && bytes==old && replayed==expected)
+    Study.require(result==expected && bytes==old && replayed==expected)
     print("relaunch replay exact",g.archive.id,g.world.tick,g.archive.generation,bytes.count)
 }

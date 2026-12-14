@@ -11,18 +11,18 @@ extension Game:SCRecordingOutputDelegate {
             self.refresh()
             self.hud.layoutSubtreeIfNeeded()
             print(name,self.bounds,self.drawableSize,self.info.frame,self.top.frame)
-            precondition(self.top.isHidden || self.info.isHidden || !self.top.frame.intersects(self.info.frame))
+            Study.require(self.top.isHidden || self.info.isHidden || !self.top.frame.intersects(self.info.frame))
             for v in [self.top,self.controls,self.info] {
-                precondition(self.bounds.contains(v.frame))
+                Study.require(self.bounds.contains(v.frame))
             }
             for b in self.buttons.values where !b.isHiddenOrHasHiddenAncestor {
                 let p=self.hud.convert(NSPoint(x:b.bounds.midX,y:b.bounds.midY),from:b)
-                if self.hud.hitTest(p) !== b {print("miss",b.tag,p);fflush(stdout);fatalError()}
+                if self.hud.hitTest(p) !== b {print("miss",b.tag,p);fflush(stdout);Study.fail()}
             }
-            precondition(self.hud.hitTest(NSPoint(x:40,y:self.info.frame.midY)) == nil)
-            precondition(self.hud.hitTest(NSPoint(x:340,y:250)) == nil)
-            self.buttons[6]?.performClick(nil);precondition(self.frozen)
-            self.buttons[6]?.performClick(nil);precondition(!self.frozen)
+            Study.require(self.hud.hitTest(NSPoint(x:40,y:self.info.frame.midY)) == nil)
+            Study.require(self.hud.hitTest(NSPoint(x:340,y:250)) == nil)
+            self.buttons[6]?.performClick(nil);Study.require(self.frozen)
+            self.buttons[6]?.performClick(nil);Study.require(!self.frozen)
             self.still(name+"-cache")
             self.captureOwnWindow(name)
             fflush(stdout)
@@ -39,8 +39,8 @@ extension Game:SCRecordingOutputDelegate {
             check("compact")
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+11){[self] in
-            command(23);precondition(!chart.isHidden)
-            command(23);command(22);precondition(!log.isHidden)
+            command(23);Study.require(!chart.isHidden)
+            command(23);command(22);Study.require(!log.isHidden)
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+12){[self] in
             command(22);command(9)
@@ -156,11 +156,11 @@ extension Game {
         at(36){[self] in
             print("generation",genealogy?.id ?? -1,world.tick)
             command(41);archive=snapshot;previous=world;command(9);until=0
-            command(2);command(22);precondition(tool==0 && guide)
-            back();precondition(!guide && replay==nil)
-            command(8);command(4);precondition(tool==0 && buttons[1]!.isHidden)
-            back();precondition(replay==nil)
-            command(4);back();precondition(tool==0)
+            command(2);command(22);Study.require(tool==0 && guide)
+            back();Study.require(!guide && replay==nil)
+            command(8);command(4);Study.require(tool==0 && buttons[1]!.isHidden)
+            back();Study.require(replay==nil)
+            command(4);back();Study.require(tool==0)
             applyMaterial(solidTest:true,contrastTest:true);command(22)
         }
         at(37){[self] in captureOwnWindow("17-solid")}

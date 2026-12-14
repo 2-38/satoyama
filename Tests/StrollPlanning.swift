@@ -10,8 +10,8 @@ func returnTripTests() throws {
     for (start,reply) in [(2545,2562),(2545,2563),(2549,2566)] {
         var a=Archive(seed:13)
         while a.world.tick<start {a.forward()}
-        guard var m=a.world.invitation(ahead:18) else {preconditionFailure("invitation")}
-        precondition(m.receiver==4 && m.helper==2 && m.slots?.contains(3400)==true)
+        guard var m=a.world.invitation(ahead:18) else {Study.fail("invitation")}
+        Study.require(m.receiver==4 && m.helper==2 && m.slots?.contains(3400)==true)
         while a.world.tick<reply {a.forward()}
         let response=Answer(ask:true,agree:true,request:"夕方、一緒に散歩しない？",
             reply:"うん、いいよ。じゃあ、18時に橋で会おうね。",proposed:3400,confirmed:true)
@@ -29,7 +29,7 @@ func returnTripTests() throws {
         previous.dynamics=5
         previous.commands.append(previousEvent)
         previous.world.act(previousEvent)
-        precondition(a.resolve(m,response) && a.dynamics==6)
+        Study.require(a.resolve(m,response) && a.dynamics==6)
         var yielded=false
         var arrived=0
         var closest:Float=5, speed:Float=0
@@ -38,17 +38,17 @@ func returnTripTests() throws {
             let before=a.world
             a.forward();recorded.forward();previous.forward()
             let w=a.world
-            guard let job=w.council else {preconditionFailure("decision")}
+            guard let job=w.council else {Study.fail("decision")}
             if tick==3135 {
                 // Needs and an evacuation still take priority over a social visit.
-                guard let resident=w.people.first(where:{$0.identity==m.helper}) else {fatalError()}
+                guard let resident=w.people.first(where:{$0.identity==m.helper}) else {Study.fail()}
                 for intent in ["水飲み","ごはん","雨宿り","避難"] {
                     var visitor=resident
                     visitor.intent=intent
                     let goal=P(-10,0)
                     visitor.goal=goal
                     w.planVisit(&visitor)
-                    precondition(visitor.goal==goal)
+                    Study.require(visitor.goal==goal)
                 }
             }
             if reply==2562 && tick==3330 {
@@ -56,25 +56,25 @@ func returnTripTests() throws {
                 yielded=pet.intent=="道を譲る" && pet.goal.y<pet.p.y
             }
             if reply==2562 && tick==3364 {
-                guard let turn=job.greeting else {preconditionFailure("missing greeting")}
-                precondition(turn.began==3342 && turn.until==3398 && turn.interrupted==nil)
-                precondition(abs(turn.helper)>2.9 && abs(turn.receiver)<0.6 && job.phase==12)
-                precondition(previous.world.council?.greeting==nil)
+                guard let turn=job.greeting else {Study.fail("missing greeting")}
+                Study.require(turn.began==3342 && turn.until==3398 && turn.interrupted==nil)
+                Study.require(abs(turn.helper)>2.9 && abs(turn.receiver)<0.6 && job.phase==12)
+                Study.require(previous.world.council?.greeting==nil)
                 var pass=w
                 let i=pass.people.firstIndex{$0.identity==m.helper}!
                 pass.people[i].pace=1
                 pass.step()
-                precondition(pass.council?.greeting?.interrupted==pass.tick)
+                Study.require(pass.council?.greeting?.interrupted==pass.tick)
                 var wet=w
                 wet.rain=true
                 wet.step()
-                precondition(wet.council?.phase==6 && wet.council?.progress==nil)
+                Study.require(wet.council?.phase==6 && wet.council?.progress==nil)
             }
             if tick==3210 || tick==3330 || tick==3364 || tick==3412 {
                 let store=Store(url:url.appendingPathComponent("\(start)-\(reply)-\(tick)"))
                 try store.save(&a)
                 a=try store.load()
-                precondition(a.dynamics==6 && a.world.council?.meeting.bridgeArrival==true)
+                Study.require(a.dynamics==6 && a.world.council?.meeting.bridgeArrival==true)
                 try Test.same(a.world,w)
             }
             if job.phase==13 && arrived==0 {arrived=tick}
@@ -82,7 +82,7 @@ func returnTripTests() throws {
                 for id in ids {
                     let p=w.people.first(where:{$0.identity==id})!
                     let old=before.people.first(where:{$0.identity==id})!
-                    precondition(Walkway.clear(p.p) && p.crossing==nil)
+                    Study.require(Walkway.clear(p.p) && p.crossing==nil)
                     speed=max(speed,distance(p.p,old.p))
                     for r in w.people where r.identity != id {
                         closest=min(closest,distance(r.p,p.p))
@@ -90,24 +90,24 @@ func returnTripTests() throws {
                 }
             }
         }
-        precondition(recorded.dynamics==4 && recorded.world.council?.meeting.plannedWalk==nil)
+        Study.require(recorded.dynamics==4 && recorded.world.council?.meeting.plannedWalk==nil)
         if reply != 2562 {
-            precondition(recorded.world.council?.phase==(reply==2563 ? 6:14))
-            precondition(recorded.world.council?.at==(reply==2563 ? 3445:3446))
+            Study.require(recorded.world.council?.phase==(reply==2563 ? 6:14))
+            Study.require(recorded.world.council?.at==(reply==2563 ? 3445:3446))
         }
         let store=Store(url:url.appendingPathComponent("previous-\(reply)"))
         try store.save(&previous)
         previous=try store.load()
-        precondition(previous.dynamics==5 && previous.world.council?.meeting.bridgeArrival==nil)
-        precondition(previous.world.council?.phase==(reply==2562 ? 6:14))
+        Study.require(previous.dynamics==5 && previous.world.council?.meeting.bridgeArrival==nil)
+        Study.require(previous.world.council?.phase==(reply==2562 ? 6:14))
         if reply==2562 {
-            precondition(yielded && previous.world.council?.at==3445)
-            precondition(previous.world.council?.receipt.hasPrefix("集合時刻")==true)
+            Study.require(yielded && previous.world.council?.at==3445)
+            Study.require(previous.world.council?.receipt.hasPrefix("集合時刻")==true)
         }
         let job=a.world.council!
         print("return",reply,"met",arrived,"finish",job.at,"phase",job.phase,"advance",job.progress?.together ?? 0,"gap",closest,"step",speed)
-        precondition(arrived==3400 && job.phase==14 && job.progress?.completed==true)
-        precondition(closest>0.45 && speed<0.18)
+        Study.require(arrived==3400 && job.phase==14 && job.progress?.completed==true)
+        Study.require(closest>0.45 && speed<0.18)
         for var copy in [a,recorded,previous] {
             copy.snapshots=[]
             try Test.same(copy.world,copy.past(copy.world.tick).world)
@@ -129,11 +129,11 @@ private struct WalkCounts {
         w.council=decision
         proposals+=1
         let m=decision.meeting
-        guard let target=m.rendezvous else {preconditionFailure()}
+        guard let target=m.rendezvous else {Study.fail()}
         while w.tick<target+190,w.council?.complete==false {
             let prev=w
             w.step()
-            guard let j=w.council else {preconditionFailure()}
+            guard let j=w.council else {Study.fail()}
             if j.phase==12 || j.phase==13 || (j.complete && (prev.council?.phase==12 || prev.council?.phase==13)) {
                 for p in w.people where p.identity==m.helper || p.identity==m.receiver {
                     guard p.trip==nil,let old=prev.people.first(where:{$0.identity==p.identity}) else {continue}
@@ -151,8 +151,8 @@ private struct WalkCounts {
                 }
             }
         }
-        guard let j=w.council,j.complete else {preconditionFailure("unresolved")}
-        if j.phase==14 {precondition(j.progress?.completed==true);finished+=1}
+        guard let j=w.council,j.complete else {Study.fail("unresolved")}
+        if j.phase==14 {Study.require(j.progress?.completed==true);finished+=1}
         else if j.receipt.hasPrefix("雨") {weather+=1}
         else if j.receipt.hasPrefix("避難") {emergency+=1}
         else if j.receipt.hasPrefix("集合時刻") {missed+=1}
@@ -164,7 +164,7 @@ private struct WalkCounts {
     }
 }
 func compareWalks(_ first:Int,_ count:Int,fromPrevious:Bool=false) {
-    precondition(first>0 && count>0)
+    Study.require(first>0 && count>0 && first<=Int.max-count, "invalid seed range")
     var old=WalkCounts(),new=WalkCounts()
     for seed in first..<(first+count) {
         var w=World(seed:UInt64(seed)),last = -1
@@ -210,6 +210,6 @@ func compareArrivalTimes() {
     }
     old.report("build94")
     current.report("current")
-    precondition(current.proposals==46 && current.finished>=old.finished)
-    precondition(current.tight<=old.tight && current.large==0 && current.unsafe==0 && current.car==0)
+    Study.require(current.proposals==46 && current.finished>=old.finished)
+    Study.require(current.tight<=old.tight && current.large==0 && current.unsafe==0 && current.car==0)
 }

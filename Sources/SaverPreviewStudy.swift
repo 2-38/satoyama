@@ -4,7 +4,7 @@ extension Game {
     // A private ScreenSaverDefaults module and a synthetic archive only.
     // Capture this process's own windows. Don't activate the system saver.
     func saverPreviewStudy(){
-        precondition(testing && sceneryFeed.isolated)
+        Study.require(testing && sceneryFeed.isolated)
         stillUI=true
         let bay=Region.japan(false)
         archive=Archive(seed:81,setting:Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:1),region:bay)
@@ -22,23 +22,23 @@ extension Game {
             let sample=panel.view.previewSample
             print(stage,"scene",sample.tick ?? -1,"shot",sample.shot,"frames",sample.frames,"reduced",sample.reduced,panel.window.subtitle)
             fflush(stdout)
-            precondition(sample.tick==tick && !sample.paused && sample.frames>0)
+            Study.require(sample.tick==tick && !sample.paused && sample.frames>0)
         }
         let pass:()->Void={ [self] in
-            precondition(archive.id==id && archive.world.tick==initial+132)
-            precondition(p.preview==nil && talkTask==nil && probeTask==nil)
+            Study.require(archive.id==id && archive.world.tick==initial+132)
+            Study.require(p.preview==nil && talkTask==nil && probeTask==nil)
             sceneryFeed.setTravel(false)
-            precondition(sceneryFeed.set(false,archive))
+            Study.require(sceneryFeed.set(false,archive))
             sceneryFeed.clearTestPreferences()
             print("preview lifecycle OK",archive.world.tick)
             NSApp.terminate(nil)
         }
         at(0.6){ [self] in
-            precondition(p.feed.frame.maxX<p.inspectSaver.frame.minX)
+            Study.require(p.feed.frame.maxX<p.inspectSaver.frame.minX)
             let point=p.inspectSaver.frame
-            precondition(p.window.contentView?.hitTest(NSPoint(x:point.midX,y:point.midY))===p.inspectSaver)
-            precondition(p.feed.intrinsicContentSize.width<p.feed.frame.width)
-            precondition(p.inspectSaver.intrinsicContentSize.width<p.inspectSaver.frame.width)
+            Study.require(p.window.contentView?.hitTest(NSPoint(x:point.midX,y:point.midY))===p.inspectSaver)
+            Study.require(p.feed.intrinsicContentSize.width<p.feed.frame.width)
+            Study.require(p.inspectSaver.intrinsicContentSize.width<p.inspectSaver.frame.width)
             captureOwnWindow("preferences",subject:p.window)
         }
         at(1.2) {p.inspectSaver.performClick(nil)}
@@ -46,7 +46,7 @@ extension Game {
             inspect(initial,"opened")
             let first=p.preview!
             p.inspectSaver.performClick(nil)
-            precondition(p.preview===first)
+            Study.require(p.preview===first)
             captureOwnWindow("preview",subject:first.window)
         }
         at(5.0) { [self] in
@@ -59,11 +59,11 @@ extension Game {
         }
         at(16.8) {
             inspect(initial+132,"next")
-            precondition(p.preview!.view.previewSample.shot==1)
+            Study.require(p.preview!.view.previewSample.shot==1)
         }
         at(18.45){ [self] in
             if !reduceMotion {p.motion.performClick(nil)}
-            precondition(reduceMotion && (systemReducesMotion || sceneryFeed.reduceTravel))
+            Study.require(reduceMotion && (systemReducesMotion || sceneryFeed.reduceTravel))
             // A paused village must still publish a motion preference.
             sceneryFeed.publish(archive)
             p.window.appearance=NSAppearance(named:.darkAqua)
@@ -73,51 +73,51 @@ extension Game {
             p.preview!.window.setContentSize(NSSize(width:440,height:580))
         }
         at(20.0){ [self] in
-            precondition(sceneryFeed.previewRecord().data != nil && p.preview!.view.previewSample.reduced)
+            Study.require(sceneryFeed.previewRecord().data != nil && p.preview!.view.previewSample.reduced)
             inspect(initial+132,"reduced while paused")
             captureOwnWindow("portrait",subject:p.preview!.window)
         }
         at(20.9){p.feed.performClick(nil)}
         at(23.7){ [self] in
             inspect(nil,"disabled")
-            precondition(!sceneryFeed.enabled && sceneryFeed.previewRecord().data==nil && p.preview!.view.previewSample.reduced)
+            Study.require(!sceneryFeed.enabled && sceneryFeed.previewRecord().data==nil && p.preview!.view.previewSample.reduced)
             captureOwnWindow("builtin",subject:p.preview!.window)
         }
         at(24.5){
             let panel=p.preview!
             panel.window.cancelOperation(nil)
-            precondition(p.preview==nil && panel.view.previewSample.paused && panel.view.subviews.isEmpty)
+            Study.require(p.preview==nil && panel.view.previewSample.paused && panel.view.subviews.isEmpty)
             let frames=panel.view.previewSample.frames
             panel.view.animateOneFrame()
-            precondition(panel.view.previewSample.frames==frames)
+            Study.require(panel.view.previewSample.frames==frames)
             p.feed.performClick(nil)
         }
         at(25.0){ [self] in
-            precondition(sceneryFeed.enabled)
+            Study.require(sceneryFeed.enabled)
             command(8)
-            precondition(replay != nil)
+            Study.require(replay != nil)
             p.sync()
-            precondition(!p.feed.isEnabled && p.inspectSaver.isEnabled)
+            Study.require(!p.feed.isEnabled && p.inspectSaver.isEnabled)
             p.inspectSaver.performClick(nil)
         }
         at(28.0){ [self] in
             inspect(initial+132,"replay")
             let panel=p.preview!
-            precondition(panel.view.previewSample.reduced)
+            Study.require(panel.view.previewSample.reduced)
             panel.window.miniaturize(nil)
-            precondition(archive.world.tick==initial+132)
+            Study.require(archive.world.tick==initial+132)
         }
         at(29.8) {
             let panel=p.preview!
             print("minimized",panel.window.isMiniaturized,"paused",panel.view.previewSample.paused)
-            precondition(panel.window.isMiniaturized && panel.view.previewSample.paused)
+            Study.require(panel.window.isMiniaturized && panel.view.previewSample.paused)
             p.inspectSaver.performClick(nil)
         }
         at(32.7) { [self] in
             inspect(initial+132,"restored")
             let panel=p.preview!
             panel.window.performClose(nil)
-            precondition(panel.view.previewSample.paused)
+            Study.require(panel.view.previewSample.paused)
             command(8)
             p.window.close()
             pass()

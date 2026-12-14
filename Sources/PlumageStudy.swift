@@ -14,8 +14,8 @@ func sparrowForms(_ r:Renderer) throws {
                 let flight=SparrowFlight(height:spread*1.4,spread:spread)
                 let m=Mesh()
                 m.treeSparrow(t,0.89*sin(t*48),spread>0,true,flight,age:age,near:detail)
-                precondition(!m.i.isEmpty && m.i.count%3==0 && Int(m.i.max()!)<m.v.count)
-                precondition(m.v.allSatisfy{length_squared($0.p).isFinite && length_squared($0.c).isFinite && abs(length_squared($0.n.xyz)-1)<0.001})
+                Study.require(!m.i.isEmpty && m.i.count%3==0 && Int(m.i.max()!)<m.v.count)
+                Study.require(m.v.allSatisfy{length_squared($0.p).isFinite && length_squared($0.c).isFinite && abs(length_squared($0.n.xyz)-1)<0.001})
                 samples+=1
                 if frame==0 {
                     let z=m.v.map{$0.p.z},x=m.v.map{$0.p.x}
@@ -23,7 +23,7 @@ func sparrowForms(_ r:Renderer) throws {
                     let span=(x.max()!-x.min()!)*1000
                     print("reference mm",detail,age,length,span,"triangles",m.i.count/3)
                     fflush(stdout)
-                    precondition(abs(length-sparrow.form.lengthMM)<1 && abs(span-sparrow.form.spanMM!)<1)
+                    Study.require(abs(length-sparrow.form.lengthMM)<1 && abs(span-sparrow.form.spanMM!)<1)
                 }
                 if spread==0 {
                     // Both feet stay in contact during the entire feeding
@@ -31,7 +31,7 @@ func sparrowForms(_ r:Renderer) throws {
                     for side:Float in [-1,1] {
                         let toes=m.v.filter{$0.p.x*side>0.003 && abs($0.p.z)<0.018}
                         let gap=toes.map{$0.p.y}.min()!+sparrow.height
-                        precondition(abs(gap)<0.001)
+                        Study.require(abs(gap)<0.001)
                     }
                     let front=m.v.filter{$0.p.z>0.035 && abs($0.p.x)<0.002}
                     if let low=front.map({$0.p.y}).min() {billGap=min(billGap,low+sparrow.height)}
@@ -41,7 +41,7 @@ func sparrowForms(_ r:Renderer) throws {
     }
     print("tested poses",samples,"nearest bill to ground mm",billGap*1000)
     fflush(stdout)
-    precondition(abs(billGap)<0.002)
+    Study.require(abs(billGap)<0.002)
     _=NSApplication.shared
     let g=Game(r,true)
     g.isPaused=true;g.stillUI=true
@@ -57,7 +57,7 @@ func sparrowForms(_ r:Renderer) throws {
         g.keyDown(with:e)
     }
     g.command(100);press("k")
-    precondition(g.genealogy==nil && g.watchBird && g.birdSlot==0 && g.note.stringValue.contains("記録"))
+    Study.require(g.genealogy==nil && g.watchBird && g.birdSlot==0 && g.note.stringValue.contains("記録"))
     // Independently read upward faces of the asphalt mesh, including
     // the white lines. Test where the legs meet the pavement, prior to
     // the small intentional penetration of the claw tips.
@@ -69,7 +69,7 @@ func sparrowForms(_ r:Renderer) throws {
         guard a.n.y>0.99,(a.n.w==0 || a.n.w==3),(0.58...0.62).contains(a.p.y) else {return nil}
         return (simd_min(a.p.xyz,b.p.xyz),simd_max(a.p.xyz,b.p.xyz))
     }
-    precondition(tops.count==48)
+    Study.require(tops.count==48)
     func elevation(_ p:P)->Float {
         var y=floorY(p)
         for (lo,hi) in tops where p.x>=lo.x && p.x<=hi.x && p.y>=lo.z && p.y<=hi.z {y=max(y,hi.y)}
@@ -101,26 +101,26 @@ func sparrowForms(_ r:Renderer) throws {
         press("\t")
         let second=g.observedSparrow
         press("\u{19}",true)
-        precondition(first != nil && first != second && g.observedSparrow==first && r.underground.branch==initialBranch)
+        Study.require(first != nil && first != second && g.observedSparrow==first && r.underground.branch==initialBranch)
         let ids=w.ecology.animals.filter{FieldBird.inView($0,w) || $0.id==first}.map(\.id)
         var seen=Set<Int>()
         for _ in ids {
             let id=g.observedSparrow!
-            precondition(seen.insert(id).inserted)
-            guard let a=w.ecology.animals.first(where:{$0.id==id}) else {preconditionFailure()}
+            Study.require(seen.insert(id).inserted)
+            guard let a=w.ecology.animals.first(where:{$0.id==id}) else {Study.fail()}
             if a.mother>0,ids.contains(a.mother),ids.contains(a.father) {
                 press("k")
                 func check(_ expected:Int) {
-                    precondition(g.genealogy?.group==2 && g.genealogy?.id==expected)
-                    precondition(g.observedSparrow==expected && g.watchBird && g.birdSlot==4)
-                    precondition(g.follow==nil && g.wildlifeID==nil && g.note.stringValue.contains("#\(expected)"))
+                    Study.require(g.genealogy?.group==2 && g.genealogy?.id==expected)
+                    Study.require(g.observedSparrow==expected && g.watchBird && g.birdSlot==4)
+                    Study.require(g.follow==nil && g.wildlifeID==nil && g.note.stringValue.contains("#\(expected)"))
                     let bird=w.ecology.animals.first{$0.id==expected}!
                     let focus=FieldBird.sparrowCenter(w,bird,w.seconds,bird.size(tick))
-                    precondition(distance(focus,r.camera.center)<1e-5)
+                    Study.require(distance(focus,r.camera.center)<1e-5)
                 }
                 func jump(_ id:Int,_ role:String) {
                     let item=g.familyChoices().items.first{$0.tag==id}!
-                    precondition(item.title.hasPrefix(role))
+                    Study.require(item.title.hasPrefix(role))
                     g.showRelative(item);check(id)
                 }
                 check(id)
@@ -136,24 +136,24 @@ func sparrowForms(_ r:Renderer) throws {
                 print("round trip",tick,id,a.mother,a.father,a.state)
                 count+=1
                 press("k")
-                precondition(g.genealogy==nil && g.observedSparrow==id)
+                Study.require(g.genealogy==nil && g.observedSparrow==id)
             }
             press("\t")
         }
-        precondition(Set(ids)==seen && first==g.observedSparrow)
+        Study.require(Set(ids)==seen && first==g.observedSparrow)
         let end=try enc.encode(g.world)
-        precondition(end==initial)
+        Study.require(end==initial)
         print("unchanged",tick,"individuals",seen.count)
         fflush(stdout)
     }
     print("paved samples",grounded,"max ankle offset mm before",oldDepth*1000,"after",newDepth*1000)
     fflush(stdout)
-    precondition(count>0 && grounded>0 && oldDepth>0.02 && newDepth<0.0001)
+    Study.require(count>0 && grounded>0 && oldDepth>0.02 && newDepth<0.0001)
     g.command(18)
     let before=r.underground.branch
     press("\t")
-    precondition(r.underground.branch != before)
+    Study.require(r.underground.branch != before)
     g.command(42);press("k")
-    precondition(g.genealogy?.group==0 && !g.watchBird)
+    Study.require(g.genealogy?.group==0 && !g.watchBird)
     print("complete",samples,"poses,",count,"family visits, human and underground OK")
 }

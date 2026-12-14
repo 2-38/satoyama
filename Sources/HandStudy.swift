@@ -13,7 +13,7 @@ func handStudy(_ frames:[World]) {
             if age<12 {
                 var child=w
                 child.lineage?.members[resident.id]=resident
-                precondition(!child.eligible(a))
+                Study.require(!child.eligible(a))
                 if frame==0 {print("under 12 cannot take a cup independently")}
                 continue
             }
@@ -39,7 +39,7 @@ func handStudy(_ frames:[World]) {
             let brim=final(body+up*0.796)
             let clearance=brim.y-final(center+axis*0.044+cross(east,axis)*0.051).y
             if (visit.hold<=8 && visit.leaving==nil) || (visit.leaving ?? -1)>=11 {
-                precondition(abs(final(center).y-visit.height-0.022)<0.001)
+                Study.require(abs(final(center).y-visit.height-0.022)<0.001)
             }
             let vertices=mesh.v.prefix{ $0.n.w != 31 && $0.n.w != 32 }
             var gap:Float=1
@@ -52,8 +52,8 @@ func handStudy(_ frames:[World]) {
             }
             for (side,a,b,c) in arms {
                 let upper=distance(a,b),lower=distance(b,c)
-                precondition(abs(upper/size-0.296)<0.0001 && abs(lower/size-0.268)<0.0001)
-                if visit.hold==17 && visit.leaving==nil {precondition(distance(rim,mouth)<0.009)}
+                Study.require(abs(upper/size-0.296)<0.0001 && abs(lower/size-0.268)<0.0001)
+                if visit.hold==17 && visit.leaving==nil {Study.require(distance(rim,mouth)<0.009)}
                 let values=[upper,lower,gap,distance(rim,mouth),clearance,final(center).y-visit.height].map{String(format:"%.2f",$0*1000)}
                 print(age,frame,visit.hold,visit.leaving ?? -1,Int(side),values.joined(separator:" "))
             }

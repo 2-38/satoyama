@@ -2,7 +2,7 @@ import MetalKit
 func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ height:Int=1080) throws {
     let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
     desc.storageMode = .shared; desc.usage=[.renderTarget,.shaderRead]
-    let out=renderer.device.makeTexture(descriptor:desc)!
+    let out=Study.value(renderer.device.makeTexture(descriptor:desc), "cannot allocate capture texture")
     let cmd=renderer.draw(world,out)
     cmd.commit(); cmd.waitUntilCompleted()
     if let error=cmd.error { throw error }
@@ -13,10 +13,11 @@ func capture(_ renderer:Renderer,_ world:World,_ name:String,_ width:Int=1920,_ 
 }
 
 func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) throws {
+    Study.require(frames>0 && frames<=Int.max/1600, "invalid movie frame count")
     let w=1600,h=900
     let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
     desc.storageMode = .shared; desc.usage=[.renderTarget,.shaderRead]
-    let out=renderer.device.makeTexture(descriptor:desc)!
+    let out=Study.value(renderer.device.makeTexture(descriptor:desc), "cannot allocate movie texture")
     let pipe=Pipe(), process=Process()
     process.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
     process.arguments=["-loglevel","error","-y","-f","rawvideo","-pix_fmt","bgra","-s","1600x900","-r","30","-i","-","-c:v","h264_videotoolbox","-b:v","12M","-pix_fmt","yuv420p","-movflags","+faststart",name+".mp4"]
@@ -46,7 +47,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
     }
     try pipe.fileHandleForWriting.close()
     process.waitUntilExit()
-    precondition(process.terminationStatus==0)
+    Study.require(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "greeting" { try greetingStudy(renderer); return }
@@ -64,33 +65,33 @@ func report(_ renderer:Renderer,_ mode:String) throws {
             let r=g.terrain(atlas.data)
             let relief=BayRelief(r)
             let wide=r.name=="広島湾"
-            precondition(relief.span==(wide ? 32:72))
+            Study.require(relief.span==(wide ? 32:72))
             for y in 0..<144 {
                 for x in 0..<288 {
-                    precondition(relief.elevation[y*relief.columns+x+(wide ? 180:0)]==Float(r.heights[y*288+x]))
+                    Study.require(relief.elevation[y*relief.columns+x+(wide ? 180:0)]==Float(r.heights[y*288+x]))
                 }
             }
             let outside=g.preset==nil
-            precondition((atlas.surroundings(g,renderer.device)==nil)==outside)
+            Study.require((atlas.surroundings(g,renderer.device)==nil)==outside)
             var first:Data?
             for flow in 0...2 {
                 game.creation=g;game.regionPreview=r;game.reduceMotion=flow==2
                 game.beginWorld()
                 if flow==0 {renderer.descend(g,10);game.finishCreation()}
                 if flow==1 {game.planetKey(" ")}
-                precondition(game.creation==nil && renderer.globe==nil)
+                Study.require(game.creation==nil && renderer.globe==nil)
                 let landing=game.defaultCamera
-                precondition(renderer.camera.center==landing.center && renderer.camera.radius==landing.radius)
+                Study.require(renderer.camera.center==landing.center && renderer.camera.radius==landing.radius)
                 game.command(2)
-                precondition(game.tool==2)
+                Study.require(game.tool==2)
                 game.command(0)
                 let current=try encoder.encode(game.world)
-                if let first {precondition(first==current)} else {first=current}
+                if let first {Study.require(first==current)} else {first=current}
                 game.archive.inject(1,P(7,0))
                 for _ in 0..<240 {game.archive.forward()}
                 let restored=try encoder.encode(game.archive.past(game.world.tick).world)
                 let live=try encoder.encode(game.world)
-                precondition(restored==live)
+                Study.require(restored==live)
             }
             print("landing and replay",g.lat,g.lon,g.width,outside,"OK")
         }

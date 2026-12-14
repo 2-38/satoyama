@@ -61,33 +61,33 @@ func exchangeStudy(_ renderer:Renderer) throws {
         let player=Scenery.Playback(decoded)
         player.apply(&scene,&copy,3.7)
         let poses=copy!.figures!.compactMap(\.service)
-        precondition(poses.count==2 && poses.filter(\.showDish).count==1)
-        precondition(poses.allSatisfy{$0.phase==3 && $0.meal==(w.council!.meeting.meal==true)})
+        Study.require(poses.count==2 && poses.filter(\.showDish).count==1)
+        Study.require(poses.allSatisfy{$0.phase==3 && $0.meal==(w.council!.meeting.meal==true)})
         let t=Float(w.tick-w.council!.at)+0.5
-        precondition(poses.allSatisfy{abs($0.elapsed-t)<0.001})
-        precondition(distance(copy!.passing!,Mesh.passing(w,0.5)!)<0.001)
+        Study.require(poses.allSatisfy{abs($0.elapsed-t)<0.001})
+        Study.require(distance(copy!.passing!,Mesh.passing(w,0.5)!)<0.001)
         // No free-form requests, dialogue or reference to the model in
         // the numeric motion samples. A missing service is a legacy export.
         let old=ServicePose(legacy:"水を渡す",point:copy?.passing)
-        precondition(old?.showDish==true && ServicePose(legacy:"水を渡す",point:nil)==nil)
+        Study.require(old?.showDish==true && ServicePose(legacy:"水を渡す",point:nil)==nil)
         var bad=decoded
         let k=bad.figures!.firstIndex{$0.service != nil}!
         bad.figures![k].service?.elapsed = .infinity
-        precondition(bad.scene()==nil)
+        Study.require(bad.scene()==nil)
         let actor=w.people.firstIndex{$0.identity==w.council!.meeting.helper}!
         var emergency=w
         emergency.people[actor].flee=w.tick+10
-        precondition(ServicePose(emergency,emergency.people[actor],0.5)==nil)
+        Study.require(ServicePose(emergency,emergency.people[actor],0.5)==nil)
         let cameraMotion=DeliveryMotion()
         _=cameraMotion.sample(w,0.1)
         var reversed=w
         reversed.people[actor].heading+=Float.pi
         let normal=cameraMotion.sample(reversed,0.3)
         let repeated=cameraMotion.sample(reversed,0.3)
-        precondition(normal.people[actor].heading==repeated.people[actor].heading)
-        precondition(abs(normal.people[actor].heading-w.people[actor].heading)<0.1)
+        Study.require(normal.people[actor].heading==repeated.people[actor].heading)
+        Study.require(abs(normal.people[actor].heading-w.people[actor].heading)<0.1)
         let reset=cameraMotion.sample(reversed,0.2)
-        precondition(reset.people[actor].heading==reversed.people[actor].heading)
+        Study.require(reset.people[actor].heading==reversed.people[actor].heading)
         print("scenery",w.tick,poses.count,poses[0].elapsed,encoded.count)
     }
     var rows="seed tick frame phase actor role upper_mm lower_mm wrist_x wrist_y wrist_z ground_x ground_z raw_x raw_z heading pace gait\n"
@@ -130,7 +130,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                         if !ok {
                             print("invalid",label,seed,moment,phase,j,actor.intent,identity)
                             fflush(stdout)
-                            preconditionFailure(label)
+                            Study.fail(label)
                         }
                     }
                     verify(member.age(moment)>=18,"adult")
@@ -205,8 +205,8 @@ func exchangeStudy(_ renderer:Renderer) throws {
                             prevCenter=held
                         }
                         if phase==4 && elapsed==0 && j==0 {
-                            precondition(abs(prevRim-outer)<0.00001)
-                            precondition(distance(prevCenter,held)<0.0001)
+                            Study.require(abs(prevRim-outer)<0.00001)
+                            Study.require(distance(prevCenter,held)<0.0001)
                             swaps+=1
                         }
                     }
@@ -215,7 +215,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                 if seed==13 && moment<2346 {active.append(raw)}
             }
             if phase==4 && elapsed==0 {
-                precondition(c.amount==0)
+                Study.require(c.amount==0)
                 replayed+=1
                 print("delivered",seed,moment,c.receipt.replacingOccurrences(of:"\n",with:" "))
             }
@@ -249,12 +249,12 @@ func exchangeStudy(_ renderer:Renderer) throws {
         for (start,end,kind,x,y,request,reply) in list {
             while a.world.tick<start {try step()}
             let m=a.world.nextConversation(ahead:72)!
-            precondition(m.receiver==x && m.helper==y && m.item==kind)
+            Study.require(m.receiver==x && m.helper==y && m.item==kind)
             let meet=m.rendezvous==nil ? nil:((start/2400)*2400+900)
             while a.world.tick<end {try step()}
             let answer=Answer(ask:true,agree:true,request:request,reply:reply,proposed:meet,
                               confirmed:meet==nil ? nil:true,engine:"Gemma 4 E4B")
-            precondition(a.resolve(m,answer))
+            Study.require(a.resolve(m,answer))
         }
         while a.world.tick<5384 {try step()}
         print("deliveries",seed,replayed)
@@ -262,8 +262,8 @@ func exchangeStudy(_ renderer:Renderer) throws {
     }
     print("contact limits mm",maxGap,deepest,both,"swaps",swaps)
     print("wrist pairs",pairs,"peak mm",1000*largest)
-    precondition(pairs==5092 && largest<0.15)
-    precondition(maxGap<2 && deepest<1)
-    precondition(total==9 && swaps==total && both==total*26)
+    Study.require(pairs==5092 && largest<0.15)
+    Study.require(maxGap<2 && deepest<1)
+    Study.require(total==9 && swaps==total && both==total*26)
     try rows.write(to:URL(fileURLWithPath:"exchange.txt"),atomically:true,encoding:.utf8)
 }

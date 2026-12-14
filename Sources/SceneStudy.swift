@@ -14,8 +14,8 @@ func inspectScenery(_ r:Renderer)throws {
             scene.motion=(0..<36).map{Scenery.Motion(w,Double($0)*0.1)}
             let data=try PropertyListEncoder().encode(scene)
             let decoded=try PropertyListDecoder().decode(Scenery.self,from:data)
-            guard let copy=decoded.scene(),let land=decoded.region else {fatalError("missing picture")}
-            precondition(copy.tick==w.tick && copy.people.count==w.people.count)
+            guard let copy=decoded.scene(),let land=decoded.region else {Study.fail("missing picture")}
+            Study.require(copy.tick==w.tick && copy.people.count==w.people.count)
             let houses=BayRelief(region),restored=BayRelief(land)
             var humans=0,colors=0,orders=0,poses=0,candidates=[Int]()
             for i in w.people.indices {
@@ -36,9 +36,9 @@ func inspectScenery(_ r:Renderer)throws {
             print(tag,t,"residents",humans,"coat",colors,"work",orders,"stride",poses,"abundance",counts,
                   "bounds",houses.columns,restored.columns,"light",w.daylight,decoded.sunlight ?? copy.daylight,
                   "wet",w.reservoir.wetTop,copy.reservoir.wetTop,"bytes",data.count)
-            precondition(colors==0 && poses==0 && orders==0 && counts==0 && data.count<524288)
-            precondition(houses.elevation==restored.elevation && decoded.sunlight==w.daylight)
-            precondition(w.reservoir.wetTop==copy.reservoir.wetTop && Watch.slots(w)==Watch.slots(copy))
+            Study.require(colors==0 && poses==0 && orders==0 && counts==0 && data.count<524288)
+            Study.require(houses.elevation==restored.elevation && decoded.sunlight==w.daylight)
+            Study.require(w.reservoir.wetTop==copy.reservoir.wetTop && Watch.slots(w)==Watch.slots(copy))
             if t==488 || !north {
                 let id=candidates.min{length_squared(w.people[$0].p)<length_squared(w.people[$1].p)} ?? w.people.firstIndex{$0.species==0}!
                 let a=w.people[id]
@@ -74,10 +74,10 @@ private func inspectPictureEdges()throws {
     w.council=Agreement(meeting:whereMet,answer:words,at:475)
     let region=Region(lat:-58.4375,lon:179.25,width:32,heights:Array(repeating:1,count:288*144),name:marker,source:marker)
     var item=Scenery(w,region)
-    precondition(item.figure(0)?.expression?.engaged==true && item.figure(2)?.pose==nil)
-    precondition(item.setting?.latitude != region.lat && item.setting?.climate==nil && item.sunlight != nil)
-    precondition(item.region?.heights==region.heights && item.region?.lon==0 && item.region?.lat==0)
-    guard let bird = w.ecology.animals.firstIndex(where: { $0.flight != nil }) else {fatalError("missing sparrow")}
+    Study.require(item.figure(0)?.expression?.engaged==true && item.figure(2)?.pose==nil)
+    Study.require(item.setting?.latitude != region.lat && item.setting?.climate==nil && item.sunlight != nil)
+    Study.require(item.region?.heights==region.heights && item.region?.lon==0 && item.region?.lat==0)
+    guard let bird = w.ecology.animals.firstIndex(where: { $0.flight != nil }) else {Study.fail("missing sparrow")}
     let birdID = w.ecology.animals[bird].id
     w.ecology.animals[bird].flight = SparrowFlight()
     let talk=Scenery.Motion(w,100)
@@ -95,33 +95,33 @@ private func inspectPictureEdges()throws {
     item=Scenery(w,region)
     item.motion=[talk,pass,drink,Scenery.Motion(w,100.3)]
     let data=item.encoded()!
-    precondition(data.range(of:Data(marker.utf8))==nil)
+    Study.require(data.range(of:Data(marker.utf8))==nil)
     let saved=try decoder.decode(Scenery.self,from:data)
     let trail=Scenery.Playback(saved)
     for i in 0..<4 {
         var at=saved.scene()!,frame:Scenery?=saved
         trail.apply(&at,&frame,102.65+Double(i)*0.1-0.00000001)
         let person=at.people[1]
-        precondition(person.intent==["頼む","受け取る","水飲み","散歩"][i])
-        precondition((person.atCup?.hold==8)==(i==2) && (frame?.figure(1)?.expression?.engaged==true)==(i==0))
-        precondition((frame?.passing != nil)==(i==1))
+        Study.require(person.intent==["頼む","受け取る","水飲み","散歩"][i])
+        Study.require((person.atCup?.hold==8)==(i==2) && (frame?.figure(1)?.expression?.engaged==true)==(i==0))
+        Study.require((frame?.passing != nil)==(i==1))
     }
     var mid=saved.scene()!,picture:Scenery?=saved
     trail.apply(&mid,&picture,102.70)
     let pose=mid.ecology.animals.first(where: { $0.id == birdID })!.flight!
-    precondition(abs(pose.height-0.075)<0.00001 && abs(pose.spread-0.455)<0.00001)
+    Study.require(abs(pose.height-0.075)<0.00001 && abs(pose.spread-0.455)<0.00001)
     var invalid=saved
     invalid.wild![0].flight=SparrowFlight(height:.nan)
-    precondition(invalid.scene()==nil)
+    Study.require(invalid.scene()==nil)
     for j in w.ecology.animals.indices {item.wild?[j].flight=nil}
     item.motion=nil;item.extendedCoast=nil;item.abundance=nil;item.groundWater=nil;item.sunlight=nil
     for i in w.people.indices {
         item.figures?[i].pose=nil;item.figures?[i].pace=nil;item.figures?[i].working=nil
     }
     let old=try decoder.decode(Scenery.self,from:item.encoded()!)
-    precondition(old.scene()!.people.count==w.people.count)
-    item.abundance=[99];precondition(item.scene()==nil);item.abundance=nil
-    item.figures?[0].serial=Int.max;precondition(item.scene()==nil)
+    Study.require(old.scene()!.people.count==w.people.count)
+    item.abundance=[99];Study.require(item.scene()==nil);item.abundance=nil
+    item.figures?[0].serial=Int.max;Study.require(item.scene()==nil)
     var crowded=w
     crowded.people=(0..<128).map{w.people[$0%w.people.count]}
     crowded.ecology.animals=(0..<256).map{w.ecology.animals[$0%w.ecology.animals.count]}
@@ -133,7 +133,7 @@ private func inspectPictureEdges()throws {
     let raw=try PropertyListEncoder().encode(maximum)
     let packed=maximum.encoded()!
     let result=try decoder.decode(Scenery.self,from:packed)
-    precondition(result.scene()?.people.count==128 && packed.count<524288)
-    if raw.count>=524288 {precondition(result.motion==nil)}
+    Study.require(result.scene()?.people.count==128 && packed.count<524288)
+    if raw.count>=524288 {Study.require(result.motion==nil)}
     print("gesture clock, privacy, reordered actors and legacy OK; dense scene",raw.count,packed.count)
 }

@@ -9,7 +9,7 @@ func olderArchive(_ path:URL)throws {
     live.inject(2,P(4,0))
     for _ in 0..<130 {live.forward()}
     let done=try work.finish(&live,true)
-    precondition(done && live.world.tick==1343 && live.commands.count==1 && live.generation==1)
+    Study.require(done && live.world.tick==1343 && live.commands.count==1 && live.generation==1)
     try store.save(&live)
     let restored=try store.load()
     try Test.same(live.world,restored.world)
@@ -21,20 +21,20 @@ func olderArchive(_ path:URL)throws {
         let source=Store(url:original)
         var a=try source.load()
         let baseline=a.world
-        precondition(baseline.tick==8300 && a.migration != nil && baseline.lineage != nil)
+        Study.require(baseline.tick==8300 && a.migration != nil && baseline.lineage != nil)
         for _ in 0..<981 {a.forward()}
         try Test.same(a.past(baseline.tick).world,baseline)
         try Test.same(a.past(a.world.tick).world,a.world)
         let reread=try Data(contentsOf:original)
-        precondition(reread==bytes)
+        Study.require(reread==bytes)
         print("older save read only",name,bytes.count,baseline.tick,a.world.tick)
     }
 }
 
 func pathTests() {
     // World-space clearances of actual door stones, pot rows and lanterns.
-    precondition(!Walkway.visible(P(4.38,-1.11),P(4.76,-1.74)))
-    precondition(Walkway.visible(P(5,1.2),P(5.81,1.21)))
+    Study.require(!Walkway.visible(P(4.38,-1.11),P(4.76,-1.74)))
+    Study.require(Walkway.visible(P(5,1.2),P(5.81,1.21)))
     var violations=0,observations=0
     for seed:UInt64 in [5,13,81] {
         var w=World(seed:seed)
@@ -59,5 +59,5 @@ func pathTests() {
         }
     }
     print("path checks",observations,"violations",violations);fflush(stdout)
-    precondition(violations==0)
+    Study.require(violations==0)
 }

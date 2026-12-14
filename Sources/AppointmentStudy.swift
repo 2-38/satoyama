@@ -45,7 +45,7 @@ func lateAppointment(_ r:Renderer)throws {
     guard let response,a.resolve(m,response) else {print("not applied");return}
     g.archive=a
     g.useTalk=true;g.toggleTalk()
-    precondition(!g.useTalk)
+    Study.require(!g.useTalk)
     var phase=10
     for _ in 0..<1600 where g.world.council?.complete != true {
         g.archive.forward()
@@ -57,7 +57,7 @@ func lateAppointment(_ r:Renderer)throws {
             g.archive=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(g.archive))
         }
     }
-    precondition(g.talkTask==nil && g.archive.commands.count==1)
+    Study.require(g.talkTask==nil && g.archive.commands.count==1)
     let store=Store(url:URL(fileURLWithPath:"encounter.plist"))
     try store.save(&g.archive)
     try encounter(r,"opening")
@@ -70,7 +70,7 @@ func streetComparison(_ r:Renderer)throws {
     let old=a.past(a.world.tick)
     let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
     let lhs=try enc.encode(old.world),rhs=try enc.encode(a.world)
-    precondition(lhs==rhs)
+    Study.require(lhs==rhs)
     a.world=a.past(event.tick).world
     a.snapshots.removeAll{$0.world.tick>event.tick}
     a.history.removeAll{$0.tick>event.tick}

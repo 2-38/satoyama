@@ -3,9 +3,12 @@ import Foundation
     static func same(_ a:World,_ b:World) throws {
         let encoder=JSONEncoder(); encoder.outputFormatting = .sortedKeys
         let left=try encoder.encode(a), right=try encoder.encode(b)
-        precondition(left==right)
+        Study.require(left==right)
     }
-    static func main() throws {
+    static func main() {
+        Study.run { try runTests() }
+    }
+    static func runTests() throws {
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
         if CommandLine.arguments.contains("--weather-talk") {try talkRecoveryTests();try weatherTrials();return}
@@ -16,7 +19,7 @@ import Foundation
         if let i=CommandLine.arguments.firstIndex(of:"--promenade") {
             let args=CommandLine.arguments
             guard i+2<args.count,let first=Int(args[i+1]), let total=Int(args[i+2]) else {
-                preconditionFailure("usage: --promenade firstSeed count")
+                Study.fail("usage: --promenade firstSeed count")
             }
             compareWalks(first,total,fromPrevious:CommandLine.arguments.contains("--from-94"));return
         }
@@ -48,16 +51,16 @@ import Foundation
             if a.world.era != era { print("era",a.world.era,a.world.tick,a.world.population) }
         }
         print("time",Date().timeIntervalSince(start),"era",a.world.era,a.world.tech,a.world.population,a.world.food,a.world.water)
-        precondition(a.world.era==4)
-        precondition(a.world.lots.contains{$0.use == .tower})
+        Study.require(a.world.era==4)
+        Study.require(a.world.lots.contains{$0.use == .tower})
         let target=lotCenter(14)
-        a.inject(3,target); precondition(a.world.lots[14].damage>0)
+        a.inject(3,target); Study.require(a.world.lots[14].damage>0)
         a.inject(4,lotCenter(0))
         for _ in 0..<20 { a.forward() }
-        precondition(a.world.lots[0].damage>0)
+        Study.require(a.world.lots[0].damage>0)
         let f=a.world.food, w=a.world.water
         a.inject(1,.zero); a.inject(2,.zero)
-        precondition(a.world.food>f && a.world.water>w)
+        Study.require(a.world.food>f && a.world.water>w)
         try mac.save(&a)
         try FileManager.default.copyItem(at:mac.url,to:other.url)
         var b=try other.load()
@@ -66,34 +69,34 @@ import Foundation
         try same(b.world,old)
         for _ in 0..<800 { a.forward(); b.forward() }
         try same(a.world,b.world)
-        precondition(a.world.lots[0].use == .home && a.world.lots[14].use != .vacant)
-        precondition(!a.drain([2,4]).isEmpty && a.drain([2,4]).isEmpty)
+        Study.require(a.world.lots[0].use == .home && a.world.lots[14].use != .vacant)
+        Study.require(!a.drain([2,4]).isEmpty && a.drain([2,4]).isEmpty)
         var stale=try mac.load()
         try mac.save(&a)
-        do {try mac.save(&stale); fatalError()} catch StoreError.conflict {}
+        do {try mac.save(&stale); Study.fail()} catch StoreError.conflict {}
         print("OK",try Data(contentsOf:mac.url).count)
         var seeds=Set<UInt64>()
         for seed:UInt64 in [1,2,5,7,13,29,79,101,321,887] {
             var trial=Archive(seed:seed)
             for _ in 0..<10000 { trial.forward() }
             print("seed",seed,"era",trial.world.era,"population",trial.world.population,"towers",trial.world.lots.filter{$0.use == .tower}.count)
-            precondition(trial.world.era==4)
+            Study.require(trial.world.era==4)
             seeds.insert(trial.world.rng.seed)
             try same(trial.past(10000).world,trial.world)
         }
-        precondition(seeds.count==10)
+        Study.require(seeds.count==10)
         var stress=Archive(seed:61)
         for _ in 0..<10 { stress.inject(4,lotCenter(0)) }
         for _ in 0..<800 { stress.forward() }
-        precondition(stress.history.contains{$0.category==3})
-        precondition(stress.drain([0]).allSatisfy{$0.category==0})
+        Study.require(stress.history.contains{$0.category==3})
+        Study.require(stress.drain([0]).allSatisfy{$0.category==0})
         let serial=stress.lastRead
         var playback=stress.past(0)
         playback.seek(stress.world.tick,stress.commands)
         try same(playback.world,stress.world)
-        precondition(stress.lastRead==serial && stress.drain([3]).isEmpty)
+        Study.require(stress.lastRead==serial && stress.drain([3]).isEmpty)
         for _ in 0..<12000 { stress.forward() }
-        precondition(stress.world.era==4)
+        Study.require(stress.world.era==4)
         print("Stress, replay and notification filters OK")
         try familyTests()
         try researchTests()

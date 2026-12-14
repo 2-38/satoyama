@@ -67,17 +67,17 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     var player=saved.past(tick-24)
     let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
     let live=try enc.encode(saved.world),recorded=try enc.encode(saved.past(end).world)
-    precondition(live==recorded)
+    Study.require(live==recorded)
     print("replay",tick,time,end,live==recorded)
     if mode=="turns" {
         for age in [4,15,36,72] {
             var shades=Set<V>()
             for id in 0..<96 {
                 let before=Outfit(id,age,false,false),after=Outfit(id,age,true,true)
-                precondition(before.coat==after.coat)
+                Study.require(before.coat==after.coat)
                 shades.insert(before.coat)
             }
-            precondition(shades.count==12)
+            Study.require(shades.count==12)
             print("outfit",age,shades.count)
         }
         for at in [tick,time] {
@@ -140,7 +140,7 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         }
         if probe { return w }
         if i%4==0 {g.snapshotHUD()}
-        if [116,180,246].contains(i) || (!short && w.tick==time && i%3==0) {try! capture(r,w,mode+String(i)+".png")}
+        if [116,180,246].contains(i) || (!short && w.tick==time && i%3==0) {Study.run { try capture(r,w,mode+String(i)+".png") }}
         return w
     }
     if probe {
@@ -186,7 +186,7 @@ func laterInvitation(_ r:Renderer)throws {
             let saved=try snapshot.load()
             let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
             let recorded=try enc.encode(saved.past(saved.world.tick).world),live=try enc.encode(g.world)
-            precondition(live==recorded)
+            Study.require(live==recorded)
             print("later replay",live==recorded)
             try encounter(r,"later")
             return

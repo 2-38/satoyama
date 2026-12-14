@@ -12,7 +12,7 @@ func geneticTrial()throws {
             }
             let d=w.ecology.divergence!
             print("isolation",seed,stop,"born",d.branch?.born ?? -1,"population",d.branch?.population ?? 0,"median generation",d.observedGeneration,"difference",d.last,"ratio",d.ratio)
-            if stop != Int.max {precondition(d.branch==nil)}
+            if stop != Int.max {Study.require(d.branch==nil)}
             fflush(stdout)
         }
     }
@@ -47,14 +47,14 @@ func splitRecovery()throws {
     a.snapshots=[Snapshot(world:a.world,count:0)]
     a.forward()
     a.upgradeSparrows()
-    guard let id=a.world.ecology.divergence?.branch?.id else {preconditionFailure("seed 17 did not diverge")}
+    guard let id=a.world.ecology.divergence?.branch?.id else {Study.fail("seed 17 did not diverge")}
     a.rename("水辺のチョウ")
     a=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(a))
     for _ in 0..<2800 {a.forward()}
     let p=a.past(48000)
-    precondition(a.history.filter{$0.category==7}.count==1 && a.world.ecology.divergence?.branch?.id==id)
-    precondition(p.world.ecology.divergence?.branch?.name=="水辺のチョウ" && a.past(47999).world.ecology.divergence?.branch==nil)
-    precondition(a.commands.map { $0.kind } == [11,12,9])
+    Study.require(a.history.filter{$0.category==7}.count==1 && a.world.ecology.divergence?.branch?.id==id)
+    Study.require(p.world.ecology.divergence?.branch?.name=="水辺のチョウ" && a.past(47999).world.ecology.divergence?.branch==nil)
+    Study.require(a.commands.map { $0.kind } == [11,12,9])
     a.snapshots = []
     try Test.same(a.past(a.world.tick).world, a.world)
     print("branch replay OK",id)

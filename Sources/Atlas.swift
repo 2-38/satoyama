@@ -137,7 +137,7 @@ func coverageStudy() {
             do {
                 let r=try await Atlas.shared.detailed(g)
                 let decoded=try PropertyListDecoder().decode(Region.self,from:PropertyListEncoder().encode(r))
-                precondition(decoded.lat==lat && abs(decoded.lon-lon)<0.0001 && decoded.heights==r.heights && r.heights.count==41472)
+                Study.require(decoded.lat==lat && abs(decoded.lon-lon)<0.0001 && decoded.heights==r.heights && r.heights.count==41472)
                 print("selection",lat,lon,r.source ?? "global",r.heights.min()!,r.heights.max()!,r.climate != nil)
             } catch {print("selection",lat,lon,error.localizedDescription)}
             fflush(stdout)

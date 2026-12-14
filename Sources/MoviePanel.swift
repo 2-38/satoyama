@@ -190,10 +190,7 @@ final class MoviePanel: NSObject {
 }
 
 extension Game {
-    func movieSavePanel() -> (NSSavePanel, MovieOptions) {
-        let t = world.tick
-        let accessory = MovieOptions(earliest: archive.migration?.world.tick ?? 0, last: t,
-                                     audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || wildlifeID != nil)
+    private func movieSavePanel(_ accessory: MovieOptions, through t: Int) -> NSSavePanel {
         let panel = NSSavePanel()
         panel.title = "タイムラプスを書き出す"
         panel.message = "この画面を開いた時点までの景色を保存します。\nMP4・1920 × 1080・毎秒30フレーム"
@@ -202,7 +199,7 @@ extension Game {
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.canCreateDirectories = true
         panel.accessoryView = accessory
-        return (panel, accessory)
+        return panel
     }
 
     func exportMovie() {
@@ -212,7 +209,8 @@ extension Game {
         let snapshot = archive, endpoint = world
         let current = lastView ?? renderer.camera, full = defaultCamera, section = renderer.underground
         let water = renderer.showWater
-        let (panel, options) = movieSavePanel()
+        let options = MovieOptions(earliest: archive.migration?.world.tick ?? 0, last: endpoint.tick,
+                                   audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || wildlifeID != nil)
         let deliver: (URL) -> Void = { [weak self] url in
             guard let self, let t = options.timeline else { return }
             let angle = options.angle.selectedTag()
@@ -226,8 +224,10 @@ extension Game {
             catch { self.say("動画を保存できません。保存先を確認してください") }
         }
         if testing && CommandLine.arguments.contains("--movie-panel") {
-            chooseStudyMovie(panel, options, deliver)
+            chooseStudyMovie(options, deliver)
+            return
         }
+        let panel = movieSavePanel(options, through: endpoint.tick)
         panel.beginSheetModal(for: window) { answer in
             if answer == .OK, let url = panel.url { deliver(url) }
         }

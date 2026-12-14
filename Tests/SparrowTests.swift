@@ -13,7 +13,7 @@ func sparrowTrials() throws {
             a.forward()
             let mid = a.world.interpolated(from: previous, 0.5)
             let roosts = a.world.ecology.animals.compactMap { $0.perch }
-            precondition(roosts.count == Set(roosts).count)
+            Study.require(roosts.count == Set(roosts).count)
             if [1550, 1770, 3950, 4170].contains(tick) {
                 let birds = a.world.ecology.animals.filter { $0.species == .sparrow }
                 let asleep = birds.filter { b in
@@ -21,15 +21,15 @@ func sparrowTrials() throws {
                     return distance(pos(b.p)+up*f.height, SparrowFlight.roost(n)) < 0.002 && f.spread == 0
                 }
                 print("tree",seed,tick,"perched",asleep.count,"birds",birds.count)
-                if tick == 1770 || tick == 4170 { precondition(!birds.isEmpty && asleep.count == birds.count) }
+                if tick == 1770 || tick == 4170 { Study.require(!birds.isEmpty && asleep.count == birds.count) }
             }
             for (j,b) in a.world.ecology.animals.enumerated() where b.species == .sparrow {
-                guard let f = b.flight else { preconditionFailure("missing pose") }
-                precondition(f.height >= 0 && f.height < 3.12 && abs(f.bank) < 0.46 && (0...1).contains(f.spread))
+                guard let f = b.flight else { Study.fail("missing pose") }
+                Study.require(f.height >= 0 && f.height < 3.12 && abs(f.bank) < 0.46 && (0...1).contains(f.spread))
                 if abs(b.p.y) > 1.30 && SparrowFlight.passage(b.p.x) == 0 { buildings += 1 }
                 for i in a.world.lots.indices where a.world.lots[i].use != .farm && a.world.lots[i].use != .vacant {
                     let d = abs(b.p - lotCenter(i))
-                    precondition(d.x > 3.8 || d.y > 3.3)
+                    Study.require(d.x > 3.8 || d.y > 3.3)
                 }
                 guard let p=previous.ecology.animals.first(where: { $0.id == b.id }), let g=p.flight else { continue }
                 birds += 1
@@ -58,8 +58,8 @@ func sparrowTrials() throws {
                 let heightStep = abs((floorY(p.p) + g.height) - (floorY(b.p) + f.height))
                 peakElevation = max(peakElevation, heightStep)
                 peakPlanar = max(peakPlanar, delta)
-                precondition(step < 0.187 && delta < 0.23)
-                precondition(mid.ecology.animals[j].flight == g.between(f, 0.5))
+                Study.require(step < 0.187 && delta < 0.23)
+                Study.require(mid.ecology.animals[j].flight == g.between(f, 0.5))
             }
             if tick == 1723 {
                 let bytes = try PropertyListEncoder().encode(a)
@@ -74,9 +74,9 @@ func sparrowTrials() throws {
     print("body",body,"pets",pets,"birds",overlap,"on ground",arrived,"rest",rests)
     print("sparrows", birds, "departed", starts, "landed", stops, "height step", peak,
           "ground step", peakPlanar,"world step",peakElevation, "midstream", crossings, "outside lanes", buildings)
-    precondition(body == 0 && pets == 0 && overlap == 0)
-    precondition(arrived == 0 && peakElevation < 0.26 && rests > 1000)
-    precondition(birds > 8000 && starts > 50 && stops > 50 && buildings == 0)
+    Study.require(body == 0 && pets == 0 && overlap == 0)
+    Study.require(arrived == 0 && peakElevation < 0.26 && rests > 1000)
+    Study.require(birds > 8000 && starts > 50 && stops > 50 && buildings == 0)
 
     var old = Setting()
     old.sparrowVersion = nil
@@ -89,24 +89,24 @@ func sparrowTrials() throws {
     try store.save(&a)
     let original = try Data(contentsOf:store.url)
     a = try store.load()
-    precondition(a.dynamics == 3 && a.world.setting.sparrowVersion == nil)
+    Study.require(a.dynamics == 3 && a.world.setting.sparrowVersion == nil)
     a.forward()
     let p = a.world
     a.upgradeSparrows()
     a.upgradeSparrows()
     let unopened = try Data(contentsOf:store.url)
-    precondition(original == unopened && a.dynamics == 4)
-    precondition(a.commands.filter { $0.kind == 12 }.count == 1)
+    Study.require(original == unopened && a.dynamics == 4)
+    Study.require(a.commands.filter { $0.kind == 12 }.count == 1)
     for (b,c) in zip(p.ecology.animals,a.world.ecology.animals) where b.species == .sparrow {
-        precondition(b.p == c.p && b.flight == nil && c.flight != nil)
+        Study.require(b.p == c.p && b.flight == nil && c.flight != nil)
         let expected: Float = b.pace > 0 && b.state != "休息" ? 1.6 + sin(p.seconds*2+Float(b.id)) : 0
-        precondition(abs(expected - c.flight!.height) < 0.0001)
+        Study.require(abs(expected - c.flight!.height) < 0.0001)
     }
     for _ in 0..<700 { a.forward() }
     a.snapshots = []
     try store.save(&a)
     a = try store.load()
-    precondition(a.dynamics == 4 && a.world.setting.sparrowVersion == 1)
+    Study.require(a.dynamics == 4 && a.world.setting.sparrowVersion == 1)
     try Test.same(a.past(past.tick).world, past)
     try Test.same(a.world, a.past(a.world.tick).world)
     print("legacy sparrow replay OK")

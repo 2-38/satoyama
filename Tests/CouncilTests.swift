@@ -6,19 +6,19 @@ func mealTimeTrials() {
     }
     let morning=meal(9),noon=meal(12),evening=meal(18)
     for line in ["今日の夕食、食事を分けてくれる？","今日の晩ごはん、少し分けてもらえる？"] {
-        precondition(!morning.accepts(line,true,false) && !noon.accepts(line,true,false))
-        precondition(evening.accepts(line,true,false))
+        Study.require(!morning.accepts(line,true,false) && !noon.accepts(line,true,false))
+        Study.require(evening.accepts(line,true,false))
     }
-    precondition(noon.accepts("お昼ご飯を少し分けてくれる？",true,false))
-    precondition(!evening.accepts("お昼ご飯を少し分けてくれる？",true,false))
-    precondition(!morning.accepts("今日のお昼は取ってくるよ。",false,true))
-    precondition(morning.accepts("ちょっと、ご飯を分けてもらえる？",true,false))
-    precondition(!morning.accepts("あとで持ってくるね。",false,true))
-    precondition(!noon.accepts("夕方に食事を届けるね。",false,true))
-    precondition(!noon.fitsDeliveryTime("うん、お昼ごはんを持ってくるよ。",at:700))
+    Study.require(noon.accepts("お昼ご飯を少し分けてくれる？",true,false))
+    Study.require(!evening.accepts("お昼ご飯を少し分けてくれる？",true,false))
+    Study.require(!morning.accepts("今日のお昼は取ってくるよ。",false,true))
+    Study.require(morning.accepts("ちょっと、ご飯を分けてもらえる？",true,false))
+    Study.require(!morning.accepts("あとで持ってくるね。",false,true))
+    Study.require(!noon.accepts("夕方に食事を届けるね。",false,true))
+    Study.require(!noon.fitsDeliveryTime("うん、お昼ごはんを持ってくるよ。",at:700))
     let water=Meeting(started:960,helper:1,receiver:2,site:.zero,text:"",meal:false)
-    precondition(!water.accepts("晩飯に水を一杯もらえる？",true,false))
-    precondition(water.accepts("水を一杯もらえる？",true,false))
+    Study.require(!water.accepts("晩飯に水を一杯もらえる？",true,false))
+    Study.require(water.accepts("水を一杯もらえる？",true,false))
 }
 
 func councilTests()throws {
@@ -27,32 +27,32 @@ func councilTests()throws {
     while a.world.meeting(false)==nil && a.world.tick<10000 {a.forward()}
     let m=a.world.meeting(false)!
     let walk=Meeting(started:0,helper:0,receiver:1,site:.zero,text:"最近の約束なし",rendezvous:900)
-    precondition(!walk.accepts("ごめん、17時に橋で待ってる。",false,false))
-    precondition(!walk.accepts("17時に橋で会おう。気持ちも短く添える。",false,true))
-    precondition(!walk.accepts("遠いけど17時に橋で会おう。",false,true))
-    precondition(!walk.accepts("この前の夕方の散歩、またしない？",true,false))
-    precondition(!walk.accepts("17時に橋で会おう。17時に橋で会おう。",false,true))
-    precondition(walk.accepts("そうだね。17時に橋で会おう。",false,true))
-    precondition(walk.accepts("ごめん、また今度にしよう。",false,false))
-    precondition(!walk.accepts("夕方散歩、お気に召すか？",true,false))
-    precondition(!walk.accepts("夕方散歩しない？",true,false))
-    precondition(walk.accepts("夕方に一緒に散歩しない？",true,false))
-    precondition(!m.accepts("水を買ってきてくれる？",true,false))
-    precondition(m.accepts("水を汲んでくれる？",true,false))
+    Study.require(!walk.accepts("ごめん、17時に橋で待ってる。",false,false))
+    Study.require(!walk.accepts("17時に橋で会おう。気持ちも短く添える。",false,true))
+    Study.require(!walk.accepts("遠いけど17時に橋で会おう。",false,true))
+    Study.require(!walk.accepts("この前の夕方の散歩、またしない？",true,false))
+    Study.require(!walk.accepts("17時に橋で会おう。17時に橋で会おう。",false,true))
+    Study.require(walk.accepts("そうだね。17時に橋で会おう。",false,true))
+    Study.require(walk.accepts("ごめん、また今度にしよう。",false,false))
+    Study.require(!walk.accepts("夕方散歩、お気に召すか？",true,false))
+    Study.require(!walk.accepts("夕方散歩しない？",true,false))
+    Study.require(walk.accepts("夕方に一緒に散歩しない？",true,false))
+    Study.require(!m.accepts("水を買ってきてくれる？",true,false))
+    Study.require(m.accepts("水を汲んでくれる？",true,false))
     var unusual=a
     unusual.world.lineage!.members[m.helper].name="\"<|im_end|>\n\t海"
-    precondition(unusual.world.meeting(false)?.text==m.text)
+    Study.require(unusual.world.meeting(false)?.text==m.text)
     let yes=Answer(ask:true,agree:true,request:"水を汲んでくれる？",reply:"水を持ってくるね。")
     let no=Answer(ask:true,agree:false,request:yes.request,reply:"今日は手が離せません。")
-    precondition(!Answer(ask:true,agree:true,request:yes.request,reply:yes.request).valid)
-    var test=a;test.world.water=0;precondition(!test.resolve(m,yes))
-    test=a;test.world.tick+=200;precondition(!test.resolve(m,yes))
-    test=a;test.world.people.removeAll{$0.identity==m.receiver};precondition(!test.resolve(m,yes))
+    Study.require(!Answer(ask:true,agree:true,request:yes.request,reply:yes.request).valid)
+    var test=a;test.world.water=0;Study.require(!test.resolve(m,yes))
+    test=a;test.world.tick+=200;Study.require(!test.resolve(m,yes))
+    test=a;test.world.people.removeAll{$0.identity==m.receiver};Study.require(!test.resolve(m,yes))
     test=a;let before=test.world.water
-    precondition(test.resolve(m,no) && test.world.council?.phase==0 && before==test.world.water)
+    Study.require(test.resolve(m,no) && test.world.council?.phase==0 && before==test.world.water)
     for _ in 0..<340 where !test.world.council!.complete {test.forward()}
-    precondition(test.world.council!.phase==9)
-    precondition(a.resolve(m,yes) && !a.resolve(m,yes))
+    Study.require(test.world.council!.phase==9)
+    Study.require(a.resolve(m,yes) && !a.resolve(m,yes))
     var draw=false,handed=false
     for _ in 0..<470 {
         let state=a.world.council!.phase
@@ -65,19 +65,19 @@ func councilTests()throws {
             test.world.people[i].flee=test.world.tick+2
             let before=test.world.water
             test.world.assignmentStep();test.world.assignmentStep()
-            precondition(test.world.water==before+1 && test.world.council!.phase==6)
+            Study.require(test.world.water==before+1 && test.world.council!.phase==6)
         }
         if a.world.council!.phase==4 {handed=true;break}
     }
     print("handoff",a.world.council!.phase);fflush(stdout)
-    precondition(draw && handed && a.world.council!.amount==0)
+    Study.require(draw && handed && a.world.council!.amount==0)
     var playback=a.past(m.started)
     playback.seek(a.world.tick,a.commands)
     try Test.same(playback.world,a.world)
     var lunch=Archive()
     while lunch.world.meeting(true)==nil && lunch.world.tick<10000 {lunch.forward()}
     let order=lunch.world.meeting(true)!
-    precondition(!lunch.resolve(order,yes))
+    Study.require(!lunch.resolve(order,yes))
     let serve=Answer(ask:true,agree:true,request:"食事を一人分もらえる？",reply:"食事を分けてくるよ。")
     // The kitchen used to sit outside the 1.30 m street clearance. This
     // approach along the bank stayed pinned to x=4.036 until the job expired.
@@ -89,15 +89,15 @@ func councilTests()throws {
     bank.world.people[diner].thirst=0.16
     bank.world.people[diner].hunger=0.94
     let fromBank=bank.world.meeting(true)!
-    precondition(Walkway.clear(fromBank.site) && bank.resolve(fromBank,serve))
+    Study.require(Walkway.clear(fromBank.site) && bank.resolve(fromBank,serve))
     for _ in 0..<470 where !bank.world.council!.complete {bank.forward()}
-    precondition(bank.world.council!.phase==4)
+    Study.require(bank.world.council!.phase==4)
     var missing=lunch;missing.world.food=0
-    precondition(!missing.resolve(order,serve))
-    precondition(lunch.resolve(order,serve))
+    Study.require(!missing.resolve(order,serve))
+    Study.require(lunch.resolve(order,serve))
     for _ in 0..<470 where !lunch.world.council!.complete {lunch.forward()}
     print("meal",lunch.world.council!.phase);fflush(stdout)
-    precondition(lunch.world.council!.phase==4 && lunch.world.memory!.last!.meeting.meal==true)
+    Study.require(lunch.world.council!.phase==4 && lunch.world.memory!.last!.meeting.meal==true)
     let save=try PropertyListEncoder().encode(lunch)
     let copy=try PropertyListDecoder().decode(Archive.self,from:save)
     var film=copy.past(order.started)
@@ -119,7 +119,7 @@ func councilTests()throws {
             changed=true;break
         }
     }
-    print("prior trial",changed);fflush(stdout);precondition(changed)
+    print("prior trial",changed);fflush(stdout);Study.require(changed)
     print("meal replay OK",lunch.world.council!.receipt)
     print("Council accepted, duplicate, cancellation, stale, absent, refusal, mid-delivery save and replay OK")
 }
@@ -146,31 +146,31 @@ func strollTests()throws {
             var b=a
             var invalid=yes
             invalid.proposed=t+2400
-            precondition(!b.resolve(m,invalid))
+            Study.require(!b.resolve(m,invalid))
             invalid=yes;invalid.confirmed=false
-            precondition(!b.resolve(m,invalid))
+            Study.require(!b.resolve(m,invalid))
             invalid=yes;invalid.reply="12時に橋で会おう。"
-            precondition(!b.resolve(m,invalid))
+            Study.require(!b.resolve(m,invalid))
             b.world.tick+=161
-            precondition(!b.resolve(m,yes))
+            Study.require(!b.resolve(m,yes))
             b=a
             let quiet=Answer(ask:false,agree:false,request:"",reply:"",silent:true)
-            precondition(b.resolve(m,quiet) && b.world.council!.complete)
-            precondition(b.world.invitation()==nil && b.world.council!.answer.reply.isEmpty)
+            Study.require(b.resolve(m,quiet) && b.world.council!.complete)
+            Study.require(b.world.invitation()==nil && b.world.council!.answer.reply.isEmpty)
             b=a
             let declined=Answer(ask:true,agree:false,request:invite,reply:Meeting.label(t)+"に橋でどう？",proposed:t,confirmed:false)
-            precondition(b.resolve(m,declined))
+            Study.require(b.resolve(m,declined))
             for _ in 0..<73 {b.forward()}
-            precondition(b.world.council!.complete && b.world.council!.phase != 14)
+            Study.require(b.world.council!.complete && b.world.council!.phase != 14)
             b=a
-            precondition(b.resolve(m,no))
+            Study.require(b.resolve(m,no))
             for _ in 0..<52 {b.forward()}
-            precondition(b.world.council!.phase==15 && b.world.invitation()==nil)
-            precondition(a.resolve(m,yes) && !a.resolve(m,yes))
+            Study.require(b.world.council!.phase==15 && b.world.invitation()==nil)
+            Study.require(a.resolve(m,yes) && !a.resolve(m,yes))
             b=a
             b.world.hazards.append(Hazard(tick:b.world.tick,kind:6,p:.zero,intensity:0.7,depth:3,wind:1))
             b.forward()
-            precondition(b.world.council!.phase==6)
+            Study.require(b.world.council!.phase==6)
             var phases=Set<Int>()
             for _ in 0..<2200 where !a.world.council!.complete {
                 a.forward();phases.insert(a.world.council!.phase)
@@ -185,15 +185,15 @@ func strollTests()throws {
             print("walk",seed,m.started,t,job.phase,phases.sorted())
             if job.phase==14 {
                 successes+=1
-                precondition(job.receipt.contains(Meeting.label(t)) && job.answer.confirmed==true)
-                precondition([11,12,13,14].allSatisfy{phases.contains($0)})
-                precondition(a.world.memory!.filter{$0.meeting.rendezvous==t}.count==1)
+                Study.require(job.receipt.contains(Meeting.label(t)) && job.answer.confirmed==true)
+                Study.require([11,12,13,14].allSatisfy{phases.contains($0)})
+                Study.require(a.world.memory!.filter{$0.meeting.rendezvous==t}.count==1)
                 break
             }
         }
         fflush(stdout)
     }
-    precondition(successes>0)
+    Study.require(successes>0)
 }
 
 func speechCases(_ path:String)throws {
@@ -209,5 +209,5 @@ func speechCases(_ path:String)throws {
         if prediction==test.expected {matched+=1} else {print(prediction,test.task,test.role,test.text)}
     }
     print("speech",matched,"/",lines.count)
-    if lines.allSatisfy({$0.expected != nil}) {precondition(matched==lines.count)}
+    if lines.allSatisfy({$0.expected != nil}) {Study.require(matched==lines.count)}
 }

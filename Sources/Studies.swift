@@ -37,7 +37,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let length=(z.max()!-z.min()!)*1000,span=(x.max()!-x.min()!)*1000
             print("spread mm",key,length,span)
             let form=BirdForm.table[key]!
-            precondition(abs(length-form.lengthMM)<1 && abs(span-form.spanMM!)<1)
+            Study.require(abs(length-form.lengthMM)<1 && abs(span-form.spanMM!)<1)
         }
         for b in FieldBird.allCases {
             let m=Mesh()
@@ -54,13 +54,13 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             var lo=P(repeating:1),hi=P(repeating:-1)
             for vertex in placement.v {
                 let q=vp*F(vertex.p.xyz,1)
-                precondition(q.w>0)
+                Study.require(q.w>0)
                 let projected=P(q.x,q.y)/q.w
                 lo=simd_min(lo,projected);hi=simd_max(hi,projected)
             }
             let frac=(hi-lo)/2
             print("framing width height",b.name,frac.x,frac.y)
-            precondition(lo.x > -1 && lo.y > -1 && hi.x<1 && hi.y<1)
+            Study.require(lo.x > -1 && lo.y > -1 && hi.x<1 && hi.y<1)
             let posed=Mesh()
             posed.plumage(b,0,0,b == .swallow)
             let y=posed.v.map{$0.p.y}, high=y.max()!,low=y.min()!
@@ -68,9 +68,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             print("spread mm",b.name,length,span,"height mm",(high-low)*1000)
             fflush(stdout)
             if b != .duck && b != .swallow {print("foot mm",clearance*1000)}
-            precondition(high-low < b.form.lengthMM*0.001)
-            if b != .duck && b != .swallow {precondition(abs(clearance)<0.001)}
-            precondition(abs(length-b.form.lengthMM)<1 && abs(span-b.form.spanMM!)<1)
+            Study.require(high-low < b.form.lengthMM*0.001)
+            if b != .duck && b != .swallow {Study.require(abs(clearance)<0.001)}
+            Study.require(abs(length-b.form.lengthMM)<1 && abs(span-b.form.spanMM!)<1)
         }
         for north in [false,true] {
             let region=Region.japan(north)
@@ -83,18 +83,18 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             print(bay,slots)
             let menu=NSMenu()
             g.menuNeedsUpdate(menu)
-            precondition(menu.items.map{$0.tag-100}==slots)
+            Study.require(menu.items.map{$0.tag-100}==slots)
             let initial=try enc.encode(g.world)
             for slot in slots+[0] {
-                g.command(43);precondition(g.watchBird && g.birdSlot==slot)
+                g.command(43);Study.require(g.watchBird && g.birdSlot==slot)
                 print("O",slot,Watch.title(g.world,slot))
             }
             for item in menu.items.reversed() {
                 g.menuCommand(item)
-                precondition(g.birdSlot==item.tag-100 && g.validateMenuItem(item) && item.state == .on)
+                Study.require(g.birdSlot==item.tag-100 && g.validateMenuItem(item) && item.state == .on)
             }
             let unchanged=try enc.encode(g.world)
-            precondition(unchanged==initial)
+            Study.require(unchanged==initial)
             for slot in slots {
                 let w=g.world
                 r.fraction=1;r.caption=Watch.title(w,slot)
@@ -119,27 +119,27 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let encoded=try PropertyListEncoder().encode(g.archive)
             let loaded=try PropertyListDecoder().decode(Archive.self,from:encoded)
             let saved=try enc.encode(g.world),restored=try enc.encode(loaded.world),replay=try enc.encode(loaded.past(loaded.world.tick).world)
-            precondition(saved==restored && saved==replay)
+            Study.require(saved==restored && saved==replay)
             print("save replay OK",bay,g.world.tick)
         }
         return true
     }
     if mode=="gulls" {
-        precondition(Watch.slots(World(setting:Setting(coastline:true))).isEmpty)
+        Study.require(Watch.slots(World(setting:Setting(coastline:true))).isEmpty)
         for kind in 1...2 {
             let m=Mesh()
             m.gull(kind,0,0,0)
             let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
             let length=z.max()!-z.min()!,span=x.max()!-x.min()!
             print("gull metres",kind,length,span)
-            precondition(abs(length-(kind==1 ? 0.47:0.61))<0.001)
-            precondition(abs(span-(kind==1 ? 1.20:1.35))<0.001)
+            Study.require(abs(length-(kind==1 ? 0.47:0.61))<0.001)
+            Study.require(abs(span-(kind==1 ? 1.20:1.35))<0.001)
         }
         for north in [false,true] {
             let region=Region.japan(north)
             var w=World(seed:81,setting:Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1))
             r.region(region,81)
-            precondition(Watch.slots(w).filter{$0<3} == (north ? [0,1,2]:[0,1]))
+            Study.require(Watch.slots(w).filter{$0<3} == (north ? [0,1,2]:[0,1]))
             let slot=north ? 2:1
             r.caption=Watch.title(w,slot)
             try movie(r,north ? "slaty":"blacktail",210){i in
@@ -300,7 +300,7 @@ func sparrowStudy(_ r:Renderer) throws {
     enc.outputFormatting = .sortedKeys
     let same=try enc.encode(a.world)==enc.encode(decoded.past(a.world.tick).world)
     print("playback",same)
-    precondition(same)
+    Study.require(same)
     // Same individual, same initial village, both parts at normal speed.
     a=make()
     let id=36
@@ -316,7 +316,7 @@ func sparrowStudy(_ r:Renderer) throws {
     while a.world.tick<1030 { a.forward() }
     let slots = Watch.slots(a.world)
     print("slots at sunset",slots)
-    precondition(slots.contains(4))
+    Study.require(slots.contains(4))
     try movie(r,"dusk",660){ i in
         if i%3==0 {prev=a.world;a.forward()}
         r.fraction=Float(i%3)/3
