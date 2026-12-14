@@ -299,7 +299,14 @@ final class SatoyamaSaver:SaverSurface {
         case 2:return animal(0)
         case 3:
             if w.setting.volcano {return Camera(center:Cone.point(Cone.vent),yaw:0.34+angle,pitch:0.44,radius:980)}
-            if w.setting.coastline {return Camera(center:V(0,0,-57),yaw:0.3*side,pitch:0.61,radius:47)}
+            if w.setting.coastline {
+                // Look down the length of the harbour on tall displays. The
+                // wider view otherwise leaves bare backdrop above the inlet.
+                if bounds.height>bounds.width {
+                    return Camera(center:V(-4.8,0,-49.4),yaw:0.31*side,pitch:1.035,radius:38)
+                }
+                return Camera(center:V(0,0,-57),yaw:0.3*side,pitch:0.61,radius:47)
+            }
             return Camera(center:V(8*side,1,5),yaw:-1.75*side,pitch:0.91,radius:w.era>=3 ? 56:22)
         case 4:return animal(2)
         case 5:
@@ -310,7 +317,7 @@ final class SatoyamaSaver:SaverSurface {
                     let p=lotCenter(farms[(pass/2)%farms.count])
                     let z:Float=p.y>0 ? 1:-1
                     return Camera(center:pos(p-P(0,z))+up*0.35,yaw:(z>0 ? Float.pi:0)-0.18,
-                                  pitch:0.48,radius:5.25).unobstructed(w)
+                                  pitch:bounds.height>bounds.width ? 0.72:0.48,radius:5.25).unobstructed(w)
                 }
             }
             return Camera(center:V(2,1,3),yaw:1.15+angle,pitch:0.76,radius:w.era>=3 ? 54:29)
