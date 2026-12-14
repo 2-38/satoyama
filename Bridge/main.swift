@@ -21,10 +21,10 @@ let fields:Object=[
     "confirm":["type":"boolean","const":true],
     "speed":["type":"integer","enum":[0,1,4,16,48,120]],
     "rain":["type":"boolean"],
-    "section":["type":"string","enum":["people","animals","lots","events","all"]]
+    "section":["type":"string","enum":["people","animals","lots","events","conversation","all"]]
 ]
 let specs:[(String,String,[String],[String])]=[
-    ("observe","Read the current world. people includes thirst (0..1, high means thirsty) and recent drinking events.",[],["section"]),
+    ("observe","Read the current world. people includes thirst (0..1, high means thirsty) and recent drinking events. Request section=conversation explicitly for the most recent conversation, including only lines already shown in the game. Omitted or all excludes dialogue.",[],["section"]),
     ("water_result","Read evidence for a targeted water request using its original world, request ID and optional target. Only target_drank confirms success. Others and proximity are separate.",[],["target"]),
     ("water","Place drinking water near target or x,z. Call water_result afterwards with the same IDs.",[],["target","x","z"]),
     ("food","Place food near target or x,z.",[],["target","x","z"]),

@@ -189,37 +189,12 @@ extension Game {
                     fflush(stdout)
                 }
                 if resolved,let answer {
-                    self.say(String(format:"端末内の相談　%.2f秒",elapsed))
-                    if !self.hudHidden,self.genealogy==nil,!self.guide,!self.census,!self.journal,self.tool==0,self.renderer.underground.mode==0,self.follow==nil,self.wildlifeID==nil {self.showTalk=true}
+                    self.revealConversation(at:finished)
                     if self.testing {print("local decision",elapsed,answer.request,answer.reply,answer.ask,answer.agree,"full",answer.fullLines ?? -1)}
                 } else if delay>=8 {self.say(answer==nil ? "端末モデルが応答しないため通常の行動を続けます":"状況が変わったため相談を見送りました")}
             }
         }
         if preferences.window.isVisible {preferences.sync()}
-    }
-    func conversation(_ w:World)->String {
-        guard let c=w.council,let family=w.lineage?.members,family.indices.contains(c.meeting.helper),family.indices.contains(c.meeting.receiver) else {
-            return "\n住民の相談　端末内のみ\n\n"+(useTalk ? "農村以降、日中のご近所で相談\n通常速または4倍速":"通常の行動モデル")+"\n\nC 端末モデルの入切　A 閉じる"
-        }
-        let x=family[c.meeting.helper],y=family[c.meeting.receiver]
-        if c.answer.silent==true {return "\n"+y.name+" は声を掛けずに見送りました。\n\nA 閉じる　C 入切"}
-        let talking=c.phase==0 || c.phase==10
-        let active=talking ? (c.confirming(w.tick) ? "● "+y.name+" が答えています":w.tick-c.at<24 ? "● "+y.name+" が話しています":"● "+x.name+" が答えています"):c.description
-        return """
-
-        \(c.meeting.item)の相談　　端末内 \(c.answer.engine ?? "Qwen3-VL")
-        \(y.name) → \(x.name)
-        「\(c.answer.request)」
-
-        \(x.name)
-        \((c.phase==0 || c.phase==10) && w.tick-c.at<24 ? "…":"「"+c.answer.reply+"」")
-
-        \(c.finalLine != nil && (c.phase != 10 || c.confirming(w.tick)) ? y.name+"「"+c.finalLine!+"」":"")
-        \(active)　\(c.meeting.rendezvous==nil ? "携行 "+String(Int(c.amount)):"")
-        \(c.receipt)
-
-        A 閉じる　　D 追跡　　C 入切
-        """
     }
     func observeDelivery(_ w:World)->Camera? {
         guard let c=w.council,c.answer.silent != true,let a=w.people.first(where:{$0.identity==c.meeting.helper}),let b=w.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}

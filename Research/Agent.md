@@ -9,16 +9,23 @@
 ```sh
 cd /Users/kan/DEVELOP/kandotrun/satoyama
 open Satoyama.app
-# 画面の AI連携で世話を許可した後
+# 設定の「外部AI連携」で「観察と世話」を選んだ後
 cli="$PWD/Satoyama.app/Contents/Helpers/satoyama"
 "$cli" observe '{"section":"people"}'
+"$cli" observe '{"section":"conversation"}'
 # WORLD と person:0 は上で読んだ world と対象の id に差し替えます
 "$cli" water '{"world":"WORLD","request":"water-001","target":"person:0"}'
 "$cli" observe '{"section":"people"}'
 "$cli" food '{"world":"WORLD","request":"meal-002","x":6.2,"z":0.7}'
 ```
 
-観察結果は JSON です。section は people（人・犬猫）、animals（野生）、lots（区画）、events（最近の出来事）、all（既定）。人の名前や画面の表示番号とは別に id を返します。座標は箱庭中央基準で x と z がメートル。操作範囲は両軸の絶対値31未満、隕石は30未満。food と water は target または座標の片方だけを指定します。target は配置時点の位置です。水は備蓄を17増やし、給水地点が180 tick 残ります。配置だけで特定の誰かが飲む保証はありません。
+直近の相談を読むときは、CLI と MCP のどちらでも `observe` に `{"section":"conversation"}` を渡します。「観察のみ」で使えます。相談がなければ `conversation` は `null` です。通常の `all` には台詞を含めません。
+
+`lines` はその時点までに話した台詞です。各行に話者の `actor` と `name`、発言 `text`、発言中かを表す `speaking` を含みます。`origin` の値はモデルが作った文が `model`、ゲームが補った文が `game`、出典が記録されていない文が `unknown` です。声をかけなかった場合は `silent` が `true` になり、`lines` は空です。返事の前に避難が始まった場合は、依頼だけが残ります。
+
+`startTick` は話し始めた時点です。記録がある場合だけ返します。`day` は相談を始めた日、`status` は観察した時点の様子です。画面で過去を再生中なら、指定した時点までの発言が読めます。`replay` が `true` の間は世話を含む操作ができません。
+
+観察結果は JSON です。section は people（人・犬猫）、animals（野生）、lots（区画）、events（最近の出来事）、conversation（直近の相談）、all（既定、台詞を除く）。人の名前や画面の表示番号とは別に id を返します。座標は箱庭中央基準で x と z がメートル。操作範囲は両軸の絶対値31未満、隕石は30未満。food と water は target または座標の片方だけを指定します。target は配置時点の位置です。水は備蓄を17増やし、給水地点が180 tick 残ります。配置だけで特定の誰かが飲む保証はありません。
 
 drinks で request と actor を照合します。selectedGift は給水を選び、指定の器で渇きが減った記録です。新しい給水では通行や他の個体を見て場所を選ぶので、返却された x と z が実際の器の位置です。器は1枠です。犬猫は鼻先、人は手元の位置を近似し、縁で停止して向きをそろえ、犬猫は7刻み、人は17刻みの姿勢を取ってから記録します。旧版の給水を再生するときだけ、当時の2.4m以内の判定を再現します。nearbyOnly は近所で飲んだ記録で、その水を選んだ証拠にはできません。before は最初の一口の直前、after は直近の一口の直後の渇き（0〜1）です。個体別にまとめて直近24件を表示。水は共有備蓄で、一口の体積は個別計量していません。
 

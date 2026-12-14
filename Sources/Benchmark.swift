@@ -68,6 +68,10 @@ extension Game {
             moviePanelStudy()
             return
         }
+        if testing && (CommandLine.arguments.contains("--reader") || CommandLine.arguments.contains("--conversation-bridge")) {
+            readerStudy()
+            return
+        }
         if testing && CommandLine.arguments.contains("--handbook") {
             handbookStudy()
             return
