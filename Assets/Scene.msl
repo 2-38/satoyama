@@ -249,6 +249,37 @@ float3 petIris(float2 uv, float3 pigment, float pupil, bool cat) {
     return mix(float3(.033,.025,.024),eye,smoothstep(.949,1.026,radius));
 }
 
+// Short overlapping contour feathers, oriented along the body. The
+// same function supplies the solid shell and the roots of the mesh barbs.
+float3 downPigment(float3 c,float2 uv,float kind,float visibility) {
+    float a=uv.x*6.283185;
+    float2 circle=float2(sin(a),cos(a));
+    float k=(kind==99. ? 18.:14.);
+    float strand=noise(circle*51.+uv.y*4.1)-.5;
+    float spray=noise(circle*193.+uv.y*21.)-.5;
+    float y=uv.y*k+.22*noise(circle*6.+uv.y*3.)+.09*strand;
+    float row=floor(y);
+    float across=fract(uv.x*29.+row*.514)-.5;
+    float rachis=fract(y);
+    float edge=.38*across*across;
+    float u=rachis-edge;
+    if(u<0.) {
+        across=fract(uv.x*29.+(row-1.)*.514)-.5;
+        u=rachis+1.-.38*across*across;
+    }
+    float feather=(1.-smoothstep(.0,.21,u))-.28;
+    c*=1.+visibility*(.164*strand+.168*spray+.05*feather);
+    if(kind==100.) {
+        // Pale margins around the dark scapulars of the duck.
+        float scallop=1.-smoothstep(.048,.16,abs(u+.026*spray));
+        float spots=1.-smoothstep(.03,.31,length(float2(across,(rachis-.5)*.49)));
+        float chest=smoothstep(.18,.86,uv.y)*(1.-smoothstep(-.37,.33,circle.y));
+        c*=1.-visibility*(.44*chest*spots);
+        c+=float3(.28,.246,.18)*visibility*scallop*(1.-.71*chest);
+    }
+    return c;
+}
+
 // A smooth local occlusion term in world space for each lifted paw or
 // shoe. Limit its vertical influence to the supporting ground or walkway.
 float contactShadow(float3 p, float3 n, constant float4 *contacts) {
@@ -391,6 +422,25 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=tex.r/max(.01,tex.a)*1.32*float3(.86+tex.g*.27,1.,.93);
         if(tex.b>.45) base=float3(.29,.17,.09);
         ao=.96; m=4;
+    }
+    if(m==103) {
+        float2 q=in.local;
+        float2 ring=float2(cos(6.283185*q.x),sin(6.283185*q.x));
+        float2 wall=ring*3.22+float2(q.y*2.67,in.c.w);
+        float shift=noise(wall)-.5;
+        float2 coords=float2(q.x+shift*.055+.03*in.c.w,q.y*5.62);
+        float3 texture=maps[12].sample(repeatS,coords).rgb;
+        float3 detail=maps[13].sample(repeatS,coords).xyz*2.-1.;
+        float fine=noise(wall*16.+q.y*94.);
+        float under=smoothstep(.45,.9,noise(wall*4.71)+.19*shift);
+        float crust=smoothstep(.57,.84,noise(wall*1.5+q.y*19.)+.25*fine);
+        float lichen=crust*smoothstep(-.54,.58,n.y+shift);
+        float3 twig=mix(texture*float3(.87,.78,.69),float3(.35,.237,.145),.39);
+        base*=mix(twig*(.88+.23*under),float3(.49,.511,.342)*(.74+.48*fine),lichen);
+        float3 tan=normalize(cross(abs(n.z)<.88 ? float3(0,0,1):float3(1,0,0),n));
+        n=normalize(n+.31*(tan*detail.x+cross(tan,n)*detail.y));
+        rough=.86-.22*rain;
+        ao=.92;
     }
     if(m==69 || m==70) {
         // Perimeter coordinates keep the bark and the lichen continuous
@@ -919,6 +969,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 gradient=U*dfdx(relief)+V*dfdy(relief);
         n=normalize(n-sign(dot(dx,U))*gradient*atten*min(13000.,rsqrt(max(1.e-13,dot(U,U)+dot(V,V)))));
         ao=.89;
+    }
+    if(figures && (m>=98 && m<=101)) {
+        float fade=1.-smoothstep(.012,.074,length(fwidth(in.local)));
+        base=downPigment(base,in.local,float(m),fade);
+        ao=.985;rough=.78;
+        float rim=1.-abs(dot(n,view));
+        base+=rim*rim*.032;
+    }
+    if(figures && m==102) {
+        float2 q=in.local;
+        float stria=noise(q*float2(47.,8.));
+        base*=.942+.116*stria;
+        rough=.344+.087*stria;ao=.96;
     }
     if(figures && m==55) {
         float2 q=in.local;

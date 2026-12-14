@@ -366,6 +366,7 @@ class Renderer {
         }
         previousTick=world.tick
         dynamic.poseHistory=poses
+        dynamic.plumageView=ViewCone(camera,w,h,.zero)
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
@@ -477,7 +478,7 @@ class Renderer {
             if main {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
-                water.draw(e,world,camera,coast != nil)
+                water.draw(e,world,camera,coast != nil,u.time.x)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR

@@ -328,7 +328,7 @@ extension Mesh {
                     glide:0.25,bank:0,dihedral:0.24,anhedral:0.06,diveSweep:0,
                     foldElbow:foldElbow,foldWrist:foldWrist,foldTip:foldTip
                 )
-                drawAvianWing(
+                remiges(
                     wPose,side:side,upperColor:white,lowerColor:shade,trailingColor:white*1.02,
                     primaryColor:plume,thickness:0.017*k,primaryCount:close ? 6:4,
                     primarySpanStart:0.56,material:35,detail:close

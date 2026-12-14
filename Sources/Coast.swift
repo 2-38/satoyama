@@ -166,12 +166,8 @@ extension Mesh {
         let white=rgb(0xeeeade),dark=rgb(0x21232a)
         let slate=rgb(band ? 0x494e5a:large ? 0x5e646f:0x999e9e)
         let under=rgb(0xe3e0d6)
-        let bill=rgb(0xd9a635),red=rgb(0xc43721)
+        let level=birdLevel(length*1.327)
         let legCol=rgb(large ? 0xd5a09a:0xe1b53e)
-
-        // Sculpted gull body + mantle + smooth S-neck connecting torso to head.
-        oval(.zero,V(0.075,0.081,0.195),white,15,12)
-        oval(V(0,0.038,-0.033),V(0.077,0.057,0.164),slate,15,12)
 
         // Smooth S-neck with horizon-stabilizing counter-roll against flight bank.
         let neckSpec=AvianNeckSpec(segments:5,baseRadiusX:0.056,baseRadiusY:0.054,
@@ -179,41 +175,25 @@ extension Mesh {
         let headPos=V(0,0.044+0.008*gliding-0.006*beat,0.163)
         let neck=neckSpec.solve(base:V(0,0.016,0.088),headTarget:headPos,
                                 coil:0.22+0.15*gliding,strike:0,sDepth:0.018,
-                                headYaw:bank*0.22,headPitch:0.04*beat,headRoll:-bank*0.55)
-        sweep(neck.rings,white,15,10)
-        oval(headPos,V(0.057,0.061,0.074),white,15,12)
-
-        // Species-accurate bill (black-tailed subterminal dark+red bands; slaty-backed red gonys spot).
-        let a=V(0,0.04,0.218),b=V(0,0.035,0.273),c=V(0,0.034,0.292)
-        rod(a,b,0.016,0.012,bill,0,8)
-        rod(b,c,0.012,0.011,band ? dark:bill,0,8)
-        rod(c,V(0,0.025,0.307),0.011,0.002,band ? red:bill,0,8)
-        if large {oval(V(0,0.026,0.286),V(0.011,0.006,0.008),red,0,8)}
-
+                                headYaw:bank*0.22,headPitch:0.04*beat,headRoll:bank*0.68)
+        gullMantle(band,large,level,length,white,slate,neck)
         // Articulated tail fan with pitch coupling to wingbeat and spread during turns/gliding.
         let tailPitch:Float = -0.14*beat + 0.08*gliding
         let tailSpread:Float = sat(abs(bank)*1.4 + gliding*0.35)
-        drawAvianTail(
-            root:V(0,0.010,-0.130), length:0.157, rootWidth:0.078, tipWidth:0.198,
-            pitch:tailPitch, spread:tailSpread, fork:0,
-            color:white, bandColor:band ? dark:nil, bandRange:band ? (0.64,0.90):nil,
-            feathers:5, material:15
-        )
-
-        // Eyes + 3-segment flight-tucked legs with webbed feet beneath undertail coverts.
+        gullTail(level,tailPitch,tailSpread,white,band)
+        // 3-segment flight-tucked legs with webbed feet beneath undertail coverts.
         let legSpec=AvianLegSpec(
             femur:0.042, tibiotarsus:0.068, tarsometatarsus:0.064,
             toeInner:0.024, toeMiddle:0.030, toeOuter:0.025, hallux:0.008,
             toeSpread:0.32, tuckStyle:.trailBack
         )
         for s:Float in [-1,1] {
-            oval(V(0.053*s,0.051,0.183),V(repeating:0.008),dark,22,6)
-            let hip=V(s*0.029,-0.040,-0.052)
+            let hip=V(s*0.026,-0.034,-0.051)
             let footTarget=V(s*0.032,-0.054,-0.194)
             let leg=legSpec.solve(side:s,hip:hip,footTarget:footTarget,tuck:1.0,toeCurl:0.2)
             drawAvianLeg(leg,hipRadius:0.009,kneeRadius:0.007,ankleRadius:0.0055,
                          footRadius:0.004,toeRadius:0.0022,
-                         legColor:legCol,toeColor:legCol,material:0,segments:5)
+                         legColor:legCol,toeColor:legCol,thighColor:white,thighSize:V(0.012,0.013,0.028),material:0,segments:level==2 ? 13:6)
             oval(leg.foot-south*0.014,V(0.011,0.0035,0.019),legCol,0,6)
         }
         rescale(start,V(repeating:bodyScale))
@@ -261,7 +241,7 @@ extension Mesh {
                 diveSweep:0,
                 foldElbow:foldElbow, foldWrist:foldWrist, foldTip:foldTip
             )
-            drawAvianWing(
+            remiges(
                 wPose, side:s,
                 upperColor:slate, lowerColor:under, trailingColor:white,
                 primaryColor:dark, tipSpotColor:white,

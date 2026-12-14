@@ -88,7 +88,8 @@ enum Watch {
         if w.community.north {
             let q=V(-8,ground(P(-8,31)),31)
             let m=nuthatchMotion(t)
-            return q+V(0,1.53+m.yOffset,-0.16-m.outward)
+            let y=1.53+m.yOffset
+            return q+V(0,y,-boleRadius(y)-0.0358-m.outward)
         }
         let bird=w.fisher ?? Kingfisher()
         let f=bird.dive(t*10)
@@ -101,7 +102,7 @@ enum Watch {
             let flight=flight(t,slot-1)
             return Camera(center:flight.point,yaw:0.64+0.26*sin(t*0.35),pitch:0.39,radius:1.69)
         }
-        return Camera(center:focus(w,t),yaw:w.community.north ? 2.14:0.04,pitch:w.community.north ? 0.16:0.38,radius:w.community.north ? 0.345:0.56)
+        return Camera(center:focus(w,t),yaw:w.community.north ? 1.809:0.04,pitch:w.community.north ? 0.081:0.29,radius:w.community.north ? 0.344:0.444)
     }
     static func title(_ w:World,_ slot:Int=0)->String {
         let region=w.community.north ? "函館湾":"広島湾"
@@ -116,16 +117,18 @@ extension Mesh {
         
         if north {
             let p=V(-8,ground(P(-8,31)),31)
-            rod(p-up*0.19,p+up*4.26,0.14,0.095,bark,23,18)
+            if instanced {
+                fit(.roost,p,east,up,south,V(repeating:1),size:0.274,bounds:4.52,phase:2.4,wind:0.128,offset:1)
+            } else {rod(p-up*0.19,p+up*4.26,0.14,0.095,bark,23,18)}
             for j in 0..<8 {
                 let d=dir(Float(j)*2.4)
                 let a=p+up*(2.24+Float(j)*0.23)
-                rod(a,a+d*1.2+up*0.43,0.054,0.012,bark,23)
+                twig(a,a+d*1.2+up*0.43,0.054,0.012)
             }
             var rng=RNG(seed:941)
             foliage(p+up*3.65,V(1.66,1,1.66),rgb(0x608042),144,&rng)
         } else {
-            rod(V(3.27,0.48,5.17),V(2.59,1.29,5.2),0.047,0.009,bark,23)
+            riverBough()
         }
         if w.hour<5.8 || w.hour>18 || abundance<0.09 {return}
         if north {
@@ -133,7 +136,7 @@ extension Mesh {
             pose(o,.pi)
             riverBird(true,t,false,
                       barkTurn:nm.pitch,crouch:nm.crouch,airborne:nm.airborne,
-                      headYaw:nm.headYaw,headLift:nm.headLift)
+                      headYaw:nm.headYaw,headLift:nm.headLift,height:1.53+nm.yOffset)
         } else {
             let kf=w.fisher ?? Kingfisher()
             let dp=kf.divePhase(t*10)
@@ -157,10 +160,11 @@ extension Mesh {
     func riverBird(_ north:Bool,_ t:Float,_ spread:Bool,
                    diveSweep:Float=0,climbPower:Float=0,brakeTail:Float=0,bodyPitch:Float=0,
                    barkTurn:Float=0,crouch:Float=0,airborne:Float=0,
-                   headYaw:Float=0,headLift:Float=0,carryingFish:Bool=false) {
+                   headYaw:Float=0,headLift:Float=0,carryingFish:Bool=false,height:Float=1.53) {
         let k=v.count
         let back=rgb(north ? 0x546576:0x126087),belly=rgb(north ? 0xdbc6a9:0xe98427)
-        let dark=rgb(0x201c17),pale=rgb(0xf9eed3)
+        let dark=rgb(0x201c17)
+        let level=birdLevel(north ? 0.14:0.17)
         let wingTip=rgb(north ? 0x38434f:0x0b3a58)
         let form=BirdForm.table[Watch.scientific(north,0)]!
         let beak=form.lengthMM*0.001-0.0695
@@ -174,42 +178,18 @@ extension Mesh {
         let yawEff=north ? headYaw:kfScan
 
         // S-neck + Head stabilization: counter-shifts head opposite torsoBob so kingfisher head holds steady in space.
-        let headBase=V(0,0.014-torsoBob+(north ? headLift*0.008:0),0.031+(north ? headLift*0.004:0))
+        let rise:Float=north ? 0.0179:spread ? 0.018:0.0272
+        let headBase=V(0,rise+(north ? headLift*0.011:0),0.031+(north ? headLift*0.004:0))
         let neckSpec=AvianNeckSpec(segments:4,baseRadiusX:0.018,baseRadiusY:0.019,
                                    midRadiusX:0.016,midRadiusY:0.017,topRadiusX:0.015,topRadiusY:0.016)
         let neck=neckSpec.solve(base:V(0,0.006+torsoBob,0.014),headTarget:headBase,
                                 coil:kfPerched ? 0.25:0.10,strike:diveSweep*0.6,sDepth:0.005,
                                 headYaw:yawEff,headPitch:north ? -headLift*0.42:0.08*activeTime,headRoll:0)
 
-        // Torso & neck plumage
-        oval(up*torsoBob,V(0.022,0.024,0.046),belly,15,16)
-        oval(up*(0.009+torsoBob),V(0.022,0.019,0.046),back,15,16)
-        sweep(neck.rings,back,15,10)
-        oval(headBase,V(0.02,0.021,0.024),back,15,16)
-
-        // Bill (anchored cleanly along neck head frame when active; exact z == beak at t == 0 for BirdForm check)
-        let hf=neck.frame
-        let billTip=activeTime>0.01 ? hf.point(V(0,-0.002,beak-0.031)):V(0,0.012,beak)
-        rod(headBase+hf.forward*0.015,billTip,0.006,0.00062,dark,7,12)
-        if carryingFish {
-            // Hold the caught minnow transversely in the bill so it rotates cleanly with dive/climb pitch.
-            let grip=avianMix(headBase+hf.forward*0.015,billTip,0.72)
-            oval(grip,V(0.030,0.0055,0.006),rgb(0x94b7c6),7,10)
-        }
-
-        // Articulated tail fan:
-        // - Kingfisher perched: crisp bobbing tail
-        // - Kingfisher diving: narrow streamlined dart
-        // - Kingfisher climbing/flaring: wide fanned braking tail pitched down
-        // - Exact z == -0.069 when spread == true and t == 0
-        let tailPitch:Float=spread ? (-0.28*brakeTail):tailPump
+        streamPlumage(north,level,torsoBob,neck.frame,form,beak,spread,carryingFish)
+        let tailPitch:Float=spread ? (-0.28*brakeTail):tailPump-(north ? 0:0.251)
         let tailSpread:Float=spread ? (0.85*brakeTail-0.45*diveSweep):0.05
-        drawAvianTail(
-            root:V(0,0.011+torsoBob,-0.026), length:0.043,
-            rootWidth:0.014, tipWidth:north ? 0.028:0.024,
-            pitch:tailPitch, spread:max(-0.35,tailSpread), fork:0,
-            color:back, feathers:4, material:15
-        )
+        streamFan(north,level,torsoBob,tailPitch,max(-0.35,tailSpread))
 
         // 3-Segment Avian Legs + Exact Analytical 2-Bone IK + Anisodactyl Grip
         let tarsus=form.tarsusMM*0.001
@@ -236,31 +216,34 @@ extension Mesh {
         )
 
         for s:Float in [-1,1] {
-            // Facial plumage & bright eye
-            oval(headBase+hf.dir(V(s*0.013,-0.008,0.005)),V(0.007,0.008,0.018),pale,15,10)
-            oval(headBase+hf.dir(V(s*0.018,0.002,0.002)),V(0.003,0.004,0.018),north ? dark:belly,15,12)
-            oval(headBase+hf.dir(V(s*0.02,0.003,0.009)),V(repeating:0.0038),dark,22,10)
-            oval(headBase+hf.dir(V(s*0.023,0.004,0.01)),V(repeating:0.00071),pale,6,6)
-
             // Legs: tucked in flight/dive, reaching forward to land on brake, asymmetric trunk grip for nuthatch.
             let legTuck:Float=spread ? max(0,1-brakeTail*1.2):airborne*0.65
-            let hip=V(s*0.009,-0.008+torsoBob-crouch*0.006,-0.002)
+            let hip=V(s*0.009,(north ? -0.005:-0.008)+torsoBob-crouch*0.006,-0.002)
             let staggerZ:Float=(north && !spread) ? s*0.007:0 // Nuthatch braces one foot higher on bark!
-            let footTarget=V(s*0.009,-0.036+crouch*0.005+airborne*0.011,0.006+staggerZ+brakeTail*0.014)
+            var footTarget=V(s*0.009,-0.03537+airborne*0.011,0.006+staggerZ+brakeTail*0.014)
+            if north && !spread {
+                // The shoulder turns in the tangent plane, around the
+                // centre of the bird. Each foot reaches a different height.
+                let f=simd_quatf(angle:barkTurn,axis:up).act(footTarget)
+                let r=Watch.boleRadius(height-f.z)
+                let skin=sqrt(max(0,r*r-f.x*f.x))
+                footTarget.y=skin-Watch.boleRadius(height)-0.03498+airborne*0.012
+            }
             let leg=legSpec.solve(
                 side:s, hip:hip, footTarget:footTarget,
                 tuck:legTuck,
                 toeCurl:airborne*0.65,
-                gripCurl:spread ? 0:(north ? 0.55:0.75),
+                gripCurl:!spread && north ? 0.059:0,
                 femurAngle:0.64+crouch*0.35,
                 clawScale:0.22
             )
             drawAvianLeg(
-                leg,
+                leg.wrap(radius:0.0131,yaw:0,amount:kfPerched ? 1:0),
                 hipRadius:0.0024, kneeRadius:0.0019, ankleRadius:0.0014,
                 footRadius:0.0011, toeRadius:0.00085,
-                legColor:rgb(0x9b5028), toeColor:dark, clawColor:dark,
-                material:0, segments:5
+                legColor:rgb(north ? 0x936646:0xf26232), toeColor:rgb(north ? 0x825c40:0xd45a2d), clawColor:dark,
+                thighColor:belly*0.89,thighSize:V(0.0043,0.0074,0.0047),
+                material:0, segments:level==2 ? 12:5,includeFemur:true
             )
 
             // 3-Segment Wing:
@@ -285,7 +268,7 @@ extension Mesh {
                     diveSweep:diveSweep,
                     foldElbow:foldElbow, foldWrist:foldWrist, foldTip:foldTip
                 )
-                drawAvianWing(
+                remiges(
                     wPose, side:s,
                     upperColor:back, lowerColor:belly*0.85, trailingColor:back*0.78,
                     primaryColor:wingTip, thickness:0.0045,
@@ -295,29 +278,7 @@ extension Mesh {
             } else {
                 // Folded wing on flank; slight flick during nuthatch bark hop.
                 let hopFlick=airborne*0.24
-                if hopFlick>0.03 {
-                    let wPose=wingSpec.solve(
-                        side:s, shoulder:shoulder,
-                        open:hopFlick, beat:0.35, upstrokeVel:0.2,
-                        glide:0, bank:0, dihedral:0.2, anhedral:0, diveSweep:0.3,
-                        foldElbow:foldElbow, foldWrist:foldWrist, foldTip:foldTip
-                    )
-                    drawAvianWing(
-                        wPose, side:s,
-                        upperColor:back, lowerColor:belly*0.85, trailingColor:back*0.78,
-                        primaryColor:wingTip, thickness:0.0035,
-                        primaryCount:4, primarySpanStart:0.55,
-                        material:15, detail:false
-                    )
-                }
-                let fScale=1-hopFlick*0.6
-                oval(V(0.019*s,0.004+torsoBob,-0.006),V(0.006,0.014,0.033)*fScale,back*0.92,15,10)
-                for j in 0..<5 {
-                    let q=Float(j)/4
-                    let a=V(s*(0.021-0.002*q),0.011-0.014*q+torsoBob,0.012-0.006*q)
-                    let end=V(s*(0.009+0.005*q),0.006-0.012*q+torsoBob,-0.052+0.014*q)
-                    rod(a,end,0.0038*fScale,0.0014*fScale,back*(0.70+0.26*q),15,5)
-                }
+                foldedStreamWing(north,level,torsoBob,s,hopFlick)
             }
         }
 
@@ -326,7 +287,7 @@ extension Mesh {
         if north && !spread {
             let o=base
             let spin=simd_quatf(angle:barkTurn,axis:up)
-            let cling=simd_quatf(angle:1.48-0.12*airborne,axis:right)
+            let cling=simd_quatf(angle:Float.pi*0.5-0.12*airborne,axis:right)
             let q=cling*spin
             for i in k..<v.count {
                 v[i].p=F(o+q.act(v[i].p.xyz-o),v[i].p.w)

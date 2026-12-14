@@ -9,6 +9,9 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case oakPerch,winterPerch,divingPerch
+    case roost
+    case shelfRock,twig
     case forewing,hindwing
     case kasa
     case board,newel,handrail
@@ -27,6 +30,12 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .oakPerch:return V(65,174,415)
+        case .winterPerch:return V(65,174,415)
+        case .divingPerch:return V(65,174,415)
+        case .roost:return V(41,114,320)
+        case .shelfRock:return V(35,118,295)
+        case .twig:return V(22,71,237)
         case .forewing:return V(32,104,361)
         case .hindwing:return V(32,104,361)
         case .kasa:return V(233,639,1265)
@@ -65,6 +74,12 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .oakPerch:m.branchPerch(level,false)
+        case .winterPerch:m.branchPerch(level,true)
+        case .divingPerch:m.divingPerch(level)
+        case .roost:m.roostBole(level)
+        case .shelfRock:m.shelfRock(level)
+        case .twig:m.perchGrain(level)
         case .forewing:m.scales(true,level)
         case .hindwing:m.scales(false,level)
         case .kasa:m.weaveHat(level)

@@ -68,6 +68,26 @@ struct AvianLegPose {
     let toes: [AvianToe]
 }
 
+
+extension AvianLegPose {
+    // Preserve the lengths along each toe as it rolls over a round
+    // support. The local pose cancels the bird's yaw between hops.
+    func wrap(radius:Float,yaw:Float,amount:Float)->AvianLegPose {
+        guard amount>0 else {return self}
+        let turn=simd_quatf(angle:yaw,axis:up)
+        func point(_ original:V,_ nail:Bool=false)->V {
+            let d=original-foot
+            let sweep=d.z/radius
+            let loss:Float=nail ? 0.00068:0
+            let r=radius-loss
+            let p=V(d.x,r*cos(sweep)-radius,r*sin(sweep))
+            return avianMix(original,foot+turn.act(p),amount)
+        }
+        let bend=toes.map{ t in AvianToe(mid:point(t.mid),tip:point(t.tip),claw:t.claw.map{point($0,true)}) }
+        return AvianLegPose(hip:hip,knee:knee,ankle:ankle,foot:foot,toes:bend)
+    }
+}
+
 struct AvianLegSpec {
     let femur: Float
     let tibiotarsus: Float

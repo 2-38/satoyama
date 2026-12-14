@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -25,6 +25,135 @@ class SaverSurface:NSObject {
         w.lots[0]=Lot(use:.home)
         return w
     }
+    static let lookouts:[String:(north:Bool,slot:Int)] = [
+        "fisher":(false,0),"fishing":(false,0),"billTips":(false,0),
+        "nuthatch":(true,0),"nuthatchCling":(true,0),
+        "blacktail":(false,1),"slaty":(true,2),"flightTips":(true,2),
+        "duckSide":(false,3),"duck":(false,3),"duckEye":(false,3),"duckBow":(false,3),
+        "coalTit":(true,5),"winterBranch":(true,5),"whiteEye":(false,6),
+        "boughPerch":(false,6),"swallow":(false,7),
+        "piedWagtail":(false,8),"wagtail":(false,9)
+    ]
+    static func perched(_ w:World,_ t:Float,_ key:String,_ slot:Int)->Camera {
+        var c=Watch.view(w,t,slot)
+        switch key {
+        case "fishing":c.radius=0.287;c.pitch=0.14;c.yaw=0.37
+        case "billTips":c.radius=0.186;c.pitch=0.21;c.yaw=1.83
+        case "duckEye","duckSide":
+            let (p,yaw)=FieldBird.duck.location(w,t)
+            c.yaw=yaw+1.34;c.pitch=0.063;c.radius=key=="duckEye" ? 0.403:0.922
+            if key=="duckEye" {c.center=p+up*0.126+dir(yaw)*0.22}
+        case "duckBow":c.yaw=0.34;c.pitch=0.11;c.radius=0.939
+        case "nuthatchCling":c.pitch = -0.077;c.radius=0.26
+        case "flightTips":c.pitch = -0.21;c.radius=1.58
+        case "winterBranch","boughPerch":c.pitch=0.023;c.radius=0.237;c.yaw=0.46
+        default:break
+        }
+        return c
+    }
+    static func gripTest() {
+        for b:FieldBird in [.tit,.whiteEye,.whiteWagtail,.blackWagtail] {
+            var minD:Float=100,maxD:Float = -100,count=0
+            let w=World(seed:81)
+            for j in 0..<156 {
+                let t=Float(j)/30
+                let m=Mesh()
+                let (point,yaw)=b.location(w,t)
+                if !b.wagtail && point.y>b.perch.y+b.height+0.0001 {continue}
+                m.pose(point,yaw)
+                m.plumage(b,t,0,false)
+                let feet=m.v.filter{$0.n.w==0}
+                Study.require(!feet.isEmpty && feet.count%2==0)
+                for k in 0...1 {
+                    let mid=feet.count/2
+                    let arr=feet[mid*k..<(mid*(k+1))]
+                    let gap=Study.value(arr.map { a -> Float in
+                        if b.wagtail {return a.p.y-0.19}
+                        let d=a.p.xyz-b.perch
+                        return length(P(d.y+0.008,d.z))-0.008
+                    }.min())*1000
+                    minD=min(gap,minD)
+                    maxD=max(gap,maxD)
+                    count+=1
+                }
+            }
+            print("grip-mm",b.name,count,minD,maxD)
+            Study.require(count>0 && minD > -1.0 && maxD < 0.25)
+        }
+        for north in [true,false] {
+            var minD:Float=99,maxD:Float = -99,count=0
+            for j in 0..<(north ? 192:30) {
+                let t=Float(j)/30
+                let m=Mesh()
+                let nm=Watch.nuthatchMotion(t)
+                let h=1.53+nm.yOffset
+                if north {
+                    if nm.airborne>0.0001 {continue}
+                    m.pose(V(0,h,-Watch.boleRadius(h)-0.0358),.pi)
+                    m.riverBird(true,t,false,barkTurn:nm.pitch,crouch:nm.crouch,airborne:0,
+                                headYaw:nm.headYaw,headLift:nm.headLift,height:h)
+                } else {
+                    m.pose(V(2.68,1.32,5.2),-1.57)
+                    m.riverBird(false,t,false)
+                }
+                let feet=m.v.filter{$0.n.w==0}
+                Study.require(!feet.isEmpty && feet.count%2==0)
+                for k in 0...1 {
+                    let mid=feet.count/2
+                    let arr=feet[mid*k..<(mid*(k+1))]
+                    let gap=Study.value(arr.map { a -> Float in
+                        let p=a.p.xyz
+                        if north {return length(P(p.x,p.z))-Watch.boleRadius(p.y)}
+                        let r=0.012575-(p.z-5.2)*0.00521
+                        return length(P(p.x-2.674,p.y-1.2713))-r
+                    }.min())*1000
+                    minD=min(gap,minD)
+                    maxD=max(gap,maxD)
+                    count+=1
+                }
+            }
+            print("grip-mm",Watch.label(north,0),count,minD,maxD)
+            Study.require(count>0 && minD > -1.12 && maxD < 0.21)
+        }
+    }
+    static func census() {
+        for b in FieldBird.allCases where b != .sparrow {
+            let bird=Mesh()
+            bird.plumage(b,0,0,true)
+            validate(bird)
+            let z=bird.v.map{$0.p.z},x=bird.v.map{$0.p.x}
+            let total=(Study.value(z.max())-Study.value(z.min()))*1000
+            let reach=(Study.value(x.max())-Study.value(x.min()))*1000
+            let posed=Mesh()
+            posed.plumage(b,0,0,b == .swallow)
+            let clearance=(b.height+Study.value(posed.v.map{$0.p.y}.min()))*1000
+            print("field-mm",b,total,reach,clearance)
+            Study.require(abs(total-b.form.lengthMM)<1 && abs(reach-Study.value(b.form.spanMM))<1)
+            if b != .swallow && b != .duck {Study.require(abs(clearance)<1)}
+        }
+        for slot in [0,1,2,10] {
+            let m=Mesh()
+            if slot==0 || slot==10 {m.riverBird(slot==10,0,true)} else {m.gull(slot,0,0,0)}
+            validate(m)
+            let z=m.v.map{$0.p.z},x=m.v.map{$0.p.x}
+            let total=(Study.value(z.max())-Study.value(z.min()))*1000
+            let reach=(Study.value(x.max())-Study.value(x.min()))*1000
+            print("field-mm",Watch.label(slot==10,slot%10),total,reach)
+            let form=Study.value(BirdForm.table[Watch.scientific(slot==10,slot%10)])
+            Study.require(abs(total-form.lengthMM)<1 && abs(reach-Study.value(form.spanMM))<1)
+        }
+        for name in lookouts.keys.sorted() {
+            guard let (north,slot)=lookouts[name] else {continue}
+            let m=Mesh()
+            switch slot {
+            case 0:m.riverBird(north,0,false)
+            case 1,2:m.gull(slot,0,0,0)
+            default:m.plumage(Study.value(FieldBird(rawValue:slot)),0,0,slot==7)
+            }
+            validate(m)
+            print("observed",name,"triangles",m.i.count/3)
+        }
+    }
     static func setup(_ name:String,_ renderer:Renderer)->World {
         var world=World()
         world.tick=88
@@ -32,6 +161,17 @@ class SaverSurface:NSObject {
         renderer.studySunHour=9.45
         renderer.showScale=false
         renderer.camera=overview
+        if let (north,slot)=lookouts[name] {
+            let bay=Region.japan(north)
+            let setting=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
+            world=World(seed:81,setting:setting)
+            renderer.region(bay,81)
+            world.tick = name=="nuthatchCling" ? 25:0
+            Study.require(Watch.slots(world).contains(slot))
+            renderer.camera=perched(world,world.seconds,name,slot)
+            return world
+        }
+        if renderer.coast != nil {renderer.region(nil,81)}
         let p=P(6.3,0.04)
         let site=world.footing(p)
         let actor=Person(species:name.hasPrefix("cat") ? 2:1,p:p,goal:p)
@@ -346,6 +486,7 @@ class SaverSurface:NSObject {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args.contains("--grip") {gripTest()}
         if args==["--stability"] {try stability();return}
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
@@ -370,6 +511,7 @@ class SaverSurface:NSObject {
         let out=Study.value(device.makeTexture(descriptor:d))
         print("detail",device.name,width,height)
         countModels()
+        census()
         for key in args {
             var base=setup(key,renderer)
             if dark {renderer.studySunHour=20.5}
@@ -408,6 +550,10 @@ class SaverSurface:NSObject {
                         renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
                         renderer.fraction=1+Float(step%3)/3
                         w.tick+=step/3
+                        if let point=lookouts[key] {
+                            let t=w.seconds+(renderer.fraction-1)*0.1
+                            renderer.camera=perched(w,t,key,point.slot)
+                        }
                         if let a=base.ecology.animals.first,["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary"].contains(key) {
                             let dt=Float(step)/30
                             renderer.camera.center=cam.center+(a.focus(base.seconds+dt)-a.focus(base.seconds))
@@ -461,7 +607,7 @@ class SaverSurface:NSObject {
                     if j==0 {
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

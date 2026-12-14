@@ -21,6 +21,7 @@ final class PoseHistory {
 }
 class Mesh {
     var poseHistory:PoseHistory?
+    var plumageView:ViewCone?
     let instanced:Bool,strands:Bool
     var parts=[Fitting]()
     var pelts=[Pelt]()

@@ -182,7 +182,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     bool cat=kind==1u, fox=kind==2u, hare=kind==3u, passer=kind==4u, locks=kind==5u;
     float2 shift=strandPair(seed);
     float factor=clamp(sqrt(area*18000.),.44,1.39);
-    float density=locks ? .053:(passer ? .038:.022);
+    float density=locks ? .053:kind==9u ? .047:(passer ? .038:.022);
     float target=min(locks ? 64.:48.,max(0.,(metric-278.)*density)*factor);
     if(locks) {
         float y=(a.c.w+b.c.w+c.c.w)/3.;
@@ -241,6 +241,20 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float gloss=(1.27+.28*(notch-.45)+.58*(ridges-.49)+.47*(r.x-.5));
         base*=mix(gloss,1.+.49*(ridges-.5),grey);
         base+=float3(.104,.074,.056)*hairline*r2.y;
+    } else if(kind==9u) {
+        // v rises towards the beak. Recover the actual tangent after
+        // the articulated pose, including an upside-down tree climber.
+        float2 uv=float2(dot(w,float3(a.p.w,b.p.w,c.p.w)),dot(w,float3(a.c.w,b.c.w,c.c.w)));
+        float du=b.p.w-a.p.w,dv=c.p.w-a.p.w;
+        float det=du*(c.c.w-a.c.w)-dv*(b.c.w-a.c.w);
+        bool head=a.n.w==99.;
+        comb=gentle((axis*dv-edge*du)*sign(det),-forward);
+        float eddy=noise(uv*float2(89.,19.));
+        float crest=smoothstep(.61,.91,uv.y);
+        comb+=cross(n,comb)*(.41*(eddy-.5)+.23*(r2.y-.5));
+        stretch=(head ? .26-.22*crest:.96-.31*crest)*(.69+.58*eddy);
+        puff=head ? .34:.55;
+        base=downPigment(base,uv,a.n.w,1.)*(.97+.094*r.x);
     } else if(passer) {
         float z=dot(w,float3(a.p.w,b.p.w,c.p.w));
         float y=dot(w,float3(a.c.w,b.c.w,c.c.w));

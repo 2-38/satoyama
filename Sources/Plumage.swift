@@ -24,7 +24,7 @@ enum FieldBird:Int,CaseIterable {
     var form:BirdForm { BirdForm.table[name]! }
     var wagtail:Bool { self == .whiteWagtail || self == .blackWagtail }
     var perch:V { self == .tit ? V(-12,ground(P(-12,30))+2.34,30):V(11,ground(P(11,31))+1.88,31) }
-    var height:Float {form.tarsusMM*0.001+form.lengthMM*0.001*(wagtail ? 0.135:0.20)}
+    var height:Float {form.tarsusMM*0.001+form.lengthMM*0.001*(wagtail ? 0.112:0.133)}
     static func observed(_ w:World)->Critter? {
         // Do not turn a bird inside a building into an observation target.
         w.ecology.animals.first { a in
@@ -69,7 +69,7 @@ enum FieldBird:Int,CaseIterable {
             return (V(stream(z)+r*cos(phase),y,z),atan2(dx,dz))
         case .tit,.whiteEye:
             // Petite branch-hopping motion along the twig (exact perched origin at t == 0).
-            let active=smooth(0,0.001,abs(t))
+            let active=smooth(0,0.41,abs(t))
             let hop=Self.perchHop(t,seed:self == .tit ? 0.3:1.7)
             let offset=V(hop.lateral*active,hop.airborne*0.020*active,0)
             let yaw=0.18+tanh(sin(t*1.65+(self == .tit ? 0:1.1))*2.2)*0.42*active
@@ -178,9 +178,7 @@ extension Mesh {
             let (p,yaw)=b.location(w,t)
             pose()
             if b.wagtail {
-                // Flat water-worn stone in the shallows, feet on the top face.
-                let rock=V(p.x,0,p.z)
-                rod(rock-up*0.48,rock+up*0.19,0.26,0.123,stone*0.52,3,9)
+                wagtailShelf(p)
             }
             if b == .tit || b == .whiteEye {
                 let branch=b.perch-up*0.008
@@ -189,10 +187,7 @@ extension Mesh {
                 if b == .tit {cedar(root,3.85,&rng,false)}
                 else {maple(root,1.23,rgb(0x668739),&rng)}
                 let start=V(root.x,branch.y-0.13,root.z)+(b == .tit ? .zero:V(0.27,0,0.15))
-                let joint=branch-east*0.085
-                rod(start,joint,0.025,0.009,bark,23)
-                rod(joint,branch+east*0.064,0.009,0.007,bark,23)
-                rod(branch+east*0.06,branch+V(0.12,0.014,-0.21),0.008,0.002,bark,23)
+                perchFork(start,branch,b == .tit)
             }
             pose(p,yaw)
             let swallowFlap:Float
@@ -201,20 +196,6 @@ extension Mesh {
                 swallowFlap=sin(t*34)*(1-glideBurst*0.88)*0.78
             } else { swallowFlap=0 }
             plumage(b,t,swallowFlap,b == .swallow)
-            if b == .duck {
-                for j in 0..<3 {
-                    let u=(t*0.83+Float(j)/3).truncatingRemainder(dividingBy:1)
-                    let r=0.16+0.30*u
-                    func wake(_ i:Int,_ extra:Float)->V {
-                        let a=tau*Float(i)/38
-                        return V(sin(a)*(r+extra),0.011-p.y,(r+extra)*cos(a)-0.59*u)
-                    }
-                    for i in 0..<38 where i>4 && i<34 {
-                        let edge=0.009*(1-u)
-                        quad(wake(i,0),wake(i+1,0),wake(i+1,edge),wake(i,edge),rgb(0x93b5b0),0,up)
-                    }
-                }
-            }
         }
         pose()
     }
@@ -227,14 +208,14 @@ extension Mesh {
         let bill=((f.naresMM ?? 0)*0.58+f.culmenMM*0.42)*0.001
         let trunk=length-tail-bill
         let duck=b == .duck,tit=b == .tit,swift=b == .swallow,eyeRing=b == .whiteEye
-        let white=rgb(0xefede1),black=rgb(0x1d2022),tan=rgb(0xc0a27a)
-        let back=rgb(duck ? 0x634936:tit ? 0x515863:eyeRing ? 0x818c28:swift ? 0x192d43:b == .whiteWagtail ? 0x60656b:b == .blackWagtail ? 0x222325:0x795032)
-        let cap=eyeRing || swift ? back:duck ? rgb(0x614531):black
-        let belly=duck ? tan:white
+        let white=rgb(0xefede1),black=rgb(0x1d2022)
+        let back=b.mantle,cap=eyeRing || swift ? back:black
+        let belly=b.breast
+        let level=birdLevel(length)
         let tuck:Float = flying ? 1:0
-        let active=smooth(0,0.001,abs(t))
-        let h=trunk*(duck ? 0.22:b.wagtail ? 0.175:0.239)
-        let head=trunk*(duck ? 0.145:0.226)
+        let active=smooth(0,0.38,abs(t))
+        let h=trunk*(duck ? 0.213:b.wagtail ? 0.168:swift ? 0.192:0.266)
+        let head=trunk*(duck ? 0.139:b.wagtail ? 0.182:swift ? 0.186:0.233)
         let baseZ = -0.38*trunk
         let face=trunk*0.62
         let dip:Float=peck ? pow(max(0,sin(13*t)),3):0
@@ -254,17 +235,14 @@ extension Mesh {
                           b.wagtail ? tanh(sin(t*1.9)*2.2)*0.32*active :
                           duck ? sin(t*1.1)*0.16*active : 0
         let headPitch:Float=b.wagtail ? -wagPump*0.18:0
-        let center=V(0,trunk*((duck ? 0.32:0.19)+duckPaddleNod)-h*2.35*dip+bodyDrop,face-head*0.92+(duck ? 0.018*cos(t*4.2)*active:0))
+        let center=V(0,trunk*((duck ? 0.317:swift ? 0.042:b.wagtail ? 0.17:0.251)+duckPaddleNod)-h*2.35*dip+bodyDrop,face-head*0.92+(duck ? 0.018*cos(t*4.2)*active:0))
 
         let bodyStart=v.count
-        oval(up*bodyDrop,V(h,h,trunk*0.39),belly,15,14)
-        oval(up*(h*0.42+bodyDrop),V(h*0.94,h*0.74,trunk*0.389),back,15,12)
-
         // S-curve cervical spine for Spot-billed Duck (paddling-coupled head stabilization) and subtle neck bridge.
         let neckSpec=AvianNeckSpec(
             segments:duck ? 7:4,
             baseRadiusX:head*(duck ? 1.12:0.86), baseRadiusY:head*(duck ? 1.10:0.84),
-            midRadiusX:head*(duck ? 0.78:0.74), midRadiusY:head*(duck ? 0.78:0.74),
+            midRadiusX:head*(duck ? 0.698:0.74), midRadiusY:head*(duck ? 0.702:0.74),
             topRadiusX:head*(duck ? 0.74:0.72), topRadiusY:head*(duck ? 0.74:0.72)
         )
         let neckBase=V(0,h*0.14+bodyDrop,trunk*(duck ? 0.22:0.25))
@@ -272,47 +250,11 @@ extension Mesh {
             base:neckBase, headTarget:center,
             coil:duck ? (0.42+0.12*sin(t*4.2)*active):0.15,
             strike:dip*0.65,
-            sDepth:trunk*(duck ? 0.14:0.03),
+            sDepth:trunk*(duck ? 0.099:0.03),
             headYaw:headYaw, headPitch:headPitch, headRoll:0
         )
-        if duck {
-            sweep(neckPose.rings,back,15,12)
-        }
-
-        // Head & facial markings rotated cleanly by the upper cervical head frame (identity at t == 0).
         let hf=active>0.01 ? neckPose.frame:AvianFrame(origin:center,right:east,up:up,forward:south)
-        oval(center,V(repeating:head),duck ? tan:cap,15,16)
-        if duck {oval(hf.point(up*head*0.59),V(head*0.84,head*0.52,head*0.89),cap,15)}
-        if tit {
-            rod(hf.point(up*head*0.82),hf.point(V(0,1.43,-0.55)*head),head*0.52,0.0005,black,15)
-            oval(hf.point(-south*head*0.92),V(0.62,0.68,0.31)*head,white,15)
-        }
-        let throat=swift ? rgb(0xa34826):eyeRing ? rgb(0xd2c837):black
-        if !duck {oval(hf.point(V(0,-0.69,0.49)*head),V(0.63,0.54,0.48)*head,throat,15)}
-
-        // Bill (exact z == face + bill at t == 0 for BirdForm measurement).
-        let tipLocal=V(0,-head*(0.16+dip*0.7),head*0.92+bill)
-        let noseLocal=V(0,-head*0.12,head*0.69)
-        let tip=active>0.01 ? hf.point(tipLocal):V(0,center.y-head*(0.16+dip*0.7),face+bill)
-        let nose=active>0.01 ? hf.point(noseLocal):V(0,center.y-head*0.12,face-head*0.23)
-        let w=f.billWidthMM*0.0005,d=f.billDepthMM*0.0005
-        for i in 0..<3 {
-            let col=duck && i==2 ? rgb(0xf1bc32):black
-            let z:[Float]=[0,0.49,0.81,1]
-            let a=nose+(tip-nose)*z[i],c=nose+(tip-nose)*z[i+1]
-            let breadth:Float=duck ? 1:1-z[i]*0.90
-            let taper:Float=duck ? (i==2 ? 0.64:1):(1-z[i+1]*0.90)/breadth
-            let width=w*breadth,depth=d*breadth
-            for j in 0..<10 {
-                func section(_ u:Int)->V {
-                    let angle=tau*Float(u)/10
-                    return hf.dir(V(width*cos(angle),depth*sin(angle),0))
-                }
-                let l=section(j),r=section(j+1)
-                quad(a+l,a+r,c+r*taper,c+l*taper,col,15,avianSafeNorm(l+r))
-                if i==2 {quad(c,c+l*taper,c+r*taper,c,col,15,hf.forward)}
-            }
-        }
+        fieldCover(b,level,t,h,trunk,head,bodyDrop,hf,neckPose,bill,dip)
 
         // Articulated tail fan:
         // - Wagtails: spring-damped impulse-and-rebound tail pump
@@ -320,12 +262,7 @@ extension Mesh {
         // - Exact z == baseZ - tail at t == 0
         let tailPitch:Float=b.wagtail ? wagPump : (active>0.01 ? (0.04*sin(t*3.2)+hopAir*0.22):0)
         let tailSpread:Float=swift ? (0.18+abs(swallowBank)*0.85) : (b.wagtail ? abs(wagPump)*0.45 : hopAir*0.35)
-        drawAvianTail(
-            root:V(0,0.016*trunk+bodyDrop,baseZ), length:tail,
-            rootWidth:h*0.92, tipWidth:swift ? h*1.85:h*1.12,
-            pitch:tailPitch, spread:tailSpread, fork:swift ? 0.54:0,
-            color:back, feathers:4, material:15
-        )
+        tailCoverts(b,h,V(0,0.016*trunk+bodyDrop,baseZ),tail,tailPitch,tailSpread,level)
 
         // 3-Segment Avian Legs + Exact Analytical 2-Bone IK:
         // - Wagtails/Tits/White-eyes: grounded/perched IK with opposing rear hallux & crouch/hop cushion
@@ -356,31 +293,6 @@ extension Mesh {
 
         for s:Float in [-1,1] {
             let side=east*s
-            func patch(_ x:Float,_ y:Float,_ z:Float,_ size:V,_ color:V) {
-                oval(hf.point(V(s*x,y,z)*head),size*head,color,15,12)
-            }
-            if tit || b == .whiteWagtail {
-                patch(0.80,-0.29,0,V(0.23,0.49,0.72),white)
-            }
-            if duck || b == .whiteWagtail {patch(0.94,0.06,-0.08,V(0.089,0.094,0.70),black)}
-            if duck {
-                patch(1.02,0.08,0.23,V(0.135,0.185,0.18),tan)
-                for row in 0..<3 {
-                    for i in 0..<8 {
-                        let u=Float(i)/7
-                        let a=side*h*(0.98-0.19*abs(2*u-1))+south*trunk*(0.24-u*0.47)+up*(h*(0.53-Float(row)*0.37)+bodyDrop)
-                        let l=0.036*trunk
-                        oval(a,V(0.014,0.022,l*1.37),tan,15,8)
-                        oval(a+side*0.004+up*0.004,V(0.012,0.016,l*1.27),back*0.77,15,8)
-                    }
-                }
-            }
-            if duck || b.wagtail {patch(0.88,0.32,0,V(0.115,0.112,0.75),white)}
-            if eyeRing {patch(0.96,0.09,0.23,V(0.12,0.263,0.265),white)}
-            if tit || swift || b.wagtail {patch(0.975,0.09,0.23,V(0.096,0.196,0.195),rgb(0x825a3b))}
-            patch(duck ? 1.09:1.01,0.09,0.23,V(0.12,0.172,0.172),black)
-            patch(duck ? 1.20:1.12,0.144,0.28,V(repeating:0.036),white)
-
             if duck && !flying {
                 // Alternating underwater webbed-foot paddling synchronized with wake & subtle head nod.
                 let padPhase=t*4.2+(s<0 ? 0:Float.pi)
@@ -393,27 +305,31 @@ extension Mesh {
                 let footCol=rgb(0xd4762a)
                 drawAvianLeg(leg,hipRadius:0.009,kneeRadius:0.007,ankleRadius:0.0055,
                              footRadius:0.0045,toeRadius:0.003,
-                             legColor:footCol,toeColor:footCol,material:0,segments:5)
+                             legColor:footCol,toeColor:footCol,material:0,segments:level==2 ? 12:5)
                 oval(leg.foot+V(0,-0.002,0.018),V(0.022*(1-0.45*liftStroke*active),0.003,0.024),footCol*0.92,0,6)
             } else if !duck && tuck < 0.995 {
-                let skin=black
+                let skin=rgb(eyeRing ? 0x726450:tit ? 0x544d48:0x453e38)
                 let hip=V(s*h*0.42,-h*0.28+bodyDrop,-0.004)
                 // Foot stays locked at -b.height (+ half toe radius) at t == 0 so clearance < 1 mm!
                 let footY = -b.height+0.0005+tuck*0.66*b.height+hopAir*0.010
-                let footTarget=V(s*h*0.45,footY,-tuck*0.024)
-                let perchGrip:Float=(tit || eyeRing) ? (0.62*active*(1-hopAir)):0
+                let grip:Float=(tit || eyeRing) ? active*(1-hopAir):0
+                let yaw=(tit || eyeRing) ? -atan2(forward.x,forward.z):0
+                let x=s*h*0.45
+                let goal=V(cos(yaw)*x,footY,-sin(yaw)*x)
+                let footTarget=avianMix(V(x,footY,-tuck*0.024),goal,grip)
                 let leg=legSpec.solve(
                     side:s, hip:hip, footTarget:footTarget,
-                    tuck:tuck, toeCurl:hopAir*0.65, gripCurl:perchGrip,
+                    tuck:tuck, toeCurl:hopAir*0.65, gripCurl:0,
                     femurAngle:0.60+hopCrouch*0.45+abs(wagPump)*0.22,
                     clawScale:0.16
                 )
                 drawAvianLeg(
-                    leg,
+                    leg.wrap(radius:0.00845,yaw:yaw,amount:grip),
                     hipRadius:0.0022, kneeRadius:0.0017, ankleRadius:0.0013,
                     footRadius:0.0010, toeRadius:0.00075,
-                    legColor:skin, toeColor:skin, clawColor:skin,
-                    material:0, segments:5
+                    legColor:skin, toeColor:skin, clawColor:black,
+                    thighColor:belly*0.78,thighSize:V(0.0043,0.008,0.005),
+                    material:0, segments:level==2 ? 12:5
                 )
             }
 
@@ -438,46 +354,18 @@ extension Mesh {
                     diveSweep:swift ? swallowGlide*0.22:0,
                     foldElbow:foldElbow, foldWrist:foldWrist, foldTip:foldTip
                 )
-                drawAvianWing(
+                remiges(
                     wPose, side:s,
                     upperColor:back, lowerColor:belly*0.86,
                     trailingColor:(tit || b.wagtail) ? white:back*0.84,
                     primaryColor:cap,
                     thickness:h*0.16, primaryCount:swift ? 6:5,
                     primarySpanStart:swift ? 0.48:0.56,
-                    material:15, detail:true
+                    material:15, detail:true,sickle:swift
                 )
             } else {
                 // Folded wing on flank; tiny flutter during tit/white-eye branch hop.
-                if hopAir>0.15, f.spanMM != nil {
-                    let wPose=wingSpec.solve(
-                        side:s, shoulder:shoulder,
-                        open:hopAir*0.32, beat:0.35, upstrokeVel:0.1,
-                        glide:0, bank:0, dihedral:0.2, anhedral:0, diveSweep:0.25,
-                        foldElbow:foldElbow, foldWrist:foldWrist, foldTip:foldTip
-                    )
-                    drawAvianWing(
-                        wPose, side:s,
-                        upperColor:back, lowerColor:belly*0.85, trailingColor:back*0.82,
-                        primaryColor:cap, thickness:h*0.12, primaryCount:4,
-                        primarySpanStart:0.56, material:15, detail:false
-                    )
-                }
-                let fScale=1-hopAir*0.45
-                oval(side*h*0.85+up*bodyDrop,V(0.235*h,0.75*h,trunk*0.349)*fScale,back,15,12)
-                for j in 0..<7 {
-                    let u=Float(j)/6
-                    let a=side*h*0.97+up*(h*(0.62-u*1.06)+bodyDrop)
-                    let end=side*h*0.49+up*bodyDrop-south*trunk*(0.49-0.21*u)
-                    let color=duck && j==3 ? rgb(0x224436):back*(0.56+0.1*Float(j%3))
-                    rod(a,end,h*0.165*fScale,h*0.039*fScale,color,15,6)
-                }
-                if tit || b.wagtail {
-                    for z:Float in [-0.06,0.06] {
-                        let a=side*h*1.083+south*trunk*z+up*bodyDrop
-                        rod(a-up*h*0.43,a+up*h*0.37,h*0.061*fScale,h*0.083*fScale,white)
-                    }
-                }
+                foldedCoverts(b,h,trunk,bodyDrop,s,hopAir,level)
             }
         }
 
