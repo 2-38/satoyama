@@ -280,7 +280,7 @@ enum QuadSolver {
         }
     }
 
-    // Solve complete 28-bone pose for Dog or Hare.
+    // Solve complete 28-bone pose for Dog, Cat, Fox, or Hare.
     static func solve(
         kind: String,
         rig: QuadRig,
@@ -299,11 +299,14 @@ enum QuadSolver {
         identity: Int,
         skull: CompanionSkull,
         coat: CompanionCoat,
-        hareEarGene: Float = 0,
+        wildEarGene: Float = 0,
         useCache: Bool = true
     ) -> QuadPose {
         let isDog = kind == "dog"
+        let isCat = kind == "cat"
+        let isFox = kind == "fox"
         let isHare = kind == "hare"
+        let isPet = isDog || isCat
         let bones = rig.bones
         let heading = atan2(forward.x, forward.z)
 
@@ -315,7 +318,8 @@ enum QuadSolver {
         }
 
         // Update / initialize continuous locomotion cycle & spring-damper tail state
-        let cacheKey = QuadMotionCache.key(species: isDog ? 1 : 2, identity: identity)
+        let speciesCode = isDog ? 1 : isCat ? 2 : isFox ? 3 : 4
+        let cacheKey = QuadMotionCache.key(species: speciesCode, identity: identity)
         var state: QuadMotionState
         var dt: Float = 0
         if useCache, let prev = QuadMotionCache.states[cacheKey],
@@ -342,6 +346,10 @@ enum QuadSolver {
             let initCycle: Float
             if isDog {
                 initCycle = gait * (0.72 / max(0.18, size)) * 1.25
+            } else if isCat {
+                initCycle = gait * (0.56 / max(0.16, size)) * 1.05
+            } else if isFox {
+                initCycle = gait * (0.86 / max(0.20, size)) * 1.35
             } else {
                 initCycle = gait * (0.49 / max(0.15, size)) * 1.65
             }
@@ -353,7 +361,7 @@ enum QuadSolver {
         }
 
         let speed = state.smoothSpeed
-        let drive = sat(speed / (isDog ? 0.35 : 0.28))
+        let drive = sat(speed / (isDog ? 0.35 : isCat ? 0.28 : isFox ? 0.36 : 0.28))
 
         // Gait parameters & phase integration
         let dutyFront: Float
@@ -390,6 +398,61 @@ enum QuadSolver {
             let offLF = walkWeight * 0.25 + trotWeight * 0.48 + gallopWeight * 0.56
             let offRH = walkWeight * 0.50 + trotWeight * 0.50 + gallopWeight * 0.16
             let offRF = walkWeight * 0.75 + trotWeight * 0.98 + gallopWeight * 0.72
+            offsets = (offLF, offRF, offLH, offRH)
+
+            if dt > 0 && speed > 0.001 {
+                let cycleDist = (2.0 * sh * size) / max(0.20, duty)
+                state.cycle += (speed * dt / max(0.05, cycleDist)) * tau
+            }
+        } else if isCat {
+            // Feline locomotion: silky low-slung lateral-sequence walk (high duty ~0.70, minimal lift),
+            // transitioning smoothly into a light cat trot and agile rotary canter/gallop when fleeing.
+            let vFroude = speed / sqrt(max(0.20, size / 0.56))
+            trotWeight = smooth(1.25, 1.65, vFroude) * (1.0 - smooth(1.92, 2.35, vFroude))
+            gallopWeight = smooth(1.92, 2.35, vFroude)
+            let walkWeight = max(0, 1.0 - trotWeight - gallopWeight)
+
+            let duty = walkWeight * 0.70 + trotWeight * 0.54 + gallopWeight * 0.36
+            dutyFront = duty
+            dutyHind = duty
+            let sh = walkWeight * 0.124 + trotWeight * 0.148 + gallopWeight * 0.172
+            strideHalfFront = sh
+            strideHalfHind = sh
+            let lf = walkWeight * 0.036 + trotWeight * 0.052 + gallopWeight * 0.084
+            liftFront = lf
+            liftHind = lf
+
+            let offLH: Float = 0.00
+            let offLF = walkWeight * 0.25 + trotWeight * 0.46 + gallopWeight * 0.56
+            let offRH = walkWeight * 0.50 + trotWeight * 0.50 + gallopWeight * 0.17
+            let offRF = walkWeight * 0.75 + trotWeight * 0.96 + gallopWeight * 0.73
+            offsets = (offLF, offRF, offLH, offRH)
+
+            if dt > 0 && speed > 0.001 {
+                let cycleDist = (2.0 * sh * size) / max(0.20, duty)
+                state.cycle += (speed * dt / max(0.05, cycleDist)) * tau
+            }
+        } else if isFox {
+            // Red Fox canid locomotion: poised lateral-sequence walk -> brisk level single-track trot -> swift chase gallop.
+            let vFroude = speed / sqrt(max(0.24, size / 0.86))
+            trotWeight = smooth(0.78, 1.12, vFroude) * (1.0 - smooth(1.62, 1.95, vFroude))
+            gallopWeight = smooth(1.62, 1.95, vFroude)
+            let walkWeight = max(0, 1.0 - trotWeight - gallopWeight)
+
+            let duty = walkWeight * 0.67 + trotWeight * 0.50 + gallopWeight * 0.35
+            dutyFront = duty
+            dutyHind = duty
+            let sh = walkWeight * 0.135 + trotWeight * 0.172 + gallopWeight * 0.205
+            strideHalfFront = sh
+            strideHalfHind = sh
+            let lf = walkWeight * 0.055 + trotWeight * 0.078 + gallopWeight * 0.106
+            liftFront = lf
+            liftHind = lf
+
+            let offLH: Float = 0.00
+            let offLF = walkWeight * 0.25 + trotWeight * 0.49 + gallopWeight * 0.56
+            let offRH = walkWeight * 0.50 + trotWeight * 0.50 + gallopWeight * 0.16
+            let offRF = walkWeight * 0.75 + trotWeight * 0.99 + gallopWeight * 0.72
             offsets = (offLF, offRF, offLH, offRH)
 
             if dt > 0 && speed > 0.001 {
@@ -499,6 +562,94 @@ enum QuadSolver {
                     lumbarPitch += 0.09 * feeding
                 }
             }
+        } else if isCat {
+            // Feline spine: stealthy low-slung carriage with ultra-low vertical oscillation (eliminates bounce!)
+            let gF = 0.5 * (groundYBind(bones[QuadBone.frontPawL.rawValue].tail) + groundYBind(bones[QuadBone.frontPawR.rawValue].tail))
+            let gH = 0.5 * (groundYBind(bones[QuadBone.hindPawL.rawValue].tail) + groundYBind(bones[QuadBone.hindPawR.rawValue].tail))
+            let spanZ = max(0.28, bones[QuadBone.frontPawL.rawValue].tail.z - bones[QuadBone.hindPawL.rawValue].tail.z)
+            let slopePitch = atan2(gH - gF, spanZ)
+            let avgGround = 0.5 * (gF + gH)
+
+            let stealthDrop = -0.010 * drive * (1.0 - gallopWeight)
+            let walkBob = -0.0024 * cos(state.cycle * 2.0) * (1.0 - gallopWeight)
+            let gallopArc = 0.026 * sin(state.cycle - 0.5) * gallopWeight
+            let breath = 0.0018 * sin(t * 2.4 + Float(identity & 63)) * (1.0 - drive * 0.5)
+            pelvisPos.y += avgGround + stealthDrop + (walkBob + gallopArc) * drive + breath
+
+            let hindBalance = (fLH.grounded ? 1.0 as Float : 0.0) - (fRH.grounded ? 1.0 as Float : 0.0)
+            let frontBalance = (fLF.grounded ? 1.0 as Float : 0.0) - (fRF.grounded ? 1.0 as Float : 0.0)
+            let walkScale = (1.0 - gallopWeight * 0.6) * drive
+            pelvisPos.x += 0.0035 * sin(state.cycle) * walkScale
+            pelvisRoll = (-0.018 * sin(state.cycle) - 0.006 * hindBalance) * walkScale
+            thoraxRoll = (0.015 * sin(state.cycle + Float.pi * 0.5) - 0.007 * frontBalance) * walkScale
+            lumbarRoll = -pelvisRoll * 0.50
+
+            // Supple feline hip/shoulder protraction yaw
+            pelvisYaw = (fLH.zOffset - fRH.zOffset) * 0.16
+            thoraxYaw = (fLF.zOffset - fRF.zOffset) * 0.14 + max(-0.24, min(0.24, state.turnRate * 0.12))
+            lumbarYaw = (thoraxYaw - pelvisYaw) * 0.42
+
+            // Level spine during walk/trot, supple arch/extension during canter/gallop
+            let gallopFlex = sin(state.cycle + 0.85) * gallopWeight * drive
+            pelvisPitch = slopePitch * 0.75 + (0.010 * sin(state.cycle * 2.0) * (1.0 - gallopWeight) * drive) + 0.13 * gallopFlex
+            lumbarPitch = -0.18 * gallopFlex + 0.008 * cos(state.cycle * 2.0) * (1.0 - gallopWeight) * drive
+            thoraxPitch = slopePitch * 0.25 - 0.09 * gallopFlex
+
+            // Feline drinking & foraging posture (kitten tall-bowl rim clearance + adult smooth bow)
+            if feeding > 0.001 {
+                let muzzle: Float = 0.55
+                let back = feeding * max(0, 0.101 - (muzzle - 0.396) * bodySize)
+                if let wh = waterHeight {
+                    let highBowl = smooth(0.055, 0.125, wh)
+                    let shiftBack = (back / max(0.22, size)) * (0.70 + 0.70 * highBowl)
+                    let targetYBind = wh / max(0.18, size)
+                    let bowAmount = smooth(0.32, 0.04, targetYBind) * feeding
+                    let highRim = smooth(0.20, 0.35, targetYBind) * feeding
+                    pelvisPos.z += (0.026 * bowAmount * (1.0 - highBowl)) - min(0.115, shiftBack)
+                    pelvisPos.y += -0.018 * bowAmount + 0.024 * highRim
+                    lumbarPitch += 0.10 * bowAmount - 0.14 * highRim
+                    thoraxPitch += 0.22 * bowAmount - 0.22 * highRim
+                } else {
+                    pelvisPos.y -= 0.018 * feeding
+                    thoraxPitch += 0.20 * feeding
+                    lumbarPitch += 0.08 * feeding
+                }
+            }
+        } else if isFox {
+            // Red Fox spine: crisp level canid topline in walk/trot, athletic stretch/gather in chase gallop
+            let gF = 0.5 * (groundYBind(bones[QuadBone.frontPawL.rawValue].tail) + groundYBind(bones[QuadBone.frontPawR.rawValue].tail))
+            let gH = 0.5 * (groundYBind(bones[QuadBone.hindPawL.rawValue].tail) + groundYBind(bones[QuadBone.hindPawR.rawValue].tail))
+            let spanZ = max(0.30, bones[QuadBone.frontPawL.rawValue].tail.z - bones[QuadBone.hindPawL.rawValue].tail.z)
+            let slopePitch = atan2(gH - gF, spanZ)
+            let avgGround = 0.5 * (gF + gH)
+
+            let walkBob = -0.0065 * cos(state.cycle * 2.0) * (1.0 - gallopWeight)
+            let gallopArc = 0.036 * sin(state.cycle - 0.45) * gallopWeight
+            let breath = 0.0020 * sin(t * 2.8 + Float(identity & 63)) * (1.0 - drive * 0.5)
+            pelvisPos.y += avgGround + (walkBob + gallopArc) * drive + breath
+
+            let hindBalance = (fLH.grounded ? 1.0 as Float : 0.0) - (fRH.grounded ? 1.0 as Float : 0.0)
+            let frontBalance = (fLF.grounded ? 1.0 as Float : 0.0) - (fRF.grounded ? 1.0 as Float : 0.0)
+            let walkScale = (1.0 - gallopWeight * 0.6) * drive
+            pelvisPos.x += 0.005 * sin(state.cycle) * walkScale
+            pelvisRoll = (-0.024 * sin(state.cycle) - 0.010 * hindBalance) * walkScale
+            thoraxRoll = (0.022 * sin(state.cycle + Float.pi * 0.5) - 0.012 * frontBalance) * walkScale
+            lumbarRoll = -pelvisRoll * 0.45
+
+            pelvisYaw = (fLH.zOffset - fRH.zOffset) * 0.13
+            thoraxYaw = (fLF.zOffset - fRF.zOffset) * 0.11 + max(-0.24, min(0.24, state.turnRate * 0.12))
+            lumbarYaw = (thoraxYaw - pelvisYaw) * 0.35
+
+            let gallopFlex = sin(state.cycle + 0.9) * gallopWeight * drive
+            pelvisPitch = slopePitch * 0.75 + (0.018 * sin(state.cycle * 2.0) * (1.0 - gallopWeight) * drive) + 0.13 * gallopFlex
+            lumbarPitch = -0.17 * gallopFlex + 0.014 * cos(state.cycle * 2.0) * (1.0 - gallopWeight) * drive
+            thoraxPitch = slopePitch * 0.25 - 0.09 * gallopFlex
+
+            if feeding > 0.001 {
+                pelvisPos.y -= 0.022 * feeding
+                thoraxPitch += 0.24 * feeding
+                lumbarPitch += 0.10 * feeding
+            }
         } else if isHare {
             let gF = 0.5 * (groundYBind(bones[QuadBone.frontPawL.rawValue].tail) + groundYBind(bones[QuadBone.frontPawR.rawValue].tail))
             let gH = 0.5 * (groundYBind(bones[QuadBone.hindPawL.rawValue].tail) + groundYBind(bones[QuadBone.hindPawR.rawValue].tail))
@@ -573,40 +724,46 @@ enum QuadSolver {
         let bindNeckHi = bones[QuadBone.neckUpper.rawValue]
 
         // Natural episodic look (replaces mechanical endless sine waves!)
-        let lookYawIdle = episodicLook(t, identity + 17, isDog ? 3.8 : 2.9, isDog ? 0.14 : 0.22) * (1.0 - drive * 0.75) * (1.0 - feeding)
+        let lookPeriod: Float = isPet ? (isCat ? 4.3 : 3.8) : (isFox ? 3.2 : 2.9)
+        let lookAmp: Float = isPet ? (isCat ? 0.15 : 0.14) : (isFox ? 0.18 : 0.22)
+        let lookYawIdle = episodicLook(t, identity + 17, lookPeriod, lookAmp) * (1.0 - drive * 0.75) * (1.0 - feeding)
         let lookYawTurn = max(-0.35, min(0.35, state.turnRate * 0.22)) * drive
         let headYaw = lookYawIdle + lookYawTurn
 
         let headPos: V
         let headRot: simd_float3x3
 
-        if isDog {
+        if isPet {
             let phase = Float(identity & 127) * 0.9314
             let lift: Float = 0.19 * skull.young * smooth(0.072, 0.130, waterHeight ?? 0)
-            let idleNod = episodicLook(t, identity + 73, 4.4, 0.045) * (1.0 - feeding) * (1.0 - drive * 0.6)
+            let idleNod = episodicLook(t, identity + 73, isCat ? 4.8 : 4.4, isCat ? 0.035 : 0.045) * (1.0 - feeding) * (1.0 - drive * 0.6)
             let sipMicro: Float = feeding > 0.5 ? 0.012 * sin(t * 3.0 + phase) * (1.0 - feeding * 0.5) : 0
-            // Subtle natural head pitch nod during gallop (vestibulocollic reflex still stabilizes ~75%)
-            let gallopHeadNod = (pelvisPitch + lumbarPitch + thoraxPitch) * 0.28 * gallopWeight * (1.0 - feeding)
+            // Subtle natural head pitch nod during gallop (vestibulocollic reflex still stabilizes strongly)
+            let gallopHeadNod = (pelvisPitch + lumbarPitch + thoraxPitch) * (isCat ? 0.22 : 0.28) * gallopWeight * (1.0 - feeding)
             let pitchAngle = feeding * (0.51 + lift) + idleNod + sipMicro + gallopHeadNod
             let tilt = rotY(headYaw) * rotX(pitchAngle)
 
-            // Default FK head position from thorax, stabilized in space (dampening 70% of thorax vertical bob)
+            // Default FK head position from thorax, stabilized in space
+            // Cats have extraordinary vestibulocollic stabilization (~86% vertical damping, sleek poised head)
             let fkHeadPos = neckBasePos + rThorax * (bindHead - bindNeckLo.head)
             let bindDeltaY = fkHeadPos.y - bindHead.y
-            // Counter-bob keeps the skull remarkably level during walking & trotting
+            let dampY: Float = isCat ? 0.86 : 0.68
+            let dampX: Float = isCat ? 0.35 : 0.55
+            let prowlHeadDrop: Float = isCat ? (-0.010 * drive * (1.0 - gallopWeight) * (1.0 - feeding)) : 0
             var desiredHead = V(
-                fkHeadPos.x * 0.55,
-                bindHead.y + bindDeltaY * (1.0 - 0.68 * drive * (1.0 - gallopWeight * 0.5)),
+                fkHeadPos.x * dampX,
+                bindHead.y + prowlHeadDrop + bindDeltaY * (1.0 - dampY * drive * (1.0 - gallopWeight * 0.5)),
                 fkHeadPos.z
             )
 
             // Ground foraging or water bowl drinking target
-            let lowerLip = skull.local(V(0, -0.093, 0.193))
+            let lowerLip = skull.local(isCat ? V(0, -0.085, 0.125) : V(0, -0.093, 0.193))
             if let wh = waterHeight, feeding > 0.001 {
                 let lip = tilt * lowerLip
-                let clearance: Float = 0.018
+                let clearance: Float = isCat ? 0.016 : 0.018
+                let muzzle: Float = isCat ? 0.55 : 0.62
                 let targetY = (wh + clearance + 0.002 * sin(24 * t)) / size - lip.y
-                let targetZ = 0.62 / coat.size - lip.z
+                let targetZ = muzzle / coat.size - lip.z
                 desiredHead.y += (targetY - desiredHead.y) * feeding
                 desiredHead.z += (targetZ - desiredHead.z) * feeding
                 desiredHead.x *= (1.0 - feeding)
@@ -615,6 +772,27 @@ enum QuadSolver {
                 desiredHead += (forageHead - desiredHead) * feeding
             }
 
+            headPos = desiredHead
+            headRot = tilt
+        } else if isFox {
+            // Fox head: alert, poised vulpine gaze with crisp trot stabilization & smooth ground dip when foraging/preying
+            let idlePitch = episodicLook(t, identity + 59, 3.6, 0.06) * (1.0 - drive * 0.6) * (1.0 - feeding)
+            let gallopHeadNod = (pelvisPitch + lumbarPitch + thoraxPitch) * 0.25 * gallopWeight * (1.0 - feeding)
+            let foragePitch = feeding * 0.64
+            let tilt = rotY(headYaw) * rotX(idlePitch + gallopHeadNod + foragePitch)
+
+            let fkHeadPos = neckBasePos + rThorax * (bindHead - bindNeckLo.head)
+            let bindDeltaY = fkHeadPos.y - bindHead.y
+            var desiredHead = V(
+                fkHeadPos.x * 0.45,
+                bindHead.y + bindDeltaY * (1.0 - 0.76 * drive * (1.0 - gallopWeight * 0.5)),
+                fkHeadPos.z
+            )
+            if feeding > 0.001 {
+                let gHead = groundYBind(V(0, 0, 0.42))
+                let foragePos = V(0, gHead + 0.175, bindHead.z + 0.115)
+                desiredHead += (foragePos - desiredHead) * feeding
+            }
             headPos = desiredHead
             headRot = tilt
         } else {
@@ -644,13 +822,14 @@ enum QuadSolver {
         let neckDist = max(0.02, simd_length(neckChord))
         let l1 = bindNeckLo.length, l2 = bindNeckHi.length
         let neckMax = (l1 + l2) * 0.996
+        let catHighRim: Float = (isCat && waterHeight != nil) ? smooth(0.20, 0.35, waterHeight! / max(0.18, size)) * feeding : 0
         let neckMid: V
         if neckDist < neckMax {
             let ik = solve2BoneIK(root: neckBasePos, target: headPos, l1: l1, l2: l2, pole: up)
-            neckMid = ik.mid
+            neckMid = ik.mid + up * (0.025 * catHighRim)
         } else {
             let frac = l1 / max(1e-5, l1 + l2)
-            neckMid = neckBasePos + neckChord * frac + up * (0.010 * feeding)
+            neckMid = neckBasePos + neckChord * frac + up * (0.010 * feeding + 0.060 * catHighRim)
         }
         let neckLat = normalize(rThorax * east * 0.5 + headRot * east * 0.5)
 
@@ -686,20 +865,27 @@ enum QuadSolver {
         pos[QuadBone.head.rawValue] = headPos
         tip[QuadBone.head.rawValue] = headPos + headRot * (bones[QuadBone.head.rawValue].tail - bindHead)
 
-        // --- Ears (Attached to Head Bone, Alert Natural Movement + Puppy Skull Tracking) ---
+        // --- Ears (Attached to Head Bone, Alert Natural Movement + Puppy/Kitten Skull Tracking) ---
         for (earIdx, s) in [(QuadBone.earL.rawValue, 1.0 as Float), (QuadBone.earR.rawValue, -1.0 as Float)] {
             let bEar = bones[earIdx]
             let localBind = bEar.head - bindHead
-            let localScaled = isDog ? skull.local(localBind) : localBind
+            let localScaled = isPet ? skull.local(localBind) : localBind
             let earPos = headPos + headRot * localScaled
             let earRotLocal: simd_float3x3
-            if isDog {
-                let twitch = episodicLook(t, identity + (s > 0 ? 101 : 211), 2.7, 0.10) * (1.0 - feeding * 0.7)
-                let flick = pow(max(0, sin(t * 2.1 + Float(identity & 63) + (s > 0 ? 0 : 1.7))), 28) * 0.16
-                let earPitch = -0.06 * drive + 0.08 * feeding - flick
+            if isPet {
+                let twitch = episodicLook(t, identity + (s > 0 ? 101 : 211), isCat ? 2.5 : 2.7, isCat ? 0.12 : 0.10) * (1.0 - feeding * 0.7)
+                let flick = pow(max(0, sin(t * (isCat ? 2.4 : 2.1) + Float(identity & 63) + (s > 0 ? 0 : 1.7))), 28) * 0.16
+                let earPitch = -(isCat ? 0.08 : 0.06) * drive + 0.08 * feeding - flick
                 let earRoll = s * (0.04 * drive - twitch * 0.5 - flick * 0.6)
                 let earYaw = s * (twitch - 0.08 * feeding)
                 earRotLocal = rotY(earYaw) * rotX(earPitch) * rotZ(earRoll)
+            } else if isFox {
+                // Fox ears: tall alert triangular radar ears, subtly scanning and sweeping back during chase gallop
+                let scanYaw = episodicLook(t, identity + (s > 0 ? 127 : 251), 2.4, 0.20) * (1.0 - gallopWeight * 0.7)
+                let flick = pow(max(0, sin(t * 2.3 + Float(identity & 63) + (s > 0 ? 0 : 1.9))), 28) * 0.14
+                let earPitch = -0.18 * gallopWeight * drive - 0.05 * drive + 0.10 * feeding - flick
+                let earRoll = -s * (0.07 * gallopWeight * drive + flick * 0.4)
+                earRotLocal = rotY(scanYaw) * rotX(earPitch) * rotZ(earRoll)
             } else {
                 // Hare ears: upright & gently scanning when alert/resting; swept back smoothly when fleeing!
                 let flee = smooth(1.0, 1.45, speed)
@@ -735,6 +921,12 @@ enum QuadSolver {
             // Target paw pad position in bind space
             var padTarget = bPaw.tail
             padTarget.z += fs.zOffset
+            // Cats and red foxes naturally single-track (narrow stance toward centerline during walk/trot)
+            if isCat {
+                padTarget.x *= (1.0 - 0.22 * drive * (1.0 - gallopWeight * 0.5))
+            } else if isFox {
+                padTarget.x *= (1.0 - 0.18 * drive * (1.0 - gallopWeight * 0.6))
+            }
             let gY = groundYBind(padTarget)
             if isHare && !fs.grounded {
                 // During hare airborne launch, forelegs tuck under chest, then reach forward for landing!
@@ -746,7 +938,7 @@ enum QuadSolver {
             }
 
             // Scapula swing rotates around dorsal pivot proportionally to forelimb protraction/retraction
-            let scapSwing = -fs.zOffset * (isDog ? 1.15 : 1.35)
+            let scapSwing = -fs.zOffset * (isDog ? 1.15 : isCat ? 1.28 : isFox ? 1.12 : 1.35)
             let rScap = rThorax * rotX(scapSwing)
             let shoulderPos = scapOrigin + rScap * (bScap.tail - bScap.head)
 
@@ -797,6 +989,11 @@ enum QuadSolver {
 
             var padTarget = bPaw.tail
             padTarget.z += fs.zOffset
+            if isCat {
+                padTarget.x *= (1.0 - 0.22 * drive * (1.0 - gallopWeight * 0.5))
+            } else if isFox {
+                padTarget.x *= (1.0 - 0.18 * drive * (1.0 - gallopWeight * 0.6))
+            }
             if isHare {
                 // At rest crouch, hind feet rest slightly forward under the haunches; during hop they swing wide & clear
                 padTarget.z += 0.025 * hareCrouch
@@ -834,6 +1031,20 @@ enum QuadSolver {
                     desiredMetaAngle -= smooth(0.55, 1.0, fs.stanceProgress) * 0.28 * drive
                 } else {
                     desiredMetaAngle += sin(Float.pi * sat(fs.swingProgress)) * 0.25 * drive
+                }
+            } else if isCat {
+                // Supple feline metatarsus: smooth subtle push-off extension and gentle low-lift swing fold
+                if fs.grounded {
+                    desiredMetaAngle -= smooth(0.55, 1.0, fs.stanceProgress) * 0.22 * drive
+                } else {
+                    desiredMetaAngle += sin(Float.pi * sat(fs.swingProgress)) * 0.20 * drive
+                }
+            } else if isFox {
+                // Upright athletic canid hindlimb: crisp vertical metatarsus & high hock, never collapsing into a cat crouch
+                if fs.grounded {
+                    desiredMetaAngle -= smooth(0.55, 1.0, fs.stanceProgress) * 0.24 * drive
+                } else {
+                    desiredMetaAngle += sin(Float.pi * sat(fs.swingProgress)) * 0.20 * drive
                 }
             } else {
                 // Hare Z-leg mechanics:
@@ -874,7 +1085,7 @@ enum QuadSolver {
             }
             // Keep calcaneal hock strictly above terrain surface
             let hockGround = groundYBind(hockTarget)
-            let minHockY = hockGround + (isHare ? 0.036 : 0.044)
+            let minHockY = hockGround + (isHare ? 0.036 : isCat ? 0.038 : isFox ? 0.068 : 0.044)
             if hockTarget.y < minHockY {
                 let dy = min(bMeta.length * 0.98, minHockY - ankleTarget.y)
                 let dz = -sqrt(max(0, bMeta.length * bMeta.length - dy * dy))
@@ -921,14 +1132,27 @@ enum QuadSolver {
             let wagWave = sin(t * 4.2 + phase) * 0.14 * wagEnvelope + sin(state.cycle + 0.3) * 0.08 * drive
             wagTargetYaw = wagWave - state.turnRate * 0.18
             wagTargetPitch = -0.06 * drive + 0.08 * feeding - 0.10 * gallopWeight * drive
+        } else if isCat {
+            // Sinuous feline tail: high poised question-mark at rest, lowering smoothly with S-wave in walk/run
+            let phase = Float(identity & 127) * 0.9314
+            let sway = sin(t * 1.65 + phase) * (0.14 + 0.06 * drive) + sin(state.cycle + 0.5) * 0.05 * drive
+            wagTargetYaw = sway - state.turnRate * 0.22
+            // Negative rotX lowers the upright cat tail backward toward horizontal counterbalance
+            wagTargetPitch = -0.14 * drive - 0.28 * gallopWeight * drive + 0.04 * sin(t * 1.2 + phase)
+        } else if isFox {
+            // Long bushy fox brush: trails sleekly behind, lifting slightly toward horizontal during energetic trot/gallop
+            let phase = Float(identity & 127) * 0.9314
+            wagTargetYaw = sin(t * 1.8 + phase) * 0.06 * (1.0 - drive * 0.4) - state.turnRate * 0.24
+            // Positive rotX lifts -z tail upward toward horizontal
+            wagTargetPitch = 0.10 * drive + 0.12 * gallopWeight * drive - 0.04 * feeding + 0.03 * sin(state.cycle - 0.4) * drive
         } else {
             wagTargetYaw = -state.turnRate * 0.12
             wagTargetPitch = -0.18 * sin(state.cycle - 0.5) * drive + 0.06 * hareCrouch
         }
 
         if dt > 0 {
-            let stiffness: Float = isDog ? 36.0 : 48.0
-            let damping: Float = isDog ? 8.5 : 10.5
+            let stiffness: Float = isDog ? 36.0 : isCat ? 24.0 : isFox ? 28.0 : 48.0
+            let damping: Float = isDog ? 8.5 : isCat ? 6.8 : isFox ? 7.5 : 10.5
             let accY = (wagTargetYaw - state.tailYaw) * stiffness - state.tailYawVel * damping
             state.tailYawVel += accY * dt
             state.tailYaw += state.tailYawVel * dt
@@ -946,10 +1170,23 @@ enum QuadSolver {
         for (idx, tb) in tailBones.enumerated() {
             let b = bones[tb]
             // Progressive phase lag along chain segments
-            let gain = Float(idx + 1) * 0.28
-            let lag = Float(idx) * 0.35
-            let segYaw = state.tailYaw * gain + (isDog ? sin(t * 4.2 - lag + Float(identity & 63)) * 0.03 * drive : 0)
-            let segPitch = state.tailPitch * gain
+            let gain = Float(idx + 1) * (isCat ? 0.30 : isFox ? 0.24 : 0.28)
+            let lag = Float(idx) * (isCat ? 0.85 : 0.35)
+            let phase = Float(identity & 63)
+            let extraYaw: Float
+            if isDog {
+                extraYaw = sin(t * 4.2 - lag + phase) * 0.03 * drive
+            } else if isCat {
+                // Traveling sinuous feline S-wave from base to tip
+                extraYaw = sin(t * 1.85 - lag + phase) * (0.08 + 0.05 * drive)
+            } else if isFox {
+                extraYaw = sin(state.cycle - lag) * 0.035 * drive
+            } else {
+                extraYaw = 0
+            }
+            let extraPitch: Float = isCat ? (cos(t * 1.65 - lag + phase) * 0.035) : (isFox ? sin(state.cycle * 2.0 - lag) * 0.025 * drive : 0)
+            let segYaw = state.tailYaw * gain + extraYaw
+            let segPitch = state.tailPitch * gain + extraPitch
             let segRot = parentRot * rotY(segYaw) * rotX(segPitch)
             rot[tb] = segRot
             pos[tb] = parentAnchor
@@ -960,11 +1197,11 @@ enum QuadSolver {
         }
 
         // Precompute skinning translation offsets: pos[b] - rot[b] * bindHead[b]
-        // For dog ears under puppy skull scaling, match the pre-skinned bindHead adjustment.
+        // For dog/cat ears under puppy/kitten skull scaling, match the pre-skinned bindHead adjustment.
         var off = Array(repeating: V.zero, count: QuadBone.count)
         for b in 0..<QuadBone.count {
             var bindOrigin = bones[b].head
-            if isDog && skull.young > 0 && (b == QuadBone.earL.rawValue || b == QuadBone.earR.rawValue) {
+            if isPet && skull.young > 0 && (b == QuadBone.earL.rawValue || b == QuadBone.earR.rawValue) {
                 bindOrigin = bindHead + skull.local(bindOrigin - bindHead)
             }
             off[b] = pos[b] - rot[b] * bindOrigin
@@ -980,7 +1217,7 @@ enum QuadSolver {
             QuadMotionCache.states[cacheKey] = state
         }
 
-        let earScale: Float = isDog ? (1.0 + coat.ear * 0.65) : (1.0 + hareEarGene * 0.35)
+        let earScale: Float = isPet ? (1.0 + coat.ear * 0.65) : (1.0 + wildEarGene * 0.35)
         return QuadPose(rot: rot, pos: pos, tip: tip, off: off,
                         pawWorld: pawWorld, pawGrounded: pawGrounded,
                         headPos: headPos, headRot: headRot, earScale: earScale)

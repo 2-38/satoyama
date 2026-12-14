@@ -82,10 +82,10 @@ extension Mesh {
         }
     }
 
-    // Articulated Shiba tail rooted on the pelvis -> tail0..tail3 bone chain.
-    // Preserves the curled profile, material 44 and cream underside shading while
-    // following pelvic motion and spring-damper lag without detaching.
-    func companionTailRigged(_ coat: CompanionCoat, _ pose: QuadPose, _ size: Float, _ detail: Bool) {
+    // Articulated companion tail rooted on the pelvis -> tail0..tail3 bone chain.
+    // Preserves Shiba curled profile + cream underside and feline sinuous tapered tabby tail
+    // on material 44, following pelvic motion and spring-damper lag without detaching.
+    func companionTailRigged(_ cat: Bool, _ coat: CompanionCoat, _ pose: QuadPose, _ size: Float, _ detail: Bool) {
         let rows = detail ? 34 : 15, n = detail ? 16 : 9
         let ctrl: [V] = [
             pose.pos[QuadBone.tail0.rawValue],
@@ -113,14 +113,21 @@ extension Mesh {
         rings.reserveCapacity(rows + 1)
         for idx in 0...rows {
             let u = Float(idx) / Float(rows)
-            // Slight lateral Shiba curl signature along upper half of the tail
-            let curlSide = pose.rot[QuadBone.tail1.rawValue] * east * (0.058 * u * u)
-            let p = sampleSpine(u) + curlSide
-            let radius = (0.056 + 0.009 * sin(u * Float.pi)) * (1 - 0.93 * smooth(0.68, 1, u))
+            let p: V
+            let radius: Float
+            if cat {
+                p = sampleSpine(u)
+                radius = (0.036 - 0.013 * u) * (1 - 0.88 * smooth(0.92, 1, u))
+            } else {
+                // Slight lateral Shiba curl signature along upper half of the tail
+                let curlSide = pose.rot[QuadBone.tail1.rawValue] * east * (0.058 * u * u)
+                p = sampleSpine(u) + curlSide
+                radius = (0.056 + 0.009 * sin(u * Float.pi)) * (1 - 0.93 * smooth(0.68, 1, u))
+            }
             rings.append((p * size, radius * size, radius * size))
         }
         let first = v.count
-        let col = rgb(0xa65c29)
+        let col = cat ? rgb(0x89796b) : rgb(0xa65c29)
         sweep(rings, col, 44, n, 0)
         for j in first..<v.count {
             let u = Float((j - first) / n) / Float(rows)
@@ -128,9 +135,14 @@ extension Mesh {
             let pos = v[j].p.xyz
             let out = V(dot(v[j].n.xyz, right), v[j].n.y, dot(v[j].n.xyz, forward))
             var c = col * coat.tint
-            let turn: Float = 5.05 * u
-            let under = -out.y * cos(turn) - out.z * sin(turn)
-            c += (V(0.913, 0.844, 0.73) - c) * (0.87 * smooth(0.24, 0.85, under) + 0.13 * u)
+            if cat {
+                let wave = cos((u * 7.32 * coat.length + sin(angle) * 0.090) * tau)
+                c *= 1 - 0.47 * smooth(-0.13, 0.70, wave) - 0.24 * smooth(0.82, 1, u)
+            } else {
+                let turn: Float = 5.05 * u
+                let under = -out.y * cos(turn) - out.z * sin(turn)
+                c += (V(0.913, 0.844, 0.73) - c) * (0.87 * smooth(0.24, 0.85, under) + 0.13 * u)
+            }
             v[j].c = F(c, u)
             v[j].p = F(pos, cos(angle) * 0.79 + 0.37 * sin(angle))
         }
