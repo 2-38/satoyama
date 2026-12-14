@@ -263,7 +263,32 @@ class SaverSurface:NSObject {
             print("subject",name,"vertices",m.v.count,"triangles",m.i.count/3,"parts",m.parts.count,"total",expanded)
         }
     }
+    static func pigmentation() {
+        var rng=RNG(seed:478)
+        var g=Inheritance(&rng)
+        g.genes=[0.18,0.17,0.81,0.84,0.28,0.16,0.4,0.53,0.21,0.4,0.35,0.65,0.48,0.53,0.4,0.7]
+        var other=g
+        other.genes[0]=0.89
+        other.genes[1]=0.94
+        for name in ["fox","hare"] {
+            for close in [true,false] {
+                let asset = Surface.get(name+(close ? "Near":"Far"))
+                func sample(_ moving:Bool, _ genes:Inheritance)->[F] {
+                    let m=Mesh(strands:true)
+                    m.pose(pos(P(6.3,3.1)),moving ? 1.81:-0.3)
+                    m.mammal(name,0.55,moving ? 2.7:0,moving ? 1.24:0,0,moving ? 2.4:0,close,genes:genes)
+                    validate(m)
+                    return m.v.prefix(asset.vertices.count).map(\.c)
+                }
+                let rest=sample(false,g)
+                let different=sample(true,other)
+                Study.require(!rest.isEmpty && rest==sample(true,g) && rest != different)
+                print("detail",name,close ? "near":"far",rest.count,"bind colors remain fixed across poses and vary by inheritance")
+            }
+        }
+    }
     static func stability() throws {
+        pigmentation()
         for animal in ["dog","cat","fox","hare"] {
             for suffix in ["Near","Far"] {
                 let name=animal+suffix

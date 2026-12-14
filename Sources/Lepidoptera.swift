@@ -20,8 +20,7 @@ extension Mesh {
         let basis=simd_float3x3(side,top,along)
         let level=view<0.28 ? 3:view<0.74 ? 2:view<2 ? 1:0
         specimen(Lepidoptera.thoraces[level],size,basis)
-        let stretch=size*(0.93+0.14*(a.genes?[2] ?? 0.5))
-        let metric=stretch*0.001
+        let metric=size*0.001
         for s:Float in [-1,1] {
             for front in [false,true] {
                 let wave=beat-(front ? 0:0.129)
@@ -33,13 +32,13 @@ extension Mesh {
                 let span=front ? x*length:x
                 if instanced {
                     fit(front ? .forewing:.hindwing,root*metric,span*metric,n*metric,along*metric,amber,
-                        size:stretch*0.041,bounds:stretch*0.058,phase:band)
+                        size:size*0.041,bounds:size*0.058,phase:band)
                 } else {
                     // Direct CPU geometry for independent dimensional checks.
                     let m=Mesh()
                     m.scales(front,level)
                     for j in m.v.indices {m.v[j].c=F(m.v[j].c.xyz*amber,band)}
-                    specimen(m,stretch,simd_float3x3(span,n,along),root)
+                    specimen(m,size,simd_float3x3(span,n,along),root)
                 }
             }
         }

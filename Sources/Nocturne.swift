@@ -35,7 +35,7 @@ extension Mesh {
                 gauze=g
             }
             gauze?.base=base;gauze?.right=right;gauze?.forward=forward
-            gauze?.specimen(h,scale*(0.93+0.14*(a.genes?[2] ?? 0.5)),frame)
+            gauze?.specimen(h,scale,frame)
         }
     }
 }

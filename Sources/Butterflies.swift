@@ -97,10 +97,10 @@ extension Critter {
         let phase=t*2+Float(id)
         var o=pos(p)
         switch species {
-        case .fish:o.y=w.map{-0.038*size($0.wildTime)+0.004*sin(t*2.52+Float(id))} ?? 0.004
+        case .fish:o.y=w.map{-0.038*size($0.wildTime)*frameScale+0.004*sin(t*2.52+Float(id))} ?? 0.004
         case .heron:
             if let w {
-                let k=size(w.wildTime)
+                let k=size(w.wildTime)*frameScale
                 return wadingPoint(w,k)+up*(0.524*k)+dir(heading)*(0.052*k)
             }
             o.y=max(0.006,o.y)+0.38
@@ -293,7 +293,7 @@ extension Mesh {
         box(V(0,0.96,0),V(1,0.015,1),rgb(0x898575),9)
         for (a,x) in [(first,Float(-0.053)),(second,Float(0.053))] {
             pose(V(x,1,0),Float.pi)
-            fritillary(a,1,-0.033,0.187)
+            fritillary(a,a.frameScale,-0.033,0.187)
         }
         pose()
         return true
