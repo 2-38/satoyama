@@ -77,8 +77,8 @@ final class ConversationPanel:NSView {
         place(title,heading,span-30)
         title.toolTip=c?.engine.map{"端末内で生成　"+$0}
         if let c {
-            if let start=c.start {
-                let stamp=String(c.day)+"日目 "+Conversation.clock(start)
+            if c.start != nil {
+                let stamp=String(c.day)+"日目 "+c.startClock
                 state.stringValue=stamp
                 state.setAccessibilityLabel("相談を始めた時刻　"+stamp)
                 state.toolTip="相談を始めた時刻"
@@ -113,10 +113,7 @@ final class ConversationPanel:NSView {
                     default:
                         if !c.detail.isEmpty {result+="\n"+c.detail}
                     }
-                    if let at=c.finished {
-                        let prefix=(at+800)/2400+1==c.day ? "":String((at+800)/2400+1)+"日目 "
-                        result=prefix+Conversation.clock(at)+"　"+result
-                    }
+                    if let time=c.endClock {result=time+"　"+result}
                     y+=10
                     place(detail,result,span)
                 }

@@ -305,8 +305,8 @@ extension Mesh {
               let to=world.people.first(where:{$0.identity==c.meeting.receiver}) else {return nil}
         let elapsed=Float(world.tick-c.at)+fraction
         let x=world.footing(from.p),y=world.footing(to.p)
-        let carrier=world.resident(from)?.stature(world.tick) ?? 1
-        let size=world.resident(to)?.stature(world.tick) ?? 1
+        let carrier=world.resident(from)?.stature(world.familyTime) ?? 1
+        let size=world.resident(to)?.stature(world.familyTime) ?? 1
         let origin=ServicePose.localHold(from,world)
         let shared=(x+y)*0.5+up*(1.225*min(carrier,size))
         if c.phase==3 {
@@ -347,7 +347,7 @@ extension Mesh {
                 if let figure {
                     serve=figure.service ?? ServicePose(legacy:a.intent,point:exchange)
                 } else {serve=ServicePose(world,a,fraction)}
-                human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.tick,
+                human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.familyTime,
                       exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1)
             }
             else {
@@ -355,7 +355,7 @@ extension Mesh {
             }
         }
         pose()
-        for sx:Float in [-1,1] {
+        for sx:Float in [-1,1] where world.hasBridge {
             for sz:Float in [-1,1] {
                 let spring=V(3.21*sx,0.59,1.91*sz)
                 box(spring+up*0.19,V(0.66,0.38,0.68),stone,24)
@@ -398,7 +398,7 @@ extension Mesh {
             water=world.footing(gift.p).y+0.075-base.y
         }
         let motion = a.drinkingMotion(fraction)
-        mammal(a.species==1 ? "dog":"cat",a.animalScale(world.tick),a.gait,a.pace,
+        mammal(a.species==1 ? "dog":"cat",a.animalScale(world.petTime),a.gait,a.pace,
                a.atCup==nil ? eating:motion.dip,time,close,water,lap:motion.lap,paved:world.era>=3,
                daylight:smooth(5.5,8,world.hour)*smooth(19.2,16,world.hour)*(world.rain ? 0.56 : 1),
                identity:a.pet?.id ?? j,genes:a.pet?.genes)

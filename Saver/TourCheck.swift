@@ -19,7 +19,7 @@ class SaverSurface: NSObject {
 
     static func measure() throws {
         let args=CommandLine.arguments.dropFirst()
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let storeStills=args.contains("--stills")
         if storeStills {
@@ -47,9 +47,28 @@ class SaverSurface: NSObject {
         setting.terrain=north ? 2:1
         setting.latitude=region.lat
         setting.climate=region.climate
+        let calendar=args.contains("--natural") || args.contains("--settled") || args.contains("--year")
+        if calendar {
+            let date=Date(timeIntervalSince1970:1_797_224_400+(args.contains("--night") ? 7*3600:0))
+            setting.origin=CivilOrigin(date,TimeZone(secondsFromGMT:32400)!)
+        }
         var world=World(seed:81,setting:setting)
+        if args.contains("--year") || args.contains("--settled") {
+            world.season?.span=Season.pulse
+            for _ in 0..<((args.contains("--year") ? 382:70)*80) {world.step()}
+            world.season?.span=1
+        }
         for _ in 0..<tick {world.step()}
         let data=Study.value(Scenery(world,region).encoded(),"missing fixture")
+        let record=try PropertyListDecoder().decode(Scenery.self,from:data)
+        let preview=Study.value(record.scene(),"scenery restore")
+        Study.require(preview.clockLabel==world.clockLabel && preview.day==world.day)
+        Study.require(preview.hasBridge==world.hasBridge && preview.isWilderness==world.isWilderness)
+        Study.require(preview.season?.camp==world.season?.camp && preview.population==world.population)
+        Study.require(preview.lots.map{$0.key}==world.lots.map{$0.key})
+        if calendar {Study.require(record.setting?.origin?.midnight==0)}
+        if args.contains("--natural") {Study.require(world.isWilderness && world.people.isEmpty)}
+        print("calendar",world.clockLabel,world.day,world.settlement,world.population,world.lots.map{$0.key})
         Study.require(scene.load(data,reduced:reduced,renderer:renderer),"invalid scenery")
         print("fixture",north ? "north":"south",tick,world.people.count,world.ecology.animals.count,
               "reduced",reduced,"bytes",data.count)

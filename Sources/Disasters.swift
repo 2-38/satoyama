@@ -45,7 +45,7 @@ extension Mesh {
             }
             if h.kind==6 && age<7 {
                 for j in w.lots.indices where w.lots[j].damage>0 {
-                    let root=pos(lotCenter(j))
+                    let root=pos(w.site(j))
                     for _ in 0..<7 {
                         let p=root+dir(rng.r(0,tau))*rng.r(0.3,3.5)+up*age*rng.r(0.27,0.51)
                         oval(p,V(repeating:0.97*(1-smooth(3.8,7,age))),rgb(0xa99075),17,8,0.23)

@@ -19,10 +19,12 @@ extension Game {
     var defaultCamera:Camera {archive.world.setting.volcano ? mountainView:archive.region==nil ? overview:coastalView}
     func presentAtlas(){
         guard creation==nil, replay==nil else{return}
-        stopTalk();save()
+        guard readonly || save() else {return}
+        stopTalk()
         command(9);command(0)
         hudHidden=false;hud.isHidden=false
         creation=Globe();regionPreview=nil;creatingAt=nil
+        if !testing {creation?.seed=UInt64.random(in:1...99_999_999)}
         updateAtlas()
     }
     func updateAtlas(){
@@ -54,10 +56,44 @@ extension Game {
     func install(_ next:Archive) {
         if agentMode != 0 { localAccess(0) }
         stopTalk();showTalk=false;watchTalk=false;autoTalkEnd=nil;conversationReturn=nil;archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
+        closeDetails();summaryOpen=false
+        if !testing {
+            let elapsed=archive.reopen()
+            previous=archive.world;frozen=false;last=0
+            if creation==nil {say(archive.returnMessage(elapsed),7)}
+        }
         renderer.underground=Subsurface();genealogy=nil;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
         if !testing && !readonly {sceneryFeed.publish(archive,flush:true)}
+    }
+    func createSlot(_ next:Archive) throws {
+        if testing {install(next);return}
+        let folder=store.url.deletingLastPathComponent()
+        let destination=Store(url:folder.appendingPathComponent(next.id.uuidString+".plist"))
+        var fresh=next
+        try destination.save(&fresh)
+        // Change the active slot only after the new one is durable.
+        store=destination
+        UserDefaults.standard.set(destination.url.lastPathComponent,forKey:"currentSlot")
+        readonly=false
+        install(fresh)
+    }
+    func startNaturalHere() {
+        guard creation==nil,replay==nil,readonly || save() else {return}
+        let seed=UInt64.random(in:1...99_999_999)
+        do {
+            if testing {try createSlot(.natural(seed:seed,setting:world.setting,region:archive.region))}
+            else {
+                let other=try store.anotherWorld(archive,seed:seed)
+                store=other.store
+                UserDefaults.standard.set(store.url.lastPathComponent,forKey:"currentSlot")
+                readonly=false
+                install(other.archive)
+            }
+            hudHidden=false;hud.isHidden=false;renderer.showScale=true
+            say("自然から始まる新しい世界　⌘O で前の世界に戻れます",8)
+        } catch {say("新しい世界を保存できませんでした。今の世界を続けます",8)}
     }
     func beginWorld(){
         guard let g=creation,let r=regionPreview else{return}
@@ -68,19 +104,9 @@ extension Game {
         setting.terrain=r.name=="広島湾" ? 1:r.name=="函館湾" ? 2:0
         setting.latitude=r.lat;setting.climate=r.climate
         setting.altitude=Float(r.heights.reduce(0){$0+max($1,0)})/Float(r.heights.count)
-        let next=Archive(seed:g.seed,setting:setting,region:r)
-        if !testing {
-            let folder=store.url.deletingLastPathComponent()
-            let destination=Store(url:folder.appendingPathComponent(next.id.uuidString+".plist"))
-            var fresh=next
-            do {
-                try destination.save(&fresh)
-                store=destination
-                UserDefaults.standard.set(store.url.lastPathComponent,forKey:"currentSlot")
-                readonly=false
-                install(fresh)
-            } catch { regionMessage="作成先に保存できません";return }
-        } else {install(next)}
+        let next=testing ? Archive(seed:g.seed,setting:setting,region:r):Archive.natural(seed:g.seed,setting:setting,region:r)
+        do {try createSlot(next)}
+        catch {regionMessage="作成先に保存できません";return}
         creatingAt=CACurrentMediaTime()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || reduceMotion { finishCreation() }
     }
@@ -95,8 +121,8 @@ extension Game {
         guard var g=creation else {return}
         if creatingAt != nil { if key==" " || key=="\r" {finishCreation()};return }
         switch key {
-        case "1":g=Globe()
-        case "2":g=Globe(lat:41.775,lon:140.681)
+        case "1":g=Globe(seed:g.seed)
+        case "2":g=Globe(lat:41.775,lon:140.681,seed:g.seed)
         case "3":volcanic.toggle()
         case "4":toggleMotion()
         case "r":break
@@ -130,7 +156,8 @@ extension Game {
             let folder=store.url.deletingLastPathComponent()
             for path in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where path.pathExtension=="plist" {
                 if let a=try? Store(url:path).load(){
-                    let i=add((a.region?.name ?? "山里")+"・\(a.world.day)日目・\(a.origin)",6)
+                    let mode=a.world.season==nil ? "従来の時間":a.world.settlement
+                    let i=add((a.region?.name ?? "山里")+"・"+mode+"・\(a.world.day)日目・\(a.origin)",6)
                     i.representedObject=path
                     if path==store.url { i.state = .on }
                 }
@@ -144,7 +171,7 @@ extension Game {
         case 1:presentAtlas()
         case 6:
             if let path=item.representedObject as? URL,path != store.url {
-                save()
+                guard readonly || save() else {return}
                 let next=Store(url:path)
                 if let a=try? next.load() {
                     store=next;readonly=false;install(a)

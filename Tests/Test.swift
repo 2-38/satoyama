@@ -29,6 +29,14 @@ import Foundation
         Study.require(Study.launch(["--movie-frames"]) == .movieFrames)
         Study.require(Study.launch(["--saver-fixture",fixtureID.uuidString,"south"]) == .fixture(fixtureID,"south"))
         Study.require(Study.launch(["--qwen","--report","choices"]) == .report("choices"))
+        if let i=CommandLine.arguments.firstIndex(of:"--lifetimes") {
+            let args=CommandLine.arguments.dropFirst(i+1)
+            guard args.count==2,let seed=UInt64(args.first ?? ""),let years=Int(args.last ?? ""),(1...200).contains(years)
+            else {Study.fail("--lifetimes seed 1-200")}
+            try lifetimes(seed,years)
+            return
+        }
+        if CommandLine.arguments.contains("--year") {try yearTest(CommandLine.arguments.contains("--many"));return}
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
         if CommandLine.arguments.contains("--weather-talk") {try talkRecoveryTests();try weatherTrials();return}

@@ -42,7 +42,7 @@ enum Paving {
 }
 
 extension World {
-    func footing(_ p:P)->V {V(p.x,Paving.height(p,era>=3),p.y)}
+    func footing(_ p:P)->V {V(p.x,!hasBridge && bridge(p) ? ground(p):Paving.height(p,era>=3),p.y)}
 }
 
 extension Mesh {

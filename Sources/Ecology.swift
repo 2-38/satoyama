@@ -16,6 +16,7 @@ struct Critter:Codable {
     var id:Int,species:Species,female:Bool,p:P,goal:P,born:Int
     var mother=0,father=0,mate=0,due=0,next=0,ready=0
     var energy:Float=0.79, heading:Float=0,pace:Float=0,phase:Float=0
+    var fedAt:Int?
     var state="探索"
     var target=0
     var flight:SparrowFlight?
@@ -26,8 +27,39 @@ struct Critter:Codable {
     func size(_ tick:Int)->Float { 0.38+0.62*smooth(0,Float(species.maturity),Float(tick-born)) }
 }
 struct Census:Codable {
+    var arrivals:Int?
     var births=0,attacks=0,caught=0,starved=0,aged=0,youngParents=0,grandchildren=0
 }
+// Natural worlds contain usable woodland on both sides of the stream.
+// Track the already cleared parcels. At the corner of an occupied cell the
+// nearest edge is a path, so walkers can follow it rather than enter a wall.
+struct WildRange {
+    let lots:[Lot]
+    let coast:Bool
+    let camp:Int?
+
+    func bankPoint(_ p:P,side:Float)->P {
+        let sign:Float=side<0 ? -1:1
+        var x=max(4.1,min(31.1,p.x*sign))
+        var z=max(coast ? -26.5:-30.2,min(30.5,p.y))
+        let row=min(2,Int(abs(z)/10))
+        let column=min(2,Int((x-3.5)/9))
+        let parcel=column*12+row*4+(z>0 ? 2:0)+(sign<0 ? 1:0)
+        let lot=lots[parcel]
+        if camp==parcel || lot.key != 0 && lot.use != .farm {
+            let center=lotCenter(parcel)
+            let dx=x-abs(center.x),dz=z-center.y
+            let width:Float=column==0 ? 3.86:4.19
+            let inset=width-abs(dx), depth=3.86-abs(dz)
+            if inset>0 && depth>0 {
+                if inset<depth {x=abs(center.x)+(dx<0 ? -width:width)}
+                else {z=center.y+(dz<0 ? -3.86:3.86)}
+            }
+        }
+        return P(sign*x,z)
+    }
+}
+
 struct Ecology:Codable {
     var animals=[Critter](), rng=RNG(), serial=0, count=Census()
     var grass:Float=66, plankton:Float=80, subsidy:Float=0, fertility:Float=1
@@ -57,6 +89,20 @@ struct Ecology:Codable {
             }
         }
     }
+    mutating func openWoodland(seed:UInt64, coast:Bool) {
+        var r=RNG(seed:seed ^ 0x5494bfb46c599bf3)
+        let side:Float=r.r()<0.5 ? -1:1
+        let centers=[P(side*r.r(7,14),r.r(-20,-10)), P(-side*r.r(11,23),r.r(3,22)),
+                     P(side*r.r(16,26),r.r(10,22)), P(-side*r.r(7,18),r.r(-22,-7))]
+        let meadow=WildRange(lots:Array(repeating:Lot(),count:36),coast:coast,camp:nil)
+        for j in animals.indices where animals[j].species == .hare || animals[j].species == .fox {
+            let a=animals[j]
+            let core=a.species == .fox ? P(side*22,2):centers[((a.id-1)/2)%4]
+            let point=meadow.bankPoint(core+P(r.r(-2.6,2.6),r.r(-3.5,3.5)),side:core.x)
+            animals[j].p=point
+            animals[j].goal=point
+        }
+    }
     mutating func location(_ s:Species)->P {
         let z=rng.r(3.5,23)
         switch s {
@@ -69,7 +115,8 @@ struct Ecology:Codable {
         case .sparrow:return P(rng.r(3.5,13),rng.r(-5,4))
         }
     }
-    mutating func step(_ tick:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float) {
+    mutating func step(_ frame:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float,_ ageTick:Int?=nil,_ elapsed:Bool=true,_ landscape:WildRange?=nil) {
+        let tick=ageTick ?? frame
         if stock==nil {
             stock=Stock(rng.seed)
             for j in animals.indices {
@@ -80,7 +127,7 @@ struct Ecology:Codable {
         if divergence==nil {divergence=Divergence(crossingAt:0)}
         let isolated=tick<divergence!.crossingAt
         let night=day<5.7 || day>18.4
-        let second=tick%10==0
+        let second=elapsed && tick%10==0
         if second {
             let gain=(0.023+habitat*0.06)*(rain ? 1.2:1)
             divergence!.nectar=simd_min(P(repeating:16),divergence!.nectar+P(repeating:gain))
@@ -92,6 +139,7 @@ struct Ecology:Codable {
             var a=animals[j]
             if deaths.contains(a.id){ continue }
             let s=a.species, age=tick-a.born
+            let groundRange=(s == .hare || s == .fox) ? landscape:nil
             if age>=s.lifespan { deaths.insert(a.id);count.aged+=1;continue }
             if a.energy<=0 { deaths.insert(a.id);count.starved+=1;continue }
             let breeding=month < 10 && month>=1 && temperature>2
@@ -102,7 +150,8 @@ struct Ecology:Codable {
                 let existing=animals.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count+newborns.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count
                 for _ in 0..<min(litter,max(0,(subdivided ? (s == .fish ? 19:7):local ? 13:s.capacity)-existing)) where a.energy>0.21 && water>0 {
                     serial+=1
-                    let p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
+                    var p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
+                    if let groundRange {p=groundRange.bankPoint(p,side:a.p.x)}
                     newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
                     newborns[newborns.count-1].genes=stock?.birth(serial,s.rawValue,tick,a.id,a.mate)
                     if a.flight != nil {
@@ -119,7 +168,12 @@ struct Ecology:Codable {
                 a.energy-=0.11;a.ready=tick+s.gestation;a.due=0
             }
             if second {
-                a.energy-=(s.prey==nil ? 0.00178:0.00086)*(a.pace>0.5 ? 1.2:0.83)
+                let cost:Float=(s.prey==nil ? 0.00178:0.00086)*(a.pace>0.5 ? 1.2:0.83)
+                // Resting through the night, or sheltering in a cold spell,
+                // costs less than foraging, particularly in a roost.
+                if landscape != nil && a.state=="休息" {
+                    a.energy-=cost*(temperature<4 ? 0.16:0.37)
+                } else { a.energy-=cost }
                 if a.state=="採食" {
                     a.memory=(a.memory ?? .zero)*0.988
                     if s == .hare && grass>=0.1 {grass-=0.1;a.energy+=0.012}
@@ -133,29 +187,41 @@ struct Ecology:Codable {
                     }
                     else if s.prey==nil && s != .fish && s != .hare {a.energy+=0.013*max(0.21,habitat)}
                 }
-                if let g=gifts.last, distance(a.p,g.p)<2.1 { a.energy+=0.1 }
+                if landscape==nil,let g=gifts.last, distance(a.p,g.p)<2.1 { a.energy+=0.1 }
                 a.energy=min(1,a.energy)
             }
-            if tick>=a.next {
-                a.next=tick+Int(rng.r(15,49))
+            // A gift remains visible for seconds. Do not require it to
+            // coincide with one of the much sparser feeding/ageing samples.
+            if landscape != nil,let g=gifts.last,g.tick != a.fedAt,
+               a.state=="採食",distance(a.p,g.p)<0.74 {
+                a.fedAt=g.tick;a.energy=min(1,a.energy+0.1)
+                a.goal=a.p;a.next=max(a.next,frame+15)
+            }
+            if frame>=a.next {
+                a.next=frame+Int(rng.r(15,49))
                 let hidden=(s == .bat || s == .firefly) ? !night:night && s != .fox && s != .hare
                 let controls:[Float]=[1,1-a.energy,sat(1-water/20),1-habitat,Float(age)/Float(s.lifespan),a.temper.y,1,rain ? 1:0,gifts.isEmpty ? 0:1,0,danger ? 1:0,night ? 1:0]
                 let action=Policy.shared.sample(Policy.shared.trip,controls,&rng,a.temper)
-                a.target=0;a.state="探索";a.goal=location(s)
+                a.target=0;a.state="探索"
+                if let groundRange {
+                    let roam:Float=s == .hare ? 6.8:14
+                    let offset=P(rng.r(-roam,roam),rng.r(-roam,roam))
+                    a.goal=groundRange.bankPoint(a.p+offset,side:a.p.x)
+                } else {a.goal=location(s)}
                 if hidden || (rain && s == .butterfly) || (temperature<4 && s == .bat) {
                     a.state="休息";a.goal=s == .bat ? P(31,7):a.p
                 } else if let predator=s.predator, let hunter=animals.first(where:{$0.species==predator && distance(a.p,$0.p)<a.alertRadius}) {
                     a.memory=simd_min(V(repeating:0.27),(a.memory ?? .zero)+V(0,0,0.05));a.state="逃走";a.goal=a.p+normalize(a.p-hunter.p+P(0.001,0))*3
                 } else if danger || people.contains(where:{distance(a.p,$0.p)<a.alertRadius}) {
                     a.state="警戒"
-                } else if let prey=s.prey,a.energy<0.62, let q=animals.filter({$0.species==prey}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
+                } else if let prey=s.prey,a.energy<0.62, let q=animals.filter({$0.species==prey && (groundRange==nil || $0.p.x*a.p.x>0)}).min(by:{distance($0.p,a.p)<distance($1.p,a.p)}) {
                     a.state="追跡";a.target=q.id;a.goal=q.p
-                } else if let g=gifts.last, distance(a.p,g.p)<7 {
+                } else if let g=gifts.last,(groundRange==nil || g.p.x*a.p.x>0),distance(a.p,g.p)<7 {
                     a.goal=g.p;a.state="採食"
                 } else if age<s.maturity/3,let mom=animals.first(where:{$0.id==a.mother}) {
                     a.goal=mom.p+P(0.31,0.12);a.state="親を追う"
                 } else if a.female && age>=s.maturity && tick>a.ready && a.due==0 && breeding && water>4 && a.energy>0.52 && rng.r()<0.3+0.45*habitat,
-                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && $0.branch==a.branch && $0.patch==a.patch && (s != .butterfly || !isolated || $0.bankID==a.bankID)}) {
+                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && (groundRange==nil || $0.p.x*a.p.x>0) && $0.branch==a.branch && $0.patch==a.patch && (s != .butterfly || !isolated || $0.bankID==a.bankID)}) {
                     a.goal=mate.p;a.state="求愛"
                     if distance(a.p,mate.p)<1.35 && ((s != .butterfly && a.patch==nil) || rng.r()<Divergence.compatibility(a,mate)) {
                         a.mate=mate.id;a.due=tick+s.gestation
@@ -177,15 +243,21 @@ struct Ecology:Codable {
                 a.goal=prey.p
                 if distance(a.p,prey.p)<(s == .heron ? 0.79:0.48) {
                     count.attacks+=1
-                    let cover=prey.species == .hare ? (prey.p.x < -17 && prey.p.y>32) : prey.p.y>21
+                    let cover:Bool
+                    if landscape != nil {
+                        // Fish shelter along the outer bank, and hares in
+                        // thicker ground cover away from open river flats.
+                        cover=prey.species == .hare ? abs(prey.p.x)>25.5 || abs(prey.p.y)>24.8
+                            : prey.p.y>21 || abs(prey.p.x-stream(prey.p.y))>0.97
+                    } else {cover=prey.species == .hare ? (prey.p.x < -17 && prey.p.y>32) : prey.p.y>21}
                     let background=substrate ?? (rain ? 0.29:0.51)
                     let contrast=abs((prey.genes?[0] ?? 0.5)-background)
                     let chance:Float=s == .heron ? 0.24:0.09+contrast*0.51
                     if !cover && rng.r()<chance {
                         deaths.insert(prey.id);a.energy=min(1,a.energy+0.375);count.caught+=1
-                        lastKill=prey.p;killTick=tick;a.state="捕食"
+                        lastKill=prey.p;killTick=frame;a.state="捕食"
                     }
-                    a.target=0;a.next=tick+36;a.goal=a.p
+                    a.target=0;a.next=frame+36;a.goal=a.p
                 }
             }
             if let patch=a.patch {
@@ -213,7 +285,13 @@ struct Ecology:Codable {
                 a.pace=s.speed*(a.state=="逃走" || a.state=="追跡" ? 1.6:1)
                 a.p+=normalize(d)*min(length(d),a.pace*0.1);a.phase+=a.pace*0.77
             } else {a.pace=0}
-            if s == .hare || s == .fox { a.p=simd_clamp(a.p,P(-30,32.24),P(-4,34.6)) }
+            if let groundRange {
+                a.p=groundRange.bankPoint(a.p,side:startPoint.x)
+                a.goal=groundRange.bankPoint(a.goal,side:startPoint.x)
+                if distance_squared(a.p,startPoint)<0.00003 && a.pace>0 {
+                    a.pace=0;a.next=min(frame+3,a.next)
+                }
+            } else if s == .hare || s == .fox { a.p=simd_clamp(a.p,P(-30,32.24),P(-4,34.6)) }
             if s == .fish || s == .heron {
                 a.p.y=max(2.3,min(28,a.p.y))
                 let edge:Float=s == .fish ? 1.16:1.62
@@ -221,7 +299,7 @@ struct Ecology:Codable {
             }
             if a.flight != nil {
                 let remaining = distance(a.p, targetPoint) + distance(targetPoint, a.goal)
-                a.flight?.rise(a.pace > 0, remaining, a.heading - priorHeading, Float(tick) * 0.1, a.id, obstacle, seat)
+                a.flight?.rise(a.pace > 0, remaining, a.heading - priorHeading, Float(frame) * 0.1, a.id, obstacle, seat)
                 a.steer(from:startPoint,people:people,flock:animals)
             }
             a.p=simd_clamp(a.p,P(repeating:-34),P(repeating:34))
@@ -229,10 +307,72 @@ struct Ecology:Codable {
         }
         if !deaths.isEmpty { animals.removeAll{deaths.contains($0.id)} }
         animals+=newborns
-        if tick%1200==0 {
+        if elapsed && tick%1200==0 {
             surveyHabitats(tick)
             trends.append([tick,count.births,count.caught,count.starved,count.aged]+Species.allCases.map{ species in animals.filter{$0.species==species}.count })
             if trends.count>20 {trends.removeFirst()}
+        }
+    }
+}
+
+// The reserve has permeable edges. A healthy stream may receive a school
+// from upstream, mammals disperse through forest margins, and flying
+// visitors follow the season. Record immigrants separately from offspring.
+// Never assign them IDs, ancestors or extinct branches from local stocks.
+extension Ecology {
+    mutating func disperse(_ range:WildRange,_ age:Int,_ habitat:Float,_ water:Float,_ heat:Float,
+                           _ danger:Bool,_ flights:Bool) {
+        guard !danger,habitat>0.23,water>2,age>0,age%(80*14)==0 else {return}
+        var numbers=Array(repeating:0,count:Species.allCases.count)
+        for a in animals {numbers[a.species.rawValue]+=1}
+        for s in Species.allCases {
+            let n=numbers[s.rawValue]
+            let threshold=[5,2,9,2,5,8,6,3][s.rawValue]
+            guard n<threshold else {continue}
+            let suitability:Float
+            switch s {
+            case .fish: suitability=sat(plankton/40)*sat(water/11)
+            case .heron: suitability=sat(Float(numbers[Species.fish.rawValue]-3)/9)
+            case .fox: suitability=sat(Float(numbers[Species.hare.rawValue]-2)/9)
+            case .hare: suitability=sat(grass/39)
+            case .butterfly: suitability=smooth(7,18,heat)*sat((divergence?.nectar.x ?? 0)/6)
+            case .firefly: suitability=smooth(13,22,heat)*sat(water/16)
+            case .bat: suitability=smooth(1,11,heat)
+            case .sparrow: suitability=0.8
+            }
+            let chance = (0.31+habitat*0.35)*suitability*(1-Float(n)/Float(threshold))
+            guard rng.r()<chance else {continue}
+            let side:Float=rng.r()<0.5 ? -1:1
+            let group = s == .fish ? 5:s == .fox || s == .heron ? 1:3
+            for _ in 0..<min(group,s.capacity-n) {
+                let p:P
+                switch s {
+                case .hare,.fox: p=range.bankPoint(P(side*rng.r(29,31),rng.r(-24,27)),side:side)
+                case .fish: let z=rng.r(2.4,4.7);p=P(stream(z)+rng.r(-1,1),z)
+                case .heron: let z=rng.r(23,27);p=P(stream(z)-1.41,z)
+                case .butterfly: p=P(3.04*side,rng.r(15.1,18))
+                default: p=location(s)
+                }
+                serial+=1
+                let progress=Int(rng.r(0.55,1.27)*Float(s.maturity))
+                var a=Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:p,born:age-progress,personality:rng.r())
+                if s == .fish && channel != nil {a.patch=0}
+                if s == .butterfly {a.bankID=side<0 ? 1:0}
+                if s == .sparrow && flights {a.startFlightPath()}
+                a.genes=stock?.birth(serial,s.rawValue,a.born)
+                animals.append(a)
+                count.arrivals=(count.arrivals ?? 0)+1
+            }
+        }
+    }
+
+    mutating func leaveBuildingSites(_ range:WildRange) {
+        for j in animals.indices where animals[j].species == .hare || animals[j].species == .fox {
+            let p=animals[j].p
+            let safe=range.bankPoint(p,side:p.x)
+            if safe != p {
+                animals[j].p=safe;animals[j].goal=safe;animals[j].next=0
+            }
         }
     }
 }

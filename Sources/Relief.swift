@@ -87,7 +87,7 @@ struct District:Codable {
 }
 extension World {
     mutating func commute(_ a:inout Person,_ j:Int)->Bool {
-        guard setting.volcano,let resident=resident(a),resident.age(tick)>=18 else {return false}
+        guard setting.volcano,hasTrails,let resident=resident(a),resident.age(familyTime)>=18 else {return false}
         if a.assignment==nil { a.assignment=Trail.lengths.indices.first{route in !people.contains{$0.assignment==route}} }
         guard let route=a.assignment else {return false}
         if districts==nil {districts=Array(repeating:District(),count:Trail.lengths.count)}

@@ -80,8 +80,8 @@ func sparrowForms(_ r:Renderer) throws {
     func sample(_ w:World) {
         guard w.era>=3 else {return}
         for b in w.ecology.animals where b.species == .sparrow && b.flight?.height==0 {
-            let feet=FieldBird.sparrowCenter(w,b,w.seconds,b.size(w.tick))
-            let scale=b.size(w.tick)*(b.genes.map{0.93+0.14*$0[2]} ?? 1)
+            let feet=FieldBird.sparrowCenter(w,b,w.seconds,b.size(w.wildTime))
+            let scale=b.size(w.wildTime)*(b.genes.map{0.93+0.14*$0[2]} ?? 1)
             let y=elevation(b.p)
             if y==floorY(b.p) {continue}
             oldDepth=max(oldDepth,y-floorY(b.p))

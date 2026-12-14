@@ -14,6 +14,7 @@ struct Kennel:Codable {
 }
 extension World {
     mutating func pets(){
+        let tick=petTime
         var record=kennel ?? Kennel(rng:RNG(seed:setting.seed &+ 857))
         var offspring=[Person]()
         let plan=people.indices.filter{people[$0].species>0}
@@ -58,9 +59,9 @@ extension World {
                 }){
                     let q=people[mate]
                     if distance(a.p,q.p)<1.82 {
-                        p.due=tick+5040;p.sire=q.pet!.id
+                        p.due=tick+(season==nil ? 5040:1512);p.sire=q.pet!.id
                     } else if a.crossing==nil && record.rng.r()<0.14 {
-                        people[j].goal=q.p;people[j].next=tick+180;people[j].intent="求愛"
+                        people[j].goal=q.p;people[j].next=self.tick+180;people[j].intent="求愛"
                     }
                 }
             }
@@ -86,10 +87,10 @@ struct Kingfisher:Codable {
         let u=tick-Float(start)
         return smooth(0,11,u)*(1-smooth(12,25,u))
     }
-    mutating func fish(_ ecology:inout Ecology,_ tick:Int,_ active:Bool){
-        energy=max(0,energy-0.00072)
-        if target==0 && active && energy<0.76 && (start==0 || tick-start>62) {
-            if let prey=ecology.animals.filter({$0.species == .fish && $0.size(tick)<1.01}).min(by:{distance_squared($0.p,P(1.6,5.2))<distance_squared($1.p,P(1.6,5.2))}),distance(prey.p,P(1.6,5.2))<1.93 {
+    mutating func fish(_ ecology:inout Ecology,_ tick:Int,_ active:Bool,_ wildTime:Int?=nil,_ pulse:Bool=true){
+        if pulse {energy=max(0,energy-0.00072)}
+        if target==0 && active && pulse && energy<0.76 && (start==0 || tick-start>62) {
+            if let prey=ecology.animals.filter({$0.species == .fish && $0.size(wildTime ?? tick)<1.01}).min(by:{distance_squared($0.p,P(1.6,5.2))<distance_squared($1.p,P(1.6,5.2))}),distance(prey.p,P(1.6,5.2))<1.93 {
                 start=tick;target=prey.id;point=prey.p;attempts+=1
             }
         }

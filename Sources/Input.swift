@@ -43,12 +43,7 @@ extension Game {
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
         case "o":command(43)
-        case "l":
-            command(10)
-            if let j=world.people.firstIndex(where:{$0.species==0}) {
-                follow=j
-                renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
-            }
+        case "l":command(42)
         case "w":renderer.showWater.toggle()
         case "u":command(17)
         case "i":command(18)
@@ -68,8 +63,8 @@ extension Game {
         case "s":command(14)
         case "h":command(15)
         case "p":stats.toggle()
-        case "[":speed=max(0,speed-1)
-        case "]":speed=min(rates.count-1,speed+1)
+        case "[":chooseSpeed(max(0,speed-1))
+        case "]":chooseSpeed(min(Self.watchRates.count-1,speed+1))
         default: super.keyDown(with:event)
         }
     }
@@ -121,7 +116,7 @@ extension Game {
                 if q.y<=floorY(p) {return p}
                 if tool>=3 {
                     for j in world.lots.indices {
-                        let c=lotCenter(j), a=abs(p-c)
+                        let c=world.site(j), a=abs(p-c)
                         if a.x>3.37 || a.y>3.08 { continue }
                         let lot=world.lots[j]
                         var h:Float=0.8

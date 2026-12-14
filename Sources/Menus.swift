@@ -17,7 +17,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
                 if id<0 {menu.addItem(.separator());continue}
                 let item=menu.addItem(withTitle:label,action:#selector(menuCommand(_:)),keyEquivalent:key)
                 item.target=self;item.tag=id
-                if id==35 {item.keyEquivalentModifierMask=[.command,.shift]}
+                if id==35 || id==49 {item.keyEquivalentModifierMask=[.command,.shift]}
             }
         }
         app.removeAllItems()
@@ -38,7 +38,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             bar.addItem(withTitle:name,action:nil,keyEquivalent:"").submenu=m
             populate(m,entries);return m
         }
-        _=group("世界",[(25,"地球儀から新規作成…","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"集落の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
+        _=group("世界",[(25,"地球儀から新規作成…","n"),(49,"同じ土地で自然から始める","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"世界の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
         let edit=group("編集",[])
         edit.addItem(withTitle:"取り消す",action:Selector(("undo:")),keyEquivalent:"z")
         edit.addItem(withTitle:"やり直す",action:Selector(("redo:")),keyEquivalent:"Z")
@@ -47,7 +47,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         edit.addItem(withTitle:"コピー",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
         edit.addItem(withTitle:"ペースト",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"すべてを選択",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
-        _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+rates.enumerated().map{(60+$0.offset,"\(Int($0.element)) 倍","")}+[(-1,"",""),(8,"過去を再生　T",""),(46,"タイムラプスを書き出す…","")])
+        _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+Season.rates.enumerated().map{(60+$0.offset,Season.speedLabel($0.element),"")}+[(-1,"",""),(8,"過去を再生　T",""),(46,"タイムラプスを書き出す…","")])
         let care=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5",""),(-1,"","")])
         let danger=NSMenu(title:"破壊")
         care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
@@ -82,13 +82,16 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==24 {return true}
         if id==30 {return agentMode != 0}
         if id==35 {item.title=watchPanel==nil ? "小窓に切り替える":"通常の表示に戻る";return creation==nil}
+        if id==10 {item.title=world.hasBridge ? "橋のそば　R":"川のそば　R"}
+        if id==42 && world.population==0 {return false}
+        if (60...67).contains(id) && !rates.indices.contains(id-60) {item.state = .off;return false}
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
         if id==15 {item.title=hudHidden ? "操作を表示　H":"操作を隠す　H"}
         let checked=[11:journal,13:sound.muted,19:census,22:guide,23:genealogy != nil,26:showTalk,40:summaryOpen,44:renderer.showWater,45:stats]
         item.state=(checked[id] ?? (id==tool || id==60+speed)) ? .on:.off
         if creation != nil || watchPanel != nil || preferences.window.isKeyWindow {return false}
-        if replay != nil && [0,1,2,3,4,5,14,16,25].contains(id) {return false}
+        if replay != nil && [0,1,2,3,4,5,14,16,25,49].contains(id) {return false}
         return !(renderer.underground.mode != 0 && (1...4).contains(id))
     }
 }

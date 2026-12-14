@@ -72,7 +72,7 @@ struct ConversationPose:Codable {
             let other=first ? j.meeting.receiver:j.meeting.helper
             if let partner=w.people.first(where:{$0.identity==other}) {
                 let dy=w.footing(partner.p).y-w.footing(a.p).y
-                    + 1.63*((w.resident(partner)?.stature(w.tick) ?? 1)-(w.resident(a)?.stature(w.tick) ?? 1))
+                    + 1.63*((w.resident(partner)?.stature(w.familyTime) ?? 1)-(w.resident(a)?.stature(w.familyTime) ?? 1))
                 let direction=atan2(dy,max(0.45,distance(partner.p,a.p)))
                 pitch=rest*(min(0.38,max(-0.38,0.82*direction))-0.195*nod)
                 gaze.y=rest*min(0.002,max(-0.002,0.004*direction))
@@ -89,7 +89,7 @@ struct ConversationPose:Codable {
         guard let b=w.people.first(where:{$0.identity==other}) else {return}
         let delta=b.p-a.p
         let d=max(0.4,length(delta))
-        let dy=w.footing(b.p).y-w.footing(a.p).y+1.63*((w.resident(b)?.stature(w.tick) ?? 1)-(w.resident(a)?.stature(w.tick) ?? 1))
+        let dy=w.footing(b.p).y-w.footing(a.p).y+1.63*((w.resident(b)?.stature(w.familyTime) ?? 1)-(w.resident(a)?.stature(w.familyTime) ?? 1))
         let age=Float(w.tick-j.at-(last ? 48:reply ? 24:0))+sub
         let nature=w.resident(a)?.personality ?? V(repeating:0.5)
         let t=age*0.1

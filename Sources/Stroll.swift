@@ -43,8 +43,7 @@ extension Agreement {
 }
 
 extension World {
-    // One tick represents 36 seconds on the village clock. Walking still
-    // advances in decimetres per tick, so reserve route time independently.
+    // Walking time is measured in motion steps, separately from the clock.
     func approachTime(_ p:P,_ q:P)->Int {
         Int(ceil((abs(p.x-q.x)+abs(p.y-q.y))*12))+26
     }
@@ -59,20 +58,20 @@ extension World {
     func walkTimes(_ a:Person,_ b:Person,_ site:P)->[Int] {
         let latest=min(18,Int(floor(12+daylight/2-0.35)))
         guard latest>=16 else {return []}
-        let day=tick-tick%2400
+        let day=appointmentTime-appointmentTime%2400
         let start=max(freeFrom(a),freeFrom(b))
         let travel=max(approachTime(a.p,site),approachTime(b.p,site))
         return (16...latest).compactMap { hour in
             let target=day+(hour-8)*100
-            return hour>=start && target-tick>max(101,travel+54) ? target:nil
+            return hour>=start && untilAppointment(target)>max(101,travel+54) ? target:nil
         }
     }
 
     func invitation(ahead:Int=0)->Meeting? {
         guard era>=1,food>24,water>24,hour>=9,hour<15.4,!activeHazard,!rain,council?.complete != false else {return nil}
-        let today=tick/2400
+        let today=appointmentTime/2400
         if memory?.contains(where:{$0.meeting.rendezvous.map{$0/2400==today}==true})==true {return nil}
-        if let c=council,c.meeting.rendezvous != nil,c.meeting.started/2400==today {return nil}
+        if let c=council,let slot=c.meeting.rendezvous,(season==nil ? c.meeting.started:slot)/2400==today {return nil}
         let local=people.filter{available($0) && max($0.thirst,$0.hunger)<0.79}
         var best:Meeting?,rank:Float = -1
         for a in local {
@@ -213,7 +212,7 @@ extension World {
               a.p.x*c.meeting.site.x>0,a.p.x*a.goal.x<0,
               a.flee<tick,!rain,!activeHazard,a.trip==nil,a.crossing==nil else {return}
         func fits(_ p:P)->Bool {
-            approachTime(a.p,p)+approachTime(p,c.meeting.meetingPoint)<time-tick
+            approachTime(a.p,p)+approachTime(p,c.meeting.meetingPoint)<untilAppointment(time)
         }
         guard !fits(a.goal) else {return}
         var nearest:Float = .infinity

@@ -65,9 +65,19 @@ class Renderer {
     var forests=[Int:Batch](), details=[Int:Batch]()
     var ocean:Batch?
     var outposts=[Int:(Int,Batch)]()
-    func basin(_ batches:inout [Batch]) {
+    private var port:Batch?,woodlandFloor:Batch?
+    private var bareCoast=false,trailState=0
+    private var layoutSeed:UInt64?
+    private var layoutTerrain=0
+    func basin(_ batches:inout [Batch],_ world:World) {
+        let stage=(world.hasBridge ? 1:0)+(world.hasTrails ? 2:0)
+        if trailState != stage {volcano=nil;trailState=stage}
         if volcano==nil {
-            let m=Mesh();m.mountain();m.terrain(true);m.nature(true,true);m.pier(true)
+            let m=Mesh()
+            m.mountain(trails:world.hasTrails)
+            m.terrain(true)
+            m.nature(true,true,unbuilt:!world.hasBridge)
+            if world.hasHarbour {m.pier(true)}
             volcano=Batch(m,device)
             let water=Mesh()
             water.quad(V(-1500,0,-1500),V(-1500,0,-31),V(1500,0,-31),V(1500,0,-1500),up,8)
@@ -115,6 +125,7 @@ class Renderer {
     }
     var preview=F.zero, blast=F.zero
     var studySunHour:Float?
+    var steadyDaylight=false
     // Rendering hints belong to the display snapshot only, never a game save.
     private let deliveryMotion=DeliveryMotion()
     var picture:Scenery?
@@ -215,8 +226,8 @@ class Renderer {
         var batches=[coast==nil ? worldBatch:(coastalGround ?? worldBatch)]
         if world.setting.volcano {
             batches.removeAll()
-            basin(&batches)
-            for k in Trail.hubs.indices {
+            basin(&batches,world)
+            for k in Trail.hubs.indices where world.hasTrails {
                 let stage=world.districts?[k].key ?? 0
                 let range=distance(camera.eye,Cone.point(Trail.hubs[k]))
                 let near=range<110 || ((outposts[k]?.0 ?? 0)>50 && range<140)
@@ -227,12 +238,41 @@ class Renderer {
                 }
                 batches.append(outposts[k]!.1)
             }
-        } else if let coast {batches.append(coast)}
+        } else {
+            if !world.hasBridge {
+                let coastal = coast != nil
+                if woodlandFloor==nil || coastal != bareCoast {
+                    bareCoast=coastal
+                    let m=Mesh()
+                    m.terrain(coastal);m.nature(coastal,unbuilt:true)
+                    woodlandFloor=Batch(m,device)
+                }
+                batches=[woodlandFloor!]
+            }
+            if let coast {
+                batches.append(coast)
+                if world.hasHarbour {
+                    if port==nil {let m=Mesh();m.pier(false);port=Batch(m,device)}
+                    batches.append(port!)
+                }
+            }
+        }
+        let identity:UInt64?=world.season==nil ? nil:world.setting.seed
+        if layoutSeed != identity || layoutTerrain != world.setting.terrain {
+            tiles.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
+        }
         for j in world.lots.indices {
             let lot=world.lots[j]
-            if tiles[j]?.0 != lot.key {
-                let mesh=Mesh(); mesh.plot(j,lot)
-                tiles[j]=(lot.key,Batch(mesh,device))
+            let tent=world.season?.camp==j && world.season?.settled==nil
+            let key=tent && lot.key==0 ? -1:world.isWilderness ? -2:lot.key
+            if tiles[j]?.0 != key {
+                let mesh=Mesh()
+                if key == -1 {
+                    mesh.camp(world.site(j))
+                } else if world.season != nil && lot.key==0 {
+                    mesh.woodland(j,world)
+                } else {mesh.plot(j,lot,world.site(j))}
+                tiles[j]=(key,Batch(mesh,device))
             }
             batches.append(tiles[j]!.1)
         }
@@ -253,7 +293,7 @@ class Renderer {
                 camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.209)
             }
         }
-        let a=((studySunHour ?? world.hour)-6)*tau/24, altitude=sin(a)+((picture?.sunlight ?? world.daylight)-12)*0.068
+        let a=((studySunHour ?? (steadyDaylight ? 13:world.hour))-6)*tau/24, altitude=sin(a)+((picture?.sunlight ?? world.daylight)-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
         let focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
         let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(focus+sun*72,focus)
@@ -272,7 +312,7 @@ class Renderer {
         let radius=camera.radius
         let lensSize:Float = closeup ? min(0.014,0.006/max(0.25,radius))*Float(h) : 0
         let power=smooth(4.8,1.95,radius)*smooth(1.1,3.3,lensSize)
-        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),0)
+        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),world.season==nil ? 0:world.hasPaths ? 2:1)
         var contacts=[F.zero]
         if compareLineage==nil && camera.radius<10 && !dynamic.footprints.isEmpty {
             let eye=camera.eye
@@ -402,7 +442,7 @@ extension Camera {
                 let p=center+(candidate.eye-center)*(Float(i)/16)
                 if p.y<floorY(P(p.x,p.z))+0.13 {return false}
                 for j in w.lots.indices {
-                    let q=abs(P(p.x,p.z)-lotCenter(j))
+                    let q=abs(P(p.x,p.z)-w.site(j))
                     if q.x>4.08 || q.y>3.97 {continue}
                     switch w.lots[j].use {
                     case .tower:if p.y<40 {return false}
@@ -427,7 +467,7 @@ extension Camera {
         var out=self
         let ray=(eye-center)/radius
         for j in w.lots.indices where [.home,.shop,.mill,.flat,.tower].contains(w.lots[j].use) {
-            let q=lotCenter(j)
+            let q=w.site(j)
             if length(P(center.x,center.z)-q)>radius+6 {continue}
             var lo:Float=0, hi=out.radius
             for (d,p) in [(ray.x,center.x-q.x),(ray.z,center.z-q.y)] {

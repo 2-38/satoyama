@@ -292,7 +292,7 @@ func sparrowStudy(_ r:Renderer) throws {
     for _ in 0...1800 {
         let w=a.world
         for b in w.ecology.animals where b.species == .sparrow {
-            let p=FieldBird.sparrowCenter(w,b,w.seconds,b.size(w.tick))
+            let p=FieldBird.sparrowCenter(w,b,w.seconds,b.size(w.wildTime))
             samples+="\(w.tick),\(b.id),\(p.x),\(p.y),\(p.z),\(pos(b.p).y),\(b.pace),\(distance(b.goal,b.p)),\(b.state),\(Walkway.clear(b.p))\n"
         }
         a.forward()

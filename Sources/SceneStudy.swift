@@ -22,7 +22,7 @@ func inspectScenery(_ r:Renderer)throws {
                 let a=w.people[i],b=copy.people[i]
                 if a.pace != b.pace {poses+=1}
                 if let person=w.resident(a) {
-                    let age=person.age(w.tick)
+                    let age=person.age(w.familyTime)
                     humans+=1
                     let original=Outfit(Study.value(a.identity),age,w.era>=3,a.assignment != nil)
                     let figure=decoded.figure(i)

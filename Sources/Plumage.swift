@@ -34,7 +34,7 @@ enum FieldBird:Int,CaseIterable {
     }
     static func inView(_ a:Critter,_ w:World)->Bool {
         a.species == .sparrow && !w.lots.indices.contains { i in
-            let d=abs(a.p-lotCenter(i))
+            let d=abs(a.p-w.site(i))
             return d.x<3.8 && d.y<3.3 && w.lots[i].use != .farm && w.lots[i].use != .vacant
         }
     }
@@ -42,7 +42,7 @@ enum FieldBird:Int,CaseIterable {
         let flying=a.state != "休息" && a.pace>0
         var feet=pos(a.p)
         for i in w.lots.indices where w.lots[i].use == .farm && w.lots[i].damage==0 && w.lots[i].work==0 {
-            let offset=abs(a.p-lotCenter(i))
+            let offset=abs(a.p-w.site(i))
             if offset.x<3.1 && offset.y<3.1 {
                 let distance=abs(offset.x-0.6*round(offset.x/0.6))
                 feet.y=max(feet.y,0.628+0.056*(1-smooth(0.096,0.3,distance)))
@@ -71,7 +71,7 @@ enum FieldBird:Int,CaseIterable {
             return (perch+up*height,0.18+0.38*sin(t*1.7))
         case .sparrow:
             guard let a=Self.observed(w) else {return (.zero,0)}
-            return (Self.sparrowCenter(w,a,t,a.size(w.tick)),a.heading)
+            return (Self.sparrowCenter(w,a,t,a.size(w.wildTime)),a.heading)
         case .whiteWagtail,.blackWagtail:
             let z:Float=(self == .whiteWagtail ? 16:-21)
             let p=P(stream(z)+1.05,z)
@@ -81,17 +81,17 @@ enum FieldBird:Int,CaseIterable {
     func camera(_ w:World,_ t:Float,_ individual:Critter?=nil,
                 after previous:Camera?=nil, elapsed:Float=0, reduced:Bool=false)->Camera {
         if self == .sparrow, let bird = individual ?? Self.observed(w), let flight = bird.flight {
-            let center = Self.sparrowCenter(w,bird,t,bird.size(w.tick))
+            let center = Self.sparrowCenter(w,bird,t,bird.size(w.wildTime))
             let air = smooth(0,0.24,flight.height) * flight.spread
             let resting = flight.height > 1.9 && flight.spread < 0.02
-            let r: Float = (0.395 + 0.143*air + (resting ? 0.063:0)) * max(0.52,pow(bird.size(w.tick),0.78))
+            let r: Float = (0.395 + 0.143*air + (resting ? 0.063:0)) * max(0.52,pow(bird.size(w.wildTime),0.78))
             let pitch: Float = resting ? 0.15 : 0.235 + 0.149*air
             var angle = bird.heading + 1.12
             let prior = previous.flatMap { distance($0.center,center) < 0.84 && $0.radius < 0.75 ? $0 : nil }
             var best = Float.infinity
             let profile: Float = resting ? 0.83 : 1.12
             let nearby=w.lots.indices.filter { j in
-                let d=abs(bird.p-lotCenter(j))
+                let d=abs(bird.p-w.site(j))
                 return d.x<4.56 && d.y<4.14 && w.lots[j].use != .vacant
             }
             for side: Float in [profile,-profile,0.57,-0.57,1.88,-1.88] {
@@ -113,7 +113,7 @@ enum FieldBird:Int,CaseIterable {
                 if let prior { cost += 1 - cos(prior.yaw-yaw) }
                 if abs(aim.y)>1.34 && SparrowFlight.passage(aim.x)==0 {cost += 3}
                 for j in nearby {
-                    let d=abs(aim-lotCenter(j))
+                    let d=abs(aim-w.site(j))
                     let edge=max(d.x-3.91,d.y-3.52)
                     cost+=min(5,max(0,0.10-edge)*19)
                 }
@@ -143,7 +143,7 @@ enum FieldBird:Int,CaseIterable {
             }
             return next
         }
-        let p=individual.map{Self.sparrowCenter(w,$0,t,$0.size(w.tick))} ?? location(w,t).0
+        let p=individual.map{Self.sparrowCenter(w,$0,t,$0.size(w.wildTime))} ?? location(w,t).0
         let r:Float=self == .duck ? 1.32:self == .swallow ? 0.57:0.41
         let yaw:Float=wagtail ? -2.62:self == .swallow ? 1.4:self == .duck ? 1.14:self == .whiteEye ? 0.92:1.32
         return Camera(center:p,yaw:yaw,pitch:self == .sparrow ? 0.59:0.22,radius:r)

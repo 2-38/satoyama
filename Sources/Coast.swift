@@ -91,7 +91,6 @@ extension Mesh {
             let p=point(Int(rng.r(1,Float(nx-1))),Int(rng.r(1,Float(ny-1))))
             if p.y>0.5 { cedar(p,rng.r(0.37,1.01)*region.span/72,&rng,true) }
         }
-        pier(false)
     }
     func pier(_ wide:Bool) {
         var rng=RNG(seed:124)
@@ -115,7 +114,7 @@ extension Mesh {
             box(p+V(0,0.68,0.79),V(0.73,0.48,0.06),rgb(0xfcc47f),5)
         }
     }
-    func marine(_ w:World,_ t:Float) {
+    func ferryBoat(_ w:World,_ t:Float) {
         let f=w.ferry.fraction
         let q=V(5-16*f,w.tide+0.062+sin(t*2.6)*0.052,-40-4*f)
         pose(q,w.ferry.phase<400 ? -1.815:1.326)
@@ -145,6 +144,9 @@ extension Mesh {
             oval(o+up*0.78,V(0.095,0.126,0.115),rgb(0xe2ae7a))
         }
         pose()
+    }
+    func marine(_ w:World,_ t:Float) {
+        if w.hasHarbour {ferryBoat(w,t)}
         let slots=Watch.slots(w)
         for j in 0..<6 {
             let kind=w.community.values.isEmpty ? 0:(w.community.north ? 1+j%2:1)

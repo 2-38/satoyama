@@ -61,7 +61,7 @@ func tailoringStudy(_ renderer:Renderer) throws {
                 let w=sample(i,mode,age)
                 let p=w.people[0],resident=Study.value(w.resident(p))
                 let mesh=Mesh()
-                let youth=1-smooth(0,16,Float(age)),size=resident.stature(w.tick),fraction=Float(i%3)/3
+                let youth=1-smooth(0,16,Float(age)),size=resident.stature(w.familyTime),fraction=Float(i%3)/3
                 func adjusted(_ v:V)->V {
                     V(v.x*(1+0.084*youth),v.y-min(v.y,0.9)*youth*0.155,v.z*(1+0.084*youth))*size
                 }

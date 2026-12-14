@@ -1,0 +1,96 @@
+import Foundation
+import simd
+
+extension Mesh {
+    // Irregular, seeded woodland, including the corridors that will eventually
+    // hold streets. Clear only the parcel in use, retain adjacent stands.
+    func woodland(_ j:Int,_ world:World) {
+        let center=lotCenter(j)
+        var rng=world.landRandom(j+90)
+        let young = !world.hasPaths
+        let northern=world.setting.terrain==2
+        func floor(_ q:P) -> V {V(q.x,ground(q),q.y)}
+        let w:Float=j<12 ? 4.01:4.5
+        var roots=[P]()
+        let moss=rgb(northern ? 0x587545:0x6a8335)
+        let canopy=[0x95a541,0x55813b,0x708f34,0x99ad56,0x4b7835,0x9b792d]
+        let pattern=Float(world.setting.seed%1007)*0.046
+        let grove=sin(center.x*0.14+pattern)+cos(center.y*0.18+pattern*0.82)
+        let count=Int(rng.r(0.9,3.1)+(grove+1)*0.88)
+        for _ in 0..<max(0,count) {
+            let p=center+P(rng.r(-w+0.9,w-0.9),rng.r(-3.1,3.1))
+            guard abs(p.x)>5.2,bank(p)>3.45,!roots.contains(where:{distance($0,p)<1.93}) else {continue}
+            roots.append(p)
+            let roll=rng.r(),h=rng.r(3.85,9.8)
+            let v=floor(p)
+            if roll<(northern ? 0.64:0.42) {
+                cedar(v,h,&rng,true)
+            } else {
+                let tone=canopy[Int(rng.r(0,Float(canopy.count)))]
+                maple(v,h/7.4,rgb(tone),&rng)
+            }
+            for k in 0..<5 {
+                let d=dir(Float(k)*2.4+roll)
+                rod(v+up*0.24,v+d*rng.r(0.28,0.72)-up*0.04,0.10,0.028,bark,23,4)
+            }
+        }
+        for _ in 0..<19 {
+            let p=center+P(rng.r(-w,w),rng.r(-4.95,4.95))
+            guard abs(p.x)>3.9,bank(p)>2.81 else {continue}
+            if !young && (abs(p.y-center.y)>3.62 || abs(p.x-center.x)>3.6) {continue}
+            let unit=rng.r(0.19,0.56),q=floor(p)
+            if rng.r()<0.45 {
+                let col=moss*rng.r(0.76,1.14)
+                foliage(q+up*unit*0.64,V(unit,unit*0.74,unit)*1.36,col,15,&rng)
+            } else if rng.r()<0.54 {
+                oval(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.6,0.99),3,6,0.23)
+            }
+        }
+        for _ in 0..<235 {
+            let p=center+P(rng.r(-w,w),rng.r(-5,5))
+            guard abs(p.x)>3.72,bank(p)>2.65 else {continue}
+            if !young && (abs(p.y-center.y)>3.74 || abs(p.x-center.x)>3.74) {continue}
+            let bankGrass=sin(p.x*0.8+p.y*1.3)+sin(p.y*2.1-pattern)
+            if rng.r()<0.21-0.2*bankGrass {continue}
+            let h=rng.r(0.1,0.36)*(1+0.21*bankGrass)
+            grasses(p,h,&rng)
+            if bankGrass>0.53 && rng.r()<0.21 {
+                let c=rgb(grove>0.36 ? 0xf0d784:0xe3d4d0)
+                let root=floor(p)
+                for _ in 0..<3 {
+                    let tip=root+V(rng.r(-0.15,0.15),rng.r(0.24,0.48),rng.r(-0.15,0.15))
+                    rod(root,tip,0.009,0.004,moss,4,3)
+                    oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)
+                }
+            }
+        }
+    }
+
+    // A temporary lean-to built from three forked poles and strips of
+    // thatch, never present before the first residents arrive.
+    func camp(_ p:P) {
+        pose(pos(p),p.y>0 ? .pi:0)
+        var rng=RNG(seed:532)
+        for side:Float in [-1,1] {
+            for z:Float in [-1,1] {
+                rod(V(1.34*side,0,z),V(-0.17*side,1.98,z),0.077,0.036,bark,23,6)
+            }
+            for k in -23...23 {
+                let z=Float(k)*0.056
+                let top=V(0,1.82,z)
+                let end=V(1.48*side,rng.r(0.01,0.1),z)
+                rod(top,end,0.063,0.052,rgb(0xa57d46)*rng.r(0.69,1.23),2,5)
+            }
+        }
+        rod(V(0,1.85,-1.52),V(0,1.85,1.49),0.081,0.075,bark,23)
+        for k in 0..<9 {
+            let loc=south*2.34+dir(Float(k)*tau/9)*0.42+east*1.87
+            oval(loc,V(0.16,0.13,0.13),stone*rng.r(0.61,1.14),3,6,0.18)
+        }
+        for k in 0..<6 {
+            let p=south*2.34+east*1.87
+            rod(p+dir(Float(k)*tau/6)*0.26,p+up*0.35,0.06,0.039,bark*0.53,23,5)
+        }
+        pose()
+    }
+}

@@ -13,7 +13,11 @@ extension Game {
     }
     func observe(_ section:String)->Object {
         let w=world
-        var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:Int(rates[speed]),"water":w.water,"food":w.food,"replay":replay != nil,"permission":visitor ? "試験・観察、世話、追跡、速度":agentModes[agentMode]]
+        var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:effectiveRate,"water":w.water,"food":w.food,"replay":replay != nil,"permission":visitor ? "試験・観察、世話、追跡、速度":agentModes[agentMode]]
+        out["settlement"]=w.settlement
+        out["clock"]=w.clockLabel
+        if let time=w.season {out["elapsedSeconds"]=Double(time.elapsed)/10;out["clockMode"]="natural"}
+        else {out["clockMode"]="classic"}
         if section=="conversation" {
             if let c=Conversation(w,archive.commands) {out["conversation"]=c.publicRecord}
             else {out["conversation"]=NSNull()}
@@ -31,7 +35,7 @@ extension Game {
         }
         if section=="lots" || section=="all" {
             out["lots"]=w.lots.enumerated().map{i,b -> Object in
-                ["id":i,"x":lotCenter(i).x,"z":lotCenter(i).y,"use":String(describing:b.use),"damage":b.damage]
+                ["id":i,"x":w.site(i).x,"z":w.site(i).y,"use":String(describing:b.use),"damage":b.damage]
             }
         }
         if section=="events" || section=="all" {
@@ -95,9 +99,9 @@ extension Game {
         var result:Object=["ok":true,"op":op,"world":archive.id.uuidString,"tick":world.tick,"request":key]
         switch op {
         case "time":
-            guard let value=number("speed"),value==0 || rates.contains(value) else {return failure("speed")}
+            guard let value=number("speed"),value==0 || Game.watchRates.contains(value) else {return failure("speed")}
             frozen=value==0
-            if let i=rates.firstIndex(of:value){speed=i}
+            if let i=Game.watchRates.firstIndex(of:value){chooseSpeed(i)}
         case "weather":
             guard let rain=flag("rain") else {return failure("rain")}
             if rain != world.rain {command(5)}

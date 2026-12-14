@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 extension Mesh {
-    func mountain(){
+    func mountain(trails:Bool=true){
         box(V(0,-91,0),V(3048,145,3048),rgb(0xa67549),2)
         for j in 0...750 {
             for l in 0...750 {
@@ -29,6 +29,7 @@ extension Mesh {
                 box(V(0,y,s*1524),V(3048,4,1),rgb(0xd7b574),7)
             }
         }
+        if !trails {return}
         for (j,end) in [(0,236),(1,1360),(2,1170)] {
             for k in 29..<end {
                 let p=Trail.path(j,Float(k)),q=Trail.path(j,Float(k+1))

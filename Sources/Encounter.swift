@@ -87,7 +87,7 @@ func encounter(_ r:Renderer,_ mode:String)throws {
             let w=saved.past(at).world
             for id in [job.meeting.helper,job.meeting.receiver] {
                 if let person=w.people.first(where:{$0.identity==id}),let resident=w.resident(person) {
-                    let color=Outfit(id,resident.age(w.tick),w.era>=3,person.assignment != nil).coat
+                    let color=Outfit(id,resident.age(w.familyTime),w.era>=3,person.assignment != nil).coat
                     print("dye",at,w.era,id,color)
                 }
             }

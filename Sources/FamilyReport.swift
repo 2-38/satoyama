@@ -4,7 +4,7 @@ extension Game {
         let w=world
         guard let a=w.people.first(where:{$0.identity==id}),let m=w.resident(a) else {return}
         selectFamily(Selection(group:0,id:id))
-        let p=pos(a.p)+up*m.stature(w.tick)*(1.63-0.14*(1-smooth(0,16,Float(m.age(w.tick)))))
+        let p=pos(a.p)+up*m.stature(w.familyTime)*(1.63-0.14*(1-smooth(0,16,Float(m.age(w.familyTime)))))
         renderer.camera=Camera(center:p,yaw:a.heading,pitch:0.017,radius:0.43)
         if hudHidden {renderer.reportHUD=nil} else {snapshotHUD()}
         try capture(renderer,w,filename+".png")
@@ -29,7 +29,7 @@ func familyReport(_ r:Renderer,_ closeup:Bool=false)throws {
         if closeup && w.hazards.contains(where:{$0.kind==6 && w.tick-$0.tick<85}) {continue}
         if w.tick%10 != 0 || w.hour<7 || w.hour>15 || w.rain {continue}
         if let a=w.people.first(where:{p in
-            guard let m=w.resident(p),m.generation>1,m.age(w.tick)>=3,m.age(w.tick)<9,abs(p.p.x)<12 else {return false}
+            guard let m=w.resident(p),m.generation>1,m.age(w.familyTime)>=3,m.age(w.familyTime)<9,abs(p.p.x)<12 else {return false}
             let pair=w.people.filter{m.parents.contains($0.identity ?? -1)}
             guard pair.count==2,pair.contains(where:{distance($0.p,p.p)<2.5}) else {return false}
             for a in pair+[p] {
@@ -44,7 +44,7 @@ func familyReport(_ r:Renderer,_ closeup:Bool=false)throws {
     guard let chosen=sample else {print("missing child");return}
     w=chosen;g.archive.world=w;g.hudHidden=closeup
     let m=w.lineage!.members[young]
-    print("family",young,w.tick,m.parents,"age",m.age(w.tick))
+    print("family",young,w.tick,m.parents,"age",m.age(w.familyTime))
     try g.portrait(m.parents[0],"mother");try g.portrait(m.parents[1],"father");try g.portrait(young,"child")
     let p=w.people.first{$0.identity==young}!
     r.camera=Camera(center:pos(p.p)+up*0.9,yaw:1.57,pitch:0.31,radius:3.33).unobstructed(w)
@@ -121,9 +121,9 @@ func faceStudy(_ renderer:Renderer) throws {
         w.people=[a]
         w.lineage!.members[n].born=w.tick-yearTicks*age
         let m=w.resident(a)!
-        let youth=1-smooth(0,16,Float(m.age(w.tick)))
+        let youth=1-smooth(0,16,Float(m.age(w.familyTime)))
         renderer.fraction=Float(frame%3)/3
-        let focus=w.footing(a.p)+up*m.stature(w.tick)*(1.61-0.12*youth)
+        let focus=w.footing(a.p)+up*m.stature(w.familyTime)*(1.61-0.12*youth)
         renderer.camera=Camera(center:focus,yaw:yaw,pitch:0.026,radius:radius)
         return w
     }
