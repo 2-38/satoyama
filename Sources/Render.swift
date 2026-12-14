@@ -165,17 +165,21 @@ class Renderer {
             }
         }
     }
+    private(set) var waterPatches=(river:0,sea:0)
+    private var seafloor:MTLTexture?
     var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
         animalWorld=nil
-        coast=nil;tile=nil
+        coast=nil;tile=nil;seafloor=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
         if coastalGround==nil {let m=Mesh(instanced:true);m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
         let relief=BayRelief(r)
         baySpan=relief.span;bayCenter=relief.centerZ
-        let land=Mesh();land.coastline(relief,seed)
+        let land=Mesh(instanced:true)
+        let profile=land.coastline(relief,seed)
+        seafloor=profile.bed(device)
         coast=Batch(land,device)
     }
     var preview=F.zero, blast=F.zero
@@ -381,8 +385,23 @@ class Renderer {
         }
         let a=((studySunHour ?? (steadyDaylight ? 13:world.hour))-6)*tau/24, altitude=sin(a)+((picture?.sunlight ?? world.daylight)-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
-        let focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
-        let light=M(diagonal:F(1/39,1/39,-1/150,1))*look(focus+sun*72,focus)
+        var focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
+        var reach:Float=39
+        if coast != nil && !world.setting.volcano {
+            // The bay extends 48 metres beyond the river. Move the map
+            // south with the lens. Keep it stationary on the village.
+            let survey=smooth(39,118,camera.radius)
+            let towardsBay=smooth(3,32,-camera.center.z)
+            focus=(camera.center*towardsBay)*(1-survey)+V(0,0,-24)*survey
+            reach+=33*survey
+        }
+        var light=coast==nil ?
+            M(diagonal:F(1/39,1/39,-1/150,1))*look(focus+sun*72,focus):
+            M(diagonal:F(1/reach,1/reach,-1/180,1))*look(focus+sun*84,focus)
+        if coast != nil {
+            light.columns.3.x=(light.columns.3.x*2048).rounded()/2048
+            light.columns.3.y=(light.columns.3.y*2048).rounded()/2048
+        }
         let proj=camera.vp(Float(w)/Float(h))
         var shake=V.zero
         if let quake=world.hazards.last(where:{$0.kind==6}) {
@@ -439,7 +458,7 @@ class Renderer {
             return e
         }
         let lensView=ViewCone(camera,w,h,shake)
-        fittings.prepare(batches,lensView)
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide)
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
@@ -478,7 +497,7 @@ class Renderer {
             if main {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
-                water.draw(e,world,camera,coast != nil,u.time.x)
+                waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR

@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case shorePine,oakCopse,reef
     case quayside
     case mooring,buffer,netting,basket,coil,floatBall
     case wabune,motorLaunch,freight
@@ -33,6 +34,9 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .shorePine:return V(23,66,158)
+        case .oakCopse:return V(22,69,168)
+        case .reef:return V(22,79,214)
         case .quayside:return V(25,108,195)
         case .mooring:return V(24,93,297)
         case .buffer:return V(17,68,170)
@@ -87,6 +91,9 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .shorePine:m.headlandTree(level,true)
+        case .oakCopse:m.headlandTree(level,false)
+        case .reef:m.strandRock(level)
         case .quayside:m.stoneSlab(level)
         case .mooring:m.belayingPin(level)
         case .buffer:m.dockRubber(level)
@@ -279,6 +286,9 @@ final class DetailLibrary {
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
     private var backdrop=[Parts]()
+    private var mirror=[(Batch,MTLBuffer,Int)]()
+    private var reflected=[[Placement]](repeating:[],count:Piece.allCases.count*2)
+    private var hasShelf=false
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState) {
@@ -297,7 +307,16 @@ final class DetailLibrary {
         template[index]=b
         return b
     }
-    func prepare(_ batches:[Batch],_ view:ViewCone) {
+    private func offshore(_ shape:Piece)->Bool {
+        switch shape {
+        case .shorePine,.oakCopse,.reef:return true
+        default:return false
+        }
+    }
+    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?) {
+        hasShelf=shelf != nil
+        mirror.removeAll(keepingCapacity:true)
+        for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
         main.removeAll(keepingCapacity:true)
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
@@ -306,6 +325,25 @@ final class DetailLibrary {
             backdrop.append(parts)
             for bin in parts.chunks {
                 let p=bin.center-view.eye
+                // The virtual eye below the water sees different patches
+                // of forest. Keep those which lie outside the main lens.
+                let shape=parts.items[bin.start].shape
+                if let tide=shelf, offshore(shape) {
+                    let reflection=V(1,-1,1)
+                    let offset=up*(2*tide)-view.eye
+                    let v=bin.center*reflection+offset
+                    if view.sees(v,dot(v,view.direction),bin.radius) {
+                        for k in bin.start..<bin.end {
+                            let item=parts.items[k]
+                            let d=item.transform.anchor.xyz*reflection+offset
+                            let z=dot(d,view.direction)
+                            if view.sees(d,z,item.radius) {
+                                let detail=view.scale*item.size>max(0.05,z)*44
+                                reflected[shape.rawValue*2+(detail ? 1:0)].append(item.transform)
+                            }
+                        }
+                    }
+                }
                 if !view.sees(p,dot(p,view.direction),bin.radius) {continue}
                 for k in bin.start..<bin.end {
                     let item=parts.items[k]
@@ -327,6 +365,11 @@ final class DetailLibrary {
                     close[j].append(item.transform)
                 }
             }
+        }
+        for j in reflected.indices where !reflected[j].isEmpty {
+            let item=model((j/2)*4+j%2),n=reflected[j].count
+            let bytes=device.makeBuffer(bytes:reflected[j],length:n*MemoryLayout<Placement>.stride)!
+            mirror.append((item,bytes,n))
         }
         for j in close.indices where !close[j].isEmpty {
             let item=model(j),n=close[j].count
@@ -356,7 +399,16 @@ final class DetailLibrary {
             // independent of the primary lens, including off-camera casters.
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
-                for (first,n,shape) in p.spans {issue(model(shape.rawValue*4),n,first)}
+                for (first,n,shape) in p.spans {
+                    if hasShelf && !depth && offshore(shape) {continue}
+                    issue(model(shape.rawValue*4),n,first)
+                }
+            }
+            if !depth {
+                for (item,buffer,count) in mirror {
+                    e.setVertexBuffer(buffer,offset:0,index:3)
+                    issue(item,count,0)
+                }
             }
         }
     }

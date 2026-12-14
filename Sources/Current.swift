@@ -5,12 +5,16 @@ import simd
 // Each mesh patch shares its boundary with the next, including the line
 // where the river exits into a tidal bay. Static topology, animated heights.
 struct WaterSheet {
+    #if DETAIL_STUDY
+    static var wholeSheet=false
+    #endif
     let indices:MTLBuffer
     let rapids:MTLTexture
+    let all:MTLBuffer
     let edge=16
     let count:Int
     func patches(volcano:Bool,bay:Bool)->(river:Int,sea:Int) {
-        (8*(volcano || bay ? 65:68),volcano ? 96*20:bay ? 72*12:0)
+        (8*(volcano || bay ? 65:68),volcano ? 96*20:bay ? 72*53:0)
     }
 
     init(_ device:MTLDevice,_ stones:[F]) throws {
@@ -22,6 +26,9 @@ struct WaterSheet {
             }
         }
         guard let topology=device.makeBuffer(bytes:ix,length:ix.count*2) else {throw CocoaError(.coderValueNotFound)}
+        let sequence=(UInt16(0)..<UInt16(72*53)).map{$0}
+        guard let order=device.makeBuffer(bytes:sequence,length:sequence.count*2) else {throw CocoaError(.coderValueNotFound)}
+        all=order
         indices=topology
         count=ix.count
         // A stationary disturbance field in river metres. The lee of a
@@ -58,7 +65,30 @@ struct WaterSheet {
         rapids=map
     }
 
-    func draw(_ encoder:MTLRenderCommandEncoder,_ world:World,_ camera:Camera,_ bay:Bool,_ t:Float) {
+    // The entire bay, including the distant side of a close-up, uses
+    // the same 6.25 cm grid as the river. Reject only whole metre cells
+    // outside the colour frustum. Reflections do not render the water.
+    func selected(_ view:ViewCone,_ sea:Bool,_ count:Int)->[UInt16] {
+        #if DETAIL_STUDY
+        if Self.wholeSheet {return (0..<count).map(UInt16.init)}
+        #endif
+        let nx=sea ? 72:8
+        var visible=[UInt16]()
+        visible.reserveCapacity(count)
+        let corner=V(0.5-Float(nx)*0.5,0,sea ? -31.5:33.5)-view.eye
+        for z in 0..<(count/nx) {
+            let row=corner-V(0,0,Float(z))
+            for x in 0..<nx {
+                let d=row+V(Float(x),0,0)
+                // Half-diagonal 0.707 m and up to 0.48 m of vertical play.
+                if view.sees(d,dot(d,view.direction),0.86) {visible.append(UInt16(z*nx+x))}
+            }
+        }
+        return visible
+    }
+
+    func draw(_ encoder:MTLRenderCommandEncoder,_ world:World,_ camera:Camera,_ bay:Bool,_ t:Float,
+              _ bed:MTLTexture?,_ view:ViewCone)->(river:Int,sea:Int) {
         let volcano=world.setting.volcano
         let places=world.ecology.animals.filter{$0.species == .fish && distance_squared(camera.eye,V($0.p.x,0,$0.p.y))<64}
         let wakes=places.prefix(8).map{F($0.p.x,$0.p.y,$0.heading,$0.pace)}
@@ -99,16 +129,30 @@ struct WaterSheet {
         }
         encoder.setVertexTexture(rapids,index:0)
         encoder.setFragmentTexture(rapids,index:30)
-        func surface(_ sea:Bool,_ patches:Int) {
+        encoder.setFragmentTexture(bed ?? rapids,index:29)
+        func surface(_ sea:Bool,_ patches:Int)->Int {
+            guard patches>0 else {return 0}
+            var instances=patches
+            if !sea || !volcano {
+                let ids=selected(view,sea,patches)
+                if ids.isEmpty {return 0}
+                if ids.count<=2048 {
+                    ids.withUnsafeBytes {encoder.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
+                    instances=ids.count
+                } else if ids.count<patches,let subset=indices.device.makeBuffer(bytes:ids,length:ids.count*2) {
+                    encoder.setVertexBuffer(subset,offset:0,index:0)
+                    instances=ids.count
+                } else {encoder.setVertexBuffer(all,offset:0,index:0)}
+            } else {encoder.setVertexBuffer(all,offset:0,index:0)}
             packet[0].x=sea ? 1:0
             packet.withUnsafeBytes {b in
                 encoder.setVertexBytes(b.baseAddress!,length:b.count,index:2)
                 encoder.setFragmentBytes(b.baseAddress!,length:b.count,index:3)
             }
-            encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint16,indexBuffer:indices,indexBufferOffset:0,instanceCount:patches)
+            encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint16,indexBuffer:indices,indexBufferOffset:0,instanceCount:instances)
+            return instances
         }
         let areas=patches(volcano:volcano,bay:bay)
-        surface(false,areas.river)
-        if areas.sea>0 {surface(true,areas.sea)}
+        return (surface(false,areas.river),surface(true,areas.sea))
     }
 }

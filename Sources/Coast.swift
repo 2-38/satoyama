@@ -12,6 +12,8 @@ extension Region {
 struct BayRelief {
     let columns:Int,rows:Int
     let elevation:[Float]
+    let cover:[UInt8]
+    private static let northGrid=Region.japan(true).heights
     let centerZ,span:Float
     init(_ region:Region) {
         if region.hasHiroshimaHinterland,
@@ -20,6 +22,7 @@ struct BayRelief {
             columns=648;rows=324;centerZ = -76;span=32
             // 36 × 18 km. The selected area occupies [180,468) × [0,144).
             var values=[Float]();values.reserveCapacity(648*324)
+            var canopy=[UInt8]();canopy.reserveCapacity(648*324)
             func sample(_ x:Int,_ y:Int)->Float {
                 let i=((396+y)*1152+414+x)*4
                 let water=Float(data[i+2])/255
@@ -28,6 +31,7 @@ struct BayRelief {
             }
             for y in 0..<324 {
                 for x in 0..<648 {
+                    canopy.append(data[((396+y/2)*1152+414+x/2)*4+3])
                     if (180..<468).contains(x) && y<144 {
                         values.append(Float(region.heights[y*288+x-180]))
                     } else {
@@ -35,16 +39,26 @@ struct BayRelief {
                     }
                 }
             }
-            elevation=values
+            elevation=values;cover=canopy
         } else {
             columns=288;rows=144;centerZ = -66;span=72
             elevation=region.heights.map(Float.init)
+            // Saver snapshots omit the location of user-selected worlds.
+            // Only match exact, bundled samples to the public cover map.
+            if (region.name=="函館湾" || region.name==nil), region.heights==Self.northGrid,
+               let url=satoyamaBundle.url(forResource:"hakodate",withExtension:"coast",subdirectory:"Assets"),
+               let d=try? Data(contentsOf:url),d.count==1152*864*4 {
+                var canopy=[UInt8]();canopy.reserveCapacity(288*144)
+                for y in 0..<144 {
+                    for x in 0..<288 {canopy.append(d[((396+y/2)*1152+504+x/2)*4+3])}
+                }
+                cover=canopy
+            } else {cover=[]}
         }
     }
 }
 extension Mesh {
-    func coastline(_ region:BayRelief,_ seed:UInt64){
-        var rng=RNG(seed:seed)
+    func coastline(_ region:BayRelief,_ seed:UInt64)->Shelf {
         box(V(0,-2.25,-60),V(72.72,2.76,48),rgb(0xae7849),2)
         box(V(0,-0.81,-60),V(72,0.24,48),rgb(0xc1a064),3)
         for s:Float in [-1,1] {
@@ -52,45 +66,9 @@ extension Mesh {
             box(V(s*36.39,-1.12,-60),V(0.12,0.075,48),rgb(0xd4aa68),2)
         }
         box(V(0,-0.93,-84),V(72.85,0.24,0.84),timber,2)
-        let nx=region.columns,ny=region.rows
-        let peak=max(230,region.elevation.max() ?? 1)
-        let relief:Float=region.span==72 ? 8:4.8
-        func point(_ x:Int,_ y:Int)->V {
-            let i=max(0,min(x,nx-1)),j=max(0,min(y,ny-1))
-            let h=region.elevation[j*nx+i]
-            let edge=smooth(0,Float(nx)/24,Float(min(min(x,nx-x),min(y,ny-y))))
-            let z = -84+36*Float(y)/Float(ny)
-            let side = -36+72*Float(x)/Float(nx)
-            let height=h<0 ? -0.45:0.23+h*relief/peak*edge
-            return V(side,height,z)
-        }
-        let stride=UInt32(nx+1)
-        for y in 0...ny {
-            for x in 0...nx {
-                let p=point(x,y)
-                let n=normalize(cross(point(x,y+1)-point(x,y-1),point(x+1,y)-point(x-1,y)))
-                let c=p.y<0.4 ? rgb(0xdac794):rgb(0x73944c)*rng.r(0.84,1.1)
-                let k=start
-                add(p,n,c,3)
-                if y>0 && x>0 {face(k-stride-1,k-stride,k,k-1)}
-            }
-        }
-        for j in 0..<nx {
-            for y in [0,ny] {
-                let a=point(j,y),b=point(j+1,y)
-                quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,south)
-            }
-        }
-        for j in 0..<ny {
-            for x in [0,nx] {
-                let a=point(x,j),b=point(x,j+1)
-                quad(a,b,V(b.x,-1,b.z),V(a.x,-1,a.z),timber,19,east)
-            }
-        }
-        for _ in 0..<370 {
-            let p=point(Int(rng.r(1,Float(nx-1))),Int(rng.r(1,Float(ny-1))))
-            if p.y>0.5 { cedar(p,rng.r(0.37,1.01)*region.span/72,&rng,true) }
-        }
+        let surface=Shelf(region)
+        surface.tile(self,seed)
+        return surface
     }
     func marine(_ w:World,_ t:Float) {
         if w.hasHarbour {ferryBoat(w,t)}

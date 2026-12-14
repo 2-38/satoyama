@@ -154,9 +154,9 @@ class SaverSurface:NSObject {
             print("observed",name,"triangles",m.i.count/3)
         }
     }
-    static let coastViews=["net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static let coastViews=["cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
     static func moor(_ key:String,_ r:Renderer)->World {
-        let north=["islandNorth","northHarbor"].contains(key)
+        let north=["cliff","islandNorth","northHarbor"].contains(key)
         let bay=Region.japan(north)
         let setting=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
         var w=World(seed:81,setting:setting)
@@ -187,6 +187,9 @@ class SaverSurface:NSObject {
         case "cork":r.camera=Camera(center:V(-14.27,1.766,-48.142),yaw:0.37,pitch:0.227,radius:1.33)
         case "openShed":r.camera=Camera(center:V(-13.047,1.954,-48.3),yaw:-0.145,pitch:0.09,radius:4.14)
         case "portFront":r.camera=Camera(center:V(-11.181,1.838,-48.1),yaw:0.063,pitch:0.124,radius:6.34)
+        case "cove":r.camera=Camera(center:V(-3.9,0.42,-72),yaw:-1.885,pitch:0.391,radius:6.1)
+        case "foreshore":r.camera=Camera(center:V(-3.9,0.06,-72),yaw:-1.32,pitch:0.286,radius:2.31)
+        case "cliff":r.camera=Camera(center:V(7,2.15,-58),yaw:-1.61,pitch:0.143,radius:12.1)
         case "island","islandNorth":r.camera=Camera(center:V(1,1.72,-63),yaw:0.27,pitch:0.391,radius:27)
         case "strait":r.camera=Camera(center:V(-2,2.64,-53),yaw:-0.263,pitch:0.057,radius:13)
         case "beach":r.camera=Camera(center:V(-4,0.59,-35),yaw:2.82,pitch:0.182,radius:6.73)
@@ -409,6 +412,40 @@ class SaverSurface:NSObject {
             Study.require(p.radius>0 && p.size>0 && (p.radius+p.size).isFinite)
         }
     }
+    static func shelfTest() {
+        for region in [Region.japan(false),Region.japan(true),
+                       Region(lat: -3.2,lon:179.99,width:32,heights:(0..<(288*144)).map{$0%288-145},name:"選択地域")] {
+            let site=BayRelief(region)
+            let surface=Shelf(site)
+            let mult=site.columns==288 ? 2:1
+            let offset=site.columns==288 ? 0:180
+            let w=World(seed:81,setting:Setting(origin:CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!),coastline:true))
+            let copy=BayRelief(Study.value(Scenery(w,region).region))
+            Study.require(copy.cover==site.cover && copy.elevation==site.elevation)
+            Study.require(!w.hasHarbour && w.people.isEmpty)
+            var center=0,water=0
+            for j in 0..<site.rows {
+                for k in 0..<site.columns {
+                    let old=site.elevation[j*site.columns+k]
+                    let value=surface.heights[j*mult*surface.width+k*mult]
+                    Study.require((old>=0)==(value>0))
+                    if value<0 {water+=1}
+                    if (offset..<(offset+288)).contains(k) && j<144 {
+                        Study.require(old==Float(region.heights[j*288+k-offset]))
+                        center+=1
+                    }
+                }
+            }
+            Study.require(center==288*144)
+            let mesh=Mesh(instanced:true)
+            surface.tile(mesh,81)
+            validate(mesh)
+            Study.require(mesh.parts.allSatisfy{[Piece.shorePine,.oakCopse,.reef].contains($0.shape)})
+            let trees=mesh.parts.filter{$0.shape != .reef}
+            print("shelf",site.columns,"center",center,"signs",site.elevation.count,"wet",water,
+                  "ground",mesh.i.count/3,"forest",trees.count,"reefs",mesh.parts.count-trees.count)
+        }
+    }
     static func berthTest() {
         var w=World(seed:81)
         var minSole:Float=2,maxSole:Float=0
@@ -594,9 +631,12 @@ class SaverSurface:NSObject {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
         if args==["--stability"] {try stability();return}
+        let ebb=args.contains("--ebb"),testSheet=args.contains("--water-test")
+        let waterAudit=args.contains("--water-audit")
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
@@ -625,10 +665,11 @@ class SaverSurface:NSObject {
             var base=setup(key,renderer)
             if dark {renderer.studySunHour=20.5}
             if wet {base.rain=true}
+            if ebb {base.tick+=621}
             let cam=renderer.camera
             print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
             var gpu=[Double](),cpu=[Double](),wall=[Double]()
-            let frames=measure || movie ? count:1
+            let frames=testSheet ? 1:measure || movie ? count:1
             var buffer=Data(count:movie ? width*height*4:0)
             let output=URL(fileURLWithPath:key+(film ? ".mp4":movie ? ".bgra":".png"))
             if !measure {Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new folder")}
@@ -732,6 +773,7 @@ class SaverSurface:NSObject {
                         }
                         let areas=renderer.water.patches(volcano:w.setting.volcano,bay:renderer.coast != nil)
                         let faces=renderer.water.count/3
+                        print("visible-water",key,renderer.waterPatches.river*faces,renderer.waterPatches.sea*faces)
                         print("river",areas.river*faces,"sea",areas.sea*faces,"tiles",(renderer.tiles[0]?.1.count ?? 0)/3)
                     }
                     if j>=0 {
@@ -739,7 +781,38 @@ class SaverSurface:NSObject {
                         gpu.append((cmd.gpuEndTime-cmd.gpuStartTime)*1000)
                         wall.append((done-t)*1000)
                     }
-                    if let raw {
+                    if testSheet {
+                        func read()->[UInt8] {
+                            var values=[UInt8](repeating:0,count:width*height*4)
+                            out.getBytes(&values,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
+                            return values
+                        }
+                        let clipped=read()
+                        func sample(_ unculled:Bool)->[UInt8] {
+                            WaterSheet.wholeSheet=unculled
+                            let reference=renderer.draw(w,out)
+                            reference.commit();reference.waitUntilCompleted()
+                            Study.require(reference.status == .completed)
+                            WaterSheet.wholeSheet=false
+                            return read()
+                        }
+                        if waterAudit {
+                            func emit(_ k:Int,_ frame:[UInt8])throws {
+                                try Data(frame).write(to:URL(fileURLWithPath:key+"-\(k).bgra"),options:.withoutOverwriting)
+                            }
+                            try emit(0,clipped)
+                            for j in 1...6 {try emit(j,sample(j==2 || j==3 || j==6))}
+                        }
+                        let whole=sample(true)
+                        var changed=0,maximum=0
+                        for index in whole.indices where clipped[index] != whole[index] {
+                            let d=abs(Int(whole[index])-Int(clipped[index]))
+                            maximum=max(maximum,d)
+                            if d>1 {changed+=1}
+                        }
+                        print("water-check",key,w.tide,"changed>1",changed,"max",maximum)
+                        if !waterAudit {Study.require(maximum<=1)}
+                    } else if let raw {
                         buffer.withUnsafeMutableBytes { b in
                             out.getBytes(b.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
                         }

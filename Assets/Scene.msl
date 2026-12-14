@@ -42,6 +42,15 @@ fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(23)]]
         if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<cedarThreshold(in.uv)) discard_fragment();
     } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
 }
+// Reflect about the local mean level. The tide fades to zero across
+// the estuary, so riverbank reflections must keep their old plane.
+inline float meanLevel(float z,constant U &u) {
+    return (u.stage.w>0. || u.stage.y>0.) ? u.stage.z*(1.-smoothstep(-34.,-30.,z)):0.;
+}
+inline float4 surfacePosition(float3 p,constant U &u) {
+    if(u.eye.w<0.)p.y-=2.*meanLevel(p.z,u);
+    return u.vp*float4(p,1.);
+}
 Out projectScene(V a,constant U& u){
     float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
     float2 st=float2(a.p.w,a.c.w);
@@ -51,7 +60,7 @@ Out projectScene(V a,constant U& u){
         a.c.w=round(st.x*4.);
         st.x-=.25*a.c.w;
     }
-    return {u.vp*float4(p,1),p,a.n.xyz,a.c,a.n.w,st};
+    return {surfacePosition(p,u),p,a.n.xyz,a.c,a.n.w,st};
 }
 vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
     return projectScene(v[j],u);
@@ -326,12 +335,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
-        if(u.eye.w<0. && p.y<0.) discard_fragment();
+        if(u.eye.w<0. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
     }
     float3 base=in.c.xyz;
     int m=fixedKind>0 ? fixedKind:int(in.m+.5);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
     float dist=distance(p,u.eye.xyz);
+    // Thin, nearly face-on primitives at a common edge can lose helper
+    // lanes before a texture sample. Keep a stable footprint in metres on
+    // the bank. Reflection buffers are half the size in each direction.
+    float pixel=dist*(u.eye.w<0. ? 2.:1.)/(u.screen.y*1.07);
+    float grainPitch=pixel*rsqrt(max(.21,abs(dot(view,n))));
     float3 emission=0;
     if(fixedKind==0 && m==1 && distance(p.xz,float2(31.,7.))<1.26)discard_fragment();
     if((m>=1 && m<=3) || m==23 || m==24){
@@ -474,6 +488,62 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==109) {rough=.216;ao=.94;}
     if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}
+    if(m==114 || m==116) {
+        // Granite, shingle and the line left by high water. Blend the
+        // projections to carry strata round steeper outcrops.
+        bool block=m==116;
+        float3 q=p*1.87;
+        float patch=noise(q.xz*.57+q.y);
+        float granule=noise(q.xz*5.3+q.y);
+        float3 w=n*n;
+        w*=w;w/=max(.001,w.x+w.y+w.z);
+        float3 outcrop=w.y*maps[15].sample(repeatS,q.xz).rgb+
+                       w.x*maps[15].sample(repeatS,q.zy).rgb+
+                       w.z*maps[15].sample(repeatS,q.xy).rgb;
+        float2 tex=w.y>.42 ? q.xz:w.x>w.z ? q.zy:q.xy;
+        float2 normal=maps[16].sample(repeatS,tex).rg*2.-1.;
+        float3 grit=maps[6].sample(repeatS,q.xz*.641).rgb;
+        float height=p.y-u.stage.z+.039*(granule-.5);
+        float wet=1.-smoothstep(-.018,.112,height);
+        float cliff=block ? 1.:1.-smoothstep(.475,.807,in.local.y+.312*(patch-.6)+.198*(granule-.49));
+        float bare=1.-smoothstep(.038,.181,p.y+.092*(patch-.5));
+        float wash=smoothstep(.118,.52,p.y);
+        float ash=dot(outcrop,float3(.31,.5,.19));
+        float3 granite=(ash+.037)*float3(1.157,1.122,1.067);
+        float stratum=sin(q.y*44.+q.x*6.3+q.z*4.7+granule*1.9);
+        granite*=.92+.144*patch+.066*stratum*(1.-smoothstep(.12,.33,fwidth(q.y)));
+        float3 lichen=mix(granite,granite*float3(.69,.81,.52),wash*patch);
+        float3 sand=grit*float3(1.13,1.062,.904)+float3(.149,.133,.097);
+        if(block)base*=lichen;
+        else {
+            float3 turf=base*(.595+.327*patch+.296*granule+.362*grit.g);
+            float wood=smoothstep(.158,.81,in.local.x);
+            float2 spurs=(q.xz+q.y*float2(.83,.42))*13.74;
+            float brush=noise(spurs),fleck=noise(spurs*5.84);
+            float3 micro=maps[9].sample(repeatS,tex*1.339).rgb;
+            float grove=wood*(.43+.431*brush+.247*fleck);
+            turf*=.614+.23*patch+.33*brush+.245*fleck;
+            turf=mix(turf,turf*float3(.553,.639,.676)+micro*.254,grove);
+            turf=mix(turf,turf*float3(.759,.84,.664),smoothstep(.15,.83,brush)*(1.-cliff));
+            base=mix(mix(turf,sand,bare),lichen,cliff*(1.-wood*.95));
+        }
+        base*=mix(float3(1.),float3(.573,.62,.566),wet);
+        float3 axis=normalize(cross(n,abs(n.z)>.81 ? float3(0,1,0):float3(0,0,1)));
+        n=normalize(n+(.112+.346*cliff)*(normal.x*axis+normal.y*cross(n,axis)));
+        ao=.943-.123*(1.-cliff)*wash;
+        rough=mix(.828,.29,wet);
+    }
+    if(m==115) {
+        float fogged=1.-smoothstep(.04,.22,length(fwidth(p)));
+        float cloud=noise((p.xz+p.y)*52.);
+        float flake=noise((p.xy+p.z)*121.);
+        float light=mix(1.,.576+.489*cloud+.381*flake,fogged);
+        n=normalize(n+fogged*.61*float3(cloud-.5,flake-.42,cloud-flake));
+        base*=light;
+        ao=.76+.24*in.local.y;
+        rough=.824;
+    }
+    if(m==117){ao=.76;rough=.84;}
     if(m==113) {
         float2 uv=(n.y>.48 ? p.xz:p.xy+p.zy)*.832;
         float3 chip=maps[6].sample(repeatS,uv).rgb;
@@ -536,7 +606,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==71 || m==72) {
         if(m==71) {
             float along=in.local.y;
-            float rib=1.-smoothstep(.012,.091+fwidth(in.local.x),abs(in.local.x));
+            float rib=1.-smoothstep(.012,.091+min(.64,grainPitch/.0073),abs(in.local.x));
             float rim=smoothstep(.78,1.,abs(in.local.x));
             base*=.88+.19*along+.14*rib+.091*rim;
             base=mix(base*float3(.68,.85,.49),base,smoothstep(.0,.46,along));
@@ -550,7 +620,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float veins=1.-smoothstep(.016,.055,abs(fract(7.*rib+.26)-.5));
         float vein=(1.-smoothstep(.0,.026,s))+.51*veins;
         float margin=smoothstep(.924,1.,s);
-        float detail=1.-smoothstep(.04,.23,fwidth(s));
+        float detail=1.-smoothstep(.04,.23,grainPitch/.027);
         base*=.85+float3(.51,.44,.3)*(vein*detail+.41*margin);
         base+=.037*float3(1.,1.11,.7)*noise(q*float2(54.,75.));
         ao=.79+.2*q.y;m=4;
@@ -604,8 +674,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float2 uv=q*float2(1.54,.38)+float2(.24*phase,.31*sin(phase));
         float gouge=noise(uv*float2(17.5,6.41))-.5;
         uv.x+=.016*gouge;
-        float3 grain=maps[3].sample(repeatS,uv).xyz;
-        float3 fibres=maps[4].sample(repeatS,uv).xyz*2.-1.;
+        float boardMip=max(0.,log2(grainPitch*.942*float(maps[3].get_width())));
+        float3 grain=maps[3].sample(repeatS,uv,level(boardMip)).xyz;
+        float3 fibres=maps[4].sample(repeatS,uv,level(boardMip)).xyz*2.-1.;
         float exposed=smoothstep(.03,.8,n.y);
         float scar=.5+gouge;
         float bleach=smoothstep(.53,.75,scar+.21*exposed);
@@ -790,7 +861,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==58) {
         float2 q=in.local;
         float rib=.5+.5*cos(q.y*163.3628);
-        float frame=smoothstep(.831,.984,rib)*(1.-smoothstep(.4,1.4,fwidth(q.y)*26.));
+        float frame=smoothstep(.831,.984,rib)*(1.-smoothstep(.4,1.4,grainPitch*78.));
         float fibre=noise(q*float2(36.,745.));
         float veil=noise(q*float2(9.,35.));
         float paper=.855+.098*fibre+.137*veil;
@@ -838,7 +909,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float salt=noise(st*22.);
         float fleck=noise(st*290.);
         float age=noise(st*3.7);
-        float mask=1.-smoothstep(.2,1.4,length(fwidth(st*125.)));
+        float mask=1.-smoothstep(.2,1.4,grainPitch*186.);
         float patch=smoothstep(.62,.91,.48*salt+.47*age+.05*fleck);
         base*=.892+.145*salt+.062*age+.127*(fleck-.5)*mask;
         base=mix(base,base*float3(.78,.91,.64),patch*.71);
@@ -1379,11 +1450,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         // Blended projections keep the grain continuous on rounded banks.
         float3 blend=n*n;blend*=blend;blend/=max(.001,blend.x+blend.y+blend.z);
         float3 q=p*.81+float3(.27,.41,.34)*in.local.y;
-        float3 stone=maps[15].sample(repeatS,q.yz).rgb*blend.x+
-                     maps[15].sample(repeatS,q.xz).rgb*blend.y+
-                     maps[15].sample(repeatS,q.xy).rgb*blend.z;
+        float mossMip=max(0.,log2(.81*grainPitch*float(maps[15].get_width())));
+        float3 stone=maps[15].sample(repeatS,q.yz,level(mossMip)).rgb*blend.x+
+                     maps[15].sample(repeatS,q.xz,level(mossMip)).rgb*blend.y+
+                     maps[15].sample(repeatS,q.xy,level(mossMip)).rgb*blend.z;
         float2 uv=blend.y>.42 ? q.xz:blend.x>blend.z ? q.zy:q.xy;
-        float2 norm=maps[16].sample(repeatS,uv).rg*2.-1.;
+        float2 norm=maps[16].sample(repeatS,uv,level(mossMip)).rg*2.-1.;
         float3 t0=normalize(cross(n,abs(n.z)>.77 ? float3(0,1,0):float3(0,0,1)));
         n=normalize(n+.33*(t0*norm.x+cross(n,t0)*norm.y));
         float patch=smoothstep(.19,.61,noise(p.xz*2.5+in.local.y)+n.y*.15);
@@ -1645,6 +1717,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
     if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
     float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
+    if(m>=114 && m<=117)fog=1.-(1.-fog)*exp(-max(0.,dist-8.)*(.00055+.0021*rain));
     return float4(mix(color,air,fog),1);
 }
 // Finite depth-of-field at close range. The focus distance is the same
