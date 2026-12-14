@@ -4,7 +4,7 @@ import simd
 extension Mesh {
     // Irregular, seeded woodland, including the corridors that will eventually
     // hold streets. Clear only the parcel in use, retain adjacent stands.
-    func woodland(_ j:Int,_ world:World) {
+    func woodland(_ j:Int,_ world:World) -> [P] {
         let center=lotCenter(j)
         var rng=world.landRandom(j+90)
         let young = !world.hasPaths
@@ -64,6 +64,7 @@ extension Mesh {
                 }
             }
         }
+        return roots
     }
 
     // A temporary lean-to built from three forked poles and strips of

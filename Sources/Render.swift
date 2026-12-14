@@ -42,6 +42,10 @@ class Renderer {
     var worldBatch,river:Batch
     var road:(Int,Batch)?
     var tiles=[Int:(Int,Batch)]()
+    private var parcelRoots=[Int:[P]]()
+    var groveRoots:[P] {
+        Mesh.riverMaples.map{$0.0} + (0..<36).flatMap{parcelRoots[$0] ?? []}
+    }
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     var saver=F.zero, captureTransition=false
@@ -259,18 +263,19 @@ class Renderer {
         }
         let identity:UInt64?=world.season==nil ? nil:world.setting.seed
         if layoutSeed != identity || layoutTerrain != world.setting.terrain {
-            tiles.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
+            tiles.removeAll();parcelRoots.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
         }
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
-            let key=tent && lot.key==0 ? -1:world.isWilderness ? -2:lot.key
+            let key=tent && lot.key==0 ? -1:lot.key==0 && !world.hasPaths ? -2:lot.key
             if tiles[j]?.0 != key {
                 let mesh=Mesh()
+                parcelRoots[j]=nil
                 if key == -1 {
                     mesh.camp(world.site(j))
                 } else if world.season != nil && lot.key==0 {
-                    mesh.woodland(j,world)
+                    parcelRoots[j]=mesh.woodland(j,world)
                 } else {mesh.plot(j,lot,world.site(j))}
                 tiles[j]=(key,Batch(mesh,device))
             }
