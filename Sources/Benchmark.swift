@@ -42,17 +42,21 @@ extension Game {
     // Record only this view. No desktop capture or screen-recording privileges.
     func still(_ name:String) {
         let size=drawableSize
+        let device=Study.value(self.device,"Metal required")
+        Study.require(size.width>=1 && size.height>=1 && size.width<=16_384 && size.height<=16_384,"invalid study frame")
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:Int(size.width),height:Int(size.height),mipmapped:false)
         desc.storageMode = .shared;desc.usage=[.renderTarget,.shaderRead]
-        let output=device!.makeTexture(descriptor:desc)!
+        let output=Study.value(device.makeTexture(descriptor:desc),"missing study surface")
         let cmd=renderer.draw(world,output);cmd.commit();cmd.waitUntilCompleted()
-        let space=CGColorSpace(name:CGColorSpace.sRGB)!
-        let bg=CIImage(mtlTexture:output,options:[.colorSpace:space])!.oriented(.downMirrored)
-        let context=CIContext(mtlDevice:device!)
+        Study.require(cmd.status == .completed,"study frame failed to render")
+        let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
+        let bg=Study.value(CIImage(mtlTexture:output,options:[.colorSpace:space])).oriented(.downMirrored)
+        let context=CIContext(mtlDevice:device)
         hud.layoutSubtreeIfNeeded()
-        let image=hud.bitmapImageRepForCachingDisplay(in:hud.bounds)!
+        let image=Study.value(hud.bitmapImageRepForCachingDisplay(in:hud.bounds),"HUD has no backing image")
+        Study.require(image.pixelsWide>0 && image.pixelsHigh>0)
         hud.cacheDisplay(in:hud.bounds,to:image)
-        let overlay=CIImage(cgImage:image.cgImage!).transformed(by:CGAffineTransform(scaleX:size.width/CGFloat(image.pixelsWide),y:size.height/CGFloat(image.pixelsHigh)))
+        let overlay=CIImage(cgImage:Study.value(image.cgImage)).transformed(by:CGAffineTransform(scaleX:size.width/CGFloat(image.pixelsWide),y:size.height/CGFloat(image.pixelsHigh)))
         let result=overlay.composited(over:bg)
         Study.run { try context.writePNGRepresentation(of:result,to:URL(fileURLWithPath:name+".png"),format:.RGBA8,colorSpace:space) }
     }
@@ -94,7 +98,7 @@ extension Game {
             return
         }
         if testing && CommandLine.arguments.contains("--days") {
-            let seed=UInt64(CommandLine.arguments.last!)!
+            let seed=Study.value(CommandLine.arguments.last.flatMap{UInt64($0)}, "missing seed")
             archive=Archive(seed:seed);previous=world;speed=1;useTalk=true;frozen=false
             print("days",seed,world.tick)
             measure("day",110)
@@ -104,7 +108,8 @@ extension Game {
                 var past=archive
                 past.snapshots=[]
                 let played=past.past(world.tick).world
-                Study.require((try? codec.encode(played)) == (try? codec.encode(world)))
+                let matches=Study.run { try codec.encode(played) == codec.encode(world) }
+                Study.require(matches)
                 print("day-replay",world.tick,archive.commands.filter{$0.kind==10}.map{$0.tick},archive.history.filter{$0.category==8}.map{$0.title})
                 stopTalk();useTalk=false
                 NSApp.terminate(nil)
@@ -162,7 +167,7 @@ extension Game {
             frozen=true
             for _ in 0..<488 {archive.forward()}
             previous=world
-            let p=world.people.first{$0.identity==2}!.p
+            let p=Study.value(world.people.first{$0.identity==2},"missing resident").p
             renderer.camera=Camera(center:pos(p)+up,yaw:-1.57,pitch:0.23,radius:2.85)
             after(1.5){measure("cloth-4k",8)}
             after(10){NSApp.terminate(nil)}

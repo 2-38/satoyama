@@ -15,7 +15,7 @@ func movieStudy(_ renderer: Renderer) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     let before = try encoder.encode(a)
-    let t = MovieTimeline(earliest: 0, through: a.world.tick, days: 0, seconds: 10)!
+    let t = Study.value(MovieTimeline(earliest: 0, through: a.world.tick, days: 0, seconds: 10),"invalid study timeline")
     let movie = MovieRequest(archive: a, endpoint: a.world, timeline: t, camera: overview, underground: Subsurface(),
                              showWater: false, sound: true)
     let destination = root.appendingPathComponent("里山の三日間.mp4")
@@ -37,7 +37,7 @@ func movieStudy(_ renderer: Renderer) throws {
     // A replay cursor is a hard upper bound. No commands or frames leak from
     // the future. A 31-tick clip is shorter than ten seconds, with no audio.
     let cursor = 2410
-    let early = MovieTimeline(earliest: cursor - 31, through: cursor, days: 0, seconds: 30)!
+    let early = Study.value(MovieTimeline(earliest: cursor - 31, through: cursor, days: 0, seconds: 30),"invalid study timeline")
     let silent = MovieRequest(archive: a, endpoint: a.past(cursor).world, timeline: early, camera: Camera(), underground: Subsurface(),
                               showWater: false, sound: false)
     Study.require(silent.archive.commands.count == 1)
@@ -58,7 +58,7 @@ func movieStudy(_ renderer: Renderer) throws {
     let expected = old.world
     old.world.step()
     old.upgradeStreets()
-    let legacy = MovieTimeline(earliest: 0, through: expected.tick, days: 0, seconds: 10)!
+    let legacy = Study.value(MovieTimeline(earliest: 0, through: expected.tick, days: 0, seconds: 10),"invalid study timeline")
     let record = MovieRequest(archive: old, endpoint: old.past(expected.tick).world, timeline: legacy,
                               camera: Camera(), underground: Subsurface(), showWater: false, sound: false)
     let same = try encoder.encode(record.archive.past(expected.tick).world) == encoder.encode(expected)
@@ -169,7 +169,7 @@ extension Game {
 func longMovieStudy(_ renderer: Renderer) throws {
     var a = Archive(seed: 81)
     for _ in 0..<96_725 { a.forward() }
-    let timeline = MovieTimeline(earliest: 0, through: a.world.tick, days: 0, seconds: 10)!
+    let timeline = Study.value(MovieTimeline(earliest: 0, through: a.world.tick, days: 0, seconds: 10),"invalid study timeline")
     let camera = Camera(center: V(1, 10, 0), yaw: -0.23, pitch: 0.72, radius: 90)
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     let dest = root.appendingPathComponent("days.mp4")

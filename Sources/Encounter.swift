@@ -50,9 +50,10 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         print("normal",job.meeting.started,job.at,job.meeting.receiver,job.meeting.helper,job.answer)
         for _ in 0..<1800 where g.world.council?.complete != true {g.archive.forward()}
         if job.answer.silent==true {for _ in 0..<60 {g.archive.forward()}}
-        print("result",g.world.tick,g.world.council!.phase,g.world.council!.receipt)
+        let outcome=Study.value(g.world.council,"missing dialogue result")
+        print("result",g.world.tick,outcome.phase,outcome.receipt)
         for person in g.world.people where [job.meeting.helper,job.meeting.receiver].contains(person.identity ?? -1) {
-            print("resident",person.identity!,person.p)
+            print("resident",Study.value(person.identity),person.p)
         }
         try store.save(&g.archive);fflush(stdout)
     }
@@ -64,6 +65,8 @@ func encounter(_ r:Renderer,_ mode:String)throws {
     let end=saved.world.tick
     let tick=event.tick
     let time=job.meeting.rendezvous ?? tick
+    Study.require(tick>=0 && end>=tick && end<Int.max/64 && time>=0 && time<Int.max/64,
+                  "invalid dialogue timeline")
     var player=saved.past(tick-24)
     let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
     let live=try enc.encode(saved.world),recorded=try enc.encode(saved.past(end).world)
@@ -144,6 +147,7 @@ func encounter(_ r:Renderer,_ mode:String)throws {
         return w
     }
     if probe {
+        Study.validateFrames(frames)
         for frame in 0..<frames { _=advanceFrame(frame) }
     } else { try movie(r,mode,frames,advanceFrame) }
 }
@@ -152,7 +156,7 @@ func laterInvitation(_ r:Renderer)throws {
     _=NSApplication.shared
     let g=Game(r,true);g.isPaused=true;g.useTalk=true
     g.archive=try Store(url:URL(fileURLWithPath:"encounter.plist")).load()
-    let previous=g.world.council!.meeting
+    let previous=Study.value(g.world.council,"missing previous encounter").meeting
     let pair=Set([previous.receiver,previous.helper])
     g.consider(CACurrentMediaTime())
     let until=Date().addingTimeInterval(18)
@@ -166,7 +170,7 @@ func laterInvitation(_ r:Renderer)throws {
             g.previous=g.world;g.speed=0
             print("another encounter",next.started,next.text);fflush(stdout)
             let clock=Date()
-            while g.world.council!.meeting.started==previous.started && Date().timeIntervalSince(clock)<6 {
+            while g.world.council?.meeting.started==previous.started && Date().timeIntervalSince(clock)<6 {
                 let t=CACurrentMediaTime()
                 g.consider(t)
                 RunLoop.current.run(until:Date().addingTimeInterval(1.0/60))

@@ -1,4 +1,9 @@
 import MetalKit
+private func studySpan(_ positions: [Float]) -> Float {
+    guard let low=positions.min(), let high=positions.max() else {Study.fail("empty geometry")}
+    return high-low
+}
+
 func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scenery-audit" {try inspectScenery(r);return true}
     if ["recall","choices","dialogue","council","meal","decline","natural","stroll","postpone","record","late","again"].contains(mode) {try ResidentEngine.shared.loadStudy()}
@@ -34,16 +39,16 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             m.riverBird(north,0,true)
             let key=Watch.scientific(north,0)
             let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
-            let length=(z.max()!-z.min()!)*1000,span=(x.max()!-x.min()!)*1000
+            let length=studySpan(z)*1000,span=studySpan(x)*1000
             print("spread mm",key,length,span)
-            let form=BirdForm.table[key]!
-            Study.require(abs(length-form.lengthMM)<1 && abs(span-form.spanMM!)<1)
+            let form=Study.value(BirdForm.table[key],"no bird dimensions")
+            Study.require(abs(length-form.lengthMM)<1 && abs(span-Study.value(form.spanMM,"no wingspan"))<1)
         }
         for b in FieldBird.allCases {
             let m=Mesh()
             m.plumage(b,0,0,true)
             let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
-            let length=(z.max()!-z.min()!)*1000,span=(x.max()!-x.min()!)*1000
+            let length=studySpan(z)*1000,span=studySpan(x)*1000
             let test=World(seed:81,setting:Setting(coastline:true,terrain:b == .tit ? 2:1))
             let (point,angle)=b.location(test,0)
             let camera=b.camera(test,0)
@@ -63,14 +68,14 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             Study.require(lo.x > -1 && lo.y > -1 && hi.x<1 && hi.y<1)
             let posed=Mesh()
             posed.plumage(b,0,0,b == .swallow)
-            let y=posed.v.map{$0.p.y}, high=y.max()!,low=y.min()!
+            let y=posed.v.map{$0.p.y}, high=Study.value(y.max(),"empty geometry"),low=Study.value(y.min(),"empty geometry")
             let clearance=b.height+low
             print("spread mm",b.name,length,span,"height mm",(high-low)*1000)
             fflush(stdout)
             if b != .duck && b != .swallow {print("foot mm",clearance*1000)}
             Study.require(high-low < b.form.lengthMM*0.001)
             if b != .duck && b != .swallow {Study.require(abs(clearance)<0.001)}
-            Study.require(abs(length-b.form.lengthMM)<1 && abs(span-b.form.spanMM!)<1)
+            Study.require(abs(length-b.form.lengthMM)<1 && abs(span-Study.value(b.form.spanMM,"no wingspan"))<1)
         }
         for north in [false,true] {
             let region=Region.japan(north)
@@ -130,7 +135,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let m=Mesh()
             m.gull(kind,0,0,0)
             let x=m.v.map{$0.p.x},z=m.v.map{$0.p.z}
-            let length=z.max()!-z.min()!,span=x.max()!-x.min()!
+            let length=studySpan(z),span=studySpan(x)
             print("gull metres",kind,length,span)
             Study.require(abs(length-(kind==1 ? 0.47:0.61))<0.001)
             Study.require(abs(span-(kind==1 ? 1.20:1.35))<0.001)
@@ -200,7 +205,8 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             for _ in 0..<4 {w.step()}
             return w
         }
-        print("sea",w.atmosphere!.fromSea,"returned",w.atmosphere!.returned)
+        let air=Study.value(w.atmosphere,"missing water cycle")
+        print("sea",air.fromSea,"returned",air.returned)
         return true
     }
     if mode=="rain" {
@@ -256,7 +262,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         guard let birth,let hunt,let baby else {print("no sample",birth?.tick ?? -1,hunt?.tick ?? -1);return true}
         var future=hunt
         for _ in 0..<32 {future.step()}
-        let victim=future.ecology.lastKill!
+        let victim=Study.value(future.ecology.lastKill,"no completed hunt")
         print("birth",birth.tick,baby.p,baby.id,baby.mother,"hunt",hunt.tick,victim)
         w=birth
         var previous=w

@@ -7,7 +7,7 @@ import simd
 func tailoringStudy(_ renderer:Renderer) throws {
     var village=Archive(seed:13)
     while village.world.tick<2545 {village.forward()}
-    let request=village.world.invitation(ahead:18)!
+    let request=Study.value(village.world.invitation(ahead:18),"no invitation in clothing fixture")
     while village.world.tick<2563 {village.forward()}
     let answer=Answer(ask:true,agree:true,request:"夕方、一緒に散歩しない？",
         reply:"うん、いいよ。じゃあ、18時に橋で会おうね。",proposed:3400,confirmed:true)
@@ -30,10 +30,12 @@ func tailoringStudy(_ renderer:Renderer) throws {
     }
     let locale=P(7,0)
     func sample(_ i:Int,_ mode:Int,_ age:Int=28)->World {
+        Study.require(i>=0 && frames.indices.contains(i/3),"missing pose frame")
         var w=frames[i/3]
         let focus=mode%2==0 ? request.receiver:request.helper
-        var a=w.people.first{$0.identity==focus}!
-        var b=w.people.first{$0.identity==request.receiver+request.helper-focus}!
+        var a=Study.value(w.people.first{$0.identity==focus},"missing speaker")
+        var b=Study.value(w.people.first{$0.identity==request.receiver+request.helper-focus},"missing listener")
+        Study.require(w.lineage?.members.indices.contains(focus)==true,"unknown resident")
         w.lineage?.members[focus].born=2563-yearTicks*age
         a.p=locale;a.heading=0;a.pace=0;a.gait=0
         b.p=locale+P(0.14,3.2);b.heading=Float.pi
@@ -57,7 +59,7 @@ func tailoringStudy(_ renderer:Renderer) throws {
             var last=[Float:V](),jump:Float=0
             for i in 0..<count {
                 let w=sample(i,mode,age)
-                let p=w.people[0],resident=w.resident(p)!
+                let p=w.people[0],resident=Study.value(w.resident(p))
                 let mesh=Mesh()
                 let youth=1-smooth(0,16,Float(age)),size=resident.stature(w.tick),fraction=Float(i%3)/3
                 func adjusted(_ v:V)->V {

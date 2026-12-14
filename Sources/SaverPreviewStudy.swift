@@ -18,7 +18,7 @@ extension Game {
             DispatchQueue.main.asyncAfter(deadline:.now()+time,execute:action)
         }
         func inspect(_ tick:Int?,_ stage:String) {
-            let panel=p.preview!
+            let panel=Study.value(p.preview,"missing saver preview")
             let sample=panel.view.previewSample
             print(stage,"scene",sample.tick ?? -1,"shot",sample.shot,"frames",sample.frames,"reduced",sample.reduced,panel.window.subtitle)
             fflush(stdout)
@@ -44,7 +44,7 @@ extension Game {
         at(1.2) {p.inspectSaver.performClick(nil)}
         at(3.8) { [self] in
             inspect(initial,"opened")
-            let first=p.preview!
+            let first=Study.value(p.preview,"missing saver preview")
             p.inspectSaver.performClick(nil)
             Study.require(p.preview===first)
             captureOwnWindow("preview",subject:first.window)
@@ -55,11 +55,11 @@ extension Game {
         }
         at(8.0) { [self] in
             inspect(initial+132,"refreshed")
-            captureOwnWindow("tour",movie:true,subject:p.preview!.window)
+            captureOwnWindow("tour",movie:true,subject:Study.value(p.preview,"missing saver preview").window)
         }
         at(16.8) {
             inspect(initial+132,"next")
-            Study.require(p.preview!.view.previewSample.shot==1)
+            Study.require(Study.value(p.preview,"missing saver preview").view.previewSample.shot==1)
         }
         at(18.45){ [self] in
             if !reduceMotion {p.motion.performClick(nil)}
@@ -70,21 +70,21 @@ extension Game {
             captureOwnWindow("dark",subject:p.window)
         }
         at(19.0){
-            p.preview!.window.setContentSize(NSSize(width:440,height:580))
+            Study.value(p.preview,"missing saver preview").window.setContentSize(NSSize(width:440,height:580))
         }
         at(20.0){ [self] in
-            Study.require(sceneryFeed.previewRecord().data != nil && p.preview!.view.previewSample.reduced)
+            Study.require(sceneryFeed.previewRecord().data != nil && Study.value(p.preview,"missing saver preview").view.previewSample.reduced)
             inspect(initial+132,"reduced while paused")
-            captureOwnWindow("portrait",subject:p.preview!.window)
+            captureOwnWindow("portrait",subject:Study.value(p.preview,"missing saver preview").window)
         }
         at(20.9){p.feed.performClick(nil)}
         at(23.7){ [self] in
             inspect(nil,"disabled")
-            Study.require(!sceneryFeed.enabled && sceneryFeed.previewRecord().data==nil && p.preview!.view.previewSample.reduced)
-            captureOwnWindow("builtin",subject:p.preview!.window)
+            Study.require(!sceneryFeed.enabled && sceneryFeed.previewRecord().data==nil && Study.value(p.preview,"missing saver preview").view.previewSample.reduced)
+            captureOwnWindow("builtin",subject:Study.value(p.preview,"missing saver preview").window)
         }
         at(24.5){
-            let panel=p.preview!
+            let panel=Study.value(p.preview,"missing saver preview")
             panel.window.cancelOperation(nil)
             Study.require(p.preview==nil && panel.view.previewSample.paused && panel.view.subviews.isEmpty)
             let frames=panel.view.previewSample.frames
@@ -102,20 +102,20 @@ extension Game {
         }
         at(28.0){ [self] in
             inspect(initial+132,"replay")
-            let panel=p.preview!
+            let panel=Study.value(p.preview,"missing saver preview")
             Study.require(panel.view.previewSample.reduced)
             panel.window.miniaturize(nil)
             Study.require(archive.world.tick==initial+132)
         }
         at(29.8) {
-            let panel=p.preview!
+            let panel=Study.value(p.preview,"missing saver preview")
             print("minimized",panel.window.isMiniaturized,"paused",panel.view.previewSample.paused)
             Study.require(panel.window.isMiniaturized && panel.view.previewSample.paused)
             p.inspectSaver.performClick(nil)
         }
         at(32.7) { [self] in
             inspect(initial+132,"restored")
-            let panel=p.preview!
+            let panel=Study.value(p.preview,"missing saver preview")
             panel.window.performClose(nil)
             Study.require(panel.view.previewSample.paused)
             command(8)

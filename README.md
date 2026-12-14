@@ -66,7 +66,18 @@ S または通常プレイ中の約20秒ごとと終了時に、~/Library/Applic
 
 ### 画面を開かずに検査する
 
-`bash test.sh` は端末内でシミュレーションを検査します。次に `python3 Tests/failed_study.py` を実行してください。引数の不足や期待値の不一致など、5通りの失敗で終了コードが1になり、ファイル名と行番号が標準エラーに出ることを確認します。
+端末で `bash test.sh` を実行し、シミュレーションを検査してください。続く `python3 Tests/failed_study.py` では14通りの失敗を再現します。引数の不足、動画のコマ数の異常、判定の不一致などで終了コードが1になり、ファイル名と行番号が標準エラーに出ることを確かめます。
+
+起動時の引数を調べるテストには本体と同じ処理を組み込みました。`--report` の項目名が抜けている場合や `--saver-fixture` の試験用IDが不正な場合は、ゲーム画面を開く前に終了します。
+
+モデルの取得に失敗する場合も、次のコマンドで検査できます。専用の一時フォルダで、通信ができない場合やファイルが破損している場合を試します。モデルのダウンロードは行いません。
+
+```sh
+mkdir -p .build
+xcrun swiftc -O -parse-as-library Sources/ResidentModel.swift Bridge/Inference/Check.swift -o .build/model-check
+.build/model-check negative
+.build/model-check negative qwen
+```
 
 アプリ内の検査も、判定に失敗したときは `Study.require` で失敗箇所を記録して終了します。通常のプレイ中の異常終了やmacOSのレポート設定には干渉しません。
 

@@ -108,7 +108,7 @@ extension Game {
                 print(name,world.tick,bounds,renderer.camera)
                 for b in buttons.values where !b.isHiddenOrHasHiddenAncestor {
                     let p=hud.convert(NSPoint(x:b.bounds.midX,y:b.bounds.midY),from:b)
-                    print("button",b.tag,b.title,b.frame,b.font!.pointSize,hud.hitTest(p) === b)
+                    print("button",b.tag,b.title,b.frame,Study.value(b.font,"missing control font").pointSize,hud.hitTest(p) === b)
                 }
                 fflush(stdout)
             }
@@ -158,7 +158,7 @@ extension Game {
             command(41);archive=snapshot;previous=world;command(9);until=0
             command(2);command(22);Study.require(tool==0 && guide)
             back();Study.require(!guide && replay==nil)
-            command(8);command(4);Study.require(tool==0 && buttons[1]!.isHidden)
+            command(8);command(4);Study.require(tool==0 && Study.value(buttons[1],"missing food button").isHidden)
             back();Study.require(replay==nil)
             command(4);back();Study.require(tool==0)
             applyMaterial(solidTest:true,contrastTest:true);command(22)

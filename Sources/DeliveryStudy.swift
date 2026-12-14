@@ -54,27 +54,28 @@ func exchangeStudy(_ renderer:Renderer) throws {
     func checkScene(_ previous:World,_ w:World) throws {
         var frame=Scenery(w)
         frame.motion=[Scenery.Motion(previous,1),Scenery.Motion(w,1.1)]
-        let encoded=frame.encoded()!
+        let encoded=Study.value(frame.encoded(),"scene encoding failed")
         let decoded=try PropertyListDecoder().decode(Scenery.self,from:encoded)
-        var scene=decoded.scene()!
+        var scene=Study.value(decoded.scene(),"invalid scene")
         var copy:Scenery?=decoded
         let player=Scenery.Playback(decoded)
         player.apply(&scene,&copy,3.7)
-        let poses=copy!.figures!.compactMap(\.service)
+        let transfer=Study.value(w.council,"no handover")
+        let poses=Study.value(copy?.figures,"missing figures").compactMap(\.service)
         Study.require(poses.count==2 && poses.filter(\.showDish).count==1)
-        Study.require(poses.allSatisfy{$0.phase==3 && $0.meal==(w.council!.meeting.meal==true)})
-        let t=Float(w.tick-w.council!.at)+0.5
+        Study.require(poses.allSatisfy{$0.phase==3 && $0.meal==(transfer.meeting.meal==true)})
+        let t=Float(w.tick-transfer.at)+0.5
         Study.require(poses.allSatisfy{abs($0.elapsed-t)<0.001})
-        Study.require(distance(copy!.passing!,Mesh.passing(w,0.5)!)<0.001)
+        Study.require(distance(Study.value(copy?.passing),Study.value(Mesh.passing(w,0.5)))<0.001)
         // No free-form requests, dialogue or reference to the model in
         // the numeric motion samples. A missing service is a legacy export.
         let old=ServicePose(legacy:"水を渡す",point:copy?.passing)
         Study.require(old?.showDish==true && ServicePose(legacy:"水を渡す",point:nil)==nil)
         var bad=decoded
-        let k=bad.figures!.firstIndex{$0.service != nil}!
-        bad.figures![k].service?.elapsed = .infinity
+        let k=Study.value(bad.figures?.firstIndex{$0.service != nil})
+        bad.figures?[k].service?.elapsed = .infinity
         Study.require(bad.scene()==nil)
-        let actor=w.people.firstIndex{$0.identity==w.council!.meeting.helper}!
+        let actor=Study.value(w.people.firstIndex{$0.identity==transfer.meeting.helper})
         var emergency=w
         emergency.people[actor].flee=w.tick+10
         Study.require(ServicePose(emergency,emergency.people[actor],0.5)==nil)
@@ -110,8 +111,8 @@ func exchangeStudy(_ renderer:Renderer) throws {
             let moment=a.world.tick
             if phase==3 && elapsed==0 {
                 let m=c.meeting
-                let helper=a.world.people.first{$0.identity==m.helper}!
-                let receiver=a.world.people.first{$0.identity==m.receiver}!
+                let helper=Study.value(a.world.people.first{$0.identity==m.helper},"missing participant")
+                let receiver=Study.value(a.world.people.first{$0.identity==m.receiver},"missing participant")
                 print("pair",seed,m.item,moment,m.helper,m.receiver,distance(helper.p,receiver.p),helper.p,receiver.p)
                 fflush(stdout)
             }
@@ -123,8 +124,8 @@ func exchangeStudy(_ renderer:Renderer) throws {
                 let point=Mesh.passing(w,fraction)
                 let time=w.seconds+(fraction-1)*0.1
                 for identity in [c.meeting.helper,c.meeting.receiver] {
-                    let actor=w.people.first{$0.identity==identity}!
-                    let member=w.resident(actor)!
+                    let actor=Study.value(w.people.first{$0.identity==identity},"missing participant")
+                    let member=Study.value(w.resident(actor))
                     let size=member.stature(moment)
                     func verify(_ ok:Bool,_ label:String) {
                         if !ok {
@@ -162,7 +163,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                                 held=place(plate);counted+=1
                             } else {verify(phase==4 && elapsed>=24,"separate drink")}
                         }
-                        let original=raw.people.first{$0.identity==identity}!
+                        let original=Study.value(raw.people.first{$0.identity==identity},"missing participant")
                         if phase==3 && elapsed>=9 {verify(distance(original.p,actor.p)<0.00001,"feet")}
                         let fields=[upper,lower,p.x,p.y,p.z,actor.p.x,actor.p.y,
                                     original.p.x,original.p.y,actor.heading,actor.pace,actor.gait]
@@ -179,7 +180,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                     if phase==3 && elapsed>=17 || (phase==4 && elapsed==0 && j==0) {
                         // During the common hold, both skin surfaces must be
                         // near the same bowl or cup, regardless of stature.
-                        let gap=handDistance(mesh,point!,ServicePose.scale,c.meeting.meal==true)
+                        let gap=handDistance(mesh,Study.value(point),ServicePose.scale,c.meeting.meal==true)
                         if elapsed==18 && j==1 {
                             print("contact",seed,moment,c.meeting.item,role,gap.x,gap.y)
                             fflush(stdout)
@@ -222,10 +223,11 @@ func exchangeStudy(_ renderer:Renderer) throws {
             if seed==13 && phase==4 && elapsed==32 && moment<2346 {
                 // Use the line between their feet at the transfer itself.
                 // One or both people may have walked away when the clip ends.
-                let first=active.firstIndex{$0.council?.phase==3}!
+                let first=Study.value(active.firstIndex{$0.council?.phase==3},"missing transfer")
+                Study.require(active.indices.contains(first+123),"transfer recording too short")
                 let w=active[first+21]
-                let x=w.footing(w.people.first{$0.identity==c.meeting.helper}!.p)
-                let y=w.footing(w.people.first{$0.identity==c.meeting.receiver}!.p)
+                let x=w.footing(Study.value(w.people.first{$0.identity==c.meeting.helper},"missing participant").p)
+                let y=w.footing(Study.value(w.people.first{$0.identity==c.meeting.receiver},"missing participant").p)
                 let target=(x+y)*0.5+up*1.20
                 let name=c.meeting.meal==true ? "meal":"water"
                 let yaw=atan2(y.x-x.x,y.z-x.z)+Float.pi*0.5
@@ -248,7 +250,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
         }
         for (start,end,kind,x,y,request,reply) in list {
             while a.world.tick<start {try step()}
-            let m=a.world.nextConversation(ahead:72)!
+            let m=Study.value(a.world.nextConversation(ahead:72),"missing conversation")
             Study.require(m.receiver==x && m.helper==y && m.item==kind)
             let meet=m.rendezvous==nil ? nil:((start/2400)*2400+900)
             while a.world.tick<end {try step()}

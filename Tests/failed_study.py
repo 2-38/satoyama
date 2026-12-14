@@ -16,6 +16,15 @@ def main():
             ("--promenade", "0", "1"),              # invalid seed
             ("--promenade", str(2**63 - 1), "1"),   # range overflow
             ("--speech", "missing.json"),            # thrown file error
+            ("--probe-launch", "--report"),
+            ("--probe-launch", "--report", "--smoke"),
+            ("--probe-launch", "--saver-fixture", "invalid", "write"),
+            ("--probe-launch", "--saver-fixture", "00000000-0000-0000-0000-000000000000"),
+            ("--probe-launch", "--movie-frames", "--smoke"),
+            ("--probe-launch", "--benchmark", "--days", "invalid"),
+            ("--probe-frames", "-1"),
+            ("--probe-frames", "0"),
+            ("--probe-frames", str(2**63 - 1)),
             ("--speech", sample.name),               # a completed but failed check
         ]
         for args in cases:
