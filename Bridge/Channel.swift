@@ -11,7 +11,13 @@ func failure(_ reason:String)->Object {["ok":false,"error":reason]}
 
 // One bounded newline-delimited message on a per-user Unix socket. No network.
 enum Channel {
-    static let directory="/private/tmp/satoyama-"+String(getuid())
+    #if SATOYAMA_PLAY
+    static let saveFolder = "Satoyama Play"
+    static let directory = "/private/tmp/satoyama-play-" + String(getuid())
+    #else
+    static let saveFolder = "Satoyama"
+    static let directory = "/private/tmp/satoyama-" + String(getuid())
+    #endif
     static func path(_ test:Bool)->String { directory+(test ? "/study.sock":"/world.sock") }
     static func secure()->Bool {
         _=mkdir(directory,0o700)

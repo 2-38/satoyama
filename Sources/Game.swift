@@ -80,7 +80,7 @@ final class Game:MTKView,MTKViewDelegate {
         sceneryFeed=SceneryFeed(test:test ? UUID():nil)
         residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
-        let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Satoyama")
+        let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent(Channel.saveFolder)
         store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))
         archive=Archive()
         if !test && FileManager.default.fileExists(atPath:store.url.path) {
