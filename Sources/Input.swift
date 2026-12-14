@@ -34,7 +34,7 @@ extension Game {
         }
         case "y":command(22)
         case "d":
-            if showTalk && world.council != nil {watchTalk.toggle();follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0;return}
+            if showTalk {command(47);return}
             if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id}) {
                 renderer.compareLineage=nil
                 watchBird=false;follow=nil;wildlifeID=a.id
@@ -156,7 +156,7 @@ extension Game {
             updateAtlas();return
         }
         if dragged || renderer.underground.mode != 0 { return }
-        if showTalk && log.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if showTalk && conversationPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}

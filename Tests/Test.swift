@@ -20,6 +20,7 @@ import Foundation
             }
             compareWalks(first,total);return
         }
+        if CommandLine.arguments.contains("--transcript") {try conversationTests();return}
         if CommandLine.arguments.contains("--return-trip") {try returnTripTests();return}
         if CommandLine.arguments.contains("--streets") {try streetTests();return}
         if CommandLine.arguments.contains("--genetics") {try geneticTrial();return}
@@ -32,6 +33,7 @@ import Foundation
         try councilTests()
         try strollTests()
         try returnTripTests()
+        try conversationTests()
         predatorTrial();try splitRecovery()
         let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:path) }

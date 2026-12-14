@@ -53,6 +53,9 @@ final class Game:MTKView,MTKViewDelegate {
     var plates=[(NSView,NSGlassEffectView)]()
     let chart=FamilyChart()
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
+    let conversationPanel=ConversationPanel()
+    var conversationReturn:ConversationReturn?
+    var autoTalkEnd:Double?
     let log=NSTextField(wrappingLabelWithString:""), controls=NSView(), top=NSView()
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
     var buttons=[Int:NSButton](), summaryOpen=false
@@ -139,8 +142,12 @@ final class Game:MTKView,MTKViewDelegate {
             let height=min(bounds.height-barHeight-34,max(90,log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:w,height:2000)).height+24))
             log.frame=NSRect(x:bounds.width-w-18,y:bounds.height-18-height,width:w,height:height)
         }
-        let detail=chart.isHidden ? log.frame:chart.frame
-        buttons[41]?.isHidden=chart.isHidden && log.isHidden
+        if !conversationPanel.isHidden {
+            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
+            conversationPanel.update(self,space,min(k,1.2))
+        }
+        let detail=conversationPanel.isHidden ? (chart.isHidden ? log.frame:chart.frame):conversationPanel.frame
+        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden
         buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
         for (view,plate) in plates {
             plate.isHidden=view.isHidden
@@ -174,6 +181,7 @@ final class Game:MTKView,MTKViewDelegate {
             panel(label);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
             label.textColor = .labelColor;label.alignment = .center
         }
+        conversationPanel.prepare(self);panel(conversationPanel);conversationPanel.isHidden=true
         panel(top);panel(controls)
         func add(_ id:Int,_ label:String,_ icon:String="",_ title:String=""){
             let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
@@ -201,12 +209,13 @@ final class Game:MTKView,MTKViewDelegate {
         updateMaterial();refresh();resize()
     }
     func closeDetails(){
+        autoTalkEnd=nil
         guide=false;journal=false;census=false;genealogy=nil;showTalk=false;watchTalk=false
         renderer.compareLineage=nil
     }
     func back(){
         if creation != nil {finishCreation()}
-        else if !log.isHidden || !chart.isHidden {closeDetails()}
+        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden {closeDetails()}
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
@@ -235,6 +244,8 @@ final class Game:MTKView,MTKViewDelegate {
             if tool>0 { say(actions[tool]+"　場所をクリック　Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
         case 46: exportMovie()
+        case 47: trackConversation()
+        case 48: reviewConversation()
         case 6: frozen.toggle()
         case 7: speed=(speed+1)%rates.count
         case 8:
@@ -243,7 +254,12 @@ final class Game:MTKView,MTKViewDelegate {
                 save();replay=archive.past(archive.migration?.world.tick ?? ((archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick)); speed=2; follow=nil;tool=0;renderer.preview = .zero
                 until=0
             } else { replay=nil;speed=0;say("現在に戻りました") }
-            frozen=false;carry=0;previous=world;resize()
+            frozen=false;carry=0;previous=world
+            if replay==nil,let context=conversationReturn {
+                context.apply(self)
+                conversationReturn=nil
+            }
+            resize()
         case 9: follow=nil; renderer.camera=defaultCamera
         case 10: follow=nil;renderer.camera=Camera()
         case 11: journal.toggle()
@@ -320,12 +336,13 @@ final class Game:MTKView,MTKViewDelegate {
         top.isHidden=agentMode==0;controls.isHidden=creation != nil
         info.isHidden=creation==nil && !summaryOpen
         if let g=creation {
+            conversationPanel.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
             note.stringValue=creatingAt != nil ? "世界を生成中　空白キーでスキップ":"1 広島　2 函館　3 火山"+(volcanic ? "有":"無")+"　4 軽減"+(reduceMotion ? "有":"無")+"　E 座標　Z 寄る　± 範囲　↵ 作成　Esc 戻る"
             return
         }
-        let stamp=String(format:"%02d:%02d",Int(w.hour),Int(w.hour*60)%60)
+        let stamp=Conversation.clock(w.tick)
         info.stringValue="\(replay==nil ? "現在":"過去")　時代 〈\(eras[w.era])〉　\(w.day)日目 \(stamp)　\(w.rain ? "雨":"晴")\n人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
         let when=" \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
         buttons[40]?.title=when
@@ -369,7 +386,15 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if let s=genealogy {log.isHidden=s.group==0;log.stringValue="\n"+s.text(w)}
         if guide {log.isHidden=false;log.stringValue=fieldGuide(w)}
-        if showTalk {log.isHidden=false;log.stringValue=conversation(w)}
+        if autoTalkEnd != nil,let window {
+            let cursor=hud.convert(window.mouseLocationOutsideOfEventStream,from:nil)
+            fadeConversation(at:CACurrentMediaTime(),hover:conversationPanel.frame.contains(cursor))
+        }
+        conversationPanel.isHidden = !showTalk
+        if showTalk {
+            log.isHidden=true
+            if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
+        }
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]

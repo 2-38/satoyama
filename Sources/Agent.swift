@@ -14,6 +14,10 @@ extension Game {
     func observe(_ section:String)->Object {
         let w=world
         var out:Object=["ok":true,"world":archive.id.uuidString,"tick":w.tick,"day":w.day,"hour":w.hour,"rain":w.rain,"era":w.era,"speed":frozen ? 0:Int(rates[speed]),"water":w.water,"food":w.food,"replay":replay != nil,"permission":visitor ? "試験・観察、世話、追跡、速度":agentModes[agentMode]]
+        if section=="conversation" {
+            if let c=Conversation(w,archive.commands) {out["conversation"]=c.publicRecord}
+            else {out["conversation"]=NSNull()}
+        }
         if section=="people" || section=="all" {
             out["people"]=w.people.compactMap{p -> Object? in
                 guard let key=p.actorKey else {return nil}
@@ -68,7 +72,7 @@ extension Game {
         if op=="water_result" {return waterResult(r)}
         if op=="observe" {
             let s=r["section"] as? String ?? "all"
-            guard ["all","people","lots","animals","events"].contains(s) else {return failure("section")}
+            guard ["all","people","lots","animals","events","conversation"].contains(s) else {return failure("section")}
             return observe(s)
         }
         guard agentMode>=2,agentMode==3 || ["water","food"].contains(op) else {return failure("permission")}
@@ -133,5 +137,24 @@ extension Game {
         archive.agentRequests?.append(key)
         refresh()
         return result
+    }
+}
+
+
+extension Conversation {
+    // Return only the words a player could already read. The simulation
+    // chooses both sentences in advance; the second is private until its turn.
+    var publicRecord:Object {
+        var record:Object=[
+            "topic":subject, "day":day,"phase":phase,"status":status,
+            "silent":silent,"requester":"person:\(requester)",
+            "lines":lines.enumerated().map { index,l -> Object in
+                ["actor":"person:\(l.id)","name":l.name,"text":l.text,"origin":l.origin,"speaking":index==active]
+            }
+        ]
+        if !silent {record["responder"]="person:\(responder)"}
+        if let start { record["startTick"]=start }
+        if !silent && !detail.isEmpty {record["result"]=detail}
+        return record
     }
 }

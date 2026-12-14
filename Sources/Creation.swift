@@ -53,7 +53,7 @@ extension Game {
     }
     func install(_ next:Archive) {
         if agentMode != 0 { localAccess(0) }
-        stopTalk();showTalk=false;watchTalk=false;archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
+        stopTalk();showTalk=false;watchTalk=false;autoTalkEnd=nil;conversationReturn=nil;archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
         renderer.underground=Subsurface();genealogy=nil;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
