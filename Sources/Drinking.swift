@@ -19,9 +19,19 @@ extension Person {
         let muzzle:Float=species==1 ? 0.62:0.55
         return muzzle*animalScale(tick)+0.095
     }
-    var dip:Float {
-        guard let visit=atCup else {return 0}
-        return smooth(0,6,Float(visit.hold))*(1-smooth(0,5,Float(visit.leaving ?? 0)))
+    // Rendering time lies between the last two simulation ticks. The first
+    // recorded sip is at hold 7. Draw that lap at the same point for every
+    // identity, including on replay. This has no effect on visits or thirst.
+    func drinkingMotion(_ fraction:Float) -> (dip:Float, lap:Float, phase:Float, ripple:Float) {
+        guard let visit=atCup else {return (0,0,0,0)}
+        let sub=sat(fraction)-1
+        let down=smooth(0,6,Float(visit.hold)+sub)
+        let up=smooth(0,5,Float(visit.leaving ?? 0)+sub)
+        let elapsed=Float(visit.hold-7+(visit.leaving ?? 0))+sub
+        let phase=elapsed*(species==1 ? 2.34:2.51)
+        let lap=0.5+0.5*cos(phase)
+        let dip=down*(1-up)
+        return (dip,lap*smooth(4.6,6.7,Float(visit.hold)+sub),phase,dip*smooth(-0.6,0.2,elapsed))
     }
 }
 extension World {

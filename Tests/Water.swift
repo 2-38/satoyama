@@ -93,6 +93,29 @@ func visitorReplay()throws {
 }
 
 func rimTrials()throws {
+    // The first lap must coincide with the recorded sip for every identity.
+    // Interpolation and rewinding must not change the simulation.
+    for species in [1,2] {
+        var a=Person(species:species,p:.zero,goal:.zero)
+        Study.require(a.drinkingMotion(1).dip==0)
+        a.atCup=BowlVisit(key:"rim",slot:.zero,start:0)
+        var last:Float=0
+        for tick in 1...7 {
+            a.atCup?.hold=tick
+            Study.require(abs(a.drinkingMotion(0).dip-last)<0.00001)
+            last=a.drinkingMotion(1).dip
+            if tick<7 {Study.require(a.drinkingMotion(1).lap<1)}
+        }
+        Study.require(last==1 && a.drinkingMotion(1).lap==1)
+        for age in 1...5 {
+            a.atCup?.leaving=age
+            Study.require(abs(a.drinkingMotion(0).dip-last)<0.00001)
+            let next=a.drinkingMotion(1).dip
+            Study.require(next<last)
+            last=next
+        }
+        Study.require(last==0)
+    }
     try cupTiming()
     try visitorReplay()
     var baseline=Archive()

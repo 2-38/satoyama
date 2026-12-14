@@ -142,94 +142,169 @@ extension Mesh {
         }
         if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
     }
-    func mammal(_ type:String,_ size:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,paved:Bool=false) {
+    func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
         let surface=Surface.get(type+(detail ? "Near":"Far")), k=start
         let h:Float=cat ? 0.344:hare ? 0.347:0.422
         let head=V(0,h+(cat ? 0.146:0.177),hare ? 0.245:0.352)
+        let pet = cat || type=="dog"
+        let coat = CompanionCoat(cat:cat,genes:genes)
+        let size = bodySize*coat.size
+        let skull=CompanionSkull(cat,bodySize)
+        let phase = Float(identity & 127)*0.9314
         let drive=sat(pace), bob=0.012*drive*sin(gait*2)
         let feeding=eat*(1-drive)
-        let tilt=simd_float3x3(simd_quatf(angle:feeding*0.51+0.04*sin(t*3),axis:east))
+        let interest:Float = pet ? (1-feeding)*(1-drive*0.7)*0.079*sin(t*1.426+phase) : 0
+        let lift:Float = 0.19*skull.young*smooth(0.072,0.130,waterHeight ?? 0)
+        let pitch = simd_quatf(angle:feeding*(0.51+lift)+0.04*sin(t*3+phase),axis:east)
+        let tilt=simd_float3x3(simd_quatf(angle:interest,axis:up)*pitch)
         let shift=V(0,bob+0.008*sin(t*3)-feeding*(head.y-0.194),feeding*0.117)
         var newHead=head+shift
+        let muzzle:Float = cat ? 0.55:0.62
+        let lowerLip=skull.local(cat ? V(0,-0.085,0.125):V(0,-0.093,0.193))
+        let back = feeding*max(0,0.101-(muzzle-0.396)*bodySize)
         if let height=waterHeight {
             // Keep the lower lip just above the water. The nose remains clear.
-            let lip=tilt*V(0,-0.095,cat ? 0.111:0.195)
-            let target=(height+0.006+0.003*sin(24*t))/size-lip.y
+            // The reserved slot is in world metres. Correct the IK before
+            // scaling, so a small offspring reaches the same surface.
+            let lip=tilt*lowerLip
+            let clearance:Float=cat ? 0.016 : 0.018
+            let target=(height+clearance+0.002*sin(24*t))/size-lip.y
             newHead.y+=(target-newHead.y)*feeding
-            newHead.z+=((cat ? 0.55:0.62)-lip.z-newHead.z)*feeding
+            newHead.z+=(muzzle/coat.size-lip.z-newHead.z)*feeding
         }
         let foot=[(1 as Float,1 as Float),(-1,1),(1,-1),(-1,-1)].map { s,f -> V in
             let phase=gait+(s<0 ? .pi:0)+(f<0 ? (cat ? 2.54:3.02):0)
             let z=(cos(phase)<0 ? asin(sin(phase))*0.105:sin(phase)*0.165)*drive
-            let q=base+rotate(V(s*0.084,0,f*0.236+z)*size)
+            let x:Float=pet ? (cat ? 0.073:0.087) : 0.084
+            let pad:Float=pet ? (f>0 ? 0.258 : -0.247) : f*0.236
+            let q=base+rotate(V(s*x,0,pad+z)*size)
             let height=(Paving.height(P(q.x,q.z),paved)-base.y)/size
             return V(0,height+max(0,cos(phase))*0.092*drive,z)
         }
+        if detail && pet {
+            let pads=foot.enumerated().map { j,d -> V in
+                let x:Float=(cat ? 0.073:0.087)*(j%2==0 ? 1:-1)
+                let z:Float=j<2 ? 0.258 : -0.247
+                return base+rotate((V(x,0,z)+d)*size)
+            }
+            footprints.append(Footprint(center:base,direction:forward,size:size,paws:pads))
+        }
         for a in surface.vertices {
-            let p=a.p.xyz
+            var p=a.p.xyz
+            if pet && p.y>head.y+0.065 && p.z>0.246 {
+                let ear=pow(smooth(0.062,0.201,p.y-head.y),2)*smooth(0.041,0.086,abs(p.x))
+                let flick=0.015*pow(max(0,sin(t*2.52+phase+(p.x>0 ? 0:1.4))),24)
+                p.y+=ear*0.105*coat.ear
+                p.z+=ear*((cat ? 0.002 : 0.021)-flick)
+                p.x+=ear*(p.x>0 ? 1:-1)*(0.041*coat.ear+flick)
+            }
             let front=p.z>0, side=p.x<0 ? 1:0
             let leg=foot[side+(front ? 0:2)]
             let limb=smooth(h+0.038,h-0.222,p.y)*smooth(0.04,0.15,abs(p.z))
-            let neck=smooth(0.186,0.34,p.z)*smooth(h-0.092,h+0.063,p.y)
+            let hinge=smooth(0.186,0.34,p.z)*smooth(h-0.092,h+0.063,p.y)
+            // The shoulders bend a little on a deep reach. Spread the strain
+            // across the length of the neck, not just the last rows of skin.
+            let arch:Float=pet ? smooth(0.076,0.345,p.z)*smooth(h-0.182,h+0.058,p.y) : hinge
+            let neck=hinge+(arch-hinge)*feeding*0.66
             var body=p+leg*limb
             body.y+=bob*(1-limb)
             body.z+=(front ? -0.055:0.063)*leg.y*10*limb*(1-limb)
             body.x+=0.01*sin(gait+p.z*5)*drive*(1-limb)
-            let q=body+(newHead+tilt*(p-head)-body)*neck
+            let local=pet ? skull.local(p-head):p-head
+            var q=body+(newHead+tilt*local-body)*neck
+            if pet, let height=waterHeight, back>0 {
+                // Keep the brisket behind the rim when a small animal reaches
+                // upwards from a lower spot on the path.
+                let chest=smooth(0.093,0.32,p.z)*smooth(0.455,0.394,p.z)
+                q.z-=back*chest*smooth(height+0.043,height+0.013,q.y*size)/size
+            }
             let normal=normalize(a.n.xyz+(tilt*a.n.xyz-a.n.xyz)*neck)
-            add(q*size,normal,a.c.xyz,15)
+            if pet {
+                // Material fraction carries the third bind-space coordinate.
+                // It remains continuous during a head turn and between LODs.
+                let rest=a.p.xyz-head
+                let z=rest.z+min(0,rest.z+0.061)*(coat.length-1)
+                add(q*size,normal,coat.color(a.c.xyz,rest),(cat ? 40 : 39)+0.5*z,rest.x,rest.y)
+            } else { add(q*size,normal,a.c.xyz,15) }
         }
         for index in surface.indices { i.append(index+k) }
         if detail {
             var rng=RNG(seed:233)
             for j in stride(from:Int(k),to:Int(k)+surface.vertices.count,by:2) {
                 let a=v[j], n=a.n.xyz
-                let p=a.p.xyz, r=0.00082*size
-                let tangent=normalize(cross(n,abs(n.x)>0.95 ? up:east))
-                let length=rng.r(0.004,0.012)*size
-                let flow=forward*(-0.7)-up*0.33
-                let tip=p+(n*0.63+flow-n*dot(n,flow))*length
+                let p=a.p.xyz
+                let rest=surface.vertices[(j-Int(k))].p.xyz-head
+                let cheek=pet ? smooth(-0.079,0.042,rest.z) : 0
+                let skirt=pet ? smooth(-0.08,-0.19,rest.y)*smooth(-0.32,-0.15,rest.z) : 0
+                let density=1-0.71*cheek+0.51*skirt
+                if pet && cheek>0.78 && abs(rest.y)<0.041 && abs(rest.x)<0.075 {continue}
+                let r=0.00077*size*min(1,density+0.18)
+                let length=rng.r(0.004,0.012)*size*density
+                var flow=forward*(-0.7)-up*(0.33+skirt)
+                if pet {
+                    flow += (right*(rest.x*8)+up*(rest.y*12+0.57))*cheek
+                    flow += right*rng.r(-0.21,0.21)
+                }
+                let out=flow-n*dot(n,flow)
+                var tangent=cross(n,out)
+                if length_squared(tangent)<0.0001 {tangent=cross(n,abs(n.x)>0.95 ? up:east)}
+                let width=normalize(tangent)*r
+                let tip=p+(n*0.49+out)*length
                 let b=start
-                v.append(Vertex(p:F(p-tangent*r,0),n:a.n,c:a.c))
-                v.append(Vertex(p:F(p+tangent*r,0),n:a.n,c:a.c))
-                v.append(Vertex(p:F(tip,0),n:a.n,c:F(a.c.xyz*1.1,1)))
-                i += [b,b+1,b+2]
+                v.append(Vertex(p:F(p-width,a.p.w),n:a.n,c:a.c))
+                v.append(Vertex(p:F(p+width,a.p.w),n:a.n,c:a.c))
+                v.append(Vertex(p:F(tip,a.p.w),n:a.n,c:F(a.c.xyz*1.12,a.c.w)))
+                i.append(b);i.append(b+1);i.append(b+2)
             }
         }
         func mark(_ v:V)->V { (newHead+tilt*v)*size }
-        let iris=cat ? rgb(0x8c9b57):rgb(0x583119),dark=rgb(0x1c1411)
-        let muzzle:Float=cat || hare ? 0.121:fox ? 0.238:0.205
-        for s:Float in [-1,1] {
-            let eye=V(s*0.047,0.001,0.096)
-            oval(mark(eye),V(0.019,0.014,0.017)*size,dark,22,14)
-            oval(mark(eye+V(s*0.003,0,0.009)),V(0.012,0.012,0.011)*size,iris,22,14)
-            oval(mark(eye+V(s*0.003,0,0.018)),V(cat ? 0.003:0.009,0.011,0.005)*size,dark,22,12)
-            oval(mark(eye+V(-0.002,0.005,0.022)),V(repeating:0.0018*size),rgb(0xeee6d5),6,8)
-            for l in -2...2 {
-                let q=V(s*0.05,-0.068+Float(l)*0.003,muzzle-0.014)
-                rod(mark(q),mark(q+V(s*(cat ? 0.097:0.064),0.013*Float(l),0.016)),0.00085*size,0.00012*size,rgb(0xdccab7),0,3)
+        if pet {
+            companionFace(cat:cat, skull:skull, head:newHead, tilt:tilt, size:size, t:t+phase,
+                          light:sat(daylight), feeding:feeding, detail:detail)
+        } else {
+            let iris=rgb(0x583119),dark=rgb(0x1c1411)
+            let muzzle:Float=hare ? 0.121:fox ? 0.238:0.205
+            for s:Float in [-1,1] {
+                let eye=V(s*0.047,0.001,0.096)
+                oval(mark(eye),V(0.019,0.014,0.017)*size,dark,22,14)
+                oval(mark(eye+V(s*0.003,0,0.009)),V(0.012,0.012,0.011)*size,iris,22,14)
+                oval(mark(eye+V(s*0.003,0,0.018)),V(0.009,0.011,0.005)*size,dark,22,12)
+                oval(mark(eye+V(-0.002,0.005,0.022)),V(repeating:0.0018*size),rgb(0xeee6d5),6,8)
+                for l in -2...2 {
+                    let q=V(s*0.05,-0.068+Float(l)*0.003,muzzle-0.014)
+                    rod(mark(q),mark(q+V(s*0.064,0.013*Float(l),0.016)),0.00085*size,0.00012*size,rgb(0xdccab7),0,3)
+                }
+                let mouth=V(0,-0.095,muzzle-0.01)
+                rod(mark(mouth),mark(V(0.052*s,-0.084,muzzle-0.066)),0.0027*size,0.0012*size,dark,0,5)
             }
-            let mouth=V(0,-0.095,muzzle-0.01)
-            rod(mark(mouth),mark(V(0.052*s,-0.084,muzzle-0.066)),0.0027*size,0.0012*size,dark,0,5)
+            oval(mark(V(0,-0.058,muzzle)),V(0.025,0.015,0.014)*size,dark,22,14)
         }
-        oval(mark(V(0,-0.058,muzzle)),V(0.025,0.015,0.014)*size*(cat ? 0.72:1),cat ? rgb(0xbc7369):dark,22,14)
-        if waterHeight != nil && feeding>0.97 {
-            let tip=mark(V(0,-0.095,cat ? 0.111:0.195))
-            oval(tip+V(0,-0.004,0.004),V(0.006,0.004,0.006),rgb(0xb5685b),15,7)
+        if pet {
+            if let height=waterHeight, feeding>0.86 {
+                let lip=mark(lowerLip)
+                let dip=smooth(0.86,1,feeding)*lap
+                let y=(lip.y-height+0.0015)*dip
+                let tip=lip+V(0,-y,0.005+0.016*dip)
+                let root=lip+V(0,0.005,-0.012)
+                let middle=(root+tip)*0.5+V(0,0.001,0.003)
+                let w:Float=cat ? 0.005 : 0.007
+                sweep([(root,w,w*0.47),(middle,w*1.26,w*0.45),(tip,w*0.77,w*0.42),
+                       (tip+V(0,0.0009,0.0016),w*0.22,w*0.18)],rgb(0xbc7269),22,9)
+            }
+            companionTail(cat,coat,size,h,t+phase,detail,drive,gait)
+            return
         }
         var rings=[(V,Float,Float)]()
         for i in 0...18 {
             let u=Float(i)/18
             let q:V
-            if cat {q=V(0.075*sin(t*2+u*4)*u,h+0.53*u,-0.285-0.224*sin(u*2.6))}
-            else if fox {q=V(0.11*sin(t*2)*u,h-u*0.24,-0.31-u*0.54)}
-            else if hare {q=V(0,h+0.054*u,-0.281-u*0.155)}
-            else { q=V(0.07*sin(t*3)*u,h+0.151*(1-cos(u*5.5)),-0.284-0.172*sin(u*5.5)) }
-            let r:Float=(cat ? 0.032:fox ? 0.084:0.058)*size*(1-smooth(0.76,1.04,u))
+            if fox {q=V(0.11*sin(t*2)*u,h-u*0.24,-0.31-u*0.54)}
+            else {q=V(0,h+0.054*u,-0.281-u*0.155)}
+            let r:Float=(fox ? 0.084:0.058)*size*(1-smooth(0.76,1.04,u))
             rings.append((q*size,r,r))
         }
-        sweep(rings,hare ? rgb(0xe8e0ce):cat ? rgb(0x695a47):rgb(0xb46327),15,12,0.001)
+        sweep(rings,hare ? rgb(0xe8e0ce):rgb(0xb46327),15,12,0.001)
     }
 }
 
