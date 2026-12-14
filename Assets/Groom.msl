@@ -42,7 +42,7 @@ float cutaneous(float2 st,float age,float front) {
 [[mesh]] void portraitMS(Cheek out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                          device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
                          device atomic_uint *meter [[buffer(4)]],
-                         uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+                         uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]]) {
     uint j=tile.x*3;
     V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
     uint steps=uint(settings.x);
@@ -61,10 +61,10 @@ float cutaneous(float2 st,float age,float front) {
     bool digits=settings.z<0.,fabric=settings.z>3.;
     hidden=hidden && !digits && max(a.n.w,max(b.n.w,c.n.w))<30.979;
     if(hidden || clip.w+padding<.072 || any(abs(clip.xy)>clip.ww+padding)){
-        if(tid==0)out.set_primitive_count(0);
+        if(lane==0)out.set_primitive_count(0);
         return;
     }
-    if(tid==0) {
+    if(lane==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
             uint slot=fabric ? 48:digits ? 44:24;
@@ -72,8 +72,13 @@ float cutaneous(float2 st,float age,float front) {
             atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
     }
-    for(uint row=tid;row<=steps;row++) {
-        uint k=row*(row+1)/2+tid;
+    // Schedule consecutive vertices across the group, including the
+    // short rows. Invert T(row)=row*(row+1)/2 to recover the same
+    // canonical edge weights and the original triangle order.
+    uint total=(steps+1u)*(steps+2u)/2u;
+    for(uint k=lane;k<total;k+=32u) {
+        uint row=uint(sqrt(2.*float(k)+.25)-.499);
+        uint tid=k-row*(row+1u)/2u;
         // Canonical endpoint order keeps every shared edge bit-identical.
         // Without it, fused additions in neighbouring patches occasionally
         // reveal a subpixel hole in the skin at extreme magnification.
@@ -519,5 +524,11 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
         float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
         col+=float3(.47,.64,1.)*(1.-day)*(1.-.41*rain)*(a*(.20+.26*lunar)+pigment*(.026+.044*lunar));
     }
-    return half4(half3(col),.125h);
+    // Fold the projected strand direction onto a half diamond. The
+    // sign marks pixels belonging to the coat for the final resolve.
+    float4 ends=u.vp*float4(fiber,0.);
+    float2 axis=ends.xy*float2(1.,-1.)-(in.position.xy/u.screen.xy-.5)*2.*ends.w;
+    axis*=u.screen.xy;
+    float bin=axis.x*(axis.y<0. ? -1.:1.)/max(.001,abs(axis.x)+abs(axis.y));
+    return half4(half3(col),half(bin-2.));
 }

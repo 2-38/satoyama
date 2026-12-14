@@ -70,6 +70,7 @@ struct Batch {
 class Renderer {
     #if DETAIL_STUDY
     var stageClock:StageClock?
+    var rasterPhase=P.zero
     var farShadowsOnly=false,allCasters=false
     var currentWindow:F?
     var broadPass=false,alwaysClip=false,wholeScene=false
@@ -478,7 +479,13 @@ class Renderer {
             light.columns.3.y=(light.columns.3.y*2048).rounded()/2048
         }
         let near=dynamic.inspectIndex.map{portraitLens.clearance(world.people[$0],camera.radius)} ?? 0
+        #if DETAIL_STUDY
+        var proj=camera.vp(Float(w)/Float(h),clearance:near)
+        proj.columns.2.x -= 2*rasterPhase.x/Float(w)
+        proj.columns.2.y += 2*rasterPhase.y/Float(h)
+        #else
         let proj=camera.vp(Float(w)/Float(h),clearance:near)
+        #endif
         var shake=V.zero
         if let quake=world.hazards.last(where:{$0.kind==6}) {
             let age=Float(world.tick-quake.tick)*0.1+fraction*0.1

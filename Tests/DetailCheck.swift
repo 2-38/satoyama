@@ -1381,6 +1381,93 @@ final class StageClock {
             if mode=="whole" {Study.require(changed==0,"visible geometry changed under culling") }
         }
     }
+    // Reference for a held pose only. Integrate a centred 4x4 subpixel
+    // grid in display space, cropping the same central window as Crawl.
+    // The baseline and trial paths use the same poses and lens.
+    struct Plate {
+        var values=[UInt16]()
+        let reference:Bool
+        init(_ save:Bool){reference=save}
+        mutating func sample(_ key:String,_ j:Int,_ tex:MTLTexture) throws {
+            let w=min(tex.width/2,tex.height*4/5),h=tex.height/2
+            let area=w*h
+            var bytes=[UInt8](repeating:0,count:area*4)
+            let rect=MTLRegionMake2D((tex.width-w)/2,(tex.height-h)/2,w,h)
+            tex.getBytes(&bytes,bytesPerRow:4*w,from:rect,mipmapLevel:0)
+            let path=URL(fileURLWithPath:key+"-reference.luma")
+            if j==0 {values=[UInt16](repeating:0,count:area)}
+            for i in 0..<area {
+                let b=Int(bytes[4*i]),g=Int(bytes[4*i+1]),r=Int(bytes[4*i+2])
+                values[i]+=UInt16((18*b+183*g+55*r+128)>>8)
+            }
+            if reference {
+                if j==15 {
+                    try values.withUnsafeBytes { try Data($0).write(to:path,options:.withoutOverwriting) }
+                }
+                return
+            }
+            let src=try Data(contentsOf:path)
+            Study.require(src.count==area*2)
+            var s=0,energy=0,large=0,near=0,wide=0
+            src.withUnsafeBytes { raw in
+                let baseline=raw.bindMemory(to:UInt16.self)
+                for i in 0..<area {
+                    let b=Int(baseline[i])
+                    let d=abs(b-16*Int(values[i]))
+                    s+=d;energy+=d*d
+                    if d>192 {large+=1}
+                    if i%w>=8 {
+                        near+=abs(b-Int(baseline[i-1]))
+                        wide+=abs(b-Int(baseline[i-8]))
+                    }
+                }
+            }
+            let n=Double(area),m=Double((w-8)*h)*16
+            func x(_ v:Double)->String{String(format:"%.3f",v)}
+            print("plate",key,area,"mean",x(Double(s)/(n*16)),"rms",x(sqrt(Double(energy)/n)/16),
+                  "over12",large,"one",x(Double(near)/m),"eight",x(Double(wide)/m))
+        }
+    }
+    // Hold the pose, focus, lighting and world clock stationary. Translate
+    // the projection a single output pixel to the right in eight steps.
+    // For each point in the centre, measure how far its short luminance
+    // history escapes the interval bracketed by its two endpoint samples.
+    struct Crawl {
+        var start=[Int](),low=[Int](),high=[Int]()
+        mutating func sample(_ key:String,_ j:Int,_ tex:MTLTexture) {
+            let w=min(tex.width/2,tex.height*4/5),h=tex.height/2
+            let area=w*h
+            var bytes=[UInt8](repeating:0,count:area*4)
+            let rect=MTLRegionMake2D((tex.width-w)/2,(tex.height-h)/2,w,h)
+            tex.getBytes(&bytes,bytesPerRow:4*w,from:rect,mipmapLevel:0)
+            var x=[Int](repeating:0,count:area)
+            for i in 0..<area {
+                let b=Int(bytes[4*i]),g=Int(bytes[4*i+1]),r=Int(bytes[4*i+2])
+                x[i]=(18*b+183*g+55*r+128)>>8
+            }
+            if j==0 {start=x;low=x;high=x;return}
+            if j<8 {
+                for i in 0..<area {
+                    low[i]=min(low[i],x[i]);high[i]=max(high[i],x[i])
+                }
+                return
+            }
+            var sum=0,large=0,energy=0,neighbour=0,contrast=0
+            for i in 8..<area {
+                let excursion=max(high[i]-max(x[i],start[i]),min(x[i],start[i])-low[i])
+                sum+=excursion;energy+=excursion*excursion
+                if excursion>12 {large+=1}
+                if i%w>=8 {
+                    neighbour+=abs(x[i]-x[i-1])
+                    contrast+=abs(x[i]-x[i-8])
+                }
+            }
+            let n=Double(area-8),m=Double((w-8)*h)
+            func value(_ v:Double)->String {String(format:"%.3f",v)}
+            print("crawl",key,area-8,"mean",value(Double(sum)/n),"rms",value(sqrt(Double(energy)/n)),
+                  "over12",large,"one",value(Double(neighbour)/m),"eight",value(Double(contrast)/m))
+        }
+    }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--pad-test"] {soleTest();return}
@@ -1405,7 +1492,8 @@ final class StageClock {
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let portrait=args.contains("--faces") || track != nil
-        let blinkTest=args.contains("--blink")
+        let blinkTest=args.contains("--blink"),crawl=args.contains("--crawl")
+        let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
@@ -1449,7 +1537,8 @@ final class StageClock {
             let cam=renderer.camera
             print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
             var gpu=[Double](),cpu=[Double](),wall=[Double]()
-            let frames=testSheet ? 1:measure || movie ? count:blinkTest ? 7:1
+            var history=Crawl(),printout=Plate(reference)
+            let frames=reference ? 16:crawl ? 9:testSheet ? 1:measure || movie ? count:blinkTest ? 7:1
             var buffer=Data(count:movie ? width*height*4:0)
             let output=URL(fileURLWithPath:key+(film ? ".mp4":movie ? ".bgra":".png"))
             if !measure {Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new folder")}
@@ -1598,6 +1687,8 @@ final class StageClock {
                         Study.require(w.people.indices.contains(member) && w.people[member].actorKey==base.people[member].actorKey)
                         renderer.camera=cam
                     }
+                    if crawl {renderer.rasterPhase=P(Float(j)/8,0)}
+                    if reference {renderer.rasterPhase=(P(Float(j%4),Float(j/4))-P(repeating:1.5))*0.25}
                     let original=renderer.camera
                     let cmd=renderer.draw(w,out,portrait:portrait ? member:nil)
                     if portrait {
@@ -1635,7 +1726,11 @@ final class StageClock {
                         gpu.append((cmd.gpuEndTime-cmd.gpuStartTime)*1000)
                         wall.append((done-t)*1000)
                     }
-                    if depthAudit {
+                    if reference || plate {
+                        try printout.sample(key,j,out)
+                    } else if crawl {
+                        history.sample(key,j,out)
+                    } else if depthAudit {
                         depthTest(renderer,key,w,out)
                     } else if testSheet {
                         func read()->[UInt8] {

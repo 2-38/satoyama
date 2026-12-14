@@ -55,6 +55,7 @@ final class Groom {
         constants.setConstantValue(&figures,type:.bool,index:0)
         var kind:Int32=31
         constants.setConstantValue(&kind,type:.int,index:1)
+        desc.maxTotalThreadsPerMeshThreadgroup=32
         desc.meshFunction=library.makeFunction(name:"portraitMS")
         desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
         if desc.meshFunction != nil,desc.fragmentFunction != nil {
@@ -90,6 +91,7 @@ final class Groom {
         guard let state=device.makeDepthStencilState(descriptor:depth) else {throw CocoaError(.coderValueNotFound)}
         overSkin=state
         desc.fragmentFunction=library.makeFunction(name:"gauzeFS")
+        desc.maxTotalThreadsPerMeshThreadgroup=16
         desc.meshFunction=library.makeFunction(name:"lashMS")
         if desc.meshFunction != nil,desc.fragmentFunction != nil {
             #if DETAIL_STUDY
@@ -136,7 +138,7 @@ final class Groom {
             e.setMeshBuffer(scratch,offset:0,index:4)
             e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),
                 threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
-                threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+                threadsPerMeshThreadgroup:MTLSize(width:32,height:1,depth:1))
             index=patch.range.upperBound
             // Both CC0 eyelid assets use 263 brow and 231 lash guides.
             // A future asset with another topology keeps its base mesh.

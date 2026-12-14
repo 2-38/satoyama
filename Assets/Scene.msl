@@ -1395,7 +1395,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(figures && (m==39 || m==40)) {
         float3 local=float3(in.local,(in.m-float(m))*2.);
-        base=coatColour(base,local,m==40,length(fwidth(local)));
+        // A metric footprint also works where the finest strips lack quad neighbours.
+        base=coatColour(base,local,m==40,grainPitch*(m==40 ? 3.76:2.96));
         rough=.93; ao=.99;
     }
     if(figures && (m==41 || m==42 || m==53 || m==54)){
@@ -2213,7 +2214,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==39 || m==40 || m==35 || m==36 || m==38 || m==32 || m==53 || m==54))response*=.23;
     if(m==8 || m==45 || m==30 || m==120 || m==62)response*=.3;
     if(m==4 || m==17)response*=.6;
-    return float4(mix(color,air,fog),response*(1.-fog));
+    // A strand can be narrower than one output pixel. Only its own
+    // undercoat participates in the same reconstruction at the end.
+    bool undercoat=figures && (m==39 || m==40 || m==51 || m==52 || m==38 || m==32 ||
+                               m==35 || m==36 || m==99);
+    return float4(mix(color,air,fog),response*(1.-fog)+(undercoat ? 2.:0.));
 }
 // Finite depth-of-field at close range. The focus distance is the same
 // camera radius that is used for orbit and tracking. The near face remains
@@ -2311,6 +2316,37 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
     if(factor<1.) {
         float4 hdr=img.read(uint2(in.p.xy));
         c=hdr.rgb;
+        // Resolve the subpixel width of a strand across neighbouring
+        // samples in linear light. Never blend the sky, a whisker or an eye
+        // into the outline. Keep coherent edges between two locks sharp.
+        if(hdr.a<0. || hdr.a>=2.) {
+            int2 site=int2(in.p.xy);
+            float3 sum=0.;
+            float weight=0.;
+            bool strand=hdr.a<0.;
+            float phase=hdr.a+2.;
+            float2 comb=normalize(float2(phase,1.-abs(phase)));
+            for(int j=0;j<4;j++) {
+                int2 dir=j==2 ? int2(1,-1):j==3 ? int2(1,1):j>0 ? int2(0,1):int2(1,0);
+                int2 extent=abs(dir);
+                if(any(site<extent) || any(site+extent>=int2(size)))continue;
+                float4 a=img.read(uint2(site-dir)),b=img.read(uint2(site+dir));
+                if((a.a>=0. && a.a<2.) || (b.a>=0. && b.a<2.))continue;
+                strand=strand || a.a<0. || b.a<0.;
+                float3 d=abs(a.rgb-b.rgb);
+                float w=1./(1.+6.*dot(d,float3(.21,.71,.08))/(.045+dot(a.rgb+b.rgb,float3(.21,.71,.08))));
+                if(hdr.a<0.) {
+                    float along=dot(float2(dir),comb);
+                    float r=along*along*(j>=2 ? .5:1.);
+                    w*=0.31+3.*r*r;
+                }
+                if(j>=2)w*=0.72;
+                weight+=w;
+                sum+=(a.rgb+b.rgb)*(.5*w);
+            }
+            if(strand && weight>0.)c=mix(c,sum/weight,0.625);
+            hdr.a=hdr.a<0. ? .125:hdr.a-2.;
+        }
         float3 glow=0.;
         for(int j=0;j<12;j++){
             float a=float(j)*2.4;
