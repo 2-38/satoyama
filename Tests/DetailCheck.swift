@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -220,6 +220,46 @@ class SaverSurface:NSObject {
         let p=P(6.3,0.04)
         let site=world.footing(p)
         let actor=Person(species:name.hasPrefix("cat") ? 2:1,p:p,goal:p)
+        if ["tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten"].contains(name) {
+            let pet=name=="kitten" ? 2:name=="lap" ? 1:0
+            var family=Lineage(rng:RNG(seed:3522))
+            for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
+            family.members[0].born=world.familyTime-yearTicks*27
+            world.era=1;world.lineage=family
+            var person=Person(species:pet,p:p,goal:p,identity:pet==0 ? 0:nil)
+            person.intent="水飲み"
+            let bowl=p+P(0,person.reach(world.petTime))
+            let rest=world.footing(bowl)
+            var visit=BowlVisit(key:"sample",slot:p,start:71,cupReturn:true)
+            visit.height=0.075+rest.y-site.y
+            visit.hold=name=="floating" ? 1:name=="dip" ? 8:name=="tea" || name=="liquid" ? 13:18
+            person.atCup=visit
+            world.gifts=[Event(tick:71,kind:2,p:bowl,name:"sample",rim:true)]
+            world.people=["basin","basinEdge","bucket"].contains(name) ? []:[person]
+            world.ecology.animals=[]
+            let size=family.members[0].stature(world.familyTime)
+            let dock=rest+up*0.097
+            var center=rest+up*0.075
+            if pet==0 && !world.people.isEmpty {
+                let mesh=Mesh()
+                mesh.handTrace={s,_,_,_,cup,_,_ in if s>0 {center=site+(cup ?? .zero)*size}}
+                mesh.life(world,1,site+up)
+            }
+            switch name {
+            case "tea":renderer.camera=Camera(center:center,yaw:0.16,pitch:0.16,radius:0.204)
+            case "drink":renderer.camera=Camera(center:center,yaw:1.14,pitch:0.046,radius:0.352)
+            case "thumb":renderer.camera=Camera(center:center,yaw:-1.14,pitch:0.16,radius:0.35)
+            case "liquid":renderer.camera=Camera(center:center,yaw:0.46,pitch:1.08,radius:0.18)
+            case "dip":renderer.camera=Camera(center:dock,yaw:0.87,pitch:0.69,radius:0.313)
+            case "floating":renderer.camera=Camera(center:dock,yaw:0.22,pitch:0.27,radius:0.227)
+            case "bucket":renderer.camera=Camera(center:center-up*0.032,yaw:0.86,pitch:0.12,radius:0.37)
+            case "basin":renderer.camera=Camera(center:center,yaw:0.08,pitch:0.98,radius:0.409)
+            case "basinEdge":renderer.camera=Camera(center:center+east*0.146,yaw:-0.39,pitch:0.38,radius:0.153)
+            default:renderer.camera=Camera(center:center+up*0.044-south*0.061,
+                          yaw:1.095,pitch:0.269,radius:pet==1 ? 0.46:0.35)
+            }
+            return world
+        }
         if ["village","street","bridge"].contains(name) {
             world=World()
             for _ in 0..<488 {world.step()}
@@ -766,6 +806,65 @@ class SaverSurface:NSObject {
                   "all hidden",blocked,"nose contact",overlap,"gap mm",clearance*1000)
         }
     }
+    // Compare skin with the cup profile in the neutral hand scale.
+    // One gap per distal pad, separate from contact at the palm and rim.
+    static func graspTest() {
+        let visit=World()
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=family.register(visit.familyTime,0,"来訪")}
+        var count=0
+        var worst:Float=0,shallow:Float=0
+        let reference=Surface.get("maleHand")
+        for id in [0,1] {for age in [12,27,74] {
+            var person=Person(species:0,p:.zero,goal:.zero,identity:id)
+            person.intent="水飲み"
+            var member=family.members[id];member.born=visit.familyTime-yearTicks*age
+            let scale=member.stature(visit.familyTime),youth=1-smooth(0,16,Float(age))
+            let youthScale=V(1+youth*0.084,1-youth*0.155,1+youth*0.084)
+            var worstContact:Float=0
+            for frame in [26,28,33,38,39,40,42,44,46,48,50,52,61,73,81] {
+                let hold=frame/3+1,sub=Float(frame%3)/3
+                var cup=BowlVisit(key:"cup",slot:.zero,start:0,cupReturn:true)
+                cup.hold=hold
+                person.atCup=cup
+                let mesh=Mesh(strands:true)
+                var center=V.zero,tip:Float=0
+                mesh.handTrace={s,_,_,_,o,t,_ in if s>0 {center=Study.value(o);tip=t}}
+                mesh.human(person,id,false,48.8+Float(frame)/30,true,member,visit.familyTime,nil,ConversationPose(),sub)
+                let axis=normalize(V(0,1,-0.70*tip))
+                let hand=Study.value(mesh.patches.last{$0.kind==118})
+                let first=Int(Study.value(mesh.i[hand.range].min()))
+                var contacts=Array(repeating:Float(100),count:6)
+                var deepest:Float=0,deepIndex=0
+                for j in 0..<1669 {
+                    let vert=mesh.v[j+first]
+                    var q=vert.p.xyz/scale
+                    q=V(q.x/youthScale.x,min(q.y/youthScale.y,q.y+0.9*youth*0.155),q.z/youthScale.z)
+                    let d=q-center
+                    let h=dot(d,axis)
+                    guard h > -0.045 && h<0.045 else {continue}
+                    let r=length(d-h*axis)
+                    let wall:Float=h<0.03 ? 0.034+(h+0.045)*(0.014/0.075):h<0.036 ? 0.048+(h-0.03)/6:0.049+(h-0.036)*0.25
+                    let gap=(r-wall)*1000
+                    if -gap>deepest {deepest = -gap;deepIndex=j}
+                    let rest=reference.vertices[j].p.xyz*880
+                    var k=j<768 ? j/192:j<890 ? 4:5
+                    if k==4 && 0.705*rest.x-0.709*rest.y<=87 {k=5}
+                    if k<4 && -rest.y<=Float([129,136,124,109][k]) {k=5}
+                    contacts[k]=min(contacts[k],abs(gap))
+                }
+                count+=1
+                let nearest=contacts.prefix(5).max() ?? 300
+                worstContact=max(worstContact,nearest);worst=max(worst,deepest)
+                if frame==26 || deepest>0.5 || nearest>1 {
+                    print("grasp",id,age,frame,deepest,deepIndex,contacts)
+                }
+            }
+            shallow=max(shallow,worstContact)
+        }}
+        print("grasp summary",count,"penetration mm",worst,"gap mm",shallow)
+        Study.require(count==90 && worst<0.5 && shallow<1)
+    }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
@@ -811,6 +910,7 @@ class SaverSurface:NSObject {
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         if args==["--traffic"] {trafficTest();return}
+        if args.contains("--grasp") {graspTest();if args.count==1{return}}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}

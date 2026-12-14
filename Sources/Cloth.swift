@@ -295,6 +295,13 @@ extension Mesh {
     }
 }
 
+enum Crockery {
+    static func radius(_ h:Float)->Float {
+        if h<0.030 {return 0.034+(h+0.045)*(0.014/0.075)}
+        return h<0.036 ? 0.048+(h-0.030)/6:0.049+(h-0.036)*0.25
+    }
+}
+
 extension Mesh {
     // Bend the existing hand along the cup wall. The thumb stays on the
     // near side of the rim, opposite the remaining fingers.
@@ -308,31 +315,29 @@ extension Mesh {
         let alongHand=reach ?? arm.map{normalize((1-u)*$0+u*radial)} ?? -up
         let side=normalize(cross(alongHand,abs(alongHand.x)>0.98 ? up:east))
         let open=simd_float3x3(columns:(-cross(side,alongHand),-alongHand,-side))
-        for vertex in source.vertices {
+        let closedHand=Surface.get(name=="maleHand" ? "maleGrip":"femaleGrip")
+        let toCup=simd_float3x3(columns:(east,axis,along))
+        for (i,vertex) in source.vertices.enumerated() {
             let q=vertex.p.xyz*0.88
-            let progress=max(0,-q.y)
-            let thumb=smooth(0.012,0.034,q.x)*(1-smooth(-0.051,-0.021,q.z))
-            let angle = -0.55+progress*(14.6-17.2*thumb)
-            let outward=east*cos(angle)+along*sin(angle)
-            let tangent=along*cos(angle)-east*sin(angle)
-            let wrap=smooth(0,0.043,progress)*closed
-            let level = -q.z*0.74-0.02*(1-wrap)
-            let thickness:Float=0.061-min(q.x,0.016)*0.75-0.004*smooth(0.06,0.14,progress)
-            let curled=cup+(outward*thickness+axis*level)*relative
+            let target=closedHand.vertices[i]
+            let wrap=smooth(0,0.033,-q.y)*closed
+            let curled=cup+(toCup*target.p.xyz)*relative
             let start=wrist+open*q
-            let n=vertex.n.xyz
-            let normal=normalize((-n.x*outward-n.y*tangent-n.z*axis)*closed+open*n*(1-closed))
-            var tip=start*(1-wrap)+curled*wrap
-            if reach != nil {
-                // Contact around the ceramic cup. Free fingers can still pass
-                // beneath the base and above the rim during the approach.
-                let d=(tip-cup)/relative
-                let h=dot(d,axis)
-                if h > -0.045 && h<0.045 {
-                    let radial=d-axis*h,radius=length(radial)
-                    let wall:Float=h<0.03 ? 0.034+(h+0.045)*(0.014/0.075):0.048+0.20*(h-0.030)
-                    let blend=smooth(0,0.75,closed)*smooth(-0.045,-0.042,h)
-                    if radius>1e-6 {tip+=radial*(max(0,wall-radius)/radius)*blend*relative}
+            let n=open*vertex.n.xyz
+            let ax=toCup*target.n.xyz
+            let blendNormal=n+(ax-n)*wrap
+            let normal=length_squared(blendNormal)>1e-8 ? normalize(blendNormal):ax
+            var tip=start+(curled-start)*wrap
+            // Slide along the tangent while closing. The wrist follows its
+            // own forearm and is sealed by seatWrist after this transform.
+            let d=(tip-cup)/relative
+            let h=dot(d,axis)
+            if h > -0.045 && h<0.045 {
+                let radial=d-axis*h,radius=length(radial)
+                let blend=smooth(0,0.75,closed)*smooth(-0.045,-0.042,h)
+                let clearance=Crockery.radius(h)+0.00032
+                if radius>1e-6 && radius<clearance {
+                    tip+=radial*((clearance-radius)/radius)*blend*relative
                 }
             }
             add(tip,normal,vertex.c.xyz,vertex.n.w)
