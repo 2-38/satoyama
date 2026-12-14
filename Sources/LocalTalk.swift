@@ -278,7 +278,7 @@ func consultation(_ r:Renderer,_ mode:String)throws {
         p.seek(a.world.tick,decoded.commands)
         let lhs=try enc.encode(p.world),rhs=try enc.encode(a.world)
         print("verified",lhs==rhs,"phase",a.world.council!.phase)
-        precondition(lhs==rhs)
+        Study.require(lhs==rhs)
         return
     }
     print("No agreement",attempts)

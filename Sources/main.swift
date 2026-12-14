@@ -62,18 +62,18 @@ if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames
     let feed=SceneryFeed(test:id)
     if action=="clear" {
         feed.setTravel(false)
-        precondition(feed.set(false,a))
+        Study.require(feed.set(false,a))
         let restarted=SceneryFeed(test:id)
-        precondition(!restarted.enabled && !restarted.reduceTravel)
+        Study.require(!restarted.enabled && !restarted.reduceTravel)
         restarted.publish(a,flush:true)
-        precondition(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
+        Study.require(Scenery.preferences(id)?.data(forKey:Scenery.key)==nil)
     } else if action=="reduce" || action=="restore" || action=="unshare" {
-        if action=="unshare" {precondition(feed.set(false,a))}
+        if action=="unshare" {Study.require(feed.set(false,a))}
         else {feed.setTravel(action=="reduce")}
         let restarted=SceneryFeed(test:id)
         let record=Scenery.readShared(id)
-        precondition(restarted.reduceTravel==feed.reduceTravel && record.reduced==restarted.reduceTravel)
-        if action=="unshare" {precondition(!restarted.enabled && record.data==nil)}
+        Study.require(restarted.reduceTravel==feed.reduceTravel && record.reduced==restarted.reduceTravel)
+        if action=="unshare" {Study.require(!restarted.enabled && record.data==nil)}
         print("fixture",action,"picture",record.data != nil,"reduced",record.reduced)
     } else {
         let steps=bay ? 488:action=="city" ? 9600:coast ? 1180:action=="walk" ? 240:2400
@@ -100,24 +100,24 @@ if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--movie-frames
             a.inject(1,P(3.9,0),request:"private-test-token")
             a.inject(3,lotCenter(0))
         }
-        if !feed.enabled {precondition(feed.set(true,a))}
+        if !feed.enabled {Study.require(feed.set(true,a))}
         feed.publish(a,flush:true)
-        let data=Scenery.preferences(id)!.data(forKey:Scenery.key)!
-        precondition(data.range(of:Data("private-test-token".utf8))==nil)
-        let picture=try! PropertyListDecoder().decode(Scenery.self,from:data)
-        let restored=picture.scene()!
-        precondition(restored.people.map{$0.p}==a.world.people.map{$0.p})
-        precondition(restored.ecology.animals.map{$0.p}==a.world.ecology.animals.map{$0.p})
-        precondition(picture.region?.heights==a.region?.heights && restored.tick==a.world.tick)
-        precondition(restored.lots.map{$0.key}==a.world.lots.map{$0.key})
+        let data=Study.value(Scenery.preferences(id)?.data(forKey:Scenery.key), "missing scenery fixture")
+        Study.require(data.range(of:Data("private-test-token".utf8))==nil)
+        let picture=Study.run { try PropertyListDecoder().decode(Scenery.self,from:data) }
+        let restored=Study.value(picture.scene(), "invalid scenery fixture")
+        Study.require(restored.people.map{$0.p}==a.world.people.map{$0.p})
+        Study.require(restored.ecology.animals.map{$0.p}==a.world.ecology.animals.map{$0.p})
+        Study.require(picture.region?.heights==a.region?.heights && restored.tick==a.world.tick)
+        Study.require(restored.lots.map{$0.key}==a.world.lots.map{$0.key})
         print("fixture",restored.era,restored.tick,restored.gifts.count,data.count)
     }
     if action=="clear" {
         feed.clearTestPreferences()
     }
 } else if let i=CommandLine.arguments.firstIndex(of:"--report"),i+1<CommandLine.arguments.count {
-    do { try report(Renderer(MTLCreateSystemDefaultDevice()!),CommandLine.arguments[i+1]) }
-    catch { print(error);exit(1) }
+    let device=Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
+    Study.run { try report(Renderer(device),CommandLine.arguments[i+1]) }
 } else {
     let app=NSApplication.shared
     let delegate=Application()

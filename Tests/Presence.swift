@@ -41,29 +41,29 @@ func glanceTrials() throws {
     for _ in 0..<530 {a.forward()}
     let g=Glance(a.world.invitation(ahead:72)!,a.world.tick)
     let original=a.world
-    precondition(g.clear(original))
+    Study.require(g.clear(original))
     for _ in 0..<80 {
         _=g.clear(a.world)
         a.forward()
     }
-    precondition(!g.clear(a.world) && a.commands.isEmpty)
+    Study.require(!g.clear(a.world) && a.commands.isEmpty)
     try Test.same(a.world,a.past(a.world.tick).world)
     try Test.same(original,a.past(530).world)
     var copy=original
     copy.rain=true
-    precondition(!g.clear(copy))
+    Study.require(!g.clear(copy))
     copy=original
     copy.people[0].goal.x = -10
-    precondition(!g.clear(copy))
+    Study.require(!g.clear(copy))
     copy=original
     copy.people[0].thirst=0.91
-    precondition(!g.clear(copy))
+    Study.require(!g.clear(copy))
     copy=original
     copy.people[1].p=copy.people[0].p
-    precondition(!g.clear(copy))
+    Study.require(!g.clear(copy))
     copy=original
     copy.act(Event(tick:copy.tick,kind:4,p:P(8,-1)))
-    precondition(!g.clear(copy))
+    Study.require(!g.clear(copy))
     print("glance: pass")
 }
 
@@ -77,39 +77,39 @@ func talkRecoveryTests() throws {
     clouded.atmosphere!.evaporation=0.1
     let before=clouded
     let care=clouded.nextConversation(ahead:72)!
-    precondition(care.rendezvous==nil && care.meal==false)
-    precondition(clouded.nextConversation(ahead:18)?.rendezvous==walk.rendezvous)
+    Study.require(care.rendezvous==nil && care.meal==false)
+    Study.require(clouded.nextConversation(ahead:18)?.rendezvous==walk.rendezvous)
     try Test.same(before,clouded)
     clouded.atmosphere!.override = -48
-    precondition(clouded.nextConversation(ahead:72)?.rendezvous==walk.rendezvous)
+    Study.require(clouded.nextConversation(ahead:72)?.rendezvous==walk.rendezvous)
     clouded.atmosphere!.override=0
     clouded.atmosphere!.cloud=0
-    precondition(clouded.nextConversation(ahead:72)?.rendezvous==walk.rendezvous)
+    Study.require(clouded.nextConversation(ahead:72)?.rendezvous==walk.rendezvous)
     clouded=before
     for i in clouded.people.indices {
         clouded.people[i].hunger=0.31;clouded.people[i].thirst=0.32
     }
-    precondition(clouded.nextConversation(ahead:72)?.rendezvous != nil)
+    Study.require(clouded.nextConversation(ahead:72)?.rendezvous != nil)
     var clock=TalkRecovery()
     let yes=Answer(ask:true,agree:true,request:"夕方、散歩に行く？",reply:"17時に橋で会おう。")
     let no=Answer(ask:true,agree:false,request:yes.request,reply:"ごめん、行けないよ。")
     let silent=Answer(ask:false,agree:false,request:"",reply:"",silent:true)
     for answer in [no,silent] {
-        precondition(clock.delay(walk,answer,"rain",fast:true,at:40)==8)
+        Study.require(clock.delay(walk,answer,"rain",fast:true,at:40)==8)
     }
-    precondition(clock.delay(walk,nil,"rain",fast:true,at:40)==65)
-    precondition(clock.delay(walk,yes,nil,fast:true,at:40)==8)
-    precondition(clock.delay(walk,yes,"rain",fast:false,at:40)==8)
+    Study.require(clock.delay(walk,nil,"rain",fast:true,at:40)==65)
+    Study.require(clock.delay(walk,yes,nil,fast:true,at:40)==8)
+    Study.require(clock.delay(walk,yes,"rain",fast:false,at:40)==8)
     for refusal in ["hazard","missing","stock","duplicate","prior-task","expired"] {
-        precondition(clock.delay(walk,yes,refusal,fast:true,at:40)==8)
+        Study.require(clock.delay(walk,yes,refusal,fast:true,at:40)==8)
     }
-    precondition(clock.delay(walk,yes,"rain",fast:true,at:40)==2)
+    Study.require(clock.delay(walk,yes,"rain",fast:true,at:40)==2)
     let flipped=Meeting(started:walk.started+80,helper:walk.receiver,receiver:walk.helper,site:walk.site,text:walk.text,rendezvous:walk.rendezvous)
-    precondition(clock.blocks(walk,at:42) && clock.blocks(flipped,at:42))
-    precondition(!clock.blocks(care,at:42))
-    precondition(clock.delay(care,yes,"helper-left",fast:true,at:44)==8)
-    precondition(!clock.blocks(walk,at:48))
-    precondition(clock.delay(care,yes,"need-met",fast:true,at:52)==2)
+    Study.require(clock.blocks(walk,at:42) && clock.blocks(flipped,at:42))
+    Study.require(!clock.blocks(care,at:42))
+    Study.require(clock.delay(care,yes,"helper-left",fast:true,at:44)==8)
+    Study.require(!clock.blocks(walk,at:48))
+    Study.require(clock.delay(care,yes,"need-met",fast:true,at:52)==2)
     try Test.same(saved,scene.past(500).world)
     print("weather and missed-encounter cooldown OK")
 }
@@ -147,7 +147,7 @@ func weatherTrials() throws {
                     let saved=scene.world
                     let before=saved.invitation(ahead:ahead) ?? saved.meeting(ahead:ahead)
                     let after=saved.nextConversation(ahead:ahead)
-                    precondition((before==nil)==(after==nil))
+                    Study.require((before==nil)==(after==nil))
                     guard let l=before,let r=after else {continue}
                     for delay in times where (delay==18)==(ahead==18) {
                         due[tick+delay,default:[]].append((delay,l,r))
@@ -160,7 +160,7 @@ func weatherTrials() throws {
     }
     for delay in times {
         let r=record[delay]!
-        precondition(r.count>0 && r.old+r.gained-r.lost==r.next)
+        Study.require(r.count>0 && r.old+r.gained-r.lost==r.next)
         print("weather",delay,r.count,r.changed,r.old,r.next,r.gained,r.lost,r.walksBefore,r.walksAfter)
     }
 }

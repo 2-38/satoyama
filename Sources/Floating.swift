@@ -108,9 +108,9 @@ extension Game {
         localAccess(2)
         togglePanel()
         print("editor retained",input.isKeyWindow,input.firstResponder===prior)
-        precondition(input.firstResponder===prior && watchPanel?.isKeyWindow==false)
-        precondition(watchPanel?.canBecomeKey==false && window===watchPanel)
-        precondition(WatchingPanel.fit(NSRect(x:30000,y:-30000,width:480,height:270),NSRect(x:0,y:0,width:800,height:600)).origin==NSPoint(x:320,y:0))
+        Study.require(input.firstResponder===prior && watchPanel?.isKeyWindow==false)
+        Study.require(watchPanel?.canBecomeKey==false && window===watchPanel)
+        Study.require(WatchingPanel.fit(NSRect(x:30000,y:-30000,width:480,height:270),NSRect(x:0,y:0,width:800,height:600)).origin==NSPoint(x:320,y:0))
         command(10);measurements=stats
         print("panel ready",drawableSize);fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline:.now()+1){[self] in captureOwnWindow("panel",movie:true)}
@@ -120,14 +120,14 @@ extension Game {
             measurements=nil;stats.summarize("panel")
             let ticks=world.tick-begin
             print("panel ticks",ticks,"requests",archive.agentRequests ?? [])
-            precondition(ticks>65 && ticks<150 && archive.id==id)
+            Study.require(ticks>65 && ticks<150 && archive.id==id)
             print("after MCP",input.isKeyWindow,input.firstResponder===prior)
-            precondition(input.firstResponder===prior)
+            Study.require(input.firstResponder===prior)
             input.orderOut(nil)
             watchPanel?.setContentSize(NSSize(width:640,height:360))
             print("resized",watchPanel!.frame)
             togglePanel()
-            precondition(watchPanel==nil && archive.id==id && world.tick-begin==ticks)
+            Study.require(watchPanel==nil && archive.id==id && world.tick-begin==ticks)
             print("restored",drawableSize)
             fflush(stdout)
         }
@@ -144,7 +144,7 @@ extension Game {
         command(10)
         togglePanel()
         localAccess(3)
-        precondition(agentMode==3)
+        Study.require(agentMode==3)
         buttons[28]?.title="試験用"
         print("visitor",archive.id.uuidString,world.tick,getpid(),Date());fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline:.now()+600){[self] in

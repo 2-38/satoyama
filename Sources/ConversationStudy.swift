@@ -4,24 +4,24 @@ extension Game {
     /// Exercise the ordinary replay commands against a saved conversation.
     /// Only the dedicated test process and its own game window are used.
     func readerStudy() {
-        precondition(testing)
+        Study.require(testing)
         stopTalk();useTalk=false
         frozen=true;speed=1
-        archive=try! Store(url:URL(fileURLWithPath:"encounter.plist")).load()
+        archive=Study.run { try Store(url:URL(fileURLWithPath:"encounter.plist")).load() }
         previous=world
         let codec=JSONEncoder()
         codec.outputFormatting = .sortedKeys
-        let initial=try! codec.encode(archive)
+        let initial=Study.run { try codec.encode(archive) }
         let original=archive.world.tick
-        guard let c=Conversation(world,archive.commands),let start=c.start else {fatalError("recording missing")}
+        guard let c=Conversation(world,archive.commands),let start=c.start else {Study.fail("recording missing")}
         let pane=conversationPanel
         frozen=false;revealConversation(at:10)
-        precondition(showTalk && autoTalkEnd==25)
+        Study.require(showTalk && autoTalkEnd==25)
         fadeConversation(at:24,hover:true)
         fadeConversation(at:30,hover:false)
-        precondition(showTalk)
+        Study.require(showTalk)
         fadeConversation(at:32,hover:false)
-        precondition(!showTalk)
+        Study.require(!showTalk)
         frozen=true
         let begin=renderer.camera
         func after(_ t:Double,_ fn:@escaping ()->Void) {DispatchQueue.main.asyncAfter(deadline:.now()+t,execute:fn)}
@@ -29,11 +29,11 @@ extension Game {
             self.refresh()
             self.layoutSubtreeIfNeeded()
             self.hud.layoutSubtreeIfNeeded()
-            precondition(!pane.isHidden && self.log.isHidden && self.chart.isHidden && self.bounds.contains(pane.frame))
-            precondition(!pane.frame.intersects(self.controls.frame))
+            Study.require(!pane.isHidden && self.log.isHidden && self.chart.isHidden && self.bounds.contains(pane.frame))
+            Study.require(!pane.frame.intersects(self.controls.frame))
             for button in [pane.track,pane.play,self.buttons[41]!] where !button.isHiddenOrHasHiddenAncestor {
                 let p=self.hud.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),from:button)
-                precondition(self.hud.hitTest(p)===button,"button \(button.tag) is covered")
+                Study.require(self.hud.hitTest(p)===button,"button \(button.tag) is covered")
             }
             print("reader",name,"tick",self.world.tick,"size",self.bounds.size,pane.frame,"lines",pane.words.filter{!$0.isHidden}.count)
             fflush(stdout)
@@ -41,25 +41,25 @@ extension Game {
         }
         if CommandLine.arguments.contains("--conversation-bridge") {
             localAccess(1)
-            precondition(agentMode==1)
+            Study.require(agentMode==1)
             command(26)
             print("reader bridge",archive.id,world.tick)
             fflush(stdout)
             after(30){[self] in
                 localAccess(0)
-                precondition((try! codec.encode(archive))==initial)
+                Study.require((Study.run { try codec.encode(archive) })==initial)
                 NSApp.terminate(nil)
             }
             return
         }
-        precondition(canReview(c) && c.lines.count==3)
+        Study.require(canReview(c) && c.lines.count==3)
         for (offset,expected) in [(-1,0),(0,1),(23,1),(24,2),(47,2),(48,3),(72,3)] {
             replay=archive.past(start+offset)
             let state=observe("conversation")
             let visible=(state["conversation"] as? Object)?["lines"] as? [Object] ?? []
-            precondition(visible.count==expected && observe("all")["conversation"]==nil)
+            Study.require(visible.count==expected && observe("all")["conversation"]==nil)
             if expected<2 {
-                precondition(!json(state).contains(c.lines[1].text))
+                Study.require(!json(state).contains(c.lines[1].text))
             }
         }
         replay=nil
@@ -69,7 +69,7 @@ extension Game {
         after(0.75){ check("compact") }
         after(1.6){ [self] in
             self.back()
-            precondition(!showTalk && pane.isHidden)
+            Study.require(!showTalk && pane.isHidden)
             self.command(26)
             window?.setContentSize(NSSize(width:1440,height:810))
         }
@@ -78,35 +78,35 @@ extension Game {
             captureOwnWindow("review",movie:true)
         }
         after(3.5){[self] in
-            precondition(!pane.play.isHidden)
+            Study.require(!pane.play.isHidden)
             pane.play.performClick(nil)
-            precondition(watchTalk && replay != nil && speed==0 && !frozen)
+            Study.require(watchTalk && replay != nil && speed==0 && !frozen)
         }
         after(4.6){check("question")}
         after(7.0){[self] in
             check("answer")
             pane.track.performClick(nil)
-            precondition(!watchTalk)
+            Study.require(!watchTalk)
             pane.track.performClick(nil)
-            precondition(watchTalk)
+            Study.require(watchTalk)
         }
         after(9.4){check("confirmation")}
         after(11.15){[self] in
-            precondition(archive.world.tick==original && replay != nil && !buttons[8]!.isHidden)
+            Study.require(archive.world.tick==original && replay != nil && !buttons[8]!.isHidden)
             buttons[8]?.performClick(nil)
-            precondition(replay==nil && conversationReturn==nil && frozen && speed==1 && showTalk)
-            precondition(begin.center==renderer.camera.center && begin.radius==renderer.camera.radius)
-            precondition((try! codec.encode(archive))==initial && probeTask==nil && talkTask==nil)
+            Study.require(replay==nil && conversationReturn==nil && frozen && speed==1 && showTalk)
+            Study.require(begin.center==renderer.camera.center && begin.radius==renderer.camera.radius)
+            Study.require((Study.run { try codec.encode(archive) })==initial && probeTask==nil && talkTask==nil)
             check("after")
         }
         after(13.5){[self] in
             // A viewer opening the panel explicitly can leave it open.
-            precondition(autoTalkEnd==nil)
+            Study.require(autoTalkEnd==nil)
             frozen=false
             reviewConversation()
-            precondition(replay != nil)
+            Study.require(replay != nil)
             command(8)
-            precondition(!frozen && speed==1 && showTalk && archive.world.tick==original)
+            Study.require(!frozen && speed==1 && showTalk && archive.world.tick==original)
             frozen=true
             print("reader restored world and controls",original,"no new calls")
             NSApp.terminate(nil)

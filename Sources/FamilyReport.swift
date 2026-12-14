@@ -146,17 +146,17 @@ func faceStudy(_ renderer:Renderer) throws {
                         pose.yaw=yaw;pose.pitch=pitch;pose.looking=true
                         let mesh=Mesh()
                         mesh.human(a,n,true,w.seconds,detail,m,w.tick,nil,pose,0.4)
-                        precondition(mesh.v.allSatisfy{dot($0.p,$0.p).isFinite && dot($0.n,$0.n).isFinite && dot($0.c,$0.c).isFinite})
+                        Study.require(mesh.v.allSatisfy{dot($0.p,$0.p).isFinite && dot($0.n,$0.n).isFinite && dot($0.c,$0.c).isFinite})
                         let lower=mesh.v.count-span*rows
                         for u in mesh.v[..<lower] where u.n.w>30.5 && u.n.w<31.5 {
-                            precondition(Int((u.p.w*4).rounded())==age)
+                            Study.require(Int((u.p.w*4).rounded())==age)
                         }
                         let j=mesh.i.count-6*span*rows
                         let start=Int(mesh.i[j+1])-boundary[0]
                         for k in 0..<span {
                             let p=j+k*6
-                            precondition(Int(mesh.i[p])==start+boundary[(k+1)%span] && Int(mesh.i[p+1])==start+boundary[k])
-                            precondition(Int(mesh.i[p+2])==lower+k && Int(mesh.i[p+5])==lower+(k+1)%span)
+                            Study.require(Int(mesh.i[p])==start+boundary[(k+1)%span] && Int(mesh.i[p+1])==start+boundary[k])
+                            Study.require(Int(mesh.i[p+2])==lower+k && Int(mesh.i[p+5])==lower+(k+1)%span)
                             joins+=1
                         }
                         for k in stride(from:j,to:mesh.i.count,by:3) {
@@ -173,7 +173,7 @@ func faceStudy(_ renderer:Renderer) throws {
             }
         }
     }
-    precondition(poses==240 && folded==0 && minArea>0.1)
+    Study.require(poses==240 && folded==0 && minArea>0.1)
     print("neck poses",poses,"shared edges",joins,"smallest mm2",minArea,"folded",folded)
     var total=0,counts=[Int](),same=0
     for n in 0..<12 {
@@ -183,8 +183,8 @@ func faceStudy(_ renderer:Renderer) throws {
             let t=Float(k)/30
             let one=EyeMotion(t,n,ConversationPose(),nil)
             let two=EyeMotion(t,n,ConversationPose(),nil)
-            precondition(one.gaze==two.gaze && one.lids==two.lids && one.blink==two.blink)
-            precondition((0...1).contains(one.lids) && length(one.gaze)<0.004)
+            Study.require(one.gaze==two.gaze && one.lids==two.lids && one.blink==two.blink)
+            Study.require((0...1).contains(one.lids) && length(one.gaze)<0.004)
             if previous<=0.92 && one.blink>0.92 {count+=1}
             if one.gaze==EyeMotion(t,n+1,ConversationPose(),nil).gaze {same+=1}
             previous=one.blink
@@ -192,7 +192,7 @@ func faceStudy(_ renderer:Renderer) throws {
         }
         counts.append(count)
     }
-    precondition(counts.allSatisfy{(9...17).contains($0)} && Set(counts).count>1 && same==0)
+    Study.require(counts.allSatisfy{(9...17).contains($0)} && Set(counts).count>1 && same==0)
     print("eyes samples",total,"closures per minute",counts,"identical between neighbours",same)
     for (n,age) in [(0,28),(1,28),(0,4),(1,4),(0,74),(1,74)] {
         for (index,yaw) in [Float(0),0.94,1.7,2.86].enumerated() {

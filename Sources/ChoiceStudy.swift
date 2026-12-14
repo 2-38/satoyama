@@ -44,7 +44,7 @@ func choiceStudy()throws {
                 a.forward()
                 if a.world.council?.phase==7 && !sawDecline {
                     print("declined, held",a.world.council!.amount)
-                    precondition(a.world.council!.amount==0)
+                    Study.require(a.world.council!.amount==0)
                     sawDecline=true
                 }
             }
@@ -52,7 +52,7 @@ func choiceStudy()throws {
             let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
             let originalState=try enc.encode(a.world)
             let restored=try enc.encode(reopened.past(a.world.tick).world)
-            precondition(originalState==restored)
+            Study.require(originalState==restored)
             if let result=a.world.council {print("result",result.description,result.receipt,"replay",originalState==restored)}
             fflush(stdout)
         }
@@ -77,22 +77,23 @@ func recallStudy()throws {
         sample.snapshots=[Snapshot(world:sample.world,count:sample.commands.count)]
         let before=sample.world
         for wrong in ["今、水を持ってくるね。夕方に散歩しない？",cancelled ? "前も楽しかったね。夕方に散歩しない？":reverse ? "この前はありがとう。夕方に散歩しない？":"水を届けたよ。夕方に散歩しない？"] {
-            precondition(!today.accepts(wrong,true,false))
+            Study.require(!today.accepts(wrong,true,false))
             let invalid=Answer(ask:true,agree:true,request:wrong,reply:today.hourLabel+"に橋で会おう。",proposed:today.rendezvous,confirmed:true,engine:"study")
-            precondition(!sample.resolve(today,invalid))
+            Study.require(!sample.resolve(today,invalid))
         }
         let sem=DispatchSemaphore(value:0)
         var answer:Answer?
         let task=LocalTalk.shared.request(today){ result,_ in answer=result;sem.signal() }
-        guard sem.wait(timeout:.now()+40) == .success,let response=answer else {task.cancel();fatalError()}
-        precondition(sample.resolve(today,response))
-        precondition(sample.world.water==before.water && sample.world.food==before.food && sample.world.memory?.count==1 && sample.world.council?.amount==0)
-        precondition(sample.world.council!.phase != 14 && sample.world.council!.phase != 4)
+        guard sem.wait(timeout:.now()+40) == .success,let response=answer else {task.cancel();Study.fail()}
+        Study.require(sample.resolve(today,response))
+        Study.require(sample.world.water==before.water && sample.world.food==before.food && sample.world.memory?.count==1 && sample.world.council?.amount==0)
+        Study.require(sample.world.council!.phase != 14 && sample.world.council!.phase != 4)
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         let snap=try PropertyListEncoder().encode(sample)
         let copy=try PropertyListDecoder().decode(Archive.self,from:snap)
         let replay=try enc.encode(copy.past(sample.world.tick).world)
-        precondition(replay == (try! enc.encode(sample.world)))
+        let encoded=Study.run { try enc.encode(sample.world) }
+        Study.require(replay == encoded)
         print(scenario,response.request,response.reply,response.fullLines ?? 0,"wrong rejected, inventory unchanged, no false success, replay matched");fflush(stdout)
     }
 }

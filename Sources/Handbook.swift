@@ -151,12 +151,12 @@ extension Handbook {
         for page in pages.indices { show(page); verify(page) }
     }
     func verify(_ page: Int) {
-        precondition(page == picker.indexOfSelectedItem && window.isVisible)
+        Study.require(page == picker.indexOfSelectedItem && window.isVisible)
         window.contentView?.layoutSubtreeIfNeeded()
         let raw = source(page)!
-        if page > 2 { precondition(text.string == raw) }
-        else { precondition(text.string.hasPrefix(pages[page].0)) }
-        precondition(!raw.isEmpty)
+        if page > 2 { Study.require(text.string == raw) }
+        else { Study.require(text.string.hasPrefix(pages[page].0)) }
+        Study.require(!raw.isEmpty)
         print("page",page,raw.count,text.string.count,picker.window != nil,picker.isHiddenOrHasHiddenAncestor,picker.bounds.width)
     }
 }

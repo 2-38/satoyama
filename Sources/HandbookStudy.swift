@@ -6,7 +6,7 @@ extension Game {
         guard testing, let bar = NSApp.mainMenu, let win = window else { return }
         let info = Bundle.main
         for key in ["CFBundleIconName", "CFBundleIconFile", "CFBundleVersion", "CFBundleShortVersionString", "CFBundleName"] {
-            precondition((info.object(forInfoDictionaryKey: key) as? String)?.isEmpty == false)
+            Study.require((info.object(forInfoDictionaryKey: key) as? String)?.isEmpty == false)
             print("info", key, info.object(forInfoDictionaryKey: key)!)
         }
         let icon = NSWorkspace.shared.icon(forFile: info.bundlePath)
@@ -18,7 +18,8 @@ extension Game {
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
             icon.draw(in: NSRect(x: 0, y: 0, width: s, height: s))
             NSGraphicsContext.restoreGraphicsState()
-            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "workspace-\(s).png"))
+            let png = Study.value(rep.representation(using: .png, properties: [:]), "PNG encoding failed")
+            Study.run { try png.write(to: URL(fileURLWithPath: "workspace-\(s).png")) }
         }
         frozen = true
         let tick = world.tick
@@ -31,11 +32,11 @@ extension Game {
         let previousTalk = useTalk
         for key in ["c","a","v","3","4"] {
             keyDown(with: makeEvent(key, .command))
-            precondition(useTalk == previousTalk && !showTalk && tool == 0 && wildlifeID == nil)
+            Study.require(useTalk == previousTalk && !showTalk && tool == 0 && wildlifeID == nil)
         }
         let app = bar.items[0].submenu!
         guard let item = app.items.first(where: { $0.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)) }),
-              let help = NSApp.helpMenu else { fatalError("Incomplete menus") }
+              let help = NSApp.helpMenu else { Study.fail("Incomplete menus") }
         let oldWindows = NSApp.windows.map { $0.windowNumber }
         app.performActionForItem(at: app.index(of: item))
         DispatchQueue.main.asyncAfter(deadline: .now()+0.9) { [self] in
@@ -51,7 +52,7 @@ extension Game {
                 for (i, name) in ["里山の遊び方","暮らしと自然","素材とライセンス"].enumerated() {
                     DispatchQueue.main.asyncAfter(deadline: .now()+Double(i)*1.2) { [self] in
                         let h = help.indexOfItem(withTitle: name)
-                        precondition(h >= 0)
+                        Study.require(h >= 0)
                         help.performActionForItem(at: h)
                         handbook.verify(i)
                         if i == 1 { handbook.window.setContentSize(NSSize(width: 400, height: 480)) }
@@ -67,7 +68,7 @@ extension Game {
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now()+4.4) { [self] in
                     handbook.window.close()
-                    precondition(world.tick == tick && archive.commands.count == commands && frozen)
+                    Study.require(world.tick == tick && archive.commands.count == commands && frozen)
                     print("handbook-ok", tick, commands, useTalk)
                     NSApp.terminate(nil)
                 }

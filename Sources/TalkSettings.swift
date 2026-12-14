@@ -133,9 +133,9 @@ func firstConversations(_ r:Renderer,_ mode:String)throws {
     g.toggleTalk()
     let initial=g.archive.commands.count
     for _ in 0..<120 {g.advance(0.1);g.consider(CACurrentMediaTime())}
-    precondition(!g.useTalk && g.talkTask==nil && g.probeTask==nil && g.archive.commands.count==initial)
+    Study.require(!g.useTalk && g.talkTask==nil && g.probeTask==nil && g.archive.commands.count==initial)
     g.command(8);g.toggleTalk()
-    precondition(g.replay != nil && !g.useTalk)
+    Study.require(g.replay != nil && !g.useTalk)
     print("offline toggle and replay suppression OK")
 }
 
@@ -149,23 +149,23 @@ func missingService(_ r:Renderer) {
         g.keyDown(with:NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,characters:value,charactersIgnoringModifiers:value,isARepeat:false,keyCode:0)!)
     }
     g.command(4);key("c")
-    precondition(g.useTalk && g.tool==4)
+    Study.require(g.useTalk && g.tool==4)
     key("a");key("d")
-    precondition(g.tool==0 && g.showTalk && !g.watchTalk)
+    Study.require(g.tool==0 && g.showTalk && !g.watchTalk)
     g.consider(CACurrentMediaTime())
     let deadline=Date().addingTimeInterval(3)
     while g.probeTask != nil && Date()<deadline {RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
-    precondition(!g.modelReady && g.probeTask==nil)
+    Study.require(!g.modelReady && g.probeTask==nil)
     g.speed=1
     for _ in 0..<1100 {g.advance(0.1);g.consider(CACurrentMediaTime())}
-    precondition(g.world.era>=1 && g.talkTask==nil && g.world.council==nil)
+    Study.require(g.world.era>=1 && g.talkTask==nil && g.world.council==nil)
     let tick=g.world.tick
     key("t");key("c");key("a");key("d")
-    precondition(g.replay != nil && g.useTalk && g.showTalk && !g.watchTalk)
+    Study.require(g.replay != nil && g.useTalk && g.showTalk && !g.watchTalk)
     g.consider(CACurrentMediaTime()+100)
-    precondition(g.probeTask==nil && g.talkTask==nil)
+    Study.require(g.probeTask==nil && g.talkTask==nil)
     key("t");key("c")
-    precondition(!g.useTalk && g.world.tick==tick)
+    Study.require(!g.useTalk && g.world.tick==tick)
     print("offline probe failed safely, C/A/D and replay OK, era",g.world.era,"tick",tick)
 }
 
@@ -200,7 +200,7 @@ func dialogueStudy()throws {
             let p=copy.past(a.world.tick)
             let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
             let x=try enc.encode(p.world),y=try enc.encode(a.world)
-            precondition(x==y)
+            Study.require(x==y)
             if a.world.council!.phase==15 {refused=true}
             print("outcome",a.world.council!.phase,"replay",x==y)
             if again {reunion=true;break}
@@ -220,12 +220,12 @@ func dialogueStudy()throws {
                         if let response=query(next,arranged ? "placed-reunion":"reunion") {
                             var scene=Archive(seed:seed);scene.world=future
                             scene.snapshots=[Snapshot(world:future,count:0)]
-                            precondition(scene.resolve(next,response))
+                            Study.require(scene.resolve(next,response))
                             for _ in 0..<70 {scene.forward()}
                             let saved=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(scene))
                             let recorded=saved.past(scene.world.tick)
                             let lhs=try enc.encode(recorded.world),rhs=try enc.encode(scene.world)
-                            precondition(lhs==rhs);print("reunion replay",lhs==rhs)
+                            Study.require(lhs==rhs);print("reunion replay",lhs==rhs)
                         } else {continue}
                         reunion=true;break
                     }
@@ -276,20 +276,20 @@ func restartConversations(_ renderer:Renderer,matched:Bool=false)throws {
             }
             g.toggleTalk()
             g.consider(last+90)
-            precondition(!g.useTalk && g.talkTask==nil && g.probeTask==nil)
+            Study.require(!g.useTalk && g.talkTask==nil && g.probeTask==nil)
             let snapshot=try codec.encode(g.archive)
             g.command(8);g.useTalk=true
             g.advance(0.12);g.consider(last+120)
-            precondition(g.replay != nil && g.probeTask==nil && g.talkTask==nil)
+            Study.require(g.replay != nil && g.probeTask==nil && g.talkTask==nil)
             g.command(8);g.useTalk=false
             let live=try codec.encode(g.world)
             let restored=try codec.encode(g.archive.past(g.world.tick).world)
             let fresh=try codec.encode(g.archive)
-            precondition(snapshot==fresh && live==restored)
+            Study.require(snapshot==fresh && live==restored)
             let log=Store(url:URL(fileURLWithPath:"run-\(seed)-\(rate).plist"))
             try log.save(&g.archive)
             let disk=try codec.encode(log.load().world)
-            precondition(live==disk)
+            Study.require(live==disk)
             print("verified",seed,rate,g.world.tick,g.archive.commands.filter{$0.kind==10}.map{$0.tick},g.world.council?.description ?? "-")
         }
     }

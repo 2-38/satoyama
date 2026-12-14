@@ -27,9 +27,9 @@ private struct Footfall {
 func streetTests()throws {
     var still=WalkLog(.zero,P(0,0.9))
     for _ in 0..<95 {still.track(.zero,P(0,0.9))}
-    precondition(!still.completed)
+    Study.require(!still.completed)
     for i in 0..<80 {let p=P(0,Float(i)*0.1);still.track(p,p)}
-    precondition(!still.completed && still.together==0)
+    Study.require(!still.completed && still.together==0)
     var w=World(seed:13)
     while w.tick<2530 {w.step()}
     let m=w.invitation()!
@@ -49,7 +49,7 @@ func streetTests()throws {
             if j.complete {break}
         }
         print("timeout",phase,b.tick-w.tick,j.receipt)
-        precondition(j.phase==6 && b.tick-w.tick==(phase==12 ? 45:30))
+        Study.require(j.phase==6 && b.tick-w.tick==(phase==12 ? 45:30))
     }
     for seed:UInt64 in [5,13,81] {
         var base=World(seed:seed)
@@ -92,7 +92,7 @@ func streetTests()throws {
             meter.report(current)
             if current {
                 try Test.same(a.world,a.past(a.world.tick).world)
-                precondition(a.world.council?.progress?.completed==true && phase==14)
+                Study.require(a.world.council?.progress?.completed==true && phase==14)
             }
         }
     }

@@ -49,22 +49,22 @@ func researchTests() throws {
         if t==10000 { pets=try PropertyListDecoder().decode(World.self,from:PropertyListEncoder().encode(pets)) }
     }
     print("pets",pets.kennel!.births,pets.kennel!.aged,pets.kennel!.grandchildren,peaks,"kingfisher",pets.fisher!)
-    precondition(peaks.max()!<=8)
-    precondition(pets.ecology.serial==pets.ecology.animals.count+pets.ecology.count.starved+pets.ecology.count.aged+pets.ecology.count.caught)
+    Study.require(peaks.max()!<=8)
+    Study.require(pets.ecology.serial==pets.ecology.animals.count+pets.ecology.count.starved+pets.ecology.count.aged+pets.ecology.count.caught)
     var cycle=Atmosphere(), bed=Reservoir(), storms=0
     let stock=cycle.balance(bed)
     for t in 1...30000 {
         if t==500 {cycle.override=40}
         if cycle.step(&bed,Float((t+80)%240)*0.1,17,12,110,Float(t),0.72){storms+=1}
         if t==82 {cycle=try JSONDecoder().decode(Atmosphere.self,from:JSONEncoder().encode(cycle))}
-        precondition(abs(cycle.balance(bed)-stock)<1e-7)
+        Study.require(abs(cycle.balance(bed)-stock)<1e-7)
     }
     print("catchment",storms,cycle.returned,cycle.fromSea,cycle.external,cycle.balance(bed)-stock)
-    precondition(cycle.fromSea>10)
+    Study.require(cycle.fromSea>10)
     for (lat,lon) in [(34.261,132.409),(-34.0,151.1),(82.0,179.99),(-78.5,-179.99),(90.0,12.0)] {
         let globe=Globe(lat:lat,lon:lon)
         let (a,b)=globe.coordinate(0,0)!
-        precondition(abs(a-lat)<0.0001 && abs(Globe.wrap(b-lon))<0.0001)
+        Study.require(abs(a-lat)<0.0001 && abs(Globe.wrap(b-lon))<0.0001)
         let region=globe.terrain(try Data(contentsOf:URL(fileURLWithPath:"Assets/relief.bin"),options:.mappedIfSafe))
         print("geography",lat,lon,region.waterFraction)
     }
@@ -76,22 +76,22 @@ func researchTests() throws {
             if first==0 && r.flux>0.02 {first=t}
         }
         print("rain",base,"lag",first,"balance",r.total-initial-8.7,"discharge",r.discharged)
-        precondition(abs(r.total-initial-8.7)<0.00001)
+        Study.require(abs(r.total-initial-8.7)<0.00001)
     }
     var boat=Ferry(),food:Float=15
     for tick in 0..<750 {
         boat.sail(false,&food,4)
-        precondition(abs(boat.partner+food+boat.cargo-165)<0.001)
-        precondition(boat.passengers+boat.visitors<=2)
+        Study.require(abs(boat.partner+food+boat.cargo-165)<0.001)
+        Study.require(boat.passengers+boat.visitors<=2)
         if tick==211 {boat=try JSONDecoder().decode(Ferry.self,from:JSONEncoder().encode(boat))}
     }
-    precondition(boat.completed==1 && food==18 && boat.passengers==0)
-    boat.sail(true,&food,4);precondition(boat.phase==0 && boat.cancelled==1)
+    Study.require(boat.completed==1 && food==18 && boat.passengers==0)
+    boat.sail(true,&food,4);Study.require(boat.phase==0 && boat.cancelled==1)
     var event=Hazard(tick:0,kind:6,p:.zero,intensity:2,depth:5,wind:1)
-    precondition(event.shake(P(1,1))>event.shake(P(26,26)))
-    precondition(event.inundation(P(3,-29),0.56)>event.inundation(P(3,-29),3))
+    Study.require(event.shake(P(1,1))>event.shake(P(26,26)))
+    Study.require(event.inundation(P(3,-29),0.56)>event.inundation(P(3,-29),3))
     let ash=event.ash(P(8,0));event.wind = -1
-    precondition(event.ash(P(8,0))<ash)
+    Study.require(event.ash(P(8,0))<ash)
     var total=[0,0,0]
     for seed:UInt64 in [11,29,74] {
         var w=World(seed:seed,setting:Setting(coastline:true,volcano:true))
@@ -116,11 +116,11 @@ func researchTests() throws {
                     if t%100==0 {trend+=e.animals.filter{$0.species == .hare}.count}
                     if t==8200 && e.animals.contains(where:{$0.due>0}) {
                         let copy=try JSONDecoder().decode(Ecology.self,from:JSONEncoder().encode(e))
-                        precondition(copy.animals.map{$0.due}==e.animals.map{$0.due})
+                        Study.require(copy.animals.map{$0.due}==e.animals.map{$0.due})
                     }
                 }
-                precondition(e.count.youngParents==0)
-                precondition(e.serial==e.animals.count+e.count.starved+e.count.aged+e.count.caught)
+                Study.require(e.count.youngParents==0)
+                Study.require(e.serial==e.animals.count+e.count.starved+e.count.aged+e.count.caught)
                 births+=e.count.births;caught+=e.count.caught;starved+=e.count.starved;descendants+=e.count.grandchildren
             }
             print("ecology",predators,food,"mean hares",Double(trend)/2160,"births",births,"kills",caught,"hunger",starved,"descendants",descendants)
