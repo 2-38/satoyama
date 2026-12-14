@@ -408,6 +408,7 @@ extension Mesh {
                 v[k].n.w=31+max(-0.23,min(0.12,rest.z))
             }
         }
+        if detail {lashes(facial,female,youth)}
         let neckStart=i.count
         neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw)
         if crouch>0 {
@@ -456,7 +457,9 @@ extension Mesh {
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
             let diameter=0.22*renderedSize*(1+0.77*youth)
             let roots=fineRoots ? comb.hairGuides:0
-            let eyes=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5
+            let eyeLine=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5
+            // Follow the socket so cameras never pulse with a blink.
+            let eyes=eyeLine+normalize(v[eye].c.xyz)*(eyes.retraction*diameter/0.22)
             if measuringFace {
                 // Actual corneal poles after yaw, nod, inherited spacing,
                 // kneeling, and the nonuniform scaling of young children.
@@ -470,6 +473,12 @@ extension Mesh {
                                       guideStart:facial+head.vertices.count,
                                       guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
                                       roots:(eye-14*roots)..<eye))
+                // Both eyes follow the brow and the face. Keep the pupil
+                // coordinates and signed clearances as independent fields.
+                let limbus=scalp+comb.indices.count-36*roots
+                let extent=Eyelid.rings*Eyelid.sectors*12
+                patches.append(Relief(range:limbus..<limbus+extent,center:eyes,width:diameter*0.54,
+                                      guideStart:0,guideCount:0,roots:0..<0,kind:30,scale:diameter/0.22))
                 // Matching focus and diameter keep the tessellation
                 // factor equal across the shared row below the jaw.
                 patches.append(Relief(range:neckStart..<i.count,center:focus,width:diameter,

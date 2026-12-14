@@ -53,6 +53,80 @@ enum Eyelid {
     }
 }
 
+
+// Bind the lash roots to edges of the two eyelid rims. Identify an
+// edge once on the neutral surface, then use the *moving* endpoints.
+// This also follows inherited proportions, smiles and the closing lid.
+struct LashLine {
+    struct Binding {
+        let a,b:Int, u:Float
+    }
+    static let man=LashLine("male"),woman=LashLine("female")
+    let first:Int, anchors:[Binding]
+    private init(_ name:String) {
+        let face=Surface.get(name),lids=Surface.get(name+"Lids")
+        first=face.vertices.count
+        guard lids.vertices.count==5928 else {anchors=[];return}
+        var edges=[(Int,Int)]()
+        func include(_ p:V)->Bool {abs(p.y)<0.01 && abs(abs(p.x)-0.032)<0.015 && p.z>0.007}
+        for j in stride(from:0,to:face.indices.count,by:3) {
+            for k in 0..<3 {
+                let a=Int(face.indices[j+k]),b=Int(face.indices[j+(k+1)%3])
+                guard a<b,include(face.vertices[a].p.xyz),include(face.vertices[b].p.xyz) else {continue}
+                edges.append((a,b))
+            }
+        }
+        var roots=[Binding]()
+        for j in 0..<231 {
+            let begin=5235+3*j
+            let row=lids.vertices[begin...begin+2]
+            let p=row.reduce(V.zero){$0+$1.p.xyz}/3
+            let lower=j<40
+            var best:Binding?,minimum=Float.infinity
+            for (a,b) in edges {
+                let left=face.vertices[a],right=face.vertices[b]
+                let d=right.p.xyz-left.p.xyz
+                guard abs(d.x)>1e-8 else {continue}
+                let u=(p.x-left.p.x)/d.x
+                if u<0 || u>1 {continue}
+                let gap=(left.p.xyz+u*d-p)*1000
+                let n=left.n.xyz*(1-u)+right.n.xyz*u
+                let distance=abs(gap.y-(lower ? 1.02:0.06))*0.44+abs(gap.z-(lower ? 0.76:1.54))*0.38
+                let direction=abs(n.y-(lower ? 0.536:-0.665))*1.56+abs(n.z-0.77)*1.14
+                if distance+direction<minimum {
+                    minimum=distance+direction
+                    best=Binding(a:a,b:b,u:u)
+                }
+            }
+            guard let best,minimum<3 else {anchors=[];return}
+            roots.append(best)
+        }
+        anchors=roots
+    }
+}
+
+extension Mesh {
+    func lashes(_ first:Int,_ female:Bool,_ young:Float) {
+        let line=female ? LashLine.woman:LashLine.man
+        let start=first+line.first
+        for (j,bind) in line.anchors.enumerated() {
+            let k=start+5235+3*j
+            let before=(v[k].p.xyz+v[k+1].p.xyz+v[k+2].p.xyz)/3
+            let a=v[first+bind.a],b=v[first+bind.b]
+            let n=normalize(a.n.xyz*(1-bind.u)+b.n.xyz*bind.u)
+            let target=a.p.xyz*(1-bind.u)+b.p.xyz*bind.u-0.000135*n
+            let offset=target-before
+            let trim:Float=(j<40 ? 0.925:0.811)*(1-0.14*young)
+            for i in k..<k+3 {v[i].p+=F(offset,0)}
+            let key=start+3156+9*j
+            for i in key..<key+9 {
+                let p=v[i].p.xyz
+                v[i].p+=F(offset+(trim-1)*(p-before),0)
+            }
+        }
+    }
+}
+
 private struct Expression {
     struct Delta {
         let index:Int, position:V, normal:V
@@ -138,6 +212,10 @@ private struct Expression {
 // looking at a saved scene, does not draw from the simulation's RNG.
 struct EyeMotion {
     let gaze:P,blink:Float,lids:Float
+    // Profile photography shows a small, reversible motion into the
+    // orbit following lid closure (PMID 8591916). The amplitude is a
+    // modelling choice. Translate the whole globe, not its highlights.
+    var retraction:Float {0.00046*blink}
     init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?) {
         func sample(_ i:Int)->Float {
             var k=UInt32(truncatingIfNeeded:id) &* 0x9e3779b1 &+ UInt32(truncatingIfNeeded:i)

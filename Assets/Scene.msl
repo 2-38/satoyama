@@ -1645,20 +1645,35 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float reach=.33*(1.-smoothstep(.52,1.38,length(uv)));
         uv+=reach*float2(dot(through,lateral),dot(through,vertical))/max(.51,-dot(through,axis));
         float irisR=length(uv);
-        float angle=atan2(uv.y,uv.x);
-        float strands=noise(float2(angle*51.,irisR*7.));
-        float ring=1.-smoothstep(.78,1.03,irisR);
-        float pupil=1.-smoothstep(.399+.19*(1.-day),.47+.19*(1.-day),irisR);
-        float crypt=noise(float2(angle*107.+.7*strands,irisR*12.));
-        float detail=1.-smoothstep(.003,.028,length(fwidth(uv)));
-        strands=mix(.49,strands,.27+.73*detail);
-        float3 iris=mix(float3(.124,.083,.056),float3(.417,.283,.162),strands);
-        iris*=1.+.32*(crypt-.5)*detail;
-        iris+=float3(.067,.037,.013)*exp(-dotSelf(float2(irisR-.524,0.))*240.);
-        iris*=.77+.25*noise(uv*28.);
-        iris*=.67+.41*smoothstep(.2,.6,irisR);
-        iris=mix(float3(.056,.039,.036),iris,ring);
-        iris=mix(iris,float3(.024,.018,.017),pupil);
+        // A shallow pigment layer under the curved surface: the
+        // collarette moves with the pupil and the limbal ring stays put.
+        // Projected skylight stands in for an illuminance measurement.
+        float brightness=day*(.54+.46*smoothstep(.0,.67,u.time.z))*(1.-.31*rain);
+        float aperture=mix(5.39,2.84,brightness)/11.1;
+        float footprintR=clamp(length(fwidth(uv)),.002,.15);
+        float2 radial=uv/max(.125,irisR);
+        float band=saturate((irisR-aperture)/(1.-aperture));
+        float crypt=noise(radial*12.+2.4*band);
+        float cloud=noise(radial*5.1+.77*band);
+        float fine=1.-smoothstep(.009,.046,footprintR);
+        float medial=1.-smoothstep(.037,.137,footprintR);
+        float2 hairs=radial*float2(41.,47.)+2.7*band+.84*crypt;
+        float threads=mix(.5,noise(hairs),medial);
+        float layer=mix(.5,noise(hairs*2.81+uv*5.1),fine);
+        float rim=.316+(crypt-.5)*.086+(threads-.5)*.066;
+        float seam=exp(-dotSelf(float2((band-rim)*21.,0.)));
+        float irisV=clamp(.17+.34*threads+.25*layer+.39*(cloud-.46)+.1*seam,.0,1.);
+        float3 iris=mix(float3(.153,.072,.042),float3(.507,.342,.216),irisV);
+        float2 source=normalize(float2(dot(l,lateral)+.001,.493+dot(l,vertical)));
+        // Light entering from above is gathered along the opposite arc.
+        float crescent=saturate(.5-.5*dot(radial,source));
+        iris*=.745+.316*band+.18*crypt+.16*seam+.27*crescent;
+        iris+=float3(.073,.041,.016)*pow(crescent,2.)*sin(3.14159*band);
+        float ring=1.-smoothstep(.788,1.008,irisR);
+        float w=.013+min(.1,footprintR*.58);
+        float pupil=1.-smoothstep(aperture-w,aperture+w,irisR);
+        iris=mix(float3(.087,.067,.054),iris,ring);
+        iris=mix(iris,float3(.027,.023,.021),pupil);
         float white=smoothstep(.925,1.088,irisR);
         float upper=(length(in.c.xyz)-1.)*32.,lower=in.c.w;
         float contact=smoothstep(-.52,1.24,min(upper,lower));
@@ -1666,13 +1681,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float pink=max(smoothstep(1.19,2.55,abs(uv.x)),.72*(1.-smoothstep(2.11,3.8,upper+lower)));
         base=mix(iris,mix(float3(.77,.728,.677),float3(.74,.469,.434),pink),white);
         float capillary=abs(sin(uv.y*23.+sin(uv.x*12.+uv.y*9.)+noise(uv*11.)));
-        float vein=white*pink*(1.-smoothstep(.02,.095+fwidth(uv.y)*9.,capillary));
+        float vein=white*pink*(1.-smoothstep(.035,.164+min(.092,fwidth(uv.y)*7.),capillary));
         base*=1.-vein*float3(.012,.068,.049);
-        float rim=1.-smoothstep(-.03,.39,lower);
-        base*=.66+.28*edge-.09*pink;
-        base=mix(base,float3(.589,.314,.273),rim*.38);
+        float film=1.-smoothstep(-.09,.34,lower);
+        base*=.756+.231*edge-.071*pink;
+        base=mix(base,float3(.805,.523,.481),film*.69);
+        float redness=(1.-smoothstep(1.,4.,upper+lower))*smoothstep(.96,1.59,abs(uv.x));
+        base=mix(base,float3(.739,.421,.374),redness*.62);
+        float junction=1.-smoothstep(.076,.29,min(upper,lower));
+        base*=1.-.11*junction;
         rough=.256-.047*edge;
-        ao=.32+.53*edge;
+        ao=.455+.472*edge;
     }
     if(figures && (m==31)){
         float2 h=in.local;
@@ -1713,8 +1732,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float core=1.-smoothstep(.06,1.12,abs(by)/thickness);
         float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,in.c.w));
         base*=1.-browInk;
+        // The lashes emerge from a pigmented edge. Let the inner
+        // corner and the lower lid catch the moisture of the tear film.
+        float eyeOpening=1.-smoothstep(.011,.0145,abs(cheek.x-.0316));
+        float wax=1.-smoothstep(.048,.37,abs(lid+.0004)*117.);
+        float topRim=exp(-dotSelf(float2((lid+.0003)*645.,0.)))*(.9+.1*wax);
+        float seam=h.y+.0055-.00172*x*x-.00188*x;
+        float redline=exp(-dotSelf(float2(seam*872.,0.)));
+        float bulb=exp(-dotSelf((cheek-float2(.0207,-.0021))/float2(.00326,.00275)));
+        float innerLid=eyeOpening*localFace;
+        base*=1.-innerLid*(topRim*float3(.079,.112,.096)+redline*float3(.004,.059,.036));
+        base=mix(base,float3(.77,.392,.327),.447*bulb*localFace);
         ao*=.74+.26*smoothstep(-.118,-.084,h.y);
-        rough=.59-localFace*(.085*forehead+.104*nasal+.118*lip+.038*tip);
+        rough=.59-localFace*(.085*forehead+.104*nasal+.118*lip+.038*tip+.18*bulb+.074*redline*eyeOpening);
         // Age in years is constant on the skin. Space the folds in
         // neutral, metric face coordinates and fade them below a pixel.
         float mature=smoothstep(32.,83.,in.c.w)*localFace;
@@ -2245,14 +2275,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float glint2=pow(saturate(dot(refl,normalize(view+float3(.35,.18,.31)))),744.);
         float upper=(length(in.c.xyz)-1.)*32.,lower=in.c.w;
         float skyClear=smoothstep(-.04,.57,upper)*(.45+.55*smoothstep(.4,2.83,upper));
-        float wet=(.09+.78*smoothstep(.19,.75,noise(float2(in.local.x*8.,.5))));
+        float wet=(.19+.76*smoothstep(.19,.75,noise(float2(in.local.x*8.,.5))));
         wet*=.67+.32*saturate(dot(l,view));
         float jitter=.041*noise(float2(in.local.x*19.,.5));
-        float band=max(.069,fwidth(lower)*.58);
-        float tear=exp(-powr(abs((lower-.22-jitter)/band),2.))*.069/band;
-        color*=.63+.37*skyClear;
-        color+=day*float3(.69,.78,.88)*skyClear*((.20+.42*ao)*(glint+.13*glint2)+.098*wet*tear);
-        color+=day*skyClear*(env*float3(.041,.056,.074)*ao+light*catchLight*(.2+sun*1.16));
+        float band=max(.063,fwidth(lower)*.76);
+        float tear=exp(-powr(abs((lower-.168-jitter)/band),2.))*.052/band;
+        color*=.703+.297*skyClear;
+        color+=day*float3(.69,.78,.88)*skyClear*((.22+.56*ao)*(glint+.17*glint2)+.48*wet*tear);
+        color+=day*skyClear*(env*float3(.052,.071,.098)*ao+light*catchLight*(.2+sun*1.16));
     }
     if(figures && (m==32)){
         float3 tangent=normalize(float3(.0001,1.,0.)-n*n.y);

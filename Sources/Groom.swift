@@ -32,6 +32,7 @@ struct Relief {
 final class Groom {
     let pipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
+    let cornea:MTLRenderPipelineState?
     let hands:MTLRenderPipelineState?
     let fabric:MTLRenderPipelineState?
     let brows:MTLRenderPipelineState?
@@ -65,6 +66,16 @@ final class Groom {
             portrait=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
             #endif
         } else {portrait=nil}
+        kind=30
+        constants.setConstantValue(&kind,type:.int,index:1)
+        desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
+        if desc.meshFunction != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            cornea=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            cornea=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+        } else {cornea=nil}
         kind=118
         constants.setConstantValue(&kind,type:.int,index:1)
         desc.fragmentFunction=try? library.makeFunction(name:"sceneFS",constantValues:constants)
@@ -121,8 +132,8 @@ final class Groom {
             guard view.sees(delta,dot(delta,view.direction),patch.width) else {continue}
             let span=patch.width*view.scale/max(0.068,length(delta)-patch.width*0.27)
             if span<168 {continue}
-            let fingers=patch.kind==118,cloth=patch.kind==33
-            guard let program=cloth ? fabric:fingers ? hands:portrait else {continue}
+            let fingers=patch.kind==118,cloth=patch.kind==33,eye=patch.kind==30
+            guard let program=cloth ? fabric:fingers ? hands:eye ? cornea:portrait else {continue}
             let resolution=cloth ? 0.55*patch.scale*view.scale/max(0.14,length(delta)-0.24*patch.width):span
             if resolution < (cloth ? 281:168) {continue}
             let steps=min(15,max(2,Int(resolution/(cloth ? 106:fingers ? 63:73))))
@@ -131,7 +142,7 @@ final class Groom {
             e.setMeshBuffer(batch.verts,offset:0,index:0)
             e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
-            let tag=cloth ? 4+patch.scale:fingers ? -patch.width/0.177:patch.width/0.22
+            let tag=cloth ? 4+patch.scale:fingers ? -patch.width/0.177:eye ? -4-patch.scale:patch.width/0.22
             let blend=cloth ? smooth(281,636,resolution):smooth(168,442,span)
             let neck=patch.kind==31 && patch.guideStart==0
             var data=F(Float(steps),blend,tag,neck ? 2*recording:recording)
@@ -174,7 +185,7 @@ final class Groom {
                 // must not recover an array index by rounding projected size.
                 var strand=F(patch.width/0.22,span,Float(relative),recording>0 ? Float(hairs):-Float(hairs))
                 e.setMeshBytes(&strand,length:MemoryLayout<F>.stride,index:3)
-                e.drawMeshThreadgroups(MTLSize(width:494+bundles*hairs,height:1,depth:1),
+                e.drawMeshThreadgroups(MTLSize(width:534+bundles*hairs,height:1,depth:1),
                     threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                     threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
             }

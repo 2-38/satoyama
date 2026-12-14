@@ -110,7 +110,7 @@ extension Mesh {
         let finish=hair.indices.count-36*strokes
         faces(hair.indices.prefix(finish),offset,mirror)
         for s:Float in [-1,1] {
-            let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
+            let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,(female ? 0.00119:0.00219)-eyes.retraction)
             let gaze=eyes.gaze
             let rings=close ? Eyelid.rings:6,segments=close ? Eyelid.sectors:16
             let start=v.count

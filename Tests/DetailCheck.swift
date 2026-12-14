@@ -1303,7 +1303,14 @@ final class StageClock {
                             fabric+=piece.range.count/3
                             count+=1
                         }
-                        Study.require(count==5 && tags==[31,33,118])
+                        Study.require(count==5 && tags==[30,31,33,118])
+                        let eyes=Study.value(m.patches.first{$0.kind==30})
+                        Study.require(eyes.range.count==Eyelid.rings*Eyelid.sectors*12)
+                        for index in m.i[eyes.range] {
+                            let v=m.v[Int(index)]
+                            Study.require(v.n.w==30 && length_squared(v.n.xyz)>0.05)
+                            Study.require(length_squared(v.c.xyz)>0.05 && distance(eyes.center,v.p.xyz)<eyes.width*0.5)
+                        }
                         let studs=m.parts.filter{$0.shape == .fastener}
                         Study.require(studs.count==(modern ? Outfit(id,age,modern,false).worker ? 7:2:0))
                         for piece in studs {
@@ -1531,6 +1538,51 @@ final class StageClock {
         }}
         print("grasp summary",count,"penetration mm",worst,"gap mm",shallow)
         Study.require(count==90 && worst<0.5 && shallow<1)
+    }
+    static func lashTest() {
+        let w=World()
+        var kin=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=kin.register(w.familyTime,0,"来訪")}
+        var samples=0,views=0
+        var low:Float=100,high:Float=0,shortest:Float=100,longest:Float=0
+        for id in 0..<4 {
+            let first=Study.value((0...6600).first{EyeMotion(Float($0)*0.001,id,ConversationPose(),nil).blink>=0.9999})
+            let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+            var person=kin.members[id]
+            let line=person.female ? LashLine.woman:LashLine.man
+            Study.require(line.anchors.count==231)
+            for age in [4,12,27,74] {
+                person.born=w.familyTime-yearTicks*age
+                for delta in [-107,-82,-65,-41,-24,0,12,66,91,119,149,190] {
+                    let mesh=Mesh(instanced:true,strands:true)
+                    var pose=ConversationPose()
+                    pose.looking=true;pose.yaw=0.85*sin(Float(delta)*0.024)
+                    pose.pitch=0.143*cos(Float(delta)*0.009)
+                    mesh.pose(V(2,0.7,3),0.73)
+                    mesh.human(p,id,true,Float(first+delta)*0.001,true,person,w.familyTime,nil,pose)
+                    let patch=Study.value(mesh.patches.first{$0.guideCount>0})
+                    let firstLid=patch.guideStart,skin=firstLid-line.first
+                    func center(_ index:Int)->V {
+                        (mesh.v[index].p.xyz+mesh.v[index+1].p.xyz+mesh.v[index+2].p.xyz)/3
+                    }
+                    for (i,anchor) in line.anchors.enumerated() {
+                        let a=mesh.v[skin+anchor.a],b=mesh.v[skin+anchor.b],u=anchor.u
+                        let root=center(firstLid+5235+3*i),tip=center(firstLid+3156+9*i+6)
+                        let displacement=(a.p.xyz*(1-u)+b.p.xyz*u-root)*1000
+                        let n=normalize(a.n.xyz*(1-u)+b.n.xyz*u)
+                        let inset=dot(displacement,n)
+                        let size=distance(root,tip)*1000
+                        Study.require(inset.isFinite && size.isFinite)
+                        low=min(low,inset);high=max(inset,high)
+                        shortest=min(shortest,size);longest=max(longest,size)
+                        samples+=1
+                    }
+                    views+=1
+                }
+            }
+        }
+        print("eyelashes",views,samples,"root inset mm",low,high,"chord mm",shortest,longest)
+        Study.require(views==192 && low>0 && high<0.22 && shortest>0.58 && longest<15)
     }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
@@ -1922,6 +1974,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--lashes"] {lashTest();return}
         if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}
         if args==["--branches"] {testBranches();return}
@@ -1949,7 +2002,8 @@ final class StageClock {
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let portrait=args.contains("--faces") || track != nil
-        let blinkTest=args.contains("--blink"),crawl=args.contains("--crawl")
+        let angles=args.contains("--lid-sweep")
+        let blinkTest=args.contains("--blink") || angles,crawl=args.contains("--crawl")
         let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
@@ -2035,7 +2089,21 @@ final class StageClock {
                     if blinkTest && !movie && !measure {
                         let id=Study.value(w.people.first?.identity)
                         let time=(0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999}
-                        let k=Study.value(time)+[-110,-68,-41,12,82,140,195][j]
+                        let k=Study.value(time)+(angles ? 12:[-110,-68,-41,12,82,140,195][j])
+                        if angles {
+                            renderer.camera.yaw=[-1.26,-0.84,-0.53,0.115,0.572,1.014,1.274][j]
+                            renderer.camera.pitch=[0.28,-0.15,0.105,0.022,-0.21,0.063,-0.172][j]
+                            // Use the actual 24 cm limit for a player orbit
+                            // here. --blink retains the 10.3 cm study lens.
+                            renderer.camera.radius=max(0.24,cam.radius)
+                            // Aim at the nearer eye when crossing the nose.
+                            // Otherwise the camera can pass into the far
+                            // cheek and clip the head at the near plane.
+                            if ["waterline","lightEye","lookAside","womanEye"].contains(key),j<3 {
+                                let standing=w.resident(w.people[0])?.stature(w.familyTime) ?? 1
+                                renderer.camera.center.x=cam.center.x-0.066*standing
+                            }
+                        }
                         w.tick=k/100
                         renderer.fraction=1+Float(k%100)*0.01
                         let pose=EyeMotion(Float(k)*0.001,id,ConversationPose(),nil)
@@ -2192,7 +2260,7 @@ final class StageClock {
                         print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric","neck"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric","neck","cornea"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

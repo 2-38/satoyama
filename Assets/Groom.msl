@@ -58,16 +58,19 @@ float cutaneous(float2 st,float age,float front) {
                   && dot(geom*side,toLens)<gate*length(geom);
     // Eyelids, nostrils and the inside of the lip can be visible from
     // both sides. Never use the back-face shortcut in this band.
-    bool digits=settings.z<0.,fabric=settings.z>3.;
+    bool cornea=settings.z< -3.,digits=settings.z<0. && !cornea,fabric=settings.z>3.;
     hidden=hidden && !digits && max(a.n.w,max(b.n.w,c.n.w))<30.979;
-    if(hidden || clip.w+padding<.072 || any(abs(clip.xy)>clip.ww+padding)){
+    // The macro lens' near plane can be well inside 72 mm. Compare
+    // against the projected plane; a fixed distance opens holes in
+    // foreground skin when going round a subject in profile.
+    if(hidden || clip.z+padding<-.001 || any(abs(clip.xy)>clip.ww+padding)){
         if(lane==0)out.set_primitive_count(0);
         return;
     }
     if(lane==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
-            uint slot=fabric ? 48:digits ? 44:settings.w>1. ? 52:24;
+            uint slot=fabric ? 48:digits ? 44:cornea ? 56:settings.w>1. ? 52:24;
             atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
             atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
@@ -118,6 +121,22 @@ float cutaneous(float2 st,float age,float front) {
             float3 curve=offset*min(.505,.00168*m/max(.00001,length(offset)));
             float rise=(.00048*roll+.00071*pull)*strength*m;
             q.p=float4(p+settings.y*(curve+n*rise),u0);
+        } else if(cornea) {
+            // The eye inherits a nonuniform scale and the two clearances
+            // move with the lids. Rebuild the lengths after projecting the
+            // tangent planes so the tear does not skate on the cornea.
+            float gap=dot(w,float3(length(v0.n.xyz),length(v1.n.xyz),length(v2.n.xyz)));
+            float lower=(gap-1.)*32.,upper=(length(q.c.xyz)-1.)*32.;
+            float2 st=float2(u0,q.c.w);
+            float rim=.27+.031*noise(float2(st.x*7.,.37));
+            float xi=saturate(1.-lower/rim);
+            float mask=smoothstep(-.22,.02,lower)*smoothstep(.09,.54,upper);
+            float rise=.000086*(xi*xi*mask)*(-settings.z-4.);
+            float3 pole=gentle(q.c.xyz,n);
+            float3 y=gentle(float3(0,1,0)-pole*pole.y,float3(0,1,0));
+            float3 normal=gentle(n+y*(.43*xi*mask*settings.y),n);
+            q.n=float4(normal*gap,30.);
+            q.p=float4(p+settings.y*(offset*.476+n*rise),u0);
         } else if(digits) {
             float4 shape=palmar(float2(u0,q.c.w),q.n.w-118.);
             float plate=smoothstep(.23,.68,q.c.x);
@@ -168,7 +187,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
                      uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
-    bool scalp=tile.x>=494u;
+    bool scalp=tile.x>=534u;
     bool brow=tile.x<263u;
     float2 variation=strandPair(strandBits(tile.x*13u));
     float t=float(tid)/15.,r=1.-t;
@@ -176,7 +195,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float width;
     if(scalp) {
         uint count=uint(abs(settings.w));
-        uint strand=tile.x-494u,first=uint(settings.z)+14u*(strand/count);
+        uint strand=tile.x-534u,first=uint(settings.z)+14u*(strand/count);
         uint id=(strand/count)*16u+(strand%count);
         variation=strandPair(strandBits(id*43u+311u));
         float2 variant=strandPair(strandBits(133u+id*7u));
@@ -205,16 +224,25 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         width*=smoothstep(306.,538.,settings.y);
         color=v[first].c.xyz*(.81+.4*variation.x);
     } else {
-        uint hair=brow ? tile.x:tile.x-263u;
+        bool pair=tile.x>=494u;
+        uint hair=brow ? tile.x:tile.x-(pair ? 494u:263u);
         uint g=brow ? hair*12u:3156u+hair*9u;
         float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
         float3 b=rimCenter(v,brow ? g+3u:g);
         float3 c=rimCenter(v,brow ? g+6u:g+3u);
         float3 d=rimCenter(v,brow ? g+9u:g+6u);
+        if(pair) {
+            // A finer neighbour from the same follicle on the lower rim.
+            // Fan it out beyond the root, in the moving eyelid frame.
+            float3 side=gentle(cross(float3(0,1,0),d-a),float3(1,0,0));
+            float3 bend=settings.x*(side*(.00048+.00029*variation.x)+float3(0.,-.00025*variation.y,0.));
+            b+=bend*.17;c+=bend*.39;
+            d=mix(a,d,.769+.14*variation.y)+bend;
+        }
         pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
         tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
         float sub=clamp(700./settings.y,.18,1.);
-        width=settings.x*(brow ? .000057:.000043)*(.83+.61*variation.y)*(1.-.92*t*t);
+        width=settings.x*(brow ? .000057:pair ? .000029:.000041)*(.83+.61*variation.y)*(1.-.92*t*t);
         color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:.025)+.026*sub;
     }
     float4 center=u.vp*float4(pos,1.);
