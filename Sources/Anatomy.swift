@@ -42,7 +42,7 @@ extension Mesh {
         for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
         for index in surface.indices { i.append(index+k) }
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool){
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool)->Int? {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
@@ -102,7 +102,10 @@ extension Mesh {
                 oval(origin+nod*V(u*0.0058,h,z),V(0.0034,0.0037,0.0016),rgb(0x958475),0,10)
             }
         }
-        if hat {sedgeHat(close,nod,origin)}
+        guard hat else {return nil}
+        let shell=v.count
+        sedgeHat(close,nod,origin)
+        return shell
     }
     // The crown, bound edge and underside share a single profile. Coordinates
     // follow the straw around the head, even as the wearer turns.
@@ -127,8 +130,7 @@ extension Mesh {
             for j in 0...n {
                 let angle=tau*Float(j)/Float(n)
                 let d=dir(angle)
-                let ripple=0.004*sin(2*angle+0.18)+0.0015*cos(5*angle)+0.002*sin(3*angle+0.45)
-                let lift:Float=0.012*d.z+0.004*d.x+ripple*factor
+                let lift=Kasa.lift(angle,d,factor)
                 let h=y+lift*factor
                 let p=local(V(d.x*r,h,d.z*r*1.025-0.012))
                 let normal=normalize(d*(radial-lift*slope/0.276)+up*slope)
@@ -146,7 +148,7 @@ extension Mesh {
         let cord=rgb(0x795838)
         let knot=local(V(0,0.588,0.079))
         for s:Float in [-1,1] {
-            let tie=[V(s*0.112,0.892,0.039),V(s*0.089,0.741,0.047),
+            let tie=[V(s*0.112,0.880,0.039),V(s*0.089,0.741,0.047),
                      V(s*0.064,0.653,0.053),V(s*0.047,0.618,0.061),
                      V(s*0.028,0.599,0.071),V(0,0.588,0.079)].map(local)
             for (p,q) in zip(tie,tie.dropFirst()) {rod(p,q,0.0026,0.0026,cord,7,5)}

@@ -24,8 +24,9 @@ struct Batch {
     let figures:Bool
     let parts:Parts?
     let pelts:[Pelt]
+    let patches:[Relief]
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false){
-        pelts=mesh.pelts
+        pelts=mesh.pelts;patches=mesh.patches
         parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
         // Dynamic geometry changes on every frame. Check any other batch
@@ -39,10 +40,11 @@ struct Batch {
         verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
         indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
     }
-    func draw(_ encoder:MTLRenderCommandEncoder){
-        guard count>0 else {return}
+    func draw(_ encoder:MTLRenderCommandEncoder,_ range:Range<Int>?=nil){
+        let subset=range ?? 0..<count
+        guard !subset.isEmpty else {return}
         encoder.setVertexBuffer(verts,offset:0,index:0)
-        encoder.drawIndexedPrimitives(type:.triangle,indexCount:count,indexType:.uint32,indexBuffer:indices,indexBufferOffset:0)
+        encoder.drawIndexedPrimitives(type:.triangle,indexCount:subset.count,indexType:.uint32,indexBuffer:indices,indexBufferOffset:subset.lowerBound*4)
     }
 }
 class Renderer {
@@ -209,7 +211,7 @@ class Renderer {
             return function
         }
         func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float,
-                      characters:Bool=false) throws ->MTLRenderPipelineState {
+                      characters:Bool=false,kind:Int32=0) throws ->MTLRenderPipelineState {
             let p=MTLRenderPipelineDescriptor()
             p.vertexFunction=try function(vertex)
             if let frag {
@@ -217,6 +219,8 @@ class Renderer {
                     let values=MTLFunctionConstantValues()
                     var animated=characters
                     values.setConstantValue(&animated,type:.bool,index:0)
+                    var surface=kind
+                    values.setConstantValue(&surface,type:.int,index:1)
                     p.fragmentFunction=try lib.makeFunction(name:frag,constantValues:values)
                 } else {
                     p.fragmentFunction=try function(frag)
@@ -231,8 +235,13 @@ class Renderer {
             if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
+        #if DETAIL_STUDY
+        groom=meshShading ? try Groom(d,lib):nil
+        #else
         groom=meshShading ? try? Groom(d,lib):nil
-        fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid))
+        #endif
+        fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
+                                   pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86))
         currents=try pipeline("streamVS","streamFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
@@ -345,7 +354,7 @@ class Renderer {
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }
-        let dynamic=Mesh(strands:groom != nil)
+        let dynamic=Mesh(instanced:true,strands:groom != nil)
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
@@ -442,15 +451,18 @@ class Renderer {
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)
             e.setFragmentTexture(main ? ref:maps[0],index:22)
+            if main {groom?.startFrame()}
             var current=false
             for batch in batches {
                 if current != batch.figures {
                     current=batch.figures
                     e.setRenderPipelineState(current ? figures:scene)
                 }
-                batch.draw(e)
+                if main,!batch.patches.isEmpty,let groom {
+                    groom.faces(e,batch,&u,lensView,figures)
+                } else { batch.draw(e) }
             }
-            fittings.encode(e,primary:main)
+            fittings.encode(e,primary:main,cut:u.cave.x==1)
             if main {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)

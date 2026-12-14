@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case kasa
     case board,newel,handrail
     case toro
     case heart,bloom,vessel
@@ -25,6 +26,7 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .kasa:return V(233,639,1265)
         case .board:return V(36,121,305)
         case .newel:return V(23,110,256)
         case .handrail:return V(24,132,295)
@@ -60,6 +62,7 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .kasa:m.weaveHat(level)
         case .board:m.bridgePlank(level)
         case .newel:m.bridgeNewel(level)
         case .handrail:m.bridgeRail(level)
@@ -227,19 +230,26 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow:MTLRenderPipelineState
+    let surface,shadow,solid,straw:MTLRenderPipelineState
+    private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
-    private var main=[(Batch,MTLBuffer,Int)]()
+    private var main=[(Batch,MTLBuffer,Int,Int)]()
     private var backdrop=[Parts]()
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
-    init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState) {
+    init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
+         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
+        self.solid=solid;self.straw=straw
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
         let piece=Piece.allCases[index/4]
         let model=piece.shape(index%4)
+        if !model.v.contains(where:{ v in
+            let m=Int(v.n.w+0.5)
+            return m==1 || m==14 || m==17 || m==18
+        }) { solidDraws.insert(index) }
         let b=Batch(model,device)
         template[index]=b
         return b
@@ -278,11 +288,11 @@ final class DetailLibrary {
         for j in close.indices where !close[j].isEmpty {
             let item=model(j),n=close[j].count
             let bytes=device.makeBuffer(bytes:close[j],length:n*MemoryLayout<Placement>.stride)!
-            main.append((item,bytes,n))
+            main.append((item,bytes,n,j))
             submitted[j]=item.count/3*n
         }
     }
-    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false) {
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
         func issue(_ b:Batch,_ n:Int,_ from:Int) {
@@ -291,7 +301,10 @@ final class DetailLibrary {
                 indexBufferOffset:0,instanceCount:n,baseVertex:0,baseInstance:from)
         }
         if primary {
-            for (model,buffer,n) in main {
+            var current=surface
+            for (model,buffer,n,index) in main {
+                let state=cut || !solidDraws.contains(index) ? surface:(index/4==Piece.kasa.rawValue ? straw:solid)
+                if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
             }
