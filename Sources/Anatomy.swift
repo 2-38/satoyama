@@ -136,15 +136,11 @@ extension Mesh {
             }
         }
         if close {
-            // Behind the lip loop. The recessed arch holds its shape as the jaw opens.
-            let line:Float=female ? -0.069:-0.076
-            oval(origin+nod*V(0,line-0.003-turn.jaw*0.004,0.006),V(0.024,0.013,0.008),rgb(0x391318),0,18)
-            for tooth in -3...3 {
-                let u=Float(tooth)
-                let h=line+0.0045+abs(u)*0.0005
-                let z=Float(0.015)-u*u*0.00061
-                oval(origin+nod*V(u*0.0058,h,z),V(0.0034,0.0037,0.0016),rgb(0x958475),0,10)
-            }
+            // Keep a continuous, non-reflecting space behind the lip rows
+            // all the way to the corners, even in the wide I shape.
+            let line:Float=female ? -0.0687:-0.0767
+            let o=origin+nod*V(0,line-0.002-turn.jaw*0.005,-0.029)
+            oval(o,V(0.036,0.019,0.019),rgb(0x4a1820),143,32)
         }
         guard hat else {return nil}
         let shell=v.count

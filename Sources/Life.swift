@@ -270,6 +270,7 @@ extension Mesh {
         let facial=v.count, skinStart=i.count
         let eyes=EyeMotion(t,j,turn,service)
         let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0)
+        let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
@@ -306,6 +307,12 @@ extension Mesh {
                     // The head spans less than 25 cm. Carry the age as a
                     // whole U tile, split back out before rasterisation.
                     vertex.p.w=rest.x+ageBand;vertex.c.w=rest.y
+                    // Align the two neutral lip seams to a common pigment
+                    // chart in the mouth area. The actual pose is unchanged.
+                    if rest.z>0 && rest.y < -0.049 {
+                        let stamp=(1-smooth(0.019,0.037,abs(rest.x)))*(1-smooth(0.009,0.023,abs(rest.y+0.0725)))
+                        vertex.c.w+=(female ? -0.00396:0.00427)*stamp
+                    }
                     vertex.n.w=31+max(-0.23,min(0.12,rest.z))
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
@@ -439,6 +446,7 @@ extension Mesh {
             bolts.removeSubrange(firstBolt...)
         }
         if detail,instanced,let hatBase {mountKasa(hatBase)}
+        if let speechRoot {mountMouth(speechRoot,female,turn,youth)}
         if detail && (strands || measuringFace) {
             let key=female ? "female":"male", head=Surface.get(key)
             let comb=Surface.get(key+"Comb"), lashes=Surface.get(key+"Lids")
@@ -525,7 +533,11 @@ extension Mesh {
                     occupied.insert(index)
                 }
                 let figure=picture?.figure(j)
+                #if DETAIL_STUDY
+                let turn=DetailCheck.portraitPose ?? figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                #else
                 let turn=figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                #endif
                 if let pivot=turn.pivot {pose(base,a.heading+pivot.yaw)}
                 let serve:ServicePose?
                 if let figure {

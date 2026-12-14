@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case upperTeeth,lowerTeeth
     case limb
     case undergrass,trefoil,clover
     case shingle
@@ -42,6 +43,8 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .upperTeeth:return V(93,234,510)
+        case .lowerTeeth:return V(93,234,510)
         case .limb:return V(28,127,448)
         case .undergrass:return V(54,159,479)
         case .trefoil:return V(58,183,568)
@@ -114,6 +117,8 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .upperTeeth:m.incisors(level,true)
+        case .lowerTeeth:m.incisors(level,false)
         case .limb:m.twigMesh(level)
         case .undergrass:m.lawn(level)
         case .trefoil:m.shamrock(level,false)

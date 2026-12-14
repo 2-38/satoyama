@@ -59,6 +59,57 @@ private struct Expression {
     }
     let channels:[[Delta]]
     let eyelid:[Eyelid.Offset]
+    // The A channel follows the lower jaw. Use its travel to tell two
+    // coincident rows at the lip seam apart, including in a smile.
+    struct Contact {
+        let index:Int
+        let rest,smile,voice,oh,ee,shadow:Float
+    }
+    let lips:[Contact]
+    static func seal(_ name:String,_ channel:[Delta])->[Contact] {
+        let female=name=="female"
+        let raw=Surface.get(name).vertices
+        var drag=[Float](repeating:0,count:raw.count)
+        for d in channel where d.index<raw.count {drag[d.index] = -d.position.y*1000}
+        let gap:[Float]=female ? [1,1.1,1.2,1.23,1.2,1.1,1.08,1.12,1.1,1.19,1]:
+                                   [0.84,0.83,0.92,1.01,1.12,1.01,0.94,0.94,1,1.17,1]
+        var result=[Contact]()
+        for (j,v) in raw.enumerated() {
+            let x=abs(v.p.x)*1000,z=v.p.z*1000
+            let y=v.p.y*1000+(female ? 68.54:76.78)
+            if x>=44 || z < -89 || abs(y)>28 {continue}
+            let corner=smooth(12,18,x)
+            let gravity=smooth(3.4,11.4,drag[j])
+            let line:Float=female ? 7.16:6.51
+            let pull=gravity+(smooth(line-0.89,line+0.82,drag[j])-gravity)*corner
+            let u=min(10,x*0.5)
+            let k=min(9,Int(u))
+            let distance=gap[k]+(gap[k+1]-gap[k])*(u-Float(k))
+            let edge=1-smooth(20.4,24.4,x)
+            let pressure=smooth(4,12,z)*edge*(1-smooth(2.1,11.5,abs(y)))
+            // The back of the cheek receives almost no sky. Keep that
+            // lining dark even when seen from across the dental arch.
+            let limit:Float=(female ? 19.5:21.8)-0.0121*x*x
+            let depth=1-smooth(limit-2.3,limit+0.6,z)
+            let inward=smooth(0.1,0.48,-v.n.x*(v.p.x<0 ? -1:1))*smooth(8,17,x)
+            let back=1-smooth(0.08,0.64,v.n.z)
+            let height=1-smooth(15,28,abs(y))
+            let lining=max(inward*(1-smooth(10,18,z)),back*depth*(1-smooth(33,40,x)))
+            let recess=height*(1-smooth(39,44,x))*lining
+            if pressure==0 && recess<=0 {continue}
+            // A slight compression under the rolled edge keeps light
+            // out. Relax this pressure as syllables part the lips.
+            let amount=(pull-0.43)*0.001*pressure
+            let grin=(1.02+1.07*(1-smooth(0,12,x)))+1.15*(1-smooth(8,19,x))
+            let fall=smooth(0,17,x)
+            let narrow=pressure*(1-0.72*fall)*(1-0.57*pull)
+            let high=pressure*(1-pull)*(1-0.68*fall)
+            result.append(Contact(index:j,rest:amount*(distance+0.235+0.12*corner),
+                                  smile: -amount*grin,voice: -amount*(distance+0.04),
+                                  oh: -narrow*0.00458,ee:high*0.00096,shadow:recess))
+        }
+        return result
+    }
     init(_ name:String) {
         let url=satoyamaBundle.url(forResource:name,withExtension:"pose",subdirectory:"Assets")!
         let data=try! Data(contentsOf:url)
@@ -79,6 +130,7 @@ private struct Expression {
             return result
         }
         eyelid=Eyelid.shape(name,channels[0])
+        lips=Self.seal(name,channels[3])
     }
     static let male=Expression("male"),female=Expression("female")
 }
@@ -145,6 +197,15 @@ extension Mesh {
                 v[k].p+=F(axes*d.position*w,0)
                 v[k].n+=F(axes*d.normal*w,0)
             }
+        }
+        let open=smooth(0,0.46,turn.jaw)
+        let grin=smile*(0.64+0.36*smooth(0.21,0.64,smile))
+        for a in pose.lips {
+            let drift=(a.oh*turn.round+a.ee*turn.wide)*turn.jaw
+            let y=a.rest+a.smile*grin+a.voice*open+drift
+            let k=Int(first)+a.index
+            v[k].p+=F(axes.columns.1*y,0)
+            v[k].c*=F(1-0.941*a.shadow,1-0.983*a.shadow,1-0.974*a.shadow,1)
         }
         // Keep the lash line outside a spherical cornea. Applying a full
         // unit of the source blink moves the upper lid past the lower one.

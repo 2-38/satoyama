@@ -80,7 +80,34 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    // Put a single speaker at the lens to sample the saved pose channels
+    // independently of a partner, speech generation, or stepped world time.
+    nonisolated(unsafe) static var portraitPose:ConversationPose?
+    static func speech(_ name:String,_ step:Int?) -> ConversationPose? {
+        switch name {
+        case "mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted":break
+        default:return nil
+        }
+        var turn=ConversationPose()
+        turn.engaged=true
+        turn.warmth=name.hasPrefix("turnSmile") ? 0.84:0.14
+        turn.jaw=["mouth","mouthLady","turnSmile","turnSmileLady","listener"].contains(name) ? 0:1
+        turn.round=name=="vowelO" ? 0.92:0
+        turn.wide=name=="vowelI" ? 0.87:0
+        if name=="parted" {turn.jaw=0.48}
+        if let step {
+            let t=Float(step)/30
+            turn.warmth=0.124+0.629*smooth(1.73,3.43,t)
+            let ease=smooth(0.29,0.51,t)*(1-smooth(2.72,3.21,t))
+            turn.jaw=(0.33+0.67*abs(sin(13.72*t+0.85*sin(t*7.4))))*ease
+            turn.round=0.92*max(0,sin(6.48*t))
+            turn.wide=0.87*max(0,-sin(6.48*t))
+            turn.pitch=0.047*sin(4.65*t)*ease
+            turn.brow=0.002*(1+sin(t*4.14))
+        }
+        return turn
+    }
+    static let scenes=["mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -417,11 +444,11 @@ final class StageClock {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
-        case "rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
+        case "mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","waterline","lightEye","womanEye","lookAside","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail":
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
-            let id=["woman","womanEye","braid","blouse"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
-            let age=["child","kidsBoot","tabi"].contains(name) ? 8:name=="elder" ? 74:27
+            let id=["woman","womanEye","braid","blouse","mouthLady","turnSmileLady","vowelLady","listener"].contains(name) ? 1:["elder","senior"].contains(name) ? 2:["child","junior"].contains(name) ? 3:0
+            let age=["child","kidsBoot","tabi","junior"].contains(name) ? 8:["elder","senior"].contains(name) ? 74:27
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
             world.people=[Person(species:0,p:p,goal:p,identity:id)]
@@ -429,6 +456,18 @@ final class StageClock {
             let standing=family.members[id].stature(world.familyTime)
             let origin=site+V(0,name=="child" ? 1.566:1.631,0.087)*standing
             renderer.camera=Camera(center:origin-up*0.027,yaw:0.222,pitch:0.054,radius:0.461)
+            if speech(name,nil) != nil {
+                let near=(!["speaker","listener","senior","junior","turnSmileLady","turnSmile"].contains(name))
+                let female=family.members[id].female
+                let along=V(0,near ? (female ? -0.071:-0.079):-0.024,near ? 0.024:0.006)
+                let shift=Float(id)*4.71
+                let bob=0.017*sin(shift+world.seconds*0.27)+0.013*sin(shift+world.seconds*1.3)
+                let y:Float=age==8 ? 1.569:1.633
+                let target=world.footing(p)+(V(bob,y,0.087)+along)*standing
+                let yaw:Float=name=="talkProfile" ? 1.056:name=="parted" ? -0.23:near ? 0.016:0.228
+                renderer.camera=Camera(center:target,yaw:yaw,pitch:0.002,radius:near ? 0.116:0.349)
+                print("phrasing",name,female ? "f":"m",age,standing)
+            }
             if name=="temple" {renderer.camera=Camera(center:origin+up*0.047,yaw:1.04,pitch:0.196,radius:0.279)}
             if name=="braid" {renderer.camera=Camera(center:origin-south*0.093,yaw:2.58,pitch:0.164,radius:0.34)}
             if name=="collar" {renderer.camera=Camera(center:origin-up*0.198,yaw:0.548,pitch:0.216,radius:0.431)}
@@ -984,31 +1023,106 @@ final class StageClock {
             let p=x.p.xyz-center
             return V(dot(p,right)*scale+Float(wide/2),p.y*scale+Float(high/2),dot(p,axis))
         }
-        var depth=[Float](repeating:-1,count:wide*high)
-        var lid=[Bool](repeating:false,count:wide*high)
-        for k in stride(from:0,to:head.i.count,by:3) {
-            let index=Int(head.i[k])
-            let mat=Int(head.v[index].n.w.rounded())
-            if mat != 31 && mat != 20 && mat != 30 {continue}
-            let p=vertices[index],q=vertices[Int(head.i[k+1])],r=vertices[Int(head.i[k+2])]
-            let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
-            let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
-            if minY>maxY || minX>maxX {continue}
-            let u=q-p,v=r-p
-            let det=u.x*v.y-v.x*u.y
-            if abs(det)<0.000001 {continue}
-            for y in minY...maxY {
-                let py=Float(y)+0.5-p.y
-                for x in minX...maxX {
-                    let px=Float(x)+0.5-p.x
-                    let j=(px*v.y-py*v.x)/det,h=(py*u.x-px*u.y)/det
-                    if h<0 || j<0 || j+h>1 {continue}
-                    let z=p.z+j*u.z+h*v.z,idx=y*wide+x
-                    if z>depth[idx] {depth[idx]=z;lid[idx]=mat==30}
+        var raster=FaceProjection(wide,high)
+        raster.draw(head,vertices,[20,30,31])
+        return Float(raster.layer.filter{$0==30}.count)/256
+    }
+    struct FaceProjection {
+        let wide,high:Int
+        var depth:[Float],layer:[Int]
+        init(_ w:Int,_ h:Int) {
+            wide=w;high=h
+            depth=[Float](repeating:-1,count:w*h)
+            layer=[Int](repeating:0,count:w*h)
+        }
+        mutating func draw(_ mesh:Mesh,_ vertices:[V],_ accepted:Set<Int>) {
+            for k in stride(from:0,to:mesh.i.count,by:3) {
+                let index=Int(mesh.i[k])
+                let mat=Int(mesh.v[index].n.w.rounded())
+                if !accepted.contains(mat) {continue}
+                let p=vertices[index],q=vertices[Int(mesh.i[k+1])],r=vertices[Int(mesh.i[k+2])]
+                let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
+                let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
+                if minY>maxY || minX>maxX {continue}
+                let u=q-p,v=r-p
+                let det=u.x*v.y-v.x*u.y
+                if abs(det)<0.000001 {continue}
+                for y in minY...maxY {
+                    let py=Float(y)+0.5-p.y
+                    for x in minX...maxX {
+                        let px=Float(x)+0.5-p.x
+                        let j=(px*v.y-py*v.x)/det,h=(py*u.x-px*u.y)/det
+                        if h<0 || j<0 || j+h>1 {continue}
+                        let z=p.z+j*u.z+h*v.z,idx=y*wide+x
+                        if z>depth[idx] {depth[idx]=z;layer[idx]=mat}
+                    }
                 }
             }
         }
-        return Float(lid.filter{$0}.count)/256
+    }
+    // Orthographic audit of the same posed triangle sets in the primary
+    // pass, before GPU skin subdivision. Count enamel exposed at rest,
+    // alongside the projected area visible through each open vowel.
+    static func speechTest() {
+        let a=World()
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=family.register(a.familyTime,0,"来訪")}
+        let top=Piece.upperTeeth.shape(3),bottom=Piece.lowerTeeth.shape(3)
+        validate(top);validate(bottom)
+        let wide=440,high=248
+        let samples=["mouth","mouthLady","turnSmile","vowelA","vowelI","vowelO","parted"]
+        var trials=0,results=[String:[Int]]()
+        for id in 0..<4 {
+            for age in [8,28,74] {
+                var resident=family.members[id]
+                resident.born=a.familyTime-age*yearTicks
+                let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+                for name in samples {
+                    var turn=Study.value(speech(name,nil))
+                    if name=="mouthLady" {turn.warmth=0;turn.concern=0.33}
+                    let model=Mesh(instanced:true)
+                    model.human(p,id,true,8.8,true,resident,a.familyTime,nil,turn)
+                    let hi=Study.value(model.parts.first{$0.shape == .upperTeeth}).transform
+                    let lo=Study.value(model.parts.first{$0.shape == .lowerTeeth}).transform
+                    let rest=name.hasPrefix("mouth")
+                    for angle:Float in (rest ? [0,0.57,-0.57]:[0]) {
+                        let yaw=dir(angle),right=cross(up,yaw)
+                        let scale=Float(6000)/length(hi.y.xyz)
+                        func project(_ v:V)->V {
+                            let delta=v-hi.anchor.xyz
+                            return V(dot(delta,right)*scale+Float(wide/2),delta.y*scale+Float(high/2),dot(delta,yaw))
+                        }
+                        var raster=FaceProjection(wide,high)
+                        raster.draw(model,model.v.map{project($0.p.xyz)},[31,143])
+                        func row(_ arch:Mesh,_ pose:Placement) {
+                            let axes=simd_float3x3(columns:(pose.x.xyz,pose.y.xyz,pose.z.xyz))
+                            let sink=pose.y.xyz*(0.00387*(1-smooth(0.16,0.91,pose.anchor.w)))
+                            let points=arch.v.map{vertex in
+                                let p=pose.anchor.xyz+axes*vertex.p.xyz
+                                return project(vertex.n.w==142 ? p-sink:p)
+                            }
+                            raster.draw(arch,points,[141,142])
+                        }
+                        row(top,hi);row(bottom,lo)
+                        let teeth=raster.layer.filter{$0==141}.count
+                        let cavity=raster.layer.filter{$0==143}.count
+                        let tongue=raster.layer.filter{$0==142}.count
+                        if rest {Study.require(teeth+cavity+tongue==0)}
+                        if name=="vowelA" || name=="vowelI" {Study.require(teeth>0)}
+                        results[name,default:[]].append(teeth)
+                        trials+=1
+                    }
+                }
+            }
+        }
+        for subject in samples {
+            let values=Study.value(results[subject])
+            print("enamel",subject,values.count,"views",values.min() ?? -1,values.max() ?? -1)
+        }
+        let aa=Study.value(results["vowelA"]),ee=Study.value(results["vowelI"]),oh=Study.value(results["vowelO"])
+        Study.require(trials==132 && aa.count==12 && ee.count==12 && oh.count==12)
+        Study.require(aa.indices.allSatisfy{ee[$0]>aa[$0] && aa[$0]>oh[$0]})
+        print("mouth poses",trials,"dental triangles",top.i.count/3,bottom.i.count/3)
     }
     // Compare the previous stride and the restricted one at the same
     // 132 instants. Ray-test actual neighbouring triangles, excluding the
@@ -1756,6 +1870,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--speech-fit"] {speechTest();return}
         if args==["--branches"] {testBranches();return}
         if args==["--roadside"] {testRoadside();return}
         if args==["--pool-test"] {testPools();return}
@@ -1863,6 +1978,7 @@ final class StageClock {
             for j in (measure ? -12:0)..<frames {
                 try autoreleasepool {
                     var w=base
+                    portraitPose=speech(key,movie ? j:nil)
                     if blinkTest && !movie && !measure {
                         let id=Study.value(w.people.first?.identity)
                         let time=(0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999}

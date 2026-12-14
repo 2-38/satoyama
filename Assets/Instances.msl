@@ -90,6 +90,7 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     // Bury each piece of gravel below the deepest local rut. The top
     // edge stays at the same height at every distance.
     if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
+    if(a.n.w==142.) p-=b.y.xyz*(.00387*(1.-smoothstep(.16,.91,b.anchor.w)));
     if(a.n.w>=135. && a.n.w<=138.) {
         float h=saturate(a.p.y*8.);
         float phi=u.time.x*2.12+dot(b.anchor.xz,float2(.86,-1.37));
@@ -166,6 +167,7 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat==141. || mat==142.)c.w=b.anchor.w;
     if(mat==140.) {
         float3 axis=normalize(x*(a.c.x/dot(x,x))+y*(a.c.y/dot(y,y))+z*(a.c.z/dot(z,z)));
         c=float4(axis,b.anchor.w);
