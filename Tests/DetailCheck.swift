@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -346,14 +346,28 @@ final class StageClock {
         world.people=[]
         world.ecology.animals=[]
         switch name {
-        case "dog","cat","dogSide","catSide":
+        case "dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide":
             world.people=[actor]
             let dog=actor.species==1
             if name.hasSuffix("Side") {
                 renderer.camera=Camera(center:site+up*(dog ? 0.32:0.244),yaw:1.19,pitch:0.12,radius:dog ? 1.18:0.87)
             } else {
                 let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
-                renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
+                let scale=actor.animalScale(0)
+                if name.hasSuffix("Front") {
+                    renderer.camera=Camera(center:head,yaw:0,pitch:0.04,radius:dog ? 0.443:0.312)
+                } else if name.hasSuffix("Profile") {
+                    renderer.camera=Camera(center:head,yaw:1.55,pitch:0.012,radius:dog ? 0.469:0.363)
+                } else if name.hasSuffix("Iris") {
+                    let orbit=head+V(dog ? 0.046:0.043,dog ? -0.017:-0.019,dog ? 0.015:0.02)*scale
+                    renderer.camera=Camera(center:orbit,yaw:0.35,pitch:0.016,radius:dog ? 0.161:0.111)
+                } else if name.hasSuffix("Brow") {
+                    renderer.camera=Camera(center:head+V(0.033,0.045,0)*scale,yaw:0.575,pitch:0.34,radius:dog ? 0.241:0.176)
+                } else if name.hasSuffix("Pelt") {
+                    renderer.camera=Camera(center:site+up*(dog ? 0.29:0.198),yaw:2.29,pitch:0.16,radius:dog ? 0.93:0.78)
+                } else {
+                    renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
+                }
             }
         case "wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary":
             let kind:Species=["wings","fritillary","wingPlate","moorwing"].contains(name) ? .butterfly:

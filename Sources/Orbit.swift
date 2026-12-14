@@ -72,16 +72,18 @@ extension Mesh {
         let clock=t/(cat ? 5.76:hare ? 6.11:4.38)
         let beat = (clock-floor(clock))-0.439
         let blink=smooth(cat ? -0.061:-0.029,0,beat)*(1-smooth(0.008,cat ? 0.088:0.046,beat))
-        let lid=max(blink,feeding*0.32)
+        let sun=pet ? light*smooth(-0.36,0.98,sin(t*0.89+2.4))*(cat ? 0.185:0.064):0
+        let resting=cat ? smooth(0.31,0.93,sin(t*0.486-0.9))*0.069:0
+        let lid=max(blink,max(sun+resting,feeding*0.32))
         let gaze=sin(t*1.46+2.4)*0.49+sin(t*0.79)*0.23
         let aim=P(0.00172*gaze,0.00091*sin(2.04*t)-0.0018*feeding)
-        let radius:Float=cat ? 0.019:hare ? 0.0158:fox ? 0.0174:0.0166
-        let globe:Float=cat ? 0.0242:hare ? 0.0215:0.0221
-        let iris:Float=cat ? 0.0177:hare ? 0.0142:fox ? 0.0131:0.0134
+        let radius:Float=cat ? 0.0208:hare ? 0.0158:fox ? 0.0174:0.0177
+        let globe:Float=cat ? 0.0267:hare ? 0.0215:fox ? 0.0221:0.0246
+        let iris:Float=cat ? 0.0179:hare ? 0.0142:fox ? 0.0131:0.0144
         let columns=close ? 62:12, rows=close ? 24:6, folds=close ? 13:4
         let dilate:Float=(cat ? 0.78-0.361*light:fox ? 0.793-0.216*light:hare ? 0.765:0.754-0.126*light)
         let material:Float=(cat ? 42:fox ? 53:hare ? 54:41)+(dilate+0.046*skull.young)*0.31
-        let height:Float=cat ? 0.012:hare ? 0.0116:fox ? 0.0092:0.0088
+        let height:Float=cat ? 0.0116:hare ? 0.0116:fox ? 0.0092:0.0096
         for side:Float in [-1,1] {
             let orbit=Orbit.sample(kind,close,side)
             let pole=max(orbit.skin(0,0)+0.009,pet ? 0.0054:hare ? 0.00725:0.00485)
@@ -101,10 +103,10 @@ extension Mesh {
             for j in 0...columns {
                 let u=sin((Float(j)/Float(columns)-0.5)*Float.pi),x=radius*u
                 let arch=pow(max(0,1-u*u),hare ? 0.57:cat ? 0.67:0.75)
-                let slant:Float=(hare ? 0.0012:cat ? 0.0028:fox ? 0.0035:0.0036)*u
-                let top=slant+height*arch*(1+(cat ? 0.13:0.22)*u)
-                let bottom=slant-height*arch*(1-(cat || hare ? 0.03:0.2)*u)
-                let seam=slant-0.0024*arch
+                let slant:Float=(hare ? 0.0012:cat ? 0.00255:fox ? 0.0035:0.00192)*u
+                let top=slant+height*arch*(1+(cat ? 0.25:pet ? 0.12:0.22)*u)
+                let bottom=slant-height*arch*(1-(cat ? 0.12:hare ? 0.03:pet ? 0.28:0.2)*u)
+                let seam=slant-(cat ? 0.0031:0.0024)*arch
                 let high=top+(seam-top)*lid,low=bottom+(seam-bottom)*lid
                 for l in -folds...rows+folds {
                     let t=sat(Float(l)/Float(rows)),y=low+(high-low)*t
@@ -127,7 +129,7 @@ extension Mesh {
                     let thick=max(fold,skin+(hare ? 0.0019:0.00098))-smooth(0.5,1,a)*0.0027
                     let vertex=a>0 ? point(xx,yy,thick):point(x,y,depth)
                     let n=normalize(normal+up*(sign*min(1,a*4)*0.18)+axis*min(1,a*4)*0.85)
-                    let correction:Float=hare ? 0.0007:fox ? 0.0029:cat ? 0.0025:0.0021
+                    let correction:Float=hare ? 0.0007:fox ? 0.0029:cat ? 0.0007:0.00034
                     let uv=(P(side*(xx+correction),yy)-aim)/iris
                     add(vertex,tilt*n,V(a,t,abs(u)),material,uv.x,uv.y)
                     if l > -folds && j>0 {

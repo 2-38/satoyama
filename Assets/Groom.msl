@@ -393,6 +393,28 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             puff+=.38*bib+.08*fleece;
             agouti=(fox ? .49:.88)*fleece+cheek*.18;
             guard = r.y>.762;
+        } else {
+            // Guard hairs turn around the zygoma, curl behind the
+            // mandible and part at the chest. A short velvet coat on
+            // the bridge gives way to a woolly mane below the pinna.
+            float mantle=1.-max(ear,max(face,limb));
+            float curlBack=smoothstep(.044,.098,x)*smoothstep(-.18,-.063,y)
+                *(1.-smoothstep(.034,.080,y))*smoothstep(-.161,-.021,z)
+                *(1.-smoothstep(.048,.122,z))*(1.-ocular);
+            float apron=smoothstep(.38,.95,chest)*smoothstep(-.48,-.20,y)*(1.-smoothstep(-.170,-.112,y));
+            float shoulder=smoothstep(-.43,-.20,z)*(1.-smoothstep(-.18,-.01,z));
+            float softness=cat ? .50:1.;
+            float feather=ear*(1.-smoothstep(.047,.067,z))*smoothstep(-.029,.014,z);
+            float lining=feather*smoothstep(.042,.065,x)*(1.-smoothstep(.108,.174,y));
+            comb=mix(comb,right*h.x*8.8-forward*1.65+vertical*(y*9.+.075),curlBack);
+            comb=mix(comb,vertical*.84-right*(h.x*9.)+forward*.31,lining*.94);
+            stretch+=softness*(.23*mantle+.95*curlBack+.26*apron+.34*shoulder*mantle);
+            stretch*=1.-.42*ocular;
+            stretch*=1.-.58*ear*(1.-lining);
+            stretch+=lining*(.17+.77*(guard ? 1.:.018));
+            puff+=softness*(.24*mantle+.51*curlBack+.19*apron)+.52*lining;
+            agouti=(cat ? .83:.55)*mantle+.33*cheek+.17*apron;
+            if(guard)base=mix(base,(cat ? float3(.759,.701,.614):float3(.82,.674,.499)),lining);
         }
         float tuft=noise(h.yz*48.+h.x*24.);
         stretch*=.79+.43*tuft;

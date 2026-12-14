@@ -3,6 +3,7 @@ import numpy as np, trimesh, sys
 from scipy import sparse
 from scipy.ndimage import map_coordinates
 from skimage.measure import marching_cubes
+import domestic
 from common import export, export_rig, smooth, mix
 from wildcoat import form as wildcoat_form, pigment as wildcoat_pigment, hind_foot
 
@@ -440,6 +441,32 @@ def compute_skin_weights(mesh, bones, primitives, head, kind, smooth_iters):
     # Top-4 bone selection (sorted descending) & exact uint8 quantization summing to 255
     top_idx = np.argsort(-W, axis=1)[:, :4]
     top_w = np.take_along_axis(W, top_idx, axis=1)
+    if kind in ('dog','cat'):
+        # Quantizing to the top four bones can swap head and spine with
+        # sizeable weights on adjacent vertices. Fade the fourth influence
+        # smoothly to zero as the fifth approaches it.
+        # Neighbouring rows of a decimated mesh need not have the
+        # same pitch. Avoid an abrupt skin change on a short edge left
+        # between two long triangles. Keep the rigid muzzle and pads.
+        a, b = edges.T
+        spacing = np.linalg.norm(pts[a]-pts[b],axis=1)
+        pins = (pts[:,1]<.08) | (face_lock>.1) | (ear_region>.1)
+        proximity = smooth(.0051,.0002,spacing)**2
+        val = np.concatenate((proximity,proximity))
+        link = sparse.csr_matrix((val,(rows,cols)),shape=(n,n))
+        mass = 1+link.sum(axis=1).A
+        allowed = np.ones_like(W)
+        apply_masks(allowed)
+        for _ in range(3):
+            field = (W+link@W)/mass
+            W[~pins] = field[~pins]
+            W[allowed==0] = 0
+            W = normalize_rows(W)
+        top_idx = np.argsort(-W, axis=1)[:,:4]
+        top_w = np.take_along_axis(W,top_idx,axis=1)
+        spare = np.partition(W,-5,axis=1)[:,-5,None]
+        keep = smooth(spare,spare+.064,top_w)
+        top_w = np.where((keep.sum(axis=1)>1.e-4)[:,None],top_w*keep,top_w)
     top_sum = top_w.sum(axis=1, keepdims=True)
     top_w = np.where(top_sum > 1e-6, top_w / np.maximum(top_sum, 1e-6), np.array([1, 0, 0, 0], dtype=np.float32))
 
@@ -726,29 +753,9 @@ def make_rigged(kind):
         # Tail root stump blended smoothly into rump
         muscle((0, .472, -.304), (.054, .056, .062), .028, 0.0, 0.0, bone=B_TAIL0)
 
-        # Shiba Inu skull & muzzle (preserved identically to align with CompanionFace, CompanionSkull & groom)
-        face(0, .024, -.006, (.112, .108, .114), .037, bone=B_HEAD)
-        face(0, -.036, .012, (.108, .082, .083), .035, bone=B_HEAD)
-        face(0, -.039, .12, (.045, .035, .082), .019, -.205, bone=B_HEAD)
-        face(0, -.058, .117, (.057, .038, .084), .026, -.16, bone=B_HEAD)
-        face(0, -.093, .116, (.046, .026, .076), .012, -.15, bone=B_HEAD)
-
+        domestic.head(False, face)
+        domestic.ears(cat, grid, lo, step, head, primitives, B_EAR_L, B_EAR_R)
         for s, tag in [(1, 'L'), (-1, 'R')]:
-            ear_b = B_EAR_L if s > 0 else B_EAR_R
-            face(s * .060, -.031, .047, (.055, .049, .056), .031, bone=B_HEAD)
-            face(s * .049, .017, .068, (.044, .030, .032), .027, 0.0, -s * .21, bone=B_HEAD)
-            face(s * .026, -.057, .155, (.035, .036, .047), .013, -.11, bone=B_HEAD)
-            face(s * .046, .000, .11, (.027, .020, .023), .012, 0.0, -s * .14, subtract=True, bone=B_HEAD)
-            for j in range(17):
-                u = j / 16
-                ex = .071 + .024 * u + .007 * np.sin(2.5 * u)
-                ey = .074 + .109 * u
-                ez = -.008 - .014 * u + .016 * np.sin(u * 2.3)
-                face(s * ex, ey, ez, (.058 - .051 * u, .034 - .022 * u, .033 - .024 * u), .006,
-                     bone=B_HEAD if u < 0.12 else ear_b)
-            face(s * .084, .130, .022, (.027, .053, .024), .004, -.13, -s * .18, subtract=True, bone=ear_b)
-            face(s * .060, .101, .013, (.010, .035, .011), .006, -.14, -s * .19, bone=ear_b)
-
             # Forelimb sculpted strictly along scapula -> humerus -> radius -> frontPaw
             b_scap = B_SCAP_L if s > 0 else B_SCAP_R
             b_hum = B_HUM_L if s > 0 else B_HUM_R
@@ -798,28 +805,9 @@ def make_rigged(kind):
         # Tail root stump blended smoothly into rump
         muscle((0, .392, -.296), (.040, .042, .048), .024, 0.0, 0.0, bone=B_TAIL0)
 
-        # Feline skull & compact muzzle (preserved identically to align with CompanionFace, CompanionSkull & groom)
-        face(0, .024, -.006, (.112, .106, .111), .037, bone=B_HEAD)
-        face(0, -.036, .012, (.105, .071, .077), .035, bone=B_HEAD)
-        face(0, -.019, .087, (.028, .053, .043), .014, -.29, bone=B_HEAD)
-        face(0, -.091, .074, (.043, .026, .049), .014, -.08, bone=B_HEAD)
-
+        domestic.head(True, face)
+        domestic.ears(cat, grid, lo, step, head, primitives, B_EAR_L, B_EAR_R)
         for s, tag in [(1, 'L'), (-1, 'R')]:
-            ear_b = B_EAR_L if s > 0 else B_EAR_R
-            face(s * .060, -.031, .047, (.052, .049, .056), .031, bone=B_HEAD)
-            face(s * .049, .017, .068, (.044, .030, .032), .027, 0.0, -s * .21, bone=B_HEAD)
-            face(s * .022, -.061, .099, (.032, .030, .039), .008, bone=B_HEAD)
-            face(s * .043, .001, .112, (.029, .023, .026), .013, 0.0, -s * .19, subtract=True, bone=B_HEAD)
-            for j in range(17):
-                u = j / 16
-                ex = .071 + .042 * u + .007 * np.sin(2.5 * u)
-                ey = .074 + .117 * u
-                ez = -.008 - .014 * u + .016 * np.sin(u * 2.3)
-                face(s * ex, ey, ez, (.058 - .051 * u, .034 - .022 * u, .033 - .024 * u), .006,
-                     bone=B_HEAD if u < 0.12 else ear_b)
-            face(s * .094, .130, .022, (.027, .053, .024), .004, -.13, -s * .29, subtract=True, bone=ear_b)
-            face(s * .060, .101, .013, (.010, .035, .011), .006, -.14, -s * .19, bone=ear_b)
-
             # Agile slender feline forelimb: scapula -> humerus -> radius -> dainty front paw
             b_scap = B_SCAP_L if s > 0 else B_SCAP_R
             b_hum = B_HUM_L if s > 0 else B_HUM_R
@@ -865,7 +853,7 @@ def make_rigged(kind):
     mesh.fix_normals()
 
     foot = hind_foot() if hare else None
-    lod_spec = [('Near', 35500 if companion else 47800, 6), ('Far', 2600 if companion else 3720, 3)]
+    lod_spec = [('Near', 48100 if companion else 47800, 6), ('Far', 2600 if companion else 3720, 3)]
     for level, count, smooth_iters in lod_spec:
         m = mesh.simplify_quadric_decimation(face_count=count)
         m = max(m.split(only_watertight=False), key=lambda part: len(part.faces))
@@ -875,53 +863,10 @@ def make_rigged(kind):
 
         x, y, z = m.vertices.T
         ax = np.abs(x)
-        dx, dy, dz = (m.vertices - head).T
-
-        def bell(q):
-            return np.exp(-q * q)
-
-        if dog:
-            h = .422
-            ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, np.abs(z)) * smooth(.104, .065, ax)
-            ear = smooth(.060, .11, dy) * smooth(.029, .011, dz)
-            inside = ear * smooth(-.012, .003, dz) * bell((ax - .092) / .038)
-            sep = np.clip((y - h + .08) / .20, 0., 1.)
-            c = np.tile([.634, .37, .178], (len(x), 1))
-            c = mix(c, [.452, .211, .067], .62 * sep * smooth(.37, .07, z))
-            cream = np.array([.913, .831, .72])
-            bib = smooth(.22, .325, z) * smooth(-.025, -.101, dy) * smooth(.118, .067, ax)
-            cheek = smooth(-.015, -.066, dy + .14 * (ax - .075)) * smooth(.0, .060, dz) * smooth(.15, .094, ax)
-            stop = smooth(.120, .193, dz) * smooth(-.019, -.06, dy)
-            jaw = smooth(.301, .378, z) * smooth(-.044, -.096, dy)
-            c = mix(c, cream, np.maximum.reduce([ventral, bib, cheek, stop, jaw, smooth(.146, .047, y)]))
-            c = mix(c, cream, .83 * bell((ax - .053) / .019) * bell((dy - .032 - .132 * (ax - .05)) / .011) * smooth(.038, .067, dz))
-            orbit = np.hypot(ax - .046, dy + .001)
-            c = mix(c, [.19, .103, .066], .79 * smooth(.034, .011, orbit) * smooth(.045, .078, dz))
-            c = mix(c, [.239, .116, .067], .80 * ear)
-            c = mix(c, [.775, .486, .315], inside)
+        if companion:
+            c = domestic.pigment(cat, m, head)
             ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .69 * ao)[:, None]
-        elif cat:
-            h = .344
-            ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, np.abs(z)) * smooth(.104, .065, ax)
-            ear = smooth(.060, .11, dy) * smooth(.029, .011, dz)
-            inside = ear * smooth(-.012, .003, dz) * bell((ax - .092) / .038)
-            sep = np.clip((y - h + .08) / .20, 0., 1.)
-            c = np.tile([.509, .459, .412], (len(x), 1))
-            c = mix(c, [.32, .269, .24], .62 * sep * smooth(.37, .07, z))
-            cream = np.array([.879, .853, .803])
-            bib = smooth(.22, .325, z) * smooth(-.025, -.101, dy) * smooth(.118, .067, ax)
-            cheek = smooth(-.015, -.066, dy + .14 * (ax - .075)) * smooth(.0, .060, dz) * smooth(.15, .094, ax)
-            stop = smooth(.087, .132, dz) * smooth(-.009, -.057, dy)
-            jaw = smooth(.301, .378, z) * smooth(-.044, -.096, dy)
-            c = mix(c, cream, np.maximum.reduce([ventral, bib, cheek, stop, jaw, smooth(.146, .047, y)]))
-            c = mix(c, cream, .74 * bell((ax - .042) / .028) * bell((dy + .011) / .029) * smooth(.045, .079, dz))
-            orbit = np.hypot(ax - .043, dy + .001)
-            c = mix(c, [.19, .103, .066], .79 * smooth(.034, .011, orbit) * smooth(.045, .078, dz))
-            c = mix(c, [.246, .199, .171], .80 * ear)
-            c = mix(c, [.818, .539, .513], inside)
-            ao = bake_ao(grid, lo, step, m)
-            c *= (1 - .69 * ao)[:, None]
+            c *= (1 - .47 * ao)[:, None]
         else:
             h = .347 if hare else .422
             ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, np.abs(z)) * smooth(.104, .065, ax)

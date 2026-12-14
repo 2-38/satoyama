@@ -805,7 +805,7 @@ enum QuadSolver {
             )
 
             // Ground foraging or water bowl drinking target
-            let lowerLip = skull.local(isCat ? V(0, -0.085, 0.125) : V(0, -0.093, 0.193))
+            let lowerLip = skull.lowerLip
             if let wh = waterHeight, feeding > 0.001 {
                 let lip = tilt * lowerLip
                 let clearance: Float = isCat ? 0.016 : 0.018

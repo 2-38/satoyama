@@ -229,7 +229,7 @@ extension Mesh {
         let shift=V(0,bob+0.008*sin(t*3)-feeding*(head.y-0.194),feeding*0.117)
         var newHead=head+shift
         let muzzle:Float = cat ? 0.55:0.62
-        let lowerLip=skull.local(cat ? V(0,-0.085,0.125):V(0,-0.093,0.193))
+        let lowerLip=skull.lowerLip
         let back = feeding*max(0,0.101-(muzzle-0.396)*bodySize)
         if let height=waterHeight {
             // Keep the lower lip just above the water. The nose remains clear.
@@ -553,7 +553,7 @@ extension Mesh {
         if isPet {
             companionFace(cat: isCat, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
                           t: t + phase, light: sat(daylight), feeding: feeding, detail: detail)
-            let lowerLip = skull.local(isCat ? V(0, -0.085, 0.125) : V(0, -0.093, 0.193))
+            let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
                 let lip = mark(lowerLip)
                 let dip = smooth(0.86, 1, feeding) * lap

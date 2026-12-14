@@ -244,7 +244,7 @@ float3 coatColour(float3 col, float3 h, bool cat, float pixel) {
     hair += .097*(noise(float2(h.x+z*.34,y+.23*z)*676.)-.5)*(1.-smoothstep(.001,.003,pixel));
     col*=1.+hair;
     float brow=smoothstep(.007,.056,z)*smoothstep(-.045,.018,y);
-    float browArch=exp(-dotSelf((float2(x,y)-float2(.048,.032))/float2(.03,.016)));
+    float browArch=exp(-dotSelf((float2(x,y)-float2(.043,.035))/float2(.025,.021)));
     float lid=exp(-dotSelf((float2(x,y)-float2(.045,.006))/float2(.036,.021)));
     if(cat) {
         float bands = z*65.+2.06*sin(y*14.+x*6.)+sin(z*23.+1.5)+.97*sin(h.x*35.);
@@ -259,21 +259,31 @@ float3 coatColour(float3 col, float3 h, bool cat, float pixel) {
         float pattern=smoothstep(.05,.91,furrow+.43*(notch-.53))*sideTone;
         pattern*=.42+.58*end;
         pattern+=.56*sideTone*smoothstep(.59,.95,fork)*smoothstep(.34,.72,roving);
-        float mask = .004*sin(62.*y+.024*h.x)+hair*.005;
+        float mask = .003*sin(52.*y+31.*h.x)+hair*.008+.0049*(noise(float2(h.x,y+.35*z)*58.)-.46);
         float forehead = x + mask - .006 - .23*smoothstep(0.,.083,y)*.057;
         float stripe=exp(-powr(abs(forehead-.14*y)*167.,2.));
         stripe+=.88*exp(-powr(abs(forehead-.018-.21*y)*122.,2.));
         stripe+=.7*exp(-powr(abs(forehead-.046-.23*y)*147.,2.));
         pattern+=stripe*brow*smoothstep(.008,.043,y+.012*cos(x*182.));
         float outside=smoothstep(.057,.089,x)*(1.-smoothstep(.046,.11,abs(y)));
-        float r=y-.019+.019*cos(34.*z)+mask-.26*(x-.05);
+        float r=y-.022+.021*cos(37.*z)+mask-.26*(x-.05);
         pattern+=outside*smoothstep(-.023,.042,z)*(exp(-powr(abs(r)*168.,2.))+.72*exp(-powr(abs(r+.028)*158.,2.)));
-        col*=1.-.394*saturate(pattern);
-        col*=1.-.14*browArch*brow;
+        // Two dark lines turn at the eye. One runs up the brow, the
+        // other leaves a pale stripe along the lower orbit.
+        float temple=smoothstep(.053,.071,x)*(1.-smoothstep(.106,.127,x));
+        float fold=y-.004-.44*(x-.055)-.47*(z-.084)+mask*.76;
+        float arch=exp(-dotSelf(float2(fold*184.,0.)))+.83*exp(-dotSelf(float2((fold+.024)*165.,0.)));
+        float nose=exp(-dotSelf(float2((x-.019+.14*y)*182.,(y+.003)*29.)));
+        float bandsOnFace=saturate(arch*temple+pattern+(.26+.31*hair)*nose);
+        float strandTone=smoothstep(.04,.88,noise(float2(h.x+.56*z,y)*103.+.8*noise(h.xy*180.)));
+        float shade=.74+.22*strandTone+.21*noise(h.zy*64.+h.x*12.)+.14*noise(h.xy*227.);
+        col*=1.-(.468-.087*face)*shade*mix(saturate(pattern),bandsOnFace,face);
+        col*=1.-.094*browArch*brow;
     } else {
-        col*=1.-.10*brow*(1.-browArch);
+        float bridgeShade=exp(-dotSelf(float2(x*26.,(y+.007)*20.)))*smoothstep(.122,.17,z);
+        col*=1.-.045*brow*(1.-browArch)-.16*bridgeShade;
     }
-    col*=1.-.16*lid*smoothstep(.02,.086,z);
+    col*=1.-.04*lid*smoothstep(.02,.086,z);
     float ear=smoothstep(.082,.132,y)*(1.-smoothstep(.024,.056,z));
     float hollow=ear*(1.-smoothstep(.005,.030,abs(x-.093)))*smoothstep(-.003,.009,z);
     col*=1.-.26*hollow;
@@ -281,12 +291,12 @@ float3 coatColour(float3 col, float3 h, bool cat, float pixel) {
     // The mouth is a continuous crease on the moving shell.
     float nose=cat ? .044 : .054;
     float mid=cat ? .076 : .086;
-    float start=cat ? .091 : .111;
-    float width=cat ? .041 : .060;
+    float start=cat ? .091 : .103;
+    float width=cat ? .047 : .069;
     float taper=smoothstep(start, start+.033, z);
     float pad=saturate(x/width);
-    float recede=1.-smoothstep(start,(cat ? .139 : .207),z);
-    float line=y+mid+.0055*sin(3.14159*pad)-(.001+recede*.004)*pad*pad;
+    float recede=1.-smoothstep(start,(cat ? .139 : .185),z);
+    float line=y+mid+(cat ? .0052:.0034)*sin(3.14159*pad)-(.001+recede*.015)*pad*pad;
     float softness=clamp(pixel*.33,.00018,.0019);
     float lip = 1.-smoothstep(.00012,.00169+softness,abs(line));
     float philtrum = (1.-smoothstep(.00006,.00151+softness,x))*
@@ -297,8 +307,8 @@ float3 coatColour(float3 col, float3 h, bool cat, float pixel) {
     col=mix(col,cat ? float3(.28,.166,.137):float3(.14,.09,.078),.90*fold);
     float padTone=smoothstep(.0,.018,x)*(1.-smoothstep(width-.003,width+.004,x));
     padTone*=smoothstep(-.08,-.066,y)*(1.-smoothstep(-.06,-.04,y))*taper;
-    float2 pores=fract(float2(95.*x+34.*z,113.*y+38.*x))-.5;
-    col*=1.-padTone*.32*(1.-smoothstep(.06,.225,length(pores)));
+    float2 pores=fract(float2(95.*x+34.*z,113.*y+38.*x)+.24*noise(h.xy*178.)+.07*noise(h.xy*47.))-.5;
+    col*=1.-padTone*.19*(1.-smoothstep(.06,.225,length(pores)));
     return col;
 }
 
@@ -306,10 +316,14 @@ float3 petIris(float2 uv, float3 pigment, float pupil, bool cat) {
     float r=length(uv),a=atan2(uv.y,uv.x);
     float ring = noise(float2(a*36.+noise(uv*4.),r*5.))-.5;
     float fibers=noise(float2(a*87.,r*2.))-.5;
-    float3 iris=pigment*(1.03+.53*ring+.29*fibers-.21*uv.y);
-    float3 inner=cat ? float3(.475,.368,.177):float3(.276,.147,.086);
+    float3 iris=pigment*(.98+.38*ring+.25*fibers-.15*uv.y);
+    float mote=noise(uv*36.)-.5;
+    iris+=float3(.063,.056,.012)*mote*smoothstep(.48,.76,r);
+    iris*=.93+.07*smoothstep(-.24,.22,mote+ring);
+    float3 inner=cat ? float3(.274,.341,.214):float3(.154,.086,.052);
     iris=mix(inner,iris,smoothstep(.27,.86,r+.083*ring));
-    float radius=cat ? length(uv/float2(pupil,.84)):r/pupil;
+    float pinch=smoothstep(.57,.79,abs(uv.y));
+    float radius=cat ? length(uv/float2(pupil*(1.-.20*pinch),.84)):r/pupil;
     radius+=.013*ring;
     float line=1.-smoothstep(.843,1.04,r);
     float3 eye=mix(float3(.081,.056,.04),iris,line);
@@ -1380,18 +1394,20 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.93; ao=.99;
     }
     if(figures && (m==41 || m==42 || m==53 || m==54)){
-        float dilation=clamp((in.m-float(m))/.31,.21,.78);
+        float dilation=clamp((in.m-float(m))/.31,.18,.78);
+        if(m==42) dilation-=.159*smoothstep(.0,.78,.9-dilation);
         float margin=in.c.x;
         float open=1.-smoothstep(.002,.115,margin);
-        float3 pigment=m==42 ? float3(.425,.483,.288):m==53 ? float3(.456,.246,.093):
-                        m==54 ? float3(.382,.227,.141):float3(.34,.175,.078);
+        float3 pigment=m==42 ? float3(.439,.501,.369):m==53 ? float3(.456,.246,.093):
+                        m==54 ? float3(.382,.227,.141):float3(.257,.157,.10);
         float3 lens=petIris(in.local,pigment,dilation,m==42 || m==53);
         lens*=.42+.58*smoothstep(.12,.71,dot(view,n));
-        float3 rim=m==42 ? float3(.139,.102,.081):float3(.101,.069,.053);
-        float3 lid=m==42 ? float3(.352,.328,.293):m==54 ? float3(.32,.272,.214):float3(.331,.201,.108);
+        float3 rim=m==42 ? float3(.114,.094,.081):float3(.089,.069,.063);
+        float3 lid=m==42 ? float3(.535,.504,.486):m==54 ? float3(.32,.272,.214):m==41 ? float3(.48,.317,.191):float3(.331,.201,.108);
         float2 weave=float2(in.local.x+.137*in.local.y,margin);
         float hair=noise(weave*float2(64.,5.))+.31*noise(weave*float2(127.,8.));
-        float3 coat=mix(rim,lid,smoothstep(.14,.78,margin+.28*(hair-.49)));
+        bool pet=m==41 || m==42;
+        float3 coat=mix(rim,lid,smoothstep(pet ? .184:.14,pet ? .68:.78,margin+.28*(hair-.49)));
         coat*=1.+.31*smoothstep(.36,.8,margin)*(1.-in.c.y);
         float occlusion=1.-.65*smoothstep(.39,.97,in.c.y)-.19*smoothstep(.58,.98,in.c.z)-.17*(1.-smoothstep(.0,.23,in.c.y));
         base=mix(coat*(.82+.21*hair),lens*(.77+.23*occlusion),open);
@@ -1894,7 +1910,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float env=smoothstep(.08,.67,skyR.y);
         float3 bright=normalize(view*.77+float3(-.38,.36,.12)+l*.14);
         float glint=pow(saturate(dot(skyR,bright)),183.);
-        float2 corner=float2(.214,.24);
+        float2 corner=float2(.147,.204);
         float2 optic=in.local*float2(1.,1.13);
         float pane=dotSelf((optic-corner)/float2(.139,.103));
         float pin=dotSelf((optic-corner-float2(.117,-.082))/float2(.047,.044));
@@ -1907,6 +1923,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float reflection=smoothstep(.1,.7,skyR.y+.53*noise(9.*rays)-.24)*(.42+.58*noise(17.*rays));
         float wet=smoothstep(.04,.14,in.c.x)*(1.-smoothstep(.16,.27,in.c.x))*(1.-in.c.y);
         color+=day*open*(albedo*.091+float3(.071,.092,.133)*env*ao*(.56+.82*reflection)+float3(.044,.047,.05)*gleam);
+        if(m==41 || m==42) {
+            // A thin meniscus catches the sky. A second reflection
+            // sits higher, occluded by the moving upper lid.
+            float band=smoothstep(.29,.58,skyR.y)*(1.-smoothstep(.75,.94,skyR.y));
+            float mask=(1.-smoothstep(.72,.98,in.c.y))*smoothstep(.022,.20,in.c.y);
+            float rim=exp(-abs(in.c.y-.027)*55.);
+            float3 canopy=float3(.102,.151,.192)*(.48+.52*smoothstep(.24,.65,noise(rays*7.)));
+            color+=day*open*(canopy*mask*band*(.34+.66*reflection)+rim*float3(.054,.036,.021));
+            color+=day*open*mask*.22*albedo;
+        }
         color+=day*wet*float3(.14,.122,.103)*(.05+gleam);
         color+=open*(.21+.79*day)*(float3(1.,.96,.88)*glint*.64+light*sun*lightSpot*.78);
     }
