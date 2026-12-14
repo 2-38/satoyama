@@ -4,7 +4,7 @@ from scipy import sparse
 from scipy.ndimage import map_coordinates
 from skimage.measure import marching_cubes
 from common import export, export_rig, smooth, mix
-from wildcoat import form as wildcoat_form, pigment as wildcoat_pigment
+from wildcoat import form as wildcoat_form, pigment as wildcoat_pigment, hind_foot
 
 # Canonical 28-bone quadruped skeleton indices
 B_PELVIS = 0
@@ -407,6 +407,35 @@ def compute_skin_weights(mesh, bones, primitives, head, kind, smooth_iters):
         W = normalize_rows(W)
         W *= (1.0 - face_lock)[:, None]
         W[:, B_HEAD] += face_lock
+
+    if kind == 'hare':
+        # Never bind an island under the haunch to the thigh above it.
+        # Derive membership from connectivity so --rig-only also works
+        # after a vertex reorder or simplification.
+        count, labels = sparse.csgraph.connected_components(A, directed=False)
+        if count == 3:
+            body = labels == np.argmax(np.bincount(labels))
+            for s, tib, meta, paw in ((1,B_TIB_L,B_META_L,B_HPAW_L),(-1,B_TIB_R,B_META_R,B_HPAW_R)):
+                side = (x*s>0) & ~body
+                assert np.any(side) and np.max(pts[side,1])<.12
+                W[body,tib] += W[body,meta]+W[body,paw]
+                W[body,meta] = W[body,paw] = 0
+                progress = smooth(-.168,-.104,pts[side,2])
+                W[side,:] = 0
+                W[side,meta] = 1-progress
+                W[side,paw] = progress
+
+    # The two medial digits can approach the midline, but they belong
+    # to the pad. Pin the underside and feather the correction up toward
+    # the carpus so a flexing chest cannot pull the toes through the soil.
+    for paw in (B_FPAW_L, B_FPAW_R, B_HPAW_L, B_HPAW_R):
+        front = paw in (B_FPAW_L, B_FPAW_R)
+        if kind == 'hare' and not front: continue
+        sign = 1 if paw in (B_FPAW_L, B_HPAW_L) else -1
+        region = (x*sign > 0) & (pts[:,2] * (1 if front else -1) > .08)
+        blend = smooth(.066 if front else .037,.022 if front else .012,pts[region,1])
+        W[region] *= (1-blend[:,None])
+        W[region,paw] += blend
 
     # Top-4 bone selection (sorted descending) & exact uint8 quantization summing to 255
     top_idx = np.argsort(-W, axis=1)[:, :4]
@@ -835,6 +864,7 @@ def make_rigged(kind):
     mesh = max(mesh.split(only_watertight=False), key=lambda m: len(m.faces))
     mesh.fix_normals()
 
+    foot = hind_foot() if hare else None
     lod_spec = [('Near', 35500 if companion else 47800, 6), ('Far', 2600 if companion else 3720, 3)]
     for level, count, smooth_iters in lod_spec:
         m = mesh.simplify_quadric_decimation(face_count=count)
@@ -899,6 +929,17 @@ def make_rigged(kind):
             ao = bake_ao(grid, lo, step, m)
             c *= (1 - .69 * ao)[:, None]
 
+        if hare:
+            left = foot.simplify_quadric_decimation(face_count=4420 if level=='Near' else 402)
+            left.fix_normals()
+            if not left.is_volume: raise ValueError("open foot")
+            right = left.copy().apply_transform(np.diag([-1.,1.,1.,1.]))
+            zz = left.vertices[:,2]
+            color = mix([.49,.348,.238],[.857,.787,.704],smooth(-.278,-.134,zz))
+            color *= (.77+.23*smooth(.001,.041,left.vertices[:,1]))[:,None]
+            m = trimesh.util.concatenate((m,left,right))
+            c = np.concatenate((c,color,color))
+            assert m.is_watertight and m.is_winding_consistent
         joints_u8, weights_u8 = compute_skin_weights(m, bones, primitives, head, kind, smooth_iters)
         export(kind + level, m, c, 15)
         export_rig(kind + level, bones, joints_u8, weights_u8)

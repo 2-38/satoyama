@@ -68,11 +68,11 @@ def form(kind, muscle, face):
             b=s*.103
             muscle((b,.227,-.185),(.064,.174,.144),.038,.54)
             muscle((b,.132,-.153),(.054,.106,.096),.020,-.79)
-            muscle((b,.085,-.249),(.036,.052,.106),.014,.45)
-            muscle((b,.041,-.206),(.033,.037,.114),.012,.03)
-            muscle((b,.029,-.121),(.039,.027,.084),.010)
+            # Leave a rounded heel at the end of the tibia. The tarsus
+            # is folded underneath here, and extends away during takeoff.
+            muscle((b,.099,-.224),(.037,.046,.094),.017,.64)
+            muscle((b,.066,-.265),(.032,.036,.039),.010)
             for j in (-1,0,1):
-                muscle((b+j*.018,.018,-.061-.007*abs(j)),(.014,.017,.038),.002)
                 muscle((x+j*.017,.019,.25-.009*abs(j)),(.014,.018,.035),.003)
         else:
             # Lean muzzle and cheek ruff. Narrow wedge-shaped eye sockets.
@@ -100,6 +100,41 @@ def form(kind, muscle, face):
                 muscle((x,.033,z),(.032,.028,.048),.011,-.15)
                 for j in (-1.5,-.5,.5,1.5):
                     muscle((x+j*.014,.018,z+.043-.009*abs(j)),(.011,.017,.024),.003)
+
+
+def hind_foot():
+    """A closed shell centred on the heel, with a moving set of toes.
+
+    The hare folds its long foot flat against its haunch. Meshing them
+    together would seal the crease and stretch skin through the air.
+    Return the left side in the same space as the original rig.
+    """
+    import trimesh
+    from skimage.measure import marching_cubes
+
+    step=.0013
+    x,y,z=np.ogrid[-.05:.051:step,-.012:.12:step,-.331:.018:step]
+    phi=np.full((x.size,y.size,z.size),1.,np.float32)
+    def add(center,extent,angle,k):
+        a,b,c=extent
+        q=x-center[0]
+        v,w=y-center[1],z-center[2]
+        ca,sa=np.cos(angle),np.sin(angle)
+        d=np.sqrt((q/a)**2+((v*ca+w*sa)/b)**2+((w*ca-v*sa)/c)**2)
+        field=(d-1)*min(extent)
+        soft=np.maximum(0,k-np.abs(field-phi))/k
+        phi[:]=np.minimum(phi,field)-soft*soft*k*.25
+    add((0,.062,-.265),(.028,.031,.036),0,.006)
+    add((0,.046,-.207),(.027,.028,.092),.265,.011)
+    add((0,.031,-.137),(.031,.027,.058),.107,.008)
+    add((0,.025,-.101),(.035,.024,.041),.11,.006)
+    for j in (-1,0,1):
+        add((j*.020,.019,-.073-abs(j)*.005),(.014,.017,.032),-.064,.0029)
+    v,f,_,_=marching_cubes(phi,0)
+    foot=trimesh.Trimesh(v*step+np.array([.053,-.012,-.331]),f)
+    foot.fix_normals()
+    if not foot.is_volume: raise ValueError("open heel")
+    return foot
 
 
 def pigment(kind, m, head, ventral):

@@ -374,6 +374,13 @@ func quadrupedMetrics() {
         var prevPaw = [V](repeating: .zero, count: 4)
         var prevGrounded = [Bool](repeating: false, count: 4)
 
+        let paws: [QuadBone] = [.frontPawL, .frontPawR, .hindPawL, .hindPawR]
+        let pawSamples = paws.map { bone in
+            rig.skin.indices.filter { Int(rig.skin[$0].j0) == bone.rawValue && rig.skin[$0].w0 > 0.5 }
+        }
+        var footLow = [Float](repeating: .infinity, count: 4)
+        var groundLow = footLow, groundHigh = [Float](repeating: -.infinity, count: 4)
+
         // Precompute midline-crossing edges in bind space
         var crossEdges = [(Int, Int, Float, Bool)]()
         let chestGroinCutY: Float = c.kind == "dog" ? 0.42 : c.kind == "fox" ? 0.44 : 0.34
@@ -425,17 +432,34 @@ func quadrupedMetrics() {
             prevPaw = pose.pawWorld
             prevGrounded = pose.pawGrounded
 
+            func skinPos(_ vi: Int) -> V {
+                let p = surface.vertices[vi].p.xyz
+                let s = rig.skin[vi]
+                var q = (pose.rot[Int(s.j0)] * p + pose.off[Int(s.j0)]) * s.w0
+                if s.w1 > 0 { q += (pose.rot[Int(s.j1)] * p + pose.off[Int(s.j1)]) * s.w1 }
+                if s.w2 > 0 { q += (pose.rot[Int(s.j2)] * p + pose.off[Int(s.j2)]) * s.w2 }
+                if s.w3 > 0 { q += (pose.rot[Int(s.j3)] * p + pose.off[Int(s.j3)]) * s.w3 }
+                return q
+            }
+            // Measure the deformed underside, independently of the IK markers.
+            // The four paws have the same bone slots on the four 28-bone rigs.
+            if step >= 15 {
+                for f in 0..<4 {
+                    var contact = Float.greatestFiniteMagnitude
+                    for vi in pawSamples[f] {
+                        let p = base + skinPos(vi) * c.size
+                        let gap = p.y - floorY(P(p.x,p.z))
+                        contact = min(contact,gap*1000)
+                    }
+                    footLow[f] = min(footLow[f],contact)
+                    if pose.pawGrounded[f] {
+                        groundLow[f] = min(groundLow[f],contact)
+                        groundHigh[f] = max(groundHigh[f],contact)
+                    }
+                }
+            }
             // 3. Midline triangle max edge stretch (sample every 6 frames)
             if step >= 15 && step % 6 == 0 {
-                func skinPos(_ vi: Int) -> V {
-                    let p = surface.vertices[vi].p.xyz
-                    let s = rig.skin[vi]
-                    var q = (pose.rot[Int(s.j0)] * p + pose.off[Int(s.j0)]) * s.w0
-                    if s.w1 > 0 { q += (pose.rot[Int(s.j1)] * p + pose.off[Int(s.j1)]) * s.w1 }
-                    if s.w2 > 0 { q += (pose.rot[Int(s.j2)] * p + pose.off[Int(s.j2)]) * s.w2 }
-                    if s.w3 > 0 { q += (pose.rot[Int(s.j3)] * p + pose.off[Int(s.j3)]) * s.w3 }
-                    return q
-                }
                 for (u, w, bindLen, isChestGroin) in crossEdges {
                     let posedLen = simd_distance(skinPos(u), skinPos(w))
                     let ratio = posedLen / bindLen
@@ -450,6 +474,11 @@ func quadrupedMetrics() {
             }
             zPos += c.pace * dt
             gait += c.pace * c.gaitRate * dt
+        }
+        print("contact-mm",c.label,footLow,groundLow,groundHigh)
+        for f in 0..<4 {
+            Study.require(groundLow[f] <= groundHigh[f] && footLow[f] > -1 && groundHigh[f] < 2,
+                          "paw \(f) missed the terrain in \(c.label)")
         }
         let slidePct = bodyMoveSum > 1e-5 ? (slideSum / bodyMoveSum) * 100.0 : 0
         let headBobMM = (maxHeadY - minHeadY) * 1000.0

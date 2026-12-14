@@ -52,6 +52,32 @@ struct QuadSkinVertex {
 final class QuadRig {
     let bones: [QuadBoneDef]
     let skin: [QuadSkinVertex]
+    // Lowest point below the toe marker as the pad rolls off the ground.
+    // Derived once for each mesh under rigLock. Stored in bind units so
+    // the same samples serve a juvenile, an adult and both screen scales.
+    private var soles = [[Float]]()
+    private func fitPads(_ surface: Surface) {
+        guard surface.vertices.count == skin.count else { return }
+        for bone in [QuadBone.frontPawL, .frontPawR, .hindPawL, .hindPawR] {
+            let b = bone.rawValue
+            let points = skin.indices.filter { Int(skin[$0].j0) == b && skin[$0].w0 > 0.5 }
+                .map { surface.vertices[$0].p.xyz - bones[b].tail }
+            let heights: [Float] = (-8...10).map { step in
+                let a = Float(step) * 0.05, py = cos(a), pz = sin(a)
+                var h: Float = -0.016
+                for p in points { h = max(h, p.z * pz - p.y * py) }
+                return points.isEmpty ? 0.004 : min(0.026, h + 0.001)
+            }
+            soles.append(heights)
+        }
+    }
+    func sole(_ slot: Int, _ angle: Float) -> Float {
+        guard soles.count == 4 else { return 0.004 }
+        let f = max(0,min(18,angle*20+8))
+        let k = min(17,Int(f)), h = soles[slot]
+        return h[k] + (h[k+1]-h[k]) * (f-Float(k))
+    }
+
     private static let rigLock = NSLock()
     private static var cache = [String: QuadRig?]()
 
@@ -71,6 +97,7 @@ final class QuadRig {
             return nil
         }
         let result=decode(data)
+        result?.fitPads(Surface.get(name))
         cache[name] = .some(result)
         return result
     }
@@ -457,7 +484,7 @@ enum QuadSolver {
             let duty = walkWeight * 0.67 + trotWeight * 0.50 + gallopWeight * 0.35
             dutyFront = duty
             dutyHind = duty
-            let sh = walkWeight * 0.135 + trotWeight * 0.172 + gallopWeight * 0.205
+            let sh = walkWeight * 0.135 + trotWeight * 0.172 + gallopWeight * 0.188
             strideHalfFront = sh
             strideHalfHind = sh
             let lf = walkWeight * 0.055 + trotWeight * 0.078 + gallopWeight * 0.106
@@ -481,7 +508,7 @@ enum QuadSolver {
             let flee = smooth(1.05, 1.45, speed)
             dutyHind = 0.34 - 0.06 * flee
             dutyFront = 0.28 - 0.05 * flee
-            strideHalfHind = 0.205 + 0.035 * flee
+            strideHalfHind = 0.205 + 0.018 * flee
             // Match forelimb stance distance so forepaws also move at exact -speed during contact:
             // (2 * strideHalfFront / dutyFront) == (2 * strideHalfHind / dutyHind)
             strideHalfFront = strideHalfHind * (dutyFront / dutyHind)
@@ -531,7 +558,9 @@ enum QuadSolver {
 
             // Natural gait vertical bounce (double frequency in walk/trot, single bounding arc in gallop)
             let walkBob = -0.008 * cos(state.cycle * 2.0) * (1.0 - gallopWeight)
-            let gallopArc = 0.032 * sin(state.cycle - 0.5) * gallopWeight
+            // Load the hind legs before take-off, allowing the toes to
+            // remain in contact through the last part of extension.
+            let gallopArc = (0.026 * sin(state.cycle - 0.5) - 0.009) * gallopWeight
             let breath = 0.0022 * sin(t * 2.6 + Float(identity & 63)) * (1.0 - drive * 0.5)
             pelvisPos.y += avgGround + (walkBob + gallopArc) * drive + breath
 
@@ -947,13 +976,13 @@ enum QuadSolver {
                 padTarget.x *= (1.0 - 0.18 * drive * (1.0 - gallopWeight * 0.6))
             }
             let gY = groundYBind(padTarget)
+            let sole = rig.sole(footSlot, fs.pawPitch)
             if isHare && !fs.grounded {
                 // During hare airborne launch, forelegs tuck under chest, then reach forward for landing!
                 let tuckPhase = sin(Float.pi * sat(fs.swingProgress))
-                padTarget.y = gY + hareAirLift + fs.yLift + 0.032 * tuckPhase * drive
+                padTarget.y = gY + sole + hareAirLift + fs.yLift + 0.032 * tuckPhase * drive
             } else {
-                // Grounded: exact terrain height (+0.004 sole cushion so toes rest flush on paving/earth)
-                padTarget.y = gY + 0.004 + (fs.grounded ? 0 : fs.yLift)
+                padTarget.y = gY + sole + (fs.grounded ? 0 : fs.yLift)
             }
 
             // Scapula swing rotates around dorsal pivot proportionally to forelimb protraction/retraction
@@ -973,10 +1002,11 @@ enum QuadSolver {
             let span = length(miss)
             let reach = (bHum.length+bRad.length)*0.994
             let transition:Float = 0.014
-            if span > reach-transition && drive>0.02 {
+            if span > reach-transition && drive > 0.02 {
                 let e = span-reach
                 let soft = e>transition ? e:(e+transition)*(e+transition)/(4*transition)
-                let shift = miss*(min(soft,bScap.length*0.456)*smooth(0,0.42,drive)/span)
+                let limit = bScap.length * (isHare ? 0.567 : 0.485)
+                let shift = miss * (min(soft, limit) * smooth(0, 0.42, drive) / span)
                 scapOrigin += shift
                 shoulderPos += shift
             }
@@ -1031,24 +1061,32 @@ enum QuadSolver {
             if isHare {
                 // At rest crouch, hind feet rest slightly forward under the haunches; during hop they swing wide & clear
                 padTarget.z += 0.025 * hareCrouch
+                if !fs.grounded {
+                    // Route the long feet to the outside of the shorter front legs.
+                    let arc = sin(Float.pi * sat(fs.swingProgress))
+                    padTarget.x += (footSlot == 2 ? 0.037 : -0.037) * drive * arc * arc
+                }
             }
             let gY = groundYBind(padTarget)
-            if isHare && !fs.grounded {
-                // True airborne hind leg tuck! Never clamped or stretched to ground!
-                let tuckLift = sin(Float.pi * sat(fs.swingProgress)) * (0.045 + 0.035 * drive)
-                padTarget.y = gY + hareAirLift + fs.yLift + tuckLift
-            } else {
-                padTarget.y = gY + 0.004 + (fs.grounded ? 0 : fs.yLift)
-            }
-
-            // Ankle (metatarsophalangeal joint) at exact L_hindPaw from toes
             let hindPawPitch: Float
             if isHare && fs.grounded {
                 // Flat plantigrade toes on ground until final launch push-off
-                hindPawPitch = smooth(0.65, 1.0, fs.stanceProgress) * 0.55 * drive
+                hindPawPitch = smooth(0.65, 1.0, fs.stanceProgress) * 0.42 * drive
+            } else if isHare {
+                hindPawPitch = fs.pawPitch + 0.12 * drive * smooth(0.78, 1.0, fs.swingProgress)
             } else {
                 hindPawPitch = fs.pawPitch
             }
+            let sole = rig.sole(footSlot, hindPawPitch)
+            if isHare && !fs.grounded {
+                // The whole pelvis has already left the ground. Keep the
+                // toes underneath it during recovery, clear of both thighs.
+                padTarget.y = gY + sole + hareAirLift + fs.yLift * 0.45
+            } else {
+                padTarget.y = gY + sole + (fs.grounded ? 0 : fs.yLift)
+            }
+
+            // Ankle (metatarsophalangeal joint) at exact L_hindPaw from toes
             let rHPawTarget = rotY(pelvisYaw * 0.5) * rotX(hindPawPitch)
             let hpawVecPosed = rHPawTarget * (bPaw.tail - bPaw.head)
             let ankleTarget = padTarget - hpawVecPosed
@@ -1094,8 +1132,8 @@ enum QuadSolver {
                     desiredMetaAngle = (crouchAngle - (crouchAngle - 0.38) * unfold) * drive + crouchAngle * hareCrouch
                 } else {
                     // Trail extended right after launch, then fold into tight mid-air tuck
-                    let tuck = smooth(0.18, 0.72, fs.swingProgress) * (1.0 - 0.22 * smooth(0.80, 1.0, fs.swingProgress))
-                    desiredMetaAngle = 0.42 + 0.78 * tuck
+                    let tuck = smooth(0.125, 0.82, fs.swingProgress)
+                    desiredMetaAngle = crouchAngle - (crouchAngle - 0.38) * (1.0 - tuck) * drive
                 }
             }
 
