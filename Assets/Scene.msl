@@ -297,13 +297,18 @@ float3 coatColour(float3 col, float3 h, bool cat, float pixel) {
     float pad=saturate(x/width);
     float recede=1.-smoothstep(start,(cat ? .139 : .185),z);
     float line=y+mid+(cat ? .0052:.0034)*sin(3.14159*pad)-(.001+recede*.015)*pad*pad;
+    if(!cat) {
+        line=y+.085+.0022*sin(3.14159*saturate(x/.055))-.022*(1.-smoothstep(.084,.174,z));
+        taper=smoothstep(.109,.133,z);
+        width=.078;
+    }
     float softness=clamp(pixel*.33,.00018,.0019);
     float lip = 1.-smoothstep(.00012,.00169+softness,abs(line));
     float philtrum = (1.-smoothstep(.00006,.00151+softness,x))*
         smoothstep(-mid-.002,-mid+.001,y)*(1.-smoothstep(-nose,-nose+.008,y));
     float fold = max(lip*(1.-smoothstep(width-.005,width+.005,x)),philtrum)*taper;
     float shade = exp(-powr(abs(line)*172.,2.))*taper*(1.-smoothstep(width-.004,width+.006,x));
-    col*=(1.-.29*shade);
+    col*=(1.-(cat ? .29:.184)*shade);
     col=mix(col,cat ? float3(.28,.166,.137):float3(.14,.09,.078),.90*fold);
     float padTone=smoothstep(.0,.018,x)*(1.-smoothstep(width-.003,width+.004,x));
     padTone*=smoothstep(-.08,-.066,y)*(1.-smoothstep(-.06,-.04,y))*taper;
@@ -1741,6 +1746,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==20){ rough=.56; base*=.966+.066*noise(float2(n.x,n.y)*127.); }
     if(m==21){ rough=.39; base*=.68+.6*noise(float2(n.x*63.,n.y*7.)); }
     if(m==22){ rough=.29; }
+    if(figures && m==131) {
+        float2 bed=float2(in.local.x,in.local.y*2.76);
+        float papilla=noise(83.*bed);
+        float cells=noise(182.*bed+.24*papilla);
+        base*=.878+.142*papilla+.09*cells;
+        n=normalize(n+float3(.035*(papilla-.5),0.,.041*(cells-.5)));
+        rough=.34-.081*papilla;
+    }
     if(m==28){ rough=.13; base=base*.5+sky(reflect(-view,n),u)*.32; }
     if(m==11){
         rough=.19;

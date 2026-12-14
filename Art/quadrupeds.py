@@ -847,6 +847,9 @@ def make_rigged(kind):
         wildcoat_form(kind, muscle, face)
         primitives = wildcoat_primitives(kind, bones, head)
 
+    if dog:
+        uncut = grid.copy()
+        domestic.aperture(grid,lo,step,head)
     v, f, _, _ = marching_cubes(grid, 0)
     mesh = trimesh.Trimesh(v * step + lo, f)
     mesh = max(mesh.split(only_watertight=False), key=lambda m: len(m.faces))
@@ -855,6 +858,13 @@ def make_rigged(kind):
     foot = hind_foot() if hare else None
     lod_spec = [('Near', 48100 if companion else 47800, 6), ('Far', 2600 if companion else 3720, 3)]
     for level, count, smooth_iters in lod_spec:
+        jaw=0
+        if dog and level=='Far':
+            grid = uncut
+            v,f,_,_ = marching_cubes(grid,0)
+            mesh = trimesh.Trimesh(v*step+lo, f)
+            mesh = max(mesh.split(only_watertight=False),key=lambda part: len(part.faces))
+            mesh.fix_normals()
         m = mesh.simplify_quadric_decimation(face_count=count)
         m = max(m.split(only_watertight=False), key=lambda part: len(part.faces))
         m.fix_normals()
@@ -867,6 +877,8 @@ def make_rigged(kind):
             c = domestic.pigment(cat, m, head)
             ao = bake_ao(grid, lo, step, m)
             c *= (1 - .47 * ao)[:, None]
+            if dog and level=='Near':
+                jaw,c = domestic.muzzle(m,c,head)
         else:
             h = .347 if hare else .422
             ventral = smooth(h - .061, h - .142, y) * smooth(.255, .17, np.abs(z)) * smooth(.104, .065, ax)
@@ -886,7 +898,7 @@ def make_rigged(kind):
             c = np.concatenate((c,color,color))
             assert m.is_watertight and m.is_winding_consistent
         joints_u8, weights_u8 = compute_skin_weights(m, bones, primitives, head, kind, smooth_iters)
-        export(kind + level, m, c, 15)
+        export(kind + level, m, c, 15, jaw)
         export_rig(kind + level, bones, joints_u8, weights_u8)
         print(kind, level, len(m.vertices), m.bounds)
 

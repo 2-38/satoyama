@@ -74,7 +74,8 @@ extension Mesh {
         let blink=smooth(cat ? -0.061:-0.029,0,beat)*(1-smooth(0.008,cat ? 0.088:0.046,beat))
         let sun=pet ? light*smooth(-0.36,0.98,sin(t*0.89+2.4))*(cat ? 0.185:0.064):0
         let resting=cat ? smooth(0.31,0.93,sin(t*0.486-0.9))*0.069:0
-        let lid=max(blink,max(sun+resting,feeding*0.32))
+        let pant=kind=="dog" ? smooth(0.22,0.83,sin(t*0.723-0.47)+0.19*sin(t*1.57))*light*(1-feeding):0
+        let lid=max(blink,max(sun+resting+pant*0.18,feeding*0.32))
         let gaze=sin(t*1.46+2.4)*0.49+sin(t*0.79)*0.23
         let aim=P(0.00172*gaze,0.00091*sin(2.04*t)-0.0018*feeding)
         let radius:Float=cat ? 0.0208:hare ? 0.0158:fox ? 0.0174:0.0177
@@ -103,11 +104,11 @@ extension Mesh {
             for j in 0...columns {
                 let u=sin((Float(j)/Float(columns)-0.5)*Float.pi),x=radius*u
                 let arch=pow(max(0,1-u*u),hare ? 0.57:cat ? 0.67:0.75)
-                let slant:Float=(hare ? 0.0012:cat ? 0.00255:fox ? 0.0035:0.00192)*u
+                let slant:Float=(hare ? 0.0012:cat ? 0.00255:fox ? 0.0035:0.00192-0.00118*pant)*u
                 let top=slant+height*arch*(1+(cat ? 0.25:pet ? 0.12:0.22)*u)
                 let bottom=slant-height*arch*(1-(cat ? 0.12:hare ? 0.03:pet ? 0.28:0.2)*u)
                 let seam=slant-(cat ? 0.0031:0.0024)*arch
-                let high=top+(seam-top)*lid,low=bottom+(seam-bottom)*lid
+                let high=top+(seam-top)*lid+0.0023*pant*arch,low=bottom+(seam-bottom)*lid+0.0023*pant*arch
                 for l in -folds...rows+folds {
                     let t=sat(Float(l)/Float(rows)),y=low+(high-low)*t
                     let z=sqrt(max(0.000005,globe*globe-x*x-y*y))

@@ -422,6 +422,7 @@ extension Mesh {
             footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld))
         }
 
+        let jaw=Pant(isDog && detail && waterHeight == nil,t+phase,sat(daylight),pace,eat)
         let bindHead = rig.bones[QuadBone.head.rawValue].head
         let earLHead = rig.bones[QuadBone.earL.rawValue].head
         let earRHead = rig.bones[QuadBone.earR.rawValue].head
@@ -448,7 +449,12 @@ extension Mesh {
             let a = verts[idx]
             let s = skin[idx]
             var p = a.p.xyz
-            let vn = a.n.xyz
+            var vn = a.n.xyz
+            if jaw.angle>0 && a.p.w>0 {
+                let rest=p-bindHead
+                p+=(jaw.bend(rest)-rest)*a.p.w
+                vn+=(jaw.turn*vn-vn)*a.p.w
+            }
 
             if applyPuppy || applyEarScale {
                 var wHead: Float = 0
@@ -553,6 +559,7 @@ extension Mesh {
         if isPet {
             companionFace(cat: isCat, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
                           t: t + phase, light: sat(daylight), feeding: feeding, detail: detail)
+            if jaw.angle>0 {panting(jaw,skull,pose.headPos,pose.headRot,size)}
             let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
                 let lip = mark(lowerLip)

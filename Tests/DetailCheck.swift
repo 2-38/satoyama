@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -346,15 +346,25 @@ final class StageClock {
         world.people=[]
         world.ecology.animals=[]
         switch name {
-        case "dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide":
+        case "dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide":
             world.people=[actor]
             let dog=actor.species==1
             if name.hasSuffix("Side") {
+                // Retain the same torso mark for both gaits.
                 renderer.camera=Camera(center:site+up*(dog ? 0.32:0.244),yaw:1.19,pitch:0.12,radius:dog ? 1.18:0.87)
             } else {
                 let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
                 let scale=actor.animalScale(0)
-                if name.hasSuffix("Front") {
+                if ["dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth"].contains(name) {
+                    world.tick=112
+                    let at=head+V(0,-0.056,0.052)*scale
+                    let angle:Float=name=="dogPant" ? 0.25:name=="dogGrin" ? 0.006:name=="dogLaugh" ? 0.88:1.56
+                    if name=="dogTeeth" {
+                        renderer.camera=Camera(center:at+V(0.024,-0.046,0.024)*scale,yaw:1.31,pitch:-0.23,radius:0.152)
+                    } else {
+                        renderer.camera=Camera(center:at,yaw:angle,pitch:0.009,radius:0.387)
+                    }
+                } else if name.hasSuffix("Front") {
                     renderer.camera=Camera(center:head,yaw:0,pitch:0.04,radius:dog ? 0.443:0.312)
                 } else if name.hasSuffix("Profile") {
                     renderer.camera=Camera(center:head,yaw:1.55,pitch:0.012,radius:dog ? 0.469:0.363)
@@ -708,6 +718,55 @@ final class StageClock {
             }
             print("subject",name,"vertices",m.v.count,"triangles",m.i.count/3,"parts",m.parts.count,"total",expanded)
         }
+    }
+    static func mouthTest() {
+        let rest=Surface.get("dogNear"),head=V(0,0.599,0.352)
+        let mask=rest.vertices.indices.filter{rest.vertices[$0].p.w>0}
+        let locked=rest.vertices.indices.filter{rest.vertices[$0].p.z>0.425 && rest.vertices[$0].p.y>0.58}
+        Study.require(!mask.isEmpty && mask.allSatisfy{rest.vertices[$0].p.w<=1})
+        Study.require(locked.allSatisfy{rest.vertices[$0].p.w==0})
+        let pivot=Pant.axis
+        var worst:Float=0,jump:Float=0,open:Float=0
+        var counts=0
+        func record(_ size:Float,_ t:Float,_ eat:Float,_ rim:Float?)->Mesh {
+            let m=Mesh(instanced:true,strands:true)
+            m.mammal("dog",size,0,0.4,eat,t,true,rim,daylight:1)
+            return m
+        }
+        for scale:Float in [0.35,0.48,0.72] {
+            var last=rest.vertices.map{$0.p.xyz}
+            let skull=CompanionSkull(false,scale)
+            for j in 0...444 {
+                let t=Float(j)/60+8.2
+                let pant=Pant(true,t,1,0,0)
+                Study.require(Pant(true,t,1,0.9,1).angle==0)
+                Study.require(Pant(false,t,1,0.88,0).angle==0)
+                let v=pant.bend(pivot)
+                Study.require(distance(v,pivot)<1e-7)
+                for a in mask {
+                    let q=rest.vertices[a].p.xyz-head,w=rest.vertices[a].p.w
+                    let p=q+(pant.bend(q)-q)*w
+                    let change=distance(q,p)*scale
+                    open=max(open,change)
+                    if j>0 {jump=max(jump,distance(skull.local(p),skull.local(last[a]))*scale)}
+                    last[a]=p
+                }
+                if j%16==0 {
+                    let a=record(scale,t,0,nil), b=record(scale,t,0,nil)
+                    validate(a)
+                    Study.require(a.i==b.i && a.v.count==b.v.count)
+                    for (u,v) in zip(a.v,b.v) {
+                        worst=max(worst,distance(u.p.xyz,v.p.xyz))
+                    }
+                    let rim=record(scale,t,0.3,0.076)
+                    Study.require(!rim.v.contains(where:{$0.n.w==131}))
+                    counts+=1
+                }
+            }
+        }
+        print("pant",counts,"double samples, weighted vertices",mask.count,"rest to open mm",open*1000,
+              "max 60Hz step mm",jump*1000,"pause disagreement mm",worst*1000)
+        Study.require(worst==0 && open>0.02 && jump<0.009)
     }
     static func pigmentation() {
         var rng=RNG(seed:478)
@@ -1270,6 +1329,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--pant"] {mouthTest();return}
         if args==["--traffic"] {trafficTest();return}
         if args.contains("--tailor"){textileTest();if args.count==1{return}}
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}

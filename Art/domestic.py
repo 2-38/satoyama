@@ -120,3 +120,38 @@ def pigment(cat, mesh, origin):
     coat = mix(coat,base,.64*ear)
     coat = mix(coat,rim,.89*inside)
     return mix(coat,cup,deep*inside)
+
+
+def bite(x,z):
+    # Upper and lower lip meet slightly behind the whisker pad.
+    pad = np.sin(np.pi*np.clip(np.abs(x)/.055,0.,1.))
+    return -.085 - .0022*pad + .022*smooth(.174,.084,z)
+
+
+def aperture(grid,lo,step,head):
+    # Cut only the close mesh, leaving the two lips connected along
+    # their curved commissure. Give the remesher a few voxels of clearance.
+    low = np.maximum(0,np.floor((head+[-.179,-.151,.047]-lo)/step).astype(int))
+    high = np.minimum(grid.shape,np.ceil((head+[.179,-.023,.217]-lo)/step).astype(int))
+    where = tuple(slice(a,b) for a,b in zip(low,high))
+    x,y,z = (u*step+r-s for u,r,s in zip(np.ogrid[where],lo,head))
+    field = np.maximum(.11+.01*(x/.095)**2-z,np.abs(y-bite(x,z))-.0053)
+    prev = grid[where]
+    k = .0059
+    soft = np.maximum(0,k-np.abs(prev+field))/k
+    grid[where] = np.maximum(prev,-field) + soft**2*k*.25
+
+
+def muzzle(m,colour,head):
+    x,y,z = (m.vertices-head).T
+    cut = .11+.01*(x/.095)**2
+    d = y-bite(x,z)
+    # Neutral seal. Do not collapse the two surfaces to the same plane.
+    w = smooth(cut-.006,cut+.002,z)
+    m.vertices[:,1] -= .00482*np.clip(d/.0054,-1.,1.)*smooth(.029,.012,np.abs(d))*w
+    # The small fold at the root of the mouth must participate gradually.
+    # The bottom teeth and tongue will rotate about the same hinge.
+    jaw = smooth(.047,cut+.006,z)*smooth(.0045,-.0045,d)*smooth(.153,.101,np.abs(x))
+    pigment = smooth(.0085,.0056,np.abs(d))*smooth(cut-.009,cut+.006,z)
+    c = mix(colour,[.143,.087,.084],pigment)
+    return jaw,c
