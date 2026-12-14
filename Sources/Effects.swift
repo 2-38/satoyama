@@ -60,7 +60,13 @@ extension Mesh {
             for _ in 0..<1700 {
                 let p=eye+V(rng.r(-18,18),rng.r(-12,12),rng.r(-18,18))-up*((time*10).truncatingRemainder(dividingBy:24))
                 let q=V(p.x,p.y+(p.y<eye.y-12 ? 24:0),p.z)
-                blade(q,q+V(0.035,0.31,0),east*0.009,rgb(0xbbc8d2),0)
+                // Cap the angle a streak covers as it passes the lens. Leave distant rain visible.
+                let d=simd_distance(q,eye)
+                let strength=smooth(1.15,4.45,d)
+                guard strength>0.01 else {continue}
+                let streak=min(0.21,d*0.026)*strength
+                let width=min(0.0065,d*0.00063)*strength
+                blade(q,q+V(0.113,1,0)*streak,east*width,rgb(0xb0bfca),0)
             }
         }
         return flash

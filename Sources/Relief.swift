@@ -132,10 +132,16 @@ extension World {
 struct Car {
     var p:P
     var yaw:Float
+    static let leg:Float=18.5
+    static func position(_ j:Int,_ travel:Float)->P {
+        let side:Float=j%2==0 ? -1:1
+        return P(side*(7.4+travel),Float(j/2-3)*10)
+    }
     init(_ j:Int,_ time:Float) {
         let side:Float=j%2==0 ? -1:1
-        let f=(time*3.7+Float(j)*7.8).truncatingRemainder(dividingBy:37)
-        p=P(side*(7.4+min(f,37-f)),Float(j/2-3)*10)
-        yaw=side*(f<18.5 ? 1:-1)*Float.pi*0.5
+        let cycle=Self.leg*2
+        let f=(time*3.7+Float(j)*7.8).truncatingRemainder(dividingBy:cycle)
+        p=Self.position(j,min(f,cycle-f))
+        yaw=side*(f<Self.leg ? 1:-1)*Float.pi*0.5
     }
 }

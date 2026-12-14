@@ -3,6 +3,15 @@ import Foundation
 extension Mesh {
     // Uneven dry-stack masonry. Each block has inset corners and a battered face.
     func stonework(_ p:V,_ size:V,_ color:V,_ rng:inout RNG){
+        if instanced {
+            let angle=rng.r(0,tau)
+            let x=size.x*rng.r(0.972,1.029)
+            let y=size.y*rng.r(0.956,1.039)
+            let z=size.z*rng.r(0.977,1.035)
+            for _ in 4..<32 {_=rng.r()}
+            fit(.quarry,p,east*x,up*y,south*z,color,size:2*max(x,z),bounds:1.1*length(size),phase:angle,info:1)
+            return
+        }
         let k=start
         for y:Float in [-1,-0.81,0.69,1] {
             let bevel:Float=abs(y)==1 ? 0.81:1
@@ -40,6 +49,31 @@ extension Mesh {
         for x:Float in [-2.58,-2.12,0.88,1.21] {
             let p=V(x,0.39,3.01)
             let c=[rgb(0xa65d38),rgb(0x385652)][x<0 ? 0:1]
+            if instanced {
+                fit(.vessel,p,east,up,south,c,size:0.34,bounds:0.31,phase:x*2.71)
+                for j in 0..<11 {
+                    let height=rng.r(0.39,0.68),angle=rng.r(0,tau)
+                    let d=dir(angle)
+                    let seed=p+up*0.211+d*0.051
+                    let bend=p+up*(height*0.55+0.094)+d*0.075
+                    let tip=p+up*height+d*0.124
+                    let green=rgb(0x366737)
+                    rod(seed,bend,0.0041,0.0034,green,4,5)
+                    rod(bend,tip,0.0034,0.0026,green,4,5)
+                    let n=dir(angle+Float(j))
+                    hangingLeaf(bend,up*0.039+n*0.083,green*0.85,0.55)
+                    if rng.r()<0.57 {
+                        let r=rng.r(0.038,0.064)
+                        let tilt=rng.r(0.24,0.852)
+                        let tint=rng.r(0.75,1.081)
+                        let hue=rng.r(0.41,0.78)
+                        blossom(tip,r,angle+rng.r(-0.34,0.34),tilt,V(1.208,hue,hue+0.091)*tint)
+                    } else {
+                        hangingLeaf(tip,up*0.072+d*0.118,green,0.51,-0.31)
+                    }
+                }
+                continue
+            }
             rod(p,p+up*0.217,0.107,0.154,c,7,16)
             rod(p+up*0.198,p+up*0.24,0.165,0.163,c,7,16)
             rod(p+up*0.239,p+up*0.245,0.139,0.137,bark)
@@ -59,6 +93,10 @@ extension Mesh {
             stonework(V(x,0.093,Walkway.stepOffset),V(0.269,0.115,0.207),stone,&rng)
         }
         let o=V(Walkway.gardenLamp.x,0,Walkway.gardenLamp.y)
+        if instanced {
+            fit(.toro,o,east,up,south,V(repeating:1),size:0.642,bounds:1.65,phase:dot(base,V(3.54,4.7,2.88)))
+            return
+        }
         rod(o,o+up*0.158,0.28,0.223,stone,24)
         rod(o+up*0.14,o+up*0.77,0.122,0.107,stone,24)
         rod(o+up*0.77,o+up*0.89,0.196,0.277,stone,24)
@@ -69,7 +107,7 @@ extension Mesh {
         rod(o+up*1.23,o+up*1.39,0.39,0.127,stone,24,6)
         oval(o+up*1.48,V(0.083,0.123,0.083),stone,24)
     }
-    func shore(_ rng:inout RNG) {
+    func embankment(_ rng:inout RNG) {
         for side:Float in [-1,1] {
             for layer in 0..<3 {
                 for j in 0..<21 {
@@ -86,25 +124,49 @@ extension Mesh {
                             for k in 0..<7 {
                                 let q=a+(b-a)*Float(k)/7
                                 let d=dir(Float(k)*2.4)
-                                blade(q,q+d*0.09-up*0.05,cross(d,up)*0.044,rgb(0x7f9f39),0.021)
+                                if instanced {
+                                    let f=Float(k)
+                                    let axis=d*(0.099+0.019*cos(f*0.81))-up*(0.035+0.018*sin(f*1.2))
+                                    hangingLeaf(q,axis,rgb(0x6b883a)*(1-0.18*sin(3*f+z)),0.86,0.36*cos(f+z))
+                                } else {blade(q,q+d*0.09-up*0.05,cross(d,up)*0.044,rgb(0x7f9f39),0.021)}
                             }
                         }
                     }
                 }
             }
         }
+    }
+    func shore(_ rng:inout RNG,unbuilt:Bool) {
+        if unbuilt {
+            // Consume the same random draws without building retaining walls.
+            Mesh().embankment(&rng)
+        } else {embankment(&rng)}
         for _ in 0..<550 {
             let z=rng.r(-15,12), p=V(stream(z)+rng.r(-1.46,1.46),rng.r(-0.16,-0.047),z)
             let r=rng.r(0.084,0.24)
-            oval(p,V(r*1.24,r*0.77,r),stone*rng.r(0.51,1),24,8,0.27)
+            let margin=abs(p.x-stream(z))-1.26*r
+            var center=p
+            center.y=min(p.y,-0.138-r*0.77+0.31*smooth(0.71,1.25,margin))
+            riffles.append(F(center,r))
+            rock(center,V(r*1.24,r*0.77,r),stone*rng.r(0.55,1.09),0.2,24)
         }
+        if unbuilt {return}
         for _ in 0..<1650 {
             let x=rng.r(-12,12),z=rng.r(-1.69,1.69)
             if abs(x)>3.38 {
                 let p=P(x,z)
                 let r=rng.r(0.008,0.038)
                 oval(pos(p),V(r,r*0.43,r),stone*rng.r(0.57,1.08),3,6,0.146)
-                if abs(z)>1.22 && rng.r()<0.5 {grasses(p,rng.r(0.064,0.21),&rng)}
+                if abs(z)>1.22 && rng.r()<0.5 {
+                    // Keep the path from the central street to the entrance
+                    // clear, including the variation in the parcel centre.
+                    let margin=abs(x)-8
+                    var site=p
+                    if abs(margin)<2.046 {
+                        site.x=(x<0 ? -1:1)*(margin<0 ? 5.10-0.21*margin:10.49+0.26*margin)
+                    }
+                    grasses(site,rng.r(0.064,0.21),&rng)
+                }
             }
         }
     }

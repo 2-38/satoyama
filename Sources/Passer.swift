@@ -108,7 +108,7 @@ extension Mesh {
     /// Only the reference mesh is cached. The head, wings and legs still
     /// follow the individual whose simulation is being drawn.
     func treeSparrow(_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool,_ flight:SparrowFlight?,
-                     age:Float=1, phase:Float=0, near:Bool=true, pace:Float=0, groundHop:Bool=false) {
+                     age:Float=1, phase:Float=0, near:Bool=true, size:Float=1, pace:Float=0, groundHop:Bool=false) {
         let bird=FieldBird.sparrow
         let f=bird.form
         let open=flight?.spread ?? (flying ? 1:0)
@@ -150,7 +150,9 @@ extension Mesh {
             add(p,normalize(n),q.young+(q.adult-q.young)*maturity,35,(q.p.z+abs(q.p.x)*0.35)*1000,q.p.y*1000)
         }
         i.reserveCapacity(i.count+coat.triangles.count)
+        let downStart=i.count
         for index in coat.triangles {i.append(k+index)}
+        if near {pelt(downStart,"sparrow",0.147*size)}
 
         let billLength=((f.naresMM ?? 0)*0.58+f.culmenMM*0.42)*0.001
         let tail=f.tailMM*0.001
@@ -169,7 +171,7 @@ extension Mesh {
         let top:[Float]=[0.91,1.14,0.74,0.26,0.04]
         let bottom:[Float]=[0.87,0.86,0.60,0.25,0.035]
         let chord:[Float]=[1.02,1.0,0.63,0.28,0.032]
-        let segments=near ? 14:8
+        let segments=near ? 32:8
         let startBill=start
         for row in parts.indices {
             let u=parts[row]
@@ -200,10 +202,7 @@ extension Mesh {
             let eye=tip(socket)
             let out=neck*normal
             if near {
-                oval(eye-out*0.00038,V(repeating:0.00282),warm,15,12)
-                oval(eye,V(repeating:0.00246),rgb(0x321d15),0,14)
-                oval(eye+out*0.00059,V(repeating:0.00203),rgb(0x100f12),0,12)
-                oval(eye+out*0.00233+up*0.00087+neck*south*0.00044,V(repeating:0.00037),rgb(0xf9f1df),0,8)
+                birdEye(eye-out*0.00013,out,neck*up,0.00223,rgb(0x694329),warm)
             } else {oval(eye,V(repeating:0.0026),black,0,6)}
             let h=trunk*0.239
             let shoulder=side*h*0.68+up*h*0.46+south*trunk*0.21
@@ -277,8 +276,15 @@ extension Mesh {
                 legColor:skin, toeColor:skin, clawColor:rgb(0x68422c),
                 thighColor:near ? rgb(0xb6a592) : nil,
                 thighSize:near ? V(0.0045,0.0072,0.0053) : nil,
-                material:0, segments:6
+                material:0, segments:near ? 11 : 6
             )
+            if near {
+                for j in 1...14 {
+                    let p=leg.foot+(leg.ankle-leg.foot)*(Float(j)/15)
+                    let r=0.00097+Float(j)*0.000022
+                    rod(p,p+(leg.ankle-leg.foot)*0.016,r,r*1.043,skin*1.1,0,11)
+                }
+            }
         }
     }
 }

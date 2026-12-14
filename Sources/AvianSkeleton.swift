@@ -354,7 +354,7 @@ final class AvianMotion {
 
     /// Returns smooth (coil, strike, wingBalance, swallow) in [0, 1] with zero 1-tick head teleports.
     func heronMotion(id: Int, state: String, target: Int, nextTick: Int,
-                     distanceToGoal: Float, pace: Float, t: Float) -> (coil: Float, strike: Float, wing: Float, swallow: Float) {
+                     distanceToGoal: Float, pace: Float, t: Float, tick: Int? = nil) -> (coil: Float, strike: Float, wing: Float, swallow: Float) {
         var targetCoil: Float = 0
         var targetStrike: Float = 0
         var targetWing: Float = smooth(0.85, 1.35, pace) * 0.28
@@ -366,7 +366,13 @@ final class AvianMotion {
             targetWing = max(targetWing, targetCoil * 0.16)
         } else if state == "捕食" || (state == "追跡" && target == 0) {
             // Attack window set in Ecology.swift: next = frame + 36 (3.6 seconds).
-            let remaining = Float(nextTick) * 0.1 - t
+            let remaining: Float
+            if let tk = tick {
+                let frac = t - floor(t * 10) * 0.1
+                remaining = Float(nextTick - tk) * 0.1 - frac
+            } else {
+                remaining = Float(nextTick) * 0.1 - t
+            }
             let elapsed = max(0, min(3.6, 3.6 - remaining))
             // 0.00..0.34s: tight final coil (anticipation / 溜め)
             // 0.34..0.54s: rapid, smooth darting spear strike down to water
@@ -568,221 +574,8 @@ extension Mesh {
         }
     }
 
-    /// Skeletal Great Egret / Heron renderer:
-    /// - 3-segment avian wading legs with exact 2-bone analytical IK, stealth lift and toe gathering.
-    /// - Multi-segment S-curve cervical spine with smooth coiling, spear strike, recovery and walking head-bob.
-    /// - Sculpted folded 3-segment wings that unfurl for balance during strikes or brisk movement.
+    /// Compatibility overload forwarding to the hybrid Egret + AvianSkeleton heron renderer.
     func heron(_ a: Critter, _ k: Float, _ t: Float, _ close: Bool) {
-        let white = rgb(0xe6ebe7)
-        let plume = rgb(0xd7e0dc)
-        let shade = rgb(0xc8d2ce)
-        let legCol = rgb(0x323732)
-        let billCol = rgb(0xe0a224)
-        let loreCol = rgb(0x889948)
-        let irisCol = rgb(0xe6c840)
-        let pupilCol = rgb(0x131514)
-
-        let distGoal = distance(a.p, a.goal)
-        let motion = AvianMotion.shared.heronMotion(
-            id: a.id, state: a.state, target: a.target, nextTick: a.next,
-            distanceToGoal: distGoal, pace: a.pace, t: t
-        )
-        let coil = motion.coil
-        let strike = motion.strike
-        let wingOpen = motion.wing
-        let swallow = motion.swallow
-        let resting = a.state == "休息"
-
-        // Stealthy wading gait (asymmetric 66% stance / 34% swing with toe curl).
-        let walkAmp = smooth(0.05, 0.45, a.pace) * (1 - strike * 0.85) * (resting ? 0 : 1)
-        let leftGait = avianStealthGait(phase: a.phase, amp: walkAmp, stride: 0.23 * k, liftHeight: 0.088 * k)
-        let rightGait = avianStealthGait(phase: a.phase + .pi, amp: walkAmp, stride: 0.23 * k, liftHeight: 0.088 * k)
-
-        // Lateral weight shift over stance foot + hunting crouch & lunge pitch.
-        let weightShift = (rightGait.stance - leftGait.stance) * 0.015 * k * walkAmp
-        let strideBounce = (leftGait.lift + rightGait.lift) * 0.075
-        let crouch = coil * 0.044 * k + strike * 0.098 * k + (resting ? 0.025 * k : 0)
-        let bodyCenter = V(weightShift, 0.505 * k - crouch + strideBounce, strike * 0.065 * k - coil * 0.02 * k)
-        let bodyPitch: Float = -0.15 + 0.26 * coil + 0.52 * strike + 0.04 * sin(a.phase * 2) * walkAmp
-        let cp = cos(bodyPitch), sp = sin(bodyPitch)
-        let bFwd = V(0, -sp, cp)
-        let bUp = V(0, cp, sp)
-        func bodyPt(_ local: V) -> V { bodyCenter + east * local.x + bUp * local.y + bFwd * local.z }
-
-        // 1. 3-segment wading legs + analytical 2-bone IK + 4 articulated toes.
-        let legSpec = AvianLegSpec(
-            femur: 0.092 * k,
-            tibiotarsus: 0.258 * k,
-            tarsometatarsus: 0.246 * k,
-            toeInner: 0.055 * k,
-            toeMiddle: 0.074 * k,
-            toeOuter: 0.058 * k,
-            hallux: 0.042 * k,
-            toeSpread: 0.46,
-            tuckStyle: .trailBack
-        )
-        let segs = close ? 8 : 6
-        for side: Float in [-1, 1] {
-            let g = side < 0 ? leftGait : rightGait
-            let hip = bodyCenter + V(side * 0.050 * k, -0.048 * k, -0.016 * k)
-            // Resting heron can lightly tuck one leg if fully idle; otherwise both planted.
-            let restLift: Float = (resting && side > 0) ? 0.12 * k : 0
-            let footTarget = V(side * 0.056 * k + weightShift * 0.12,
-                               0.004 * k + g.lift + restLift,
-                               g.footZ - (resting && side > 0 ? 0.03 * k : 0))
-            let femurPitch: Float = 0.58 + 0.16 * coil + 0.22 * strike - 0.14 * (g.footZ / max(0.05, 0.23 * k))
-            let leg = legSpec.solve(
-                side: side, hip: hip, footTarget: footTarget,
-                tuck: 0, toeCurl: max(g.toeCurl, resting && side > 0 ? 0.75 : 0),
-                gripCurl: 0, femurAngle: femurPitch, clawScale: 0.16
-            )
-            // Tapered feathered upper thigh flowing organically from pelvis into slender wading leg.
-            rod(leg.hip + up * (0.012 * k), avianMix(leg.knee, leg.ankle, 0.32),
-                0.040 * k, 0.016 * k, white * 0.97, 15, segs)
-            drawAvianLeg(
-                leg,
-                hipRadius: 0.028 * k, kneeRadius: 0.016 * k, ankleRadius: 0.0110 * k,
-                footRadius: 0.0085 * k, toeRadius: 0.0048 * k,
-                legColor: legCol, toeColor: legCol * 1.08, clawColor: rgb(0x1f211e),
-                thighColor: nil, thighSize: nil,
-                material: 0, segments: segs
-            )
-        }
-
-        // 2. Sculpted torso & layered plumage.
-        let torsoRings: [(V, Float, Float)] = [
-            (bodyPt(V(0, -0.025, -0.255) * k), 0.026 * k, 0.020 * k),
-            (bodyPt(V(0, -0.010, -0.175) * k), 0.082 * k, 0.072 * k),
-            (bodyPt(V(0,  0.008, -0.055) * k), 0.118 * k, 0.122 * k),
-            (bodyPt(V(0,  0.012,  0.085) * k), 0.114 * k, 0.126 * k),
-            (bodyPt(V(0,  0.002,  0.195) * k), 0.082 * k, 0.090 * k),
-            (bodyPt(V(0, -0.012,  0.245) * k), 0.042 * k, 0.044 * k)
-        ]
-        sweep(torsoRings, white, 15, close ? 12 : 9)
-        // Soft scapular back mantle
-        oval(bodyPt(V(0, 0.055, -0.02) * k), V(0.112, 0.082, 0.215) * k, plume, 15, close ? 12 : 8)
-
-        // 3. Articulated tail fan (spreads slightly during strike balance).
-        let tailRoot = bodyPt(V(0, -0.008, -0.225) * k)
-        drawAvianTail(
-            root: tailRoot, length: 0.145 * k, rootWidth: 0.068 * k, tipWidth: 0.115 * k,
-            pitch: -bodyPitch - 0.12 + strike * 0.18,
-            spread: wingOpen * 0.65, fork: 0,
-            color: plume, feathers: close ? 5 : 3, material: 15
-        )
-
-        // 4. 3-Segment Wings: neatly folded at rest/stalking, flaring for balance during strike/fast stride.
-        let wingSpec = AvianWingSpec(
-            halfSpan: 0.64 * k,
-            innerChord: 0.165 * k,
-            wristChord: 0.135 * k,
-            humerusFrac: 0.31,
-            forearmFrac: 0.34,
-            sweepBack: 0.12 * k,
-            elbowBack: 0.05 * k
-        )
-        for side: Float in [-1, 1] {
-            let shoulder = bodyPt(V(side * 0.095, 0.058, 0.075) * k)
-            let foldElbow = bodyPt(V(side * 0.122, 0.010, -0.085) * k)
-            let foldWrist = bodyPt(V(side * 0.116, 0.042, 0.095) * k)
-            let foldTip = bodyPt(V(side * 0.048, -0.012, -0.295) * k)
-            if wingOpen > 0.03 {
-                let flapPhase = t * 9.5 + Float(a.id) * 1.3
-                let beat = 0.28 + 0.26 * sin(flapPhase)
-                let vel = cos(flapPhase) * 0.65
-                let wPose = wingSpec.solve(
-                    side: side, shoulder: shoulder,
-                    open: wingOpen, beat: beat, upstrokeVel: vel,
-                    glide: 0.25, bank: 0, dihedral: 0.24, anhedral: 0.06,
-                    diveSweep: 0,
-                    foldElbow: foldElbow, foldWrist: foldWrist, foldTip: foldTip
-                )
-                drawAvianWing(
-                    wPose, side: side,
-                    upperColor: white, lowerColor: shade, trailingColor: white * 1.02,
-                    primaryColor: plume, thickness: 0.018 * k,
-                    primaryCount: close ? 6 : 4, primarySpanStart: 0.56,
-                    material: 15, detail: close
-                )
-            }
-            let foldAlpha = 1 - smooth(0.08, 0.38, wingOpen)
-            if foldAlpha > 0.02 {
-                // Sculpted folded wing shell + layered covert & primary tips on flank.
-                let wCenter = bodyPt(V(side * 0.106, 0.018, -0.042) * k)
-                oval(wCenter, V(0.032, 0.088, 0.205) * k * foldAlpha, white * 0.99, 15, close ? 10 : 7)
-                let layerCount = close ? 5 : 3
-                for j in 0..<layerCount {
-                    let u = Float(j) / Float(max(1, layerCount - 1))
-                    let pA = bodyPt(V(side * (0.118 - 0.010 * u), 0.056 - 0.088 * u, 0.085 - 0.06 * u) * k)
-                    let pB = bodyPt(V(side * (0.052 + 0.028 * u), 0.004 - 0.042 * u, -0.305 + 0.095 * u) * k)
-                    rod(pA, pB, 0.017 * k * foldAlpha, 0.005 * k * foldAlpha,
-                        j % 2 == 0 ? white : plume, 15, 5)
-                }
-            }
-        }
-
-        // 5. S-Curve Cervical Spine + Walking Head-Bob + Smooth Coiling -> Strike -> Recovery.
-        let neckBase = bodyPt(V(0, 0.032, 0.175) * k)
-        // Avian hold-and-thrust walking head bob (2 cycles per stride = 1 per step).
-        let bobU = avianFract(a.phase / Float.pi)
-        let headBobZ: Float
-        if bobU < 0.62 {
-            headBobZ = (0.5 - bobU / 0.62) * 0.048 * k * walkAmp
-        } else {
-            headBobZ = (-0.5 + smooth(0.62, 1.0, bobU)) * 0.048 * k * walkAmp
-        }
-
-        let idleScan = sin(t * 0.78 + Float(a.id) * 2.13) * 0.28 * (1 - coil * 0.85) * (1 - strike)
-        let headRest = V(weightShift * 0.45, 0.895 * k + 0.012 * k * sin(t * 1.9 + Float(a.id)), 0.205 * k + headBobZ)
-        let headCoiled = V(weightShift * 0.35, 0.725 * k, 0.145 * k)
-        let headStruck = V(weightShift * 0.20, 0.185 * k, 0.485 * k)
-        let preStrike = avianMix(headRest, headCoiled, coil)
-        let headTarget = avianMix(preStrike, headStruck, strike) + V(0, 0.045 * swallow * k, -0.02 * swallow * k)
-
-        let headPitch: Float = 0.06 + 0.24 * coil + 0.86 * strike - 0.42 * swallow + (resting ? 0.18 : 0)
-        let neckSpec = AvianNeckSpec(
-            segments: close ? 8 : 6,
-            baseRadiusX: 0.068 * k, baseRadiusY: 0.072 * k,
-            midRadiusX: 0.034 * k, midRadiusY: 0.042 * k,
-            topRadiusX: 0.028 * k, topRadiusY: 0.034 * k
-        )
-        let neck = neckSpec.solve(
-            base: neckBase, headTarget: headTarget,
-            coil: coil + (resting ? 0.35 : 0), strike: strike,
-            sDepth: 0.125 * k, sHeight: 0.48,
-            headYaw: idleScan, headPitch: headPitch, headRoll: 0,
-            lateralSway: sin(idleScan) * 0.025 * k
-        )
-        sweep(neck.rings, white, 15, close ? 10 : 7)
-
-        // 6. Sculpted Head, Occipital Plume, Lores, Eyes and Two-Part Dagger Bill.
-        let hf = neck.frame
-        let headRings: [(V, Float, Float)] = [
-            (hf.point(V(0, 0.004, -0.038) * k), 0.022 * k, 0.024 * k),
-            (hf.point(V(0, 0.010,  0.002) * k), 0.037 * k, 0.039 * k),
-            (hf.point(V(0, 0.011,  0.044) * k), 0.031 * k, 0.032 * k),
-            (hf.point(V(0, 0.004,  0.078) * k), 0.017 * k, 0.018 * k)
-        ]
-        sweep(headRings, white, 15, close ? 10 : 7)
-        // Delicate white breeding/nape crest plumes streaming off back of crown.
-        rod(hf.point(V(0, 0.032, -0.012) * k), hf.point(V(0, 0.012, -0.118) * k), 0.010 * k, 0.0012 * k, plume, 15, 5)
-        rod(hf.point(V(0, 0.024, -0.018) * k), hf.point(V(0, -0.005, -0.102) * k), 0.008 * k, 0.0010 * k, white, 15, 5)
-
-        // Upper and lower mandibles (dagger bill parts slightly on strike/swallow).
-        let gape = (strike * 0.022 + swallow * 0.016) * k
-        let billRoot = hf.point(V(0, 0.004, 0.066) * k)
-        let upperTip = hf.point(V(0, -0.006 + gape * 0.45, 0.258) * k)
-        let lowerRoot = hf.point(V(0, -0.008, 0.062) * k)
-        let lowerTip = hf.point(V(0, -0.014 - gape, 0.244) * k)
-        rod(billRoot, upperTip, 0.017 * k, 0.0016 * k, billCol, 0, close ? 8 : 6)
-        rod(lowerRoot, lowerTip, 0.013 * k, 0.0014 * k, billCol * 0.90, 0, close ? 7 : 5)
-
-        // Lores and expressive golden eyes.
-        for side: Float in [-1, 1] {
-            oval(hf.point(V(side * 0.024, 0.006, 0.056) * k), V(0.011, 0.008, 0.020) * k, loreCol, 15, 6)
-            let eyePos = hf.point(V(side * 0.032, 0.014, 0.036) * k)
-            oval(eyePos, V(repeating: 0.0088 * k), irisCol, 0, 8)
-            oval(eyePos + hf.right * (side * 0.0045 * k) + hf.forward * (0.002 * k), V(repeating: 0.0052 * k), pupilCol, 22, 6)
-        }
+        heron(a, k, t, close ? 2.0 * k : 12.0 * k, Int(floor(t * 10)))
     }
 }

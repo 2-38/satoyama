@@ -103,7 +103,14 @@ void needles(const Shoot& s,double start,double light,double age) {
         leafCount++;
     }
 }
+// Export the quadratic skeleton before projecting it onto the optical
+// mask. Keep the generator's random stream and mask identical.
+static ofstream skeleton;
+static size_t shafts=0;
 void shaft(const Shoot &s,double r0,double r1,double colour) {
+    skeleton<<(shafts++?",\n  [":"[\n  [");
+    for(Vec a:{s.at(0),s.at(.5),s.at(1)}) skeleton<<a.x<<','<<a.y<<','<<a.z<<',';
+    skeleton<<r0<<','<<r1<<','<<colour<<']';
     for(int i=0;i<12;i++) {
         double a=i/12.,b=(i+1)/12.;
         rod(s.at(a),s.at(b),r0+(r1-r0)*a,r0+(r1-r0)*b,colour*(.83+.21*a),colour*(.83+.21*b));
@@ -259,6 +266,12 @@ int main(int argc,char**argv) {
     const string stem=argc>=2?argv[1]:"sugi";
     if(argc>=3)state=(uint32_t)strtoul(argv[2],nullptr,10);
     if(state==0)throw runtime_error("seed must be positive");
-    grow();mask(stem+".png");mesh(stem+".json",{0.,.34,.72,1.});
+    skeleton.open(stem+"Shoots.json");
+    skeleton<<setprecision(7);
+    grow();
+    skeleton<<"\n]\n";
+    skeleton.close();
+    if(!skeleton || !shafts)throw runtime_error("could not write skeleton");
+    mask(stem+".png");mesh(stem+".json",{0.,.34,.72,1.});
     mesh(stem+"Far.json",{0.,1.});return 0;
 }

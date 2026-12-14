@@ -29,73 +29,7 @@ extension Mesh {
     func companionFace(cat: Bool, skull:CompanionSkull, head: V, tilt: simd_float3x3, size: Float,
                        t: Float, light: Float, feeding: Float, detail: Bool) {
         func mark(_ p: V) -> V { (head + tilt*skull.local(p))*size }
-        let clock = t / (cat ? 5.76 : 4.38)
-        let beat = (clock - floor(clock)) - 0.439
-        let blink = smooth(cat ? -0.061 : -0.029, 0, beat) * (1-smooth(0.008, cat ? 0.088 : 0.046, beat))
-        let lid = max(blink, feeding * 0.35)
-        let glancing = sin(t*1.46+2.4) * 0.87 + sin(t*0.79) * 0.29
-        let horizon = P(0.00185*glancing, 0.00083*sin(2.04*t) - 0.002*feeding)
-        let eyeX:Float = cat ? 0.043 : 0.046
-        let radius:Float = cat ? 0.0202 : 0.0176
-        let globe:Float = cat ? 0.0248 : 0.023
-        let irisR:Float = cat ? 0.0194 : 0.0143
-        let columns = detail ? 24 : 10, rows = detail ? 12 : 6
-        let pupil:Float = (cat ? 0.73-0.381*light : 0.74-0.125*light)+0.055*skull.young
-        let colorID:Float = (cat ? 42 : 41)+pupil*0.31
-        for s:Float in [-1,1] {
-            for j in 0...columns {
-                let u = 2*Float(j)/Float(columns)-1
-                let x = radius*u
-                let arch = pow(max(0,1-u*u),cat ? 0.70 : 0.77)
-                let axis = (cat ? 0.0022 : 0.0037)*u
-                let seam = axis - arch*(cat ? 0.0028 : 0.0016)
-                let top = (cat ? 0.0118 : 0.0088)*arch*(1+(cat ? 0.05 : 0.27)*u)
-                let bottom = cat ? -0.014*sqrt(max(0,1-u*u)) : -0.0083*arch*(1-0.18*u)
-                let high = seam*lid+(axis+top)*(1-lid)
-                let low = seam*lid+(axis+bottom)*(1-lid)
-                let span=UInt32(rows+9)
-                for l in -4...rows+4 {
-                    let y=low + (high-low)*sat(Float(l)/Float(rows))
-                    let z=sqrt(max(0.000005,globe*globe-x*x-y*y))
-                    let normal=normalize(V(s*(x+0.10*z),y,z))
-                    let depth = 0.1049 + z-globe - 0.186*x
-                    var p=V(s*(eyeX+x),y,depth)
-                    if l>=0 && l<=rows {
-                        let uv = (P(s*x,y)-horizon)/irisR
-                        add(mark(p),tilt*normal,V(0,Float(l)/Float(rows),abs(u)),colorID,uv.x,uv.y)
-                    } else {
-                        // The free margin follows the eye. The outside of each
-                        // fold goes back under the fur as the eye shuts.
-                        let upLid=l>rows
-                        let ring=upLid ? l-rows : -l
-                        let lip:Float=upLid ? 1 : -1
-                        let taper:Float = 0.40+0.60*arch
-                        let edge:Float = upLid ? 0.0021 : 0.00125
-                        let wide:Float = cat ? 0.025 : 0.020
-                        let upper=axis + lip*wide*taper
-                        let d = upper - y
-                        let b = (ring==1 ? 0.43 : 1) * edge * taper
-                        p.y += ring<3 ? b*lip : d*(ring==3 ? 0.73 : 1.35)
-                        p.x += s*u*(ring<3 ? 0.001 : ring==3 ? 0.005 : 0.010)
-                        let near:Float = depth + (ring==1 ? 0.0015 : 0.001)
-                        p.z = ring < 3 ? near : (ring==3 ? 0.094-0.046*x : 0.073)
-                        // Keep the upper fold over the centre during closure.
-                        if ring==3 && upLid {p.z+=lid*0.007*arch}
-                        let n = normalize(normal+V(s*x*16,lip*(ring==1 ? -0.38 : 0.52),0.24))
-                        // A single material per triangle. In particular the
-                        // narrow wet rim must never interpolate through IDs
-                        // for skin, cloth or hair when meeting the iris.
-                        let uv=(P(s*x,y)-horizon)/irisR
-                        add(mark(p),tilt*n,V(Float(ring)*0.25,upLid ? 1:0,abs(u)),colorID,uv.x,uv.y)
-                    }
-                    if j>0 && l > -4 {
-                        let a=start-1
-                        if s>0 {face(a-span-1,a-1,a,a-span)}
-                        else {face(a-span-1,a-span,a,a-1)}
-                    }
-                }
-            }
-        }
+        cornea(cat ? "cat":"dog",skull,head,tilt,size,t,light,feeding,detail)
         // A broad base tapers into the philtrum. The two alar folds
         // recess the leather around the nostrils instead of painting dots.
         let center = cat ? V(0,-0.045,0.131) : V(0,-0.051,0.204)

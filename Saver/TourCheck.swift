@@ -17,9 +17,26 @@ class SaverSurface: NSObject {
         Study.run { try measure() }
     }
 
+    private static func checkResolution() {
+        func expect(_ w:Int,_ h:Int,_ x:Int,_ y:Int) {
+            Study.require(SceneryResolution.drawable(CGSize(width:w,height:h)) == CGSize(width:x,height:y),
+                          "unexpected saver drawable at \(w) × \(h)")
+        }
+        for (w,h) in [(560,320),(1280,720),(1920,1080),(3456,2234),(3840,2160),(4096,2160),(5120,2880),(5120,1440)] {
+            expect(w,h,w,h)
+            expect(h,w,h,w)
+        }
+        expect(7680,4320,5120,2880)
+        expect(4320,7680,2880,5120)
+        expect(3840,3840,2880,2880)
+        Study.require(SceneryResolution.drawable(.zero)==nil)
+        Study.require(SceneryResolution.drawable(CGSize(width:CGFloat.infinity,height:2160))==nil)
+    }
+
     static func measure() throws {
+        checkResolution()
         let args=CommandLine.arguments.dropFirst()
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let storeStills=args.contains("--stills")
         if storeStills {
@@ -28,12 +45,22 @@ class SaverSurface: NSObject {
         }
         let portrait=args.contains("--portrait"), north=args.contains("--north")
         let reduced=portrait || args.contains("--reduce")
-        let w=portrait ? 607:1920, h=1080
-        let views=args.contains("--views")
-        let frames=views ? 35:args.contains("--brief") ? 40:216*20
+        let large=args.contains("--5k"),uhd=args.contains("--4k")
+        Study.require(!(large && uhd),"select one resolution")
+        let width=large ? 5120:uhd ? 3840:1920,height=large ? 2880:uhd ? 2160:1080
+        // Retain the legacy 607 × 1080 comparison unless a new size is requested.
+        let backing=portrait ? (large || uhd ? CGSize(width:height,height:width):CGSize(width:607,height:1080)):
+            CGSize(width:width,height:height)
+        let size=Study.value(SceneryResolution.drawable(backing))
+        let w=Int(size.width),h=Int(size.height)
+        let views=args.contains("--views"),timing=args.contains("--timing")
+        Study.require(!timing || (!views && !args.contains("--brief")),"timing runs the full route")
+        let frames=views ? 35:args.contains("--brief") ? 40:timing ? 18*40-1:216*20
+        print("drawable",w,h)
+        var gpu=[Double](),wall=[Double]()
         let tick=args.contains("--night") ? 1_180:488
         let assets=Study.value(satoyamaBundle.resourceURL).appendingPathComponent("Assets")
-        for name in ["Scene.msl","Underground.msl","policy.json","HiroshimaSpecies.json","HakodateSpecies.json"] {
+        for name in ["Scene.msl","Current.msl","Instances.msl","Groom.msl","Underground.msl","policy.json","HiroshimaSpecies.json","HakodateSpecies.json"] {
             Study.require(FileManager.default.isReadableFile(atPath:assets.appendingPathComponent(name).path),
                           "missing asset \(name)")
         }
@@ -79,27 +106,66 @@ class SaverSurface: NSObject {
         desc.usage = [.renderTarget,.shaderRead]
         let out=Study.value(device.makeTexture(descriptor:desc))
         let images=storeStills ? CIContext(mtlDevice:device):nil
+        // Independent of camera selection. Sample the actual moving car
+        // bounds at render time and count clips along each near sightline.
+        let road=Paving.Layout(preview).map(Paving.Plan.init)
+        let active=(0..<14).filter{preview.era==4 && road?.permitsCar($0) != false}
+        var nearFrames=0,inside=0,blocked=0
         // Include the boundary at the end to measure the last hold exactly.
         for i in 0...frames {
             // Yield between submissions. Logical sample times are fixed, so the
             // test can run at low priority without measuring desktop cadence.
             if i>0 {Thread.sleep(forTimeInterval:0.020)}
             autoreleasepool {
-                let time=views ? Double(i)*6:Double(i)/20
+                let time=views ? Double(i)*6:timing ? Double(i)*0.3:Double(i)/20
+                let start=ProcessInfo.processInfo.systemUptime
                 let cmd=Study.value(scene.encode(renderer,out,seconds:time))
-                if !views {pixels.encode(out,on:cmd,at:time)}
+                let c=renderer.camera
+                if c.radius<14 && !active.isEmpty {
+                    nearFrames+=1
+                    let t=preview.seconds+(renderer.fraction-1)*0.1
+                    for lane in active {
+                        let car=Car(lane,t)
+                        let origin=c.eye-V(car.p.x,1.36,car.p.y)
+                        if abs(origin.z)>c.radius+0.83 || abs(origin.x)>c.radius+1.72 {continue}
+                        for step in 0...64 {
+                            let q=origin+(c.center-c.eye)*(Float(step)/64)
+                            if abs(q.x)<1.72 && abs(q.y)<0.765 && abs(q.z)<0.83 {
+                                if step==0 {inside+=1}
+                                blocked+=1
+                                break
+                            }
+                        }
+                    }
+                }
+                if !views && !timing {pixels.encode(out,on:cmd,at:time)}
                 cmd.commit()
                 cmd.waitUntilCompleted()
                 Study.require(cmd.status == .completed, "GPU command failed")
-                if let images, views ? i%2==1:(i%240==120 || (frames==40 && i==20)) {
+                if timing {
+                    wall.append(1000*(ProcessInfo.processInfo.systemUptime-start))
+                    gpu.append(1000*(cmd.gpuEndTime-cmd.gpuStartTime))
+                }
+                let stride=views ? 2:timing ? 40:240
+                if let images, i%stride==stride/2 || (frames==40 && i==20) {
                     let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
                     let image=Study.value(CIImage(mtlTexture:out, options:[.colorSpace:space])).oriented(.downMirrored)
-                    let url=URL(fileURLWithPath:"stills/shot-\(views ? i/2:i/240).png")
+                    let url=URL(fileURLWithPath:"stills/shot-\(i/stride).png")
                     Study.run {try images.writePNGRepresentation(of:image,to:url,format:.RGBA8,colorSpace:space)}
                 }
                 if i%240==0 {print("sample seconds",time);fflush(stdout)}
             }
         }
-        if !views {pixels.report(samples:frames+1)}
+        if !active.isEmpty {
+            print("cars",active.count,"near frames",nearFrames,"lens inside",inside,"sightline hits",blocked)
+            Study.require(inside==0 && blocked==0,"camera crossed a car")
+        }
+        if timing {
+            for (label,samples) in [("gpu-ms",gpu),("encode+complete-ms",wall)] {
+                let ordered=samples.sorted(),n=ordered.count-1
+                print(label,"n",n+1,"p50",ordered[n/2],"p95",ordered[n*95/100],
+                      "p99",ordered[n*99/100],"over-50ms",ordered.filter{$0>50}.count)
+            }
+        } else if !views {pixels.report(samples:frames+1)}
     }
 }

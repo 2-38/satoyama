@@ -4,15 +4,13 @@ import simd
 // RGBA: lamina brightness, warm tint, branch mask and silhouette.
 func leafTexture(_ loader:MTKTextureLoader) throws ->MTLTexture {
     let ctx=CGContext(data:nil,width:512,height:512,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-    var rng=RNG()
     func point(_ v:P)->CGPoint { CGPoint(x:CGFloat(v.x),y:CGFloat(v.y)) }
     func line(_ a:P,_ b:P,_ width:CGFloat){
         ctx.setLineWidth(width);ctx.move(to:point(a));ctx.addLine(to:point(b));ctx.strokePath()
     }
-    func leaf(_ p:P,_ d:P,_ r:Float){
+    func leaf(_ p:P,_ d:P,_ r:Float,_ lum:Float,_ hue:Float){
         let side=P(-d.y,d.x)
-        let lum=CGFloat(rng.r(0.52,0.97))
-        ctx.setFillColor(red:lum,green:CGFloat(rng.r(0.2,0.9)),blue:0,alpha:1)
+        ctx.setFillColor(red:CGFloat(lum),green:CGFloat(hue),blue:0,alpha:1)
         ctx.move(to:point(p))
         var tips=[P]()
         for j in -3...3 {
@@ -28,22 +26,11 @@ func leafTexture(_ loader:MTKTextureLoader) throws ->MTLTexture {
         ctx.setStrokeColor(red:1,green:0.9,blue:0,alpha:0.52)
         for q in tips { line(p,q,0.95) }
     }
-    let origin=P(256,0)
-    for j in 0..<10 {
-        let f=Float(j)/10, s:Float=j%2==0 ? -1:1
-        let a=origin+P(0,350*f)
-        let b=a+P(s*(155-85*f)*rng.r(0.72,1.08),rng.r(60,102))
-        ctx.setStrokeColor(red:0.32,green:0.3,blue:1,alpha:1)
-        line(a,a+P(0,35),CGFloat(7-5*f));line(a,b,3)
-        for k in 0...4 {
-            let p=a+(b-a)*(Float(k)*0.18+0.27)
-            let angle=rng.r(-1.7,1.7)
-            let d=P(sin(angle),cos(angle))
-            ctx.setStrokeColor(red:0.47,green:0.4,blue:1,alpha:1)
-            line(p,p+d*19,1.7)
-            leaf(p+d*19,d,rng.r(35,68))
-        }
-    }
+    maplePattern({a,b,width in
+        if width<2 {ctx.setStrokeColor(red:0.47,green:0.4,blue:1,alpha:1)}
+        else {ctx.setStrokeColor(red:0.32,green:0.3,blue:1,alpha:1)}
+        line(a,b,CGFloat(width))
+    },leaf)
     return try loader.newTexture(cgImage:ctx.makeImage()!,options:[.SRGB:false,.generateMipmaps:true])
 }
 
