@@ -22,14 +22,14 @@ extension Mesh {
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}
             if s == .sparrow {o=FieldBird.sparrowCenter(w,a,t,scale)}
             if s == .butterfly {o=a.focus(t)}
-            if s == .hare {o.y+=max(0,sin(a.phase*1.6))*0.085*sat(a.pace)}
             pose(o,a.heading)
             let startIndex=v.count
             let close=distance(o,eye)<5.5
             switch s {
             case .hare,.fox:
                 let id=s == .hare ? "hare":"fox"
-                mammal(id,scale*(s == .hare ? 0.55:0.715),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close)
+                mammal(id,scale*(s == .hare ? 0.55:0.715),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close,
+                       identity:a.id,genes:a.genes)
             case .fish:
                 minnow(scale,phase,a.pace,distance(eye,o))
             case .firefly:
@@ -44,7 +44,7 @@ extension Mesh {
                 let lift = (0.64 + 0.29 * accent) * sin(phase) + 0.08
                 let growth=Float(w.wildTime-a.born)/Float(Species.sparrow.maturity)
                 treeSparrow(t,lift,flying,a.state=="採食" && !flying,a.flight,
-                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24,size:scale)
+                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24,size:scale,pace:a.pace,groundHop:true)
                 sparrowPose(startIndex,scale,a.flight)
             case .bat:
                 let c=rgb(0x3c2b26)
@@ -61,7 +61,7 @@ extension Mesh {
                 }
                 rescale(startIndex,V(0.25,0.28,0.25))
             }
-            markings(startIndex,a.genes,s == .hare || s == .fox,s == .fox)
+            markings(startIndex,a.genes,s == .fox,s == .fox,rescale:s != .hare && s != .fox)
         }
         pose()
     }

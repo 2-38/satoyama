@@ -53,6 +53,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,_ frame:(Int)->World) 
 func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "year" {try seasonStudy(renderer);return}
     if mode == "companions" { try companionStudy(renderer); return }
+    if mode == "metrics" { quadrupedMetrics(); return }
     if mode == "greeting" { try greetingStudy(renderer); return }
     if mode == "faces" { try faceStudy(renderer); return }
     if mode == "exchange" { try exchangeStudy(renderer); return }

@@ -108,14 +108,28 @@ extension Mesh {
     /// Only the reference mesh is cached. The head, wings and legs still
     /// follow the individual whose simulation is being drawn.
     func treeSparrow(_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool,_ flight:SparrowFlight?,
-                     age:Float=1, phase:Float=0, near:Bool=true, size:Float=1) {
+                     age:Float=1, phase:Float=0, near:Bool=true, size:Float=1, pace:Float=0, groundHop:Bool=false) {
         let bird=FieldBird.sparrow
         let f=bird.form
         let open=flight?.spread ?? (flying ? 1:0)
         let height=flight?.height ?? (flying ? 1:0)
         let tuck=smooth(0.01,0.29,height)*smooth(0.25,1,open)
         let roost=height>1.95 && open<0.1
-        let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open):0
+
+        // Two-footed ground hopping and landing cushion (active in live/world rendering;
+        // disabled during static/feeding reference geometry tests where groundHop == false && pace == 0).
+        let gk = (groundHop || pace > 0.02 || (flight != nil && abs(flight!.vertical) > 0.05))
+            ? (flight ?? SparrowFlight(height: height, spread: open))
+                .groundKinematics(pace: pace, foraging: groundHop && peck && !flying, time: t, phase: phase)
+            : (hopLift: Float(0), hopForward: Float(0), crouch: Float(0), pitch: Float(0), legTuck: Float(0), landingReach: Float(0))
+        let hopLift = gk.hopLift
+        let hopForward = gk.hopForward
+        let totalCrouch = gk.crouch
+        let hopPitch = gk.pitch
+        let hopLegTuck = gk.legTuck
+        let landingReach = gk.landingReach
+        let hopping = smooth(0.001, 0.008, hopLift + hopLegTuck * 0.02 + totalCrouch * 0.01)
+        let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open)*(1-hopping):0
         let look=sin(2.7*t+phase)+0.48*sin(4.8*t+phase*0.38)
         let turn=tanh(look*1.62)*(1-open)*(1-dip)*(roost ? 0.46:0.31)
         let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082
@@ -207,54 +221,68 @@ extension Mesh {
             sparrowWing(shoulder,side,h,trunk,(f.spanMM ?? 230)*0.0005,open,lift,back,near)
         }
 
-        // Feeding hinges the trunk toward the ground. Keep the toes planted
-        // and flex both legs. Head, eyes, wings and bill travel as one.
-        let bodyAngle:Float=0.971*dip
-        let drop=up*(0.0066*dip)
+        // Feeding, ground-hop launch/arc, and landing cushion hinge & translate the trunk
+        // while keeping planted toes locked on the ground via analytical 2-bone leg IK.
+        let bodyAngle:Float=0.971*dip+hopPitch
+        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift
+        let shiftBody = V(0, bodyY, hopForward)
         let pivot=simd_float3x3(simd_quatf(angle:bodyAngle,axis:east))
-        if dip>0 {
+        if abs(bodyAngle)>1e-4 || length_squared(shiftBody)>1e-10 {
             for j in from..<v.count {
                 let q=v[j].p.xyz-base, n=v[j].n.xyz
-                let p=pivot*V(dot(q,right),q.y,dot(q,forward))-drop
+                let p=pivot*V(dot(q,right),q.y,dot(q,forward))+shiftBody
                 let u=pivot*V(dot(n,right),n.y,dot(n,forward))
                 v[j].p=F(base+rotate(p),v[j].p.w)
                 v[j].n=F(rotate(u),v[j].n.w)
             }
         }
-        if tuck>=0.996 {return}
+        let effectiveTuck = max(0, tuck - landingReach * 0.55)
+        if effectiveTuck>=0.996 {return}
+
+        // 3-Segment Avian Legs (hip -> femur -> knee -> tibiotarsus -> ankle -> tarsometatarsus -> 4 toes)
+        // solved with exact bone-length-preserving analytical 2-bone IK.
+        let legSpec=AvianLegSpec(
+            femur:0.0115,
+            tibiotarsus:0.0195,
+            tarsometatarsus:f.tarsusMM*0.001,
+            toeInner:0.0093,
+            toeMiddle:0.0124,
+            toeOuter:0.0093,
+            hallux:0.0076,
+            toeSpread:0.48,
+            tuckStyle:.tuckUnder
+        )
         for sign:Float in [-1,1] {
             let x=0.0083*sign
             let slope=roost ? x*right.z*(base.z<0 ? 0.1474:-0.1474):0
-            let foot=V(x,-bird.height+slope+tuck*0.027,0.002*sign-0.021*tuck)
-            let ankle:Float=f.tarsusMM*0.001
-            let bend:Float=0.24+0.42*dip-0.61*tuck
-            let heel=foot+V(0,ankle*cos(bend),-ankle*sin(bend))
-            let hip=pivot*V(x*0.83,-0.0103,0.003)-drop
-            rod(foot,heel,0.00093,0.00124,skin,0,near ? 13:6)
+            let hopFootLift = hopLift + hopLegTuck * 0.011
+            let footY = -bird.height + 0.00035 + slope + effectiveTuck*0.027 + hopFootLift - landingReach*0.008
+            let footZ = 0.002*sign + hopForward - 0.021*effectiveTuck - hopLegTuck*0.007 + landingReach*0.010
+            let footTarget=V(x, footY, footZ)
+            let hip=pivot*V(x*0.83,-0.0103,0.003)+shiftBody
+            let femurPitch:Float = 0.54 + 0.36*dip + 0.42*totalCrouch - 0.20*landingReach
+            let leg=legSpec.solve(
+                side:sign, hip:hip, footTarget:footTarget,
+                tuck:effectiveTuck,
+                toeCurl:hopLegTuck*0.75,
+                gripCurl:roost ? 0.85 : 0,
+                femurAngle:femurPitch,
+                clawScale:near ? 0.16 : 0
+            )
+            drawAvianLeg(
+                leg,
+                hipRadius:0.0024, kneeRadius:0.0020, ankleRadius:0.00126,
+                footRadius:0.00093, toeRadius:0.00080,
+                legColor:skin, toeColor:skin, clawColor:rgb(0x68422c),
+                thighColor:near ? rgb(0xb6a592) : nil,
+                thighSize:near ? V(0.0045,0.0072,0.0053) : nil,
+                material:0, segments:near ? 11 : 6
+            )
             if near {
                 for j in 1...14 {
-                    let p=foot+(heel-foot)*(Float(j)/15)
+                    let p=leg.foot+(leg.ankle-leg.foot)*(Float(j)/15)
                     let r=0.00097+Float(j)*0.000022
-                    rod(p,p+(heel-foot)*0.016,r,r*1.043,skin*1.1,0,11)
-                }
-            }
-            rod(heel,hip,0.00128,0.00242,skin*0.83,0,6)
-            if near {
-                let thigh=heel+(hip-heel)*0.69
-                oval(thigh,V(0.0045,0.0072,0.0053),rgb(0xb6a592),15,8)
-            }
-            for j in -1...2 {
-                let front=j<2
-                let dx=front ? Float(j)*0.0053:0
-                let reach:Float=front ? (j==0 ? 0.0124:0.0093):-0.0076
-                let curl:Float=roost ? -reach*reach/0.034:0
-                let n=foot+V(dx*0.46,0.00048+curl*0.3,reach*0.51-tuck*0.005)
-                let end=foot+V(dx,curl,reach-tuck*0.014)
-                rod(foot,n,0.00085,0.00071,skin,0,5)
-                rod(n,end,0.00071,0.00046,skin*0.91,0,5)
-                if near {
-                    let nail=end+V(dx*0.07,roost ? -0.0018:-0.00036,front ? 0.0021:-0.0017)
-                    rod(end,nail,0.00047,0.00008,rgb(0x68422c),0,5)
+                    rod(p,p+(leg.ankle-leg.foot)*0.016,r,r*1.043,skin*1.1,0,11)
                 }
             }
         }
