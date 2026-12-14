@@ -13,6 +13,14 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             }
             return
         }
+        if menu.title=="小さな景色" {
+            for subject in CloseLook.allCases where !renderer.closeLooks(world,subject).isEmpty {
+                let item=menu.addItem(withTitle:subject.title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.tag=subject.rawValue;item.target=self
+            }
+            if menu.items.isEmpty {menu.addItem(withTitle:"今は観察できる場所がありません",action:nil,keyEquivalent:"")}
+            return
+        }
         if menu.title=="港を眺める" {
             if !world.setting.coastline || !world.hasHarbour {
                 let hint=world.setting.coastline ? "港ができると渡し船が通います":"海のある世界で観察できます"
@@ -87,6 +95,9 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         observe.insertItem(withTitle:harbour.title,action:nil,keyEquivalent:"",at:7).submenu=harbour
         let portrait=observe.insertItem(withTitle:"住民や犬猫の顔を見る　⇧L",action:#selector(menuCommand(_:)),keyEquivalent:"",at:3)
         portrait.tag=52;portrait.target=self
+        let close=NSMenu(title:"小さな景色")
+        close.delegate=self
+        observe.insertItem(withTitle:close.title,action:nil,keyEquivalent:"",at:9).submenu=close
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])

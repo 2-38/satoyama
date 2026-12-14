@@ -33,8 +33,8 @@ struct RainPool {
         guard let mesh=device.makeBuffer(bytes:sphere,length:sphere.count*2) else {throw CocoaError(.coderValueNotFound)}
         bead=mesh
     }
-    static func pools(_ world:World,_ view:ViewCone,_ paths:Footpaths?)->[F] {
-        let eye=view.eye
+    static func pools(_ world:World,_ view:ViewCone?,_ paths:Footpaths?)->[F] {
+        let eye=view?.eye ?? up
         guard !world.setting.volcano,world.era<3,world.season==nil || paths != nil,
               abs(eye.x)<44,abs(eye.z)<44,eye.y>0.534,eye.y<12 else {return []}
         let top=world.reservoir.wetTop
@@ -64,14 +64,15 @@ struct RainPool {
         var sites=[F]()
         for j in -10...10 {
             let z=Float(j)*Float.pi/1.1
-            if abs(z-eye.z)>12 {continue}
+            if view != nil && abs(z-eye.z)>12 {continue}
             for k in -18...19 where (k+j) & 1 == 0 {
                 let x=Float.pi*(Float(k)*0.5-0.25),q=P(x,z)
-                if abs(x-eye.x)>12 || abs(x)<3.54 || bank(q)<2.93 {continue}
+                if (view != nil && abs(x-eye.x)>12) || abs(x)<3.54 || bank(q)<2.93 {continue}
                 let delta=V(x,level,z)-eye
                 let range=length(delta)
-                if range>12 || !view.sees(delta,dot(delta,view.direction),1.15) || !occupied(q) {continue}
-                let fade=1-smooth(7.5,12,range)
+                if let view,range>12 || !view.sees(delta,dot(delta,view.direction),1.15) {continue}
+                if !occupied(q) {continue}
+                let fade=view==nil ? 1:1-smooth(7.5,12,range)
                 let h=level-0.0011*(0.5+0.5*sin(x*2.733+z*3.142))
                 if h<=0.5332 {continue}
                 sites.append(F(x,h,z,fade))

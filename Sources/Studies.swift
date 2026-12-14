@@ -118,6 +118,50 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         }
         return true
     }
+    if mode=="close-looks" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true
+        let menu=NSMenu(title:"小さな景色")
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        var inspected=Set<Int>()
+        for terrain in ["wild","path","city"] {
+            g.command(9)
+            g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
+            if terrain=="path" {g.archive.world.rain=true}
+            if terrain=="city" {
+                g.archive.world.era=4
+                g.archive.world.lots[4]=Lot(use:.tower)
+            }
+            let before=try enc.encode(g.archive)
+            try capture(r,g.world,terrain+"-start.png",640,360)
+            g.menuNeedsUpdate(menu)
+            let choices=menu.items.filter{CloseLook(rawValue:$0.tag) != nil}
+            print("choices",terrain,choices.map{$0.tag})
+            for i in choices {
+                let id=i.tag
+                Study.require(g.validateMenuItem(i))
+                let subject=Study.value(CloseLook(rawValue:id))
+                let sites=r.closeLooks(g.world,subject)
+                g.command(9)
+                for k in 0..<min(3,sites.count) {
+                    g.menuCommand(i)
+                    Study.require(g.inspectingSite && r.camera.center==sites[k].center)
+                    if !inspected.contains(id) {
+                        let label=terrain+"-"+String(id)+"-"+String(k)+".png"
+                        try capture(r,g.world,label,1536,864)
+                    }
+                }
+                inspected.insert(id)
+                g.command(9)
+                Study.require(!g.inspectingSite)
+            }
+            let after=try enc.encode(g.archive)
+            Study.require(after==before)
+        }
+        print("close looks",inspected.sorted())
+        Study.require(inspected.count==CloseLook.allCases.count)
+        return true
+    }
     if mode=="harbours" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true

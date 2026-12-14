@@ -105,6 +105,11 @@ class Renderer {
         }
     }
     private var footpaths:Footpaths?
+    private var roadside:Roadside?
+    var currentGarden:Parts? {roadside?.batch.parts}
+    func standingWater(_ w:World)->[V] {
+        RainPool.pools(w,nil,footpaths).filter{$0.y>0.535}.map{$0.xyz}
+    }
     private var footpathMask:MTLTexture?
     private func updateFootpaths(_ world:World) {
         let layout=Footpaths.Layout(world)
@@ -386,6 +391,10 @@ class Renderer {
             tiles.removeAll();parcelRoots.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
         }
         updateFootpaths(world)
+        if let key=Roadside.Key(world,footpaths) {
+            if roadside?.key != key {roadside=Roadside(world,footpaths,key,device)}
+            if let roadside {batches.append(roadside.batch)}
+        } else {roadside=nil}
         updatePaving(world)
         for j in world.lots.indices {
             let lot=world.lots[j]

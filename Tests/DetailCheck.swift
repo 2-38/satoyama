@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -516,6 +516,17 @@ final class StageClock {
             }
             print("byway",site,best)
             renderer.camera=Camera(center:site,yaw:site.x>0 ? 1.116:-0.88,pitch:0.26,radius:1.62)
+        case "clover","trefoil","meadow":
+            let garden=Roadside(world,nil,Study.value(Roadside.Key(world,nil)),renderer.device)
+            let flowers=Study.value(garden.batch.parts).items.filter{$0.shape == .clover}
+            let goal=V(6,0,1.3)
+            let b=Study.value(flowers.min{distance_squared($0.transform.anchor.xyz,goal)<distance_squared($1.transform.anchor.xyz,goal)}).transform
+            let h=Trefoil.head
+            let head=b.anchor.xyz+b.x.xyz*h.x+b.y.xyz*h.y+b.z.xyz*h.z
+            print("florets",flowers.count,b.anchor,head)
+            renderer.camera=Camera(center:head,yaw:1.75,pitch:0.15,radius:0.067)
+            if name=="trefoil" {renderer.camera=Camera(center:b.anchor.xyz+up*0.066,yaw:0.87,pitch:0.68,radius:0.184)}
+            if name=="meadow" {renderer.camera=Camera(center:b.anchor.xyz+up*0.097,yaw:1.66,pitch:0.261,radius:0.695)}
         case "wetDog","puddle","rimLow","wetPaws","wetRoad":
             let focus=P(1.75*Float.pi,0)
             let actor=Person(species:name=="wetPaws" ? 2:1,p:focus-P(0,0.42),goal:focus)
@@ -1390,6 +1401,47 @@ final class StageClock {
         Study.require(cmd.status == .completed)
         return out
     }
+    static func testRoadside() {
+        let d=Study.value(MTLCreateSystemDefaultDevice())
+        for entry:Piece in [.undergrass,.trefoil,.clover] {
+            var counts=[Int]()
+            for level in 0...3 {
+                let mesh=entry.shape(level)
+                Study.require(mesh.i.allSatisfy{Int($0)<mesh.v.count})
+                Study.require(mesh.v.allSatisfy{
+                    let l=length_squared($0.n.xyz)
+                    return $0.p.xyz.x.isFinite && length_squared($0.p.xyz).isFinite &&
+                           $0.p.w.isFinite && $0.n.w.isFinite && l>0.93 && l<1.08
+                })
+                counts.append(mesh.i.count/3)
+                let radius:Float=entry == .undergrass ? 0.291:0.195
+                let reach=mesh.v.map{length($0.p.xyz)}.max() ?? 0
+                Study.require(reach*1.25+0.016<radius)
+            }
+            print("roadside",entry,counts)
+        }
+        var total=0
+        for seed:UInt64 in [13,37,81,204] {
+            var w=World(seed:seed)
+            let key=Study.value(Roadside.Key(w,nil))
+            let patch=Roadside(w,nil,key,d)
+            let first=Study.value(patch.batch.parts).items
+            let plants=first.filter{$0.shape == .clover}
+            Study.require(!plants.isEmpty)
+            w.rain=true;w.tick+=438
+            Study.require(key==Roadside.Key(w,nil))
+            w.lots[3]=Lot(use:.home)
+            let next=Study.value(Roadside.Key(w,nil))
+            Study.require(next != key)
+            let change=Study.value(Roadside(w,nil,next,d).batch.parts)
+            let anchors=Set(first.map{$0.transform.anchor})
+            Study.require(change.items.allSatisfy{anchors.contains($0.transform.anchor)})
+            w.era=3
+            Study.require(Roadside.Key(w,nil)==nil)
+            total+=plants.count
+        }
+        print("roadside seeds",4,"heads",total)
+    }
     static func testPools(){
         let center=pos(P(1.75 * Float.pi,0))
         let view=ViewCone(Camera(center:center,yaw:1.288,pitch:0.38,radius:2),3840,2160,.zero)
@@ -1635,6 +1687,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--roadside"] {testRoadside();return}
         if args==["--pool-test"] {testPools();return}
         if args==["--pad-test"] {soleTest();return}
         if args==["--pant"] {mouthTest();return}

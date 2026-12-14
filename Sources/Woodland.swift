@@ -65,6 +65,10 @@ extension Mesh {
             if rng.r()<0.21-0.2*bankGrass {continue}
             let h=rng.r(0.1,0.36)*(1+0.21*bankGrass)
             grasses(p,h,&rng)
+            if instanced && bank(p)>2.7 && !clear(p,0.16) {
+                var s=RNG(seed:rng.seed ^ 0xb8bb53e70b66eb37)
+                groundcover(p,0.81+0.16*bankGrass,0.5+0.24*bankGrass,&s,false)
+            }
             if bankGrass>0.53 && rng.r()<0.21 {
                 let c=rgb(grove>0.36 ? 0xf0d784:0xe3d4d0)
                 let root=floor(p)

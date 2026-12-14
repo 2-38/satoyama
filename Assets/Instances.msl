@@ -83,6 +83,13 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     // Bury each piece of gravel below the deepest local rut. The top
     // edge stays at the same height at every distance.
     if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
+    if(a.n.w>=135. && a.n.w<=138.) {
+        float h=saturate(a.p.y*8.);
+        float phi=u.time.x*2.12+dot(b.anchor.xz,float2(.86,-1.37));
+        float sway=sin(phi)+.34*sin(1.82*phi+b.anchor.w);
+        float across=.42*cos(1.23*phi-.5*b.anchor.w);
+        p.xz+=float2(sway,across)*(h*h*b.x.w*(1.+.67*u.time.y));
+    }
     if(a.n.w==108.)p+=b.x.xyz*canvas(a.p.w,a.c.w,u.time.x).x;
     if(a.n.w==69. && a.p.y>1.) p.xz-=b.y.xz*(a.p.y-1.);
     if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66.) {

@@ -747,6 +747,38 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=mix(.79,.95,arm.g)-.18*damp;
         ao=(.64+.36*arm.x)*(.82+.18*cavity)*(.76+.24*smoothstep(.0,.21,in.c.w));
     }
+    if(m==136) {
+        float2 q=in.local;
+        float x=abs(q.x),t=q.y;
+        float fine=1.-smoothstep(.00013,.00104,grainPitch);
+        float width=clamp(grainPitch/.0089,.009,.55);
+        float band=q.y+.224*x-.062*x*x;
+        float ripple=noise(q*float2(45.,67.))-.5;
+        float v=band-.73+(.011*sin(69.*x+41.*t)+ripple*.038)*fine;
+        float signet=(1.-smoothstep(.041,.072+width*.5,abs(v)))*(1.-smoothstep(.81,.98,x));
+        float f=fract((t-.188*x-.032*x*x)*8.76+.65);
+        float ribs=(1.-smoothstep(.046,.129+width*2.,abs(f-.5)))*(1.-x*.69);
+        float stem=1.-smoothstep(.018,.062+width,x);
+        float rim=smoothstep(.79,1.,x);
+        float grain=noise(float2(213.*q.x,334.*q.y));
+        base*=.83+.11*rim+.123*ribs*fine+.231*stem+.109*t;
+        base=mix(base,float3(.738,.81,.54),signet*(.42+.27*ripple));
+        base+=fine*(grain-.42)*.079;
+        ao=.71+.25*smoothstep(0.,.42,t);
+        rough=.79;
+        m=4;
+    }
+    if(m==135) {ao=.86;rough=.67;m=4;}
+    if(m==137) {
+        float2 q=in.local;
+        float edge=smoothstep(.57,.96,abs(q.x));
+        float ray=cos(27.*q.x+q.y)*.5+.5;
+        float vein=ray*ray*ray*(1.-smoothstep(.000039,.00036,grainPitch));
+        base*=float3(.969,.968,.941)+.041*edge-.027*vein;
+        ao=.55+.45*smoothstep(.03,.71,q.y);
+        rough=.61;
+    }
+    if(m==138)m=71;
     if(m==71 || m==72) {
         if(m==71) {
             float along=in.local.y;
@@ -1925,6 +1957,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
+    if(m==137)nl=.28+.72*abs(dot(n,l));
     rough*=1.-rain*.34;
     float r2=pow(rough,4.), denom=nh*nh*(r2-1.)+1.;
     float nv=saturate(dot(n,view));
@@ -1950,6 +1983,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float sheen=1.-saturate(dot(n,view));
         color+=day*albedo*(.29+.21*sheen)*float3(.79,1.1,1.13);
     }
+    if(m==137)color+=day*albedo*(.16+.09*sun)*(1.-nv*.67);
     if(m==4 || m==14)color*=float3(.87,.94,.88);
     if(figures && (m==35 || m==36)) {
         float edge=pow(1.-nv,2.7);

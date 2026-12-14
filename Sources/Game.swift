@@ -56,6 +56,8 @@ final class Game:MTKView,MTKViewDelegate {
     }
     var world:World { replay?.world ?? archive.world }
     private(set) var portraitMode=false
+    private var closeLook:(CloseLook,V)?
+    var inspectingSite:Bool {closeLook != nil}
     func releaseFollow() {
         if follow != nil,let view=renderer.portraitView {renderer.camera=view}
         follow=nil
@@ -291,6 +293,7 @@ final class Game:MTKView,MTKViewDelegate {
         if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
         if j==9 || j==10 {renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false}
         if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
+        if j<=4 || [8,9,10,17,18,20,44].contains(j){closeLook=nil}
         switch j {
         case 0...4:
             if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero }
@@ -300,6 +303,18 @@ final class Game:MTKView,MTKViewDelegate {
         case 47: trackConversation()
         case 48: reviewConversation()
         case 49: startNaturalHere()
+        case 53...58:
+            guard let entry=CloseLook(rawValue:j) else {return}
+            let sites=renderer.closeLooks(world,entry)
+            guard !sites.isEmpty else {say("今は見つかりません");return}
+            var selected=0
+            if let (kind,target)=closeLook,kind==entry,
+               let at=sites.firstIndex(where:{distance_squared($0.center,target)<0.0001}) {
+                selected=(at+1)%sites.count
+            }
+            let view=sites[selected]
+            command(10);until=0
+            renderer.camera=view;closeLook=(entry,view.center)
         case 50,51:
             guard world.setting.coastline && world.hasHarbour,
                   j==50 || !world.setting.volcano else {return}
