@@ -10,7 +10,7 @@ extension Critter {
         case .butterfly:return 0.079
         case .bat:return 0.153
         case .sparrow:return 0.16
-        case .fish:return 0.13
+        case .fish:return 0.093
         default:return 0.24
         }
     }
@@ -21,7 +21,7 @@ extension Critter {
         case .firefly:preset=V(1.24,0.19,0.074)
         case .bat:preset=V(0.63,0.36,0.365)
         case .butterfly:preset=V(0.45,0.96,0.154)
-        case .fish:preset=V(1.01,1.14,0.296)
+        case .fish:preset=V(1.18,0.029,0.207)
         case .heron:preset=V(0.86,0.13,1.83)
         case .sparrow:preset=V(0.87,0.23,0.333)
         case .fox:preset=V(0.93,0.22,1.64)
@@ -29,6 +29,25 @@ extension Critter {
         }
         let center=focus(t,in:w)
         var view=Camera(center:center,yaw:heading+preset.x,pitch:preset.y,radius:max(closestLens,f*preset.z))
+        if species == .fish {
+            // Face the deep channel on the outside of a bend so a
+            // boulder at the bank cannot cover the subject on entry.
+            let angle=view.yaw
+            func score(_ c:Camera)->Float {
+                let bank=abs(c.eye.x-stream(c.eye.z))
+                let conflict=w.ecology.animals.filter{$0.species == .fish && $0.id != id}.reduce(Float(0)) { value,a in
+                    let d=a.p-P(c.eye.x,c.eye.z)
+                    return value+max(0,0.14-length(d))*6
+                }
+                return 2.61*max(0,bank-0.956)+conflict
+            }
+            var best=score(view)
+            for turn:Float in [-2.36,0.67,-3.03] {
+                var c=view;c.yaw=angle+turn
+                let cost=score(c)
+                if cost+0.001<best {view=c;best=cost}
+            }
+        }
         // Evaluate only on entry. Subsequent orbit and scroll gestures belong
         // to the player, even if an animal overtakes the subject later.
         if species == .hare || species == .fox || species == .sparrow || species == .heron {
@@ -97,7 +116,7 @@ extension Critter {
         let phase=t*2+Float(id)
         var o=pos(p)
         switch species {
-        case .fish:o.y=w.map{-0.038*size($0.wildTime)*frameScale+0.004*sin(t*2.52+Float(id))} ?? 0.004
+        case .fish:o.y=w.map{swimmingLevel(t,size($0.wildTime)*frameScale)} ?? 0.004
         case .heron:
             if let w {
                 let k=size(w.wildTime)*frameScale

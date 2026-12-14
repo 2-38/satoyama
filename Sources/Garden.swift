@@ -153,6 +153,7 @@ extension Mesh {
             let margin=abs(p.x-stream(z))-1.26*r
             var center=p
             center.y=min(p.y,-0.138-r*0.77+0.31*smooth(0.71,1.25,margin))
+            center=streamSeat(center,V(r*1.24,r*0.77,r))
             riffles.append(F(center,r))
             rock(center,V(r*1.24,r*0.77,r),stone*rng.r(0.55,1.09),0.2,24)
         }

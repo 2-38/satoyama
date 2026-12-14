@@ -215,10 +215,38 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
     float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));
     float2 shift=normal*mix(.164,.042,saturate(dist/17.));
+    if(abs(u.eye.y)<.28 && abs(u.eye.x-flowCenter(u.eye.z))<1.95) {
+        float3 bounce=reflect(-view,n);
+        float3 probe=p+bounce*(u.dive.x>0. ? .255:1.63);
+        float4 target=u.mirror*float4(probe,1.);
+        uv=in.position.xy/u.screen.xy;
+        shift=(target.xy/max(.001,target.w)*float2(.5,-.5)+.5)-uv;
+    }
     float2 rr=uv+shift;
     float edge=smoothstep(-.015,.042,min(min(rr.x,rr.y),min(1.-rr.x,1.-rr.y)));
     float3 glint=reflection.sample(linearS,rr).rgb;
     if(edge<1.)glint=mix(reflection.sample(linearS,uv).rgb,glint,edge);
+    if(u.dive.x>0.) {
+        float3 scatter=float3(.059,.188,.162)*(.076+day);
+        glint=mix(scatter,glint,edge);
+        // Snell's window. From the river, light from above can only
+        // reach the eye inside a cone with half angle asin(1/1.333).
+        float cosine=saturate(dot(view,-n));
+        float sin2=1.777*.99995*(1.-cosine*cosine);
+        float outside=sqrt(max(.0,1.-sin2));
+        float edge=1.-smoothstep(.984,1.016,sin2);
+        float s=(1.333*cosine-outside)/max(.0001,1.333*cosine+outside);
+        float k=(cosine-1.333*outside)/max(.0001,cosine+1.333*outside);
+        float through=(1.-.5*(s*s+k*k))*edge;
+        float3 transmit=refract(-view,-n,1.333);
+        float3 loss=exp(-dist*float3(1.79,.897,.81)*(1.+rain*.51));
+        float3 haze=float3(.059,.188,.162)*(.076+day)*(1.-loss);
+        float3 source=sky(transmit,u);
+        float3 window=mix(float3(bottom.rgb),source,.37)*float3(.73,.912,1.);
+        float3 seen=mix(glint,window*loss+haze,through);
+        seen+=float3(.67,.93,1.)*(.079*splash+.012*lee.y)*day;
+        return half4(half3(seen),.18h);
+    }
     float fresnel=.061+.88*pow(1.-nv,3.74);
     float3 scatter=mix(float3(.039,.158,.135),float3(.022,.092,.115),sea);
     float shoal=0.,breaker=0.;
@@ -233,6 +261,8 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         scatter=mix(scatter,float3(.037,.206,.185),shoal);
     }
     float optical=mix(.54-.31*shallow,1.26-1.181*shoal,sea)/max(.66,sqrt(.426+.574*nv*nv));
+    if(bottom.a>=1.25h && bottom.a<1.89h)
+        optical=min(optical,max(.0,float(bottom.a)-1.25+p.y)/max(.66,sqrt(.426+.574*nv*nv)));
     float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
     float3 tint=(1.-transmit)*scatter*(.31+.69*sun)*(.074+day);
     float bands=sin(17.*flow.x+9.*flow.y+n1*5.-t)+sin(17.*flow.y+n2*5.+t*.75);

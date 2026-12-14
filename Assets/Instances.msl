@@ -99,7 +99,46 @@ float3 bladePoint(float4 a,float kind,float lane,constant U& u) {
     return glassPoint(q/float2(.616,cabHeight(model)),model)+float3(0.,0.,a.z);
 }
 
+// Bend a cross section about the tangent of a travelling wave. The
+// head barely translates. Gill opercula and the lower lip alternate.
+// All three passes including the two shadows share the same positions.
+float3 swim(float3 point,float m,float2 st,Placement b,constant U &u,thread float3 &normal) {
+    float t=u.time.x;
+    float breath=sin(10.48*t+b.anchor.w);
+    float id=4.19*b.anchor.w;
+    float phase=8.38*t+id;
+    if(m==177.)point.x+=sign(point.x)*(.002+.0019*breath)*st.x*st.x*saturate(sin(st.y*M_PI_F));
+    if(m==180.)point.y-=.0023*(1.-breath)*st.y*smoothstep(.01,.47,-st.x);
+    if(m==178.) {
+        float w=st.y*st.y;
+        float s=sin(phase+7.13*point.z);
+        if(abs(point.x)>.015) {
+            float kick=w*(.023*s+.009*cos(phase*2.));
+            point.y+=kick;
+            point.x+=sign(point.x)*w*(.022*sin(phase+.53));
+            normal.y+=w*.23*s;
+        } else {
+            point.x+=w*(.009*s+.0041*sin(phase+point.y*47.));
+            normal.z+=w*.16*s;
+        }
+    }
+    float x=saturate(.5-point.z);
+    float a=5.78*x-phase;
+    float amplitude=.042+.051*b.x.w;
+    float slope=amplitude*x*(2.*sin(a)+5.78*x*cos(a));
+    float side=rsqrt(1.+slope*slope);
+    float dx=point.x*side;
+    point.z+=dx*slope;
+    point.x=dx+amplitude*x*x*sin(a);
+    normal.xz=side*float2(normal.x-normal.z*slope,normal.z+normal.x*slope);
+    return point;
+}
 float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
+    if(a.n.w>=175. && a.n.w<=180.) {
+        float3 n=a.n.xyz;
+        float3 q=swim(a.p.xyz,a.n.w,float2(a.p.w,a.c.w),b,u,n);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w==160.) {
         float3 offset=bladePoint(a.p,a.c.w,b.anchor.w,u);
         return b.anchor.xyz+b.x.xyz*offset.x+b.y.xyz*offset.y+b.z.xyz*offset.z;
@@ -213,6 +252,15 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat>=175. && mat<=180.) {
+        float3 d=a.n.xyz;
+        swim(a.p.xyz,mat,st,b,u,d);
+        n=normalize(x*d.x+y*d.y+z*d.z);
+        float band=(.42-a.c.g)*b.y.w*.51;
+        float weight=smoothstep(.024,.146,a.c.g)*(1.-.84*smoothstep(.50,.87,a.c.g));
+        c.rgb=mat==179. ? a.c.rgb:a.c.rgb*(1.+weight*(b.tint.rgb-1.-band));
+        c.a=(mat==176. || mat==178.) ? length(z):1.;
+    }
     if(mat==172.) {
         float2 q=a.p.xz;
         float time=u.time.x+b.anchor.w;
@@ -462,4 +510,38 @@ fragment half4 dropFS(Out in [[stage_in]],half4 leaf [[color(0)]],constant U& u 
     body+=pigment*(1.24*caustic+.027)*day;
     body+=float3(.33,.52,.17)*day*pow(saturate(dot(-through,root)),31.)*.305;
     return half4(half3(mix(float3(leaf.rgb),body,envelope*in.c.w)),leaf.a);
+}
+
+// The web between the rays filters the opaque scene already in the tile.
+// Preserve the split near the ends as a sub-pixel fold at middle distance.
+fragment half4 membraneFS(Out in [[stage_in]],half4 under [[color(0)]],constant U& u [[buffer(1)]],
+                          depth2d<float> wide [[texture(0)]],depth2d<float> fine [[texture(31)]]) {
+    if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
+    float3 n=normalize(in.n),view=normalize(u.eye.xyz-in.p);
+    n=dot(n,view)<0. ? -n:n;
+    float rim=pow(1.-saturate(dot(n,view)),2.3);
+    float x=in.local.x,y=in.local.y;
+    float fork=.225*smoothstep(.44,.98,y);
+    float distanceToRay=abs(abs(fract(x+.5)-.5)-fork);
+    float footprint=distance(in.p,u.eye.xyz)/max(.001,u.screen.y*1.07*in.c.w);
+    float filter=max(.002,footprint*113.*rsqrt(max(.045,abs(dot(n,view)))));
+    float rib=1.-smoothstep(.004,.071+min(.42,filter),distanceToRay);
+    rib=mix(rib,.27,smoothstep(.28,.77,filter));
+    float joints=1.-smoothstep(.008,.18+filter*.74,abs(fract(y*14.+.017*x)-.5));
+    float sun=sunlight(in.p,n,.00018,wide,fine,u);
+    float light=.42+.38*sun*abs(dot(n,u.sun.xyz))+.12*rim;
+    float3 c=pow(max(float3(.0),in.c.rgb),float3(2.2));
+    float base=1.-smoothstep(.02,.379,y);
+    float3 tint=c*light*(.08+u.sun.w);
+    float3 source=float3(under.rgb);
+    if(u.dive.x>0. && under.a>1.90h && under.a<1.99h) {
+        // The ray exits above the stream behind this membrane. Estimate
+        // internal reflection before mixing the thin, tinted web.
+        float3 pond=float3(.059,.188,.162)*(.076+u.sun.w);
+        source=mix(pond,source,smoothstep(.57,.86,-view.y));
+    }
+    float3 body=mix(source*float3(.86,.91,.81),tint,.177+.136*rim);
+    float3 edge=tint*(1.04-.24*joints)+float3(.081,.054,.014)*(.14+u.sun.w);
+    float3 color=mix(body,edge,saturate(rib*.68+.52*base+.21*rim));
+    return half4(half3(color),half(1.25+min(.6,max(.0,-in.p.y))));
 }

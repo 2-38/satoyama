@@ -101,7 +101,9 @@ extension Game {
             renderer.portraitLens.manual()
         }
         renderer.camera.yaw-=Float(event.deltaX)*0.006
-        let low:Float=portraitMode && renderer.camera.radius<1.24 ? -0.58:0.06
+        let fish=wildlifeID.map{id in world.ecology.animals.contains{$0.id==id && $0.species == .fish}} ?? false
+        let clearance=min(0.214,0.091/max(0.001,renderer.camera.radius))
+        let low:Float=fish ? -clearance:portraitMode && renderer.camera.radius<1.24 ? -0.58:0.06
         renderer.camera.pitch=max(low,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
     }
     override func rightMouseDragged(with event:NSEvent){

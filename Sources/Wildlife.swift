@@ -12,7 +12,7 @@ extension Mesh {
             let phase=t*2+Float(a.id), active=a.state != "休息"
             let p=a.p
             var o=pos(p)
-            if s == .fish {o.y = -0.038*scale+0.004*sin(t*2.52+Float(a.id))}
+            if s == .fish {o.y = a.swimmingLevel(t,scale)}
             if s == .heron {o=a.wadingPoint(w,scale,paving)}
             if s == .firefly {if !active { continue }; o.y=0.87+0.29*sin(phase)}
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}
@@ -27,7 +27,7 @@ extension Mesh {
                 mammal(id,ageScale*(s == .hare ? 0.55:0.715),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close,
                        identity:a.id,genes:a.genes)
             case .fish:
-                minnow(scale,phase,a.pace,distance(eye,o))
+                minnow(a,scale)
             case .firefly:
                 lampyrid(a,scale,phase,distance(eye,o))
             case .butterfly:fritillary(a,scale,phase,distance(eye,o))

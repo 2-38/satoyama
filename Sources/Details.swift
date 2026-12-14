@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
     case tarmac,channel,grate,columnLamp
@@ -46,10 +47,12 @@ enum Piece:Int,CaseIterable {
     case pantile,eaveTile,crownTile
     // Three breakpoints in projected pixels for the representative feature.
     var transparentWater:Bool {self == .springWater || self == .streamlet}
-    var glazing:Bool { transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var glazing:Bool { self == .finRays || transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .dace:return V(63,192,641)
+        case .finRays:return V(63,192,641)
         case .hewnBowl:return V(58,214,766)
         case .kakehi:return V(26,108,378)
         case .springWater:return V(72,244,702)
@@ -141,6 +144,8 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .dace:m.dace(level)
+        case .finRays:m.finRays(level)
         case .hewnBowl:m.hewnBowl(level)
         case .kakehi:m.kakehi(level)
         case .springWater:m.springWater(level)
@@ -290,6 +295,17 @@ extension Mesh {
             }
         }
     }
+    // Reserve the same 1.16 m lane either side of the stream that the
+    // ecology uses, plus the projection of a half-length in a bend.
+    // Lower only stones whose ellipsoidal envelope can enter that lane.
+    func streamSeat(_ p:V,_ axes:V)->V {
+        guard instanced,p.z>1.57,p.z<28.67 else {return p}
+        let margin=max(0,abs(p.x-stream(p.z))-1.28)
+        let lateral=margin/(max(axes.x,axes.z)*1.28)
+        guard lateral<1 else {return p}
+        let roof=1.267*axes.y*sqrt(1-lateral*lateral)
+        return V(p.x,min(p.y,-0.091-roof),p.z)
+    }
     func rock(_ p:V,_ size:V,_ col:V,_ moss:Float,_ legacy:Float) {
         if !instanced {oval(p,size,col,legacy,8,legacy==3 ? 0.25:0.27);return}
         let angle=dot(p,V(10.932,27.727,17.52))
@@ -371,13 +387,13 @@ final class Parts {
 struct ViewCone {
     let eye,direction,across,vertical:V
     let width,height,side,top,scale:Float
-    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V) {
+    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V,extra:Float=1) {
         eye=camera.eye+shift
         direction=normalize(camera.center-camera.eye)
         across=normalize(cross(direction,up))
         vertical=cross(across,direction)
-        width=Float(w)/Float(h)/2.14
-        height=1/2.14
+        width=extra*Float(w)/Float(h)/2.14
+        height=extra/2.14
         side=sqrt(1+width*width);top=sqrt(1+height*height)
         scale=Float(h)*1.07
     }
@@ -404,9 +420,9 @@ final class DetailLibrary {
     private var hasShelf=false
     private var droplets:Batch?
     private(set) var rainTriangles=0
-    func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState) {
+    func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,fins:Bool=false) {
         var ready=false
-        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing {
+        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && (j/4==Piece.finRays.rawValue)==fins {
             if !ready {e.setRenderPipelineState(state);ready=true}
             e.setVertexBuffer(model.verts,offset:0,index:0)
             e.setVertexBuffer(buffer,offset:0,index:3)
@@ -570,7 +586,7 @@ final class DetailLibrary {
             issue()
         }
     }
-    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false) {
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
         #if DETAIL_STUDY
@@ -600,7 +616,8 @@ final class DetailLibrary {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
                 for (first,n,shape) in p.spans {
                     if shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
-                    let index=shape.rawValue*4
+                    let fish=shape == .dace || shape == .finRays
+                    let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)
                     if !depth {
                         let state=leafDraws.contains(index) ? foliage:surface

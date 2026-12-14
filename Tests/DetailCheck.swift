@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -677,6 +677,42 @@ final class StageClock {
             if name=="reeds" {renderer.camera=Camera(center:pos(q)+V(-1.5,3.06,2.429),yaw:-0.68,pitch:0.19,radius:2.01)}
         case "stoneNE","stoneSE","stoneNW","stoneSW":
             renderer.camera=Shimizu.view(name.hasSuffix("W") ? -1:1,name.contains("N") ? -1:1)
+        case "dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming":
+            let a:Critter=Study.value(World().ecology.animals.first{$0.species == .fish})
+            let site=P(stream(6),6)
+            var fish=Critter(id:a.id,species:.fish,female:true,p:site,goal:site,born: -Species.fish.maturity-800)
+            fish.pace=0.61
+            world.ecology.animals=[fish]
+            let p=V(site.x,-0.038,site.y)
+            switch name {
+            case "dace":renderer.camera=Camera(center:p,yaw:1.41,pitch:0.039,radius:0.181)
+            case "goldline":renderer.camera=Camera(center:p+V(0,0.002,0.019),yaw:1.938,pitch:0.104,radius:0.095)
+            case "silt":renderer.camera=Camera(center:p,yaw:0.567,pitch:-0.156,radius:0.243)
+            case "veil":renderer.camera=Camera(center:p,yaw:1.072,pitch:-0.259,radius:0.209)
+            case "operculum":renderer.camera=Camera(center:p+V(0,0,0.061),yaw:0.978,pitch:0.086,radius:0.068)
+            case "fins":renderer.camera=Camera(center:p+V(0,-0.007,0.027),yaw:2.046,pitch:-0.017,radius:0.091)
+            case "caudal":renderer.camera=Camera(center:p+V(0,0,-0.061),yaw:-1.35,pitch:0.094,radius:0.088)
+            case "ventral":renderer.camera=Camera(center:p,yaw:1.663,pitch:-0.771,radius:0.169)
+            case "peering":renderer.camera=Camera(center:p,yaw:0.906,pitch:0.478,radius:0.179)
+            case "below":renderer.camera=Camera(center:p,yaw:-0.307,pitch:-0.006,radius:0.131)
+            case "topwave":renderer.camera=Camera(center:p,yaw:0.98,pitch:1.227,radius:0.286)
+            case "skimming":renderer.camera=Camera(center:p,yaw:1.31,pitch:0.112,radius:0.398)
+            default:
+                if name=="fry" {world.ecology.animals[0].born=world.wildTime-300}
+                for (j,offset) in [P(-0.19,0.066),P(-0.59,0.461),P(-0.34,-0.15),P(0.17,-0.331),P(-0.83,-0.52)].enumerated() {
+                    var secondary=fish
+                    secondary.p+=offset
+                    secondary.goal=secondary.p
+                    secondary.id+=j+1
+                    secondary.heading=0.52-0.186*Float(j)
+                    if j==1 || j==4 {secondary.born=world.wildTime-1905}
+                    world.ecology.animals.append(secondary)
+                }
+                let views=["shoal":V(0.933,-0.055,0.498),"sidelight":V(2.244,-0.122,0.682),
+                           "fry":V(1.29,0.081,0.108),"pools":V(0.983,0.642,1.125)]
+                let v=Study.value(views[name])
+                renderer.camera=Camera(center:p,yaw:v.x,pitch:v.y,radius:v.z)
+            }
         case "spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle":
             let south=name != "lanternwell" && name != "rinse"
             let o=V(3.21,0.59,south ? 1.91:-1.91)
@@ -2254,6 +2290,78 @@ final class StageClock {
             }
         }
     }
+    static func streamTest() {
+        var totals=[Int]()
+        for level in 0...3 {
+            let fish=Piece.dace.shape(level),fins=Piece.finRays.shape(level)
+            validate(fish);validate(fins)
+            let top=fins.v.map{$0.p.y}.max() ?? 0
+            let bottom=fins.v.map{$0.p.y}.min() ?? 0
+            let start=fish.v.map{$0.p.z}.max() ?? 0
+            let end=fins.v.map{$0.p.z}.min() ?? 0
+            let tail=fins.v.filter{$0.p.z < -0.37}
+            let scales=fish.v.filter{$0.n.w==176}.count
+            let tris=(fish.i.count+fins.i.count)/3
+            totals.append(tris)
+            print("dace",level,"triangles",tris,"length mm",165*(start-end),
+                  "height mm",165*(top-bottom),"scale vertices",scales)
+            Study.require(!tail.isEmpty && start-end>0.98 && start-end<1.02)
+            Study.require(top>0.124 && bottom < -0.119)
+            if level==3 {Study.require(scales>105000 && tris>190000)}
+            var weak=0
+            for m in [fish,fins] {
+                for k in stride(from:0,to:m.i.count,by:3) {
+                    let v=m.v[Int(m.i[k])].p.xyz
+                    let d=m.v[Int(m.i[k+1])].p.xyz-v
+                    let e=m.v[Int(m.i[k+2])].p.xyz-v
+                    if length_squared(cross(d,e))<1e-25 {weak+=1}
+                }
+            }
+            print("dace-degenerate",weak)
+            Study.require(weak==0)
+        }
+        Study.require(totals==totals.sorted())
+        var hits=0,rockCount=0
+        var roof:Float = -2
+        for wild in [true,false] {
+            let m=Mesh(instanced:true)
+            m.nature(wild,false,unbuilt:wild)
+            for level in 0...3 {
+                let model=Piece.pebble.shape(level)
+                for item in m.parts where item.shape == .pebble {
+                    let f=item.transform,a=f.anchor.xyz
+                    if a.z<1.58 || a.z>28.75 || abs(a.x-stream(a.z))>2 {continue}
+                    rockCount+=1
+                    for v in model.v {
+                        let p=a+f.x.xyz*v.p.x+f.y.xyz*v.p.y+f.z.xyz*v.p.z
+                        if p.z<2.2 || p.z>28.1 || abs(p.x-stream(p.z))>1.275 {continue}
+                        roof=max(roof,p.y)
+                        hits+=1
+                    }
+                }
+            }
+        }
+        print("stream-clearance",rockCount,"pebbles",hits,"samples, shallowest",roof)
+        Study.require(hits>120000 && roof < -0.09)
+        var lenses=0
+        for seed in 0..<45 {
+            let w=World(seed:UInt64(seed))
+            for a in w.ecology.animals where a.species == .fish {
+                let camera=a.inspection(w,0)
+                let scale=a.size(w.wildTime)*a.frameScale
+                Study.require(distance(camera.center,a.focus(0,in:w))<0.00001)
+                let q=P(camera.eye.x,camera.eye.z)
+                let span=abs(a.p.x-stream(a.p.y))
+                if span>1.16 || abs(q.x-stream(q.y))>1.26 {print("lens-edge",seed,span,q)}
+                Study.require(camera.eye.y < -0.019 && camera.eye.y>ground(q)+0.02)
+                Study.require(abs(q.x-stream(q.y))<1.26)
+                Study.require(camera.center.y+scale*0.165*0.215 < -0.003)
+                lenses+=1
+            }
+        }
+        print("river-lenses",lenses,"camera and focus remain submerged")
+        Study.require(lenses>250)
+    }
     static func springFit() {
         let pack=Mesh(instanced:true)
         for x:Float in [-1,1] {
@@ -2449,6 +2557,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args==["--stream-fit"] {streamTest();return}
         if args==["--spring-fit"] {springFit();return}
         if args==["--street-fit"] {try streetProof();return}
         if args==["--motor-fit"] {vehicleTest();return}

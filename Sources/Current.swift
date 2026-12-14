@@ -76,7 +76,7 @@ struct WaterSheet {
         if wholeSheet || fullMirror {return full}
         #endif
         // Volcano coast cells extend nonlinearly to the horizon.
-        if volcano {return full}
+        if volcano || (abs(view.eye.y)<0.281 && abs(view.eye.x-stream(view.eye.z))<1.96) {return full}
         let (cx,cy,cz,_)=vp.columns
         let gain=length(P(cx.x,cz.x))
         let unit=P(repeating:1)

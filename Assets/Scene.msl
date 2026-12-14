@@ -8,6 +8,7 @@ struct U {
     float4x4 spot;
     float4 penumbra;
     float4x4 cars;
+    float4 dive;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -241,12 +242,14 @@ float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
     return mix(clear,overcast,u.time.y*.91);
 }
 fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture3d<half> lut [[texture(28)]]){
-    float4 p=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),1,1);
+    float4 p=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),u.dive.x>0. ? .984:1.,1);
     float3 d=normalize(p.xyz/p.w-u.eye.xyz);
     // The tabletop remains visible at steep viewing angles and beneath
     // the rim. The mirrored pass sees the same low-angle light as the sky.
     float close=1.-smoothstep(6.,22.,abs(u.eye.y));
     float weight=close*smoothstep(-.15,.025,d.y);
+    if(u.dive.x>0. && (u.eye.w<0. || d.y<=.0))
+        return float4(float3(.059,.188,.162)*(.076+u.sun.w),1.);
     if(u.eye.w<0. || (u.stage.y>0. && u.screen.z<380.))
         return float4(mix(sky(d,u),daylightSky(lut,d,u),close),1);
     float2 point=u.eye.xz+d.xz*(-3.75-u.eye.y)/min(-.0001,d.y);
@@ -261,7 +264,7 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture
     }
     bg*=shadow*(1.15-.56*length(in.uv-.5));
     if(weight>0.)bg=mix(bg,daylightSky(lut,d,u),weight);
-    return float4(bg,1);
+    return float4(bg,u.dive.x>0. ? 1.94:1.);
 }
 // Bind-space grooming keeps the coat attached to the skin. The two
 // frequencies disappear independently before the strands alias in motion.
@@ -579,7 +582,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
-        if(u.eye.w==-1. && p.y<meanLevel(p.z,u)-.012) discard_fragment();
+        if(u.eye.w==-1. && (u.dive.x>0. ? p.y>.002:p.y<meanLevel(p.z,u)-.012)) discard_fragment();
         if(u.eye.w==-2.) {
             bool road=abs(u.wash.y-.597)<.00021 && in.m>=161. && in.m<=164. && p.y<.618;
             if(road || p.y<u.wash.y-.0005 || int(in.m+.5)==45) discard_fragment();
@@ -2002,16 +2005,67 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 gravel=maps[15].sample(repeatS,p.xz*1.07).rgb;
         base=mix(base,gravel*float3(.92,.84,.67),1.-smoothstep(-.14,.035,p.y));
     }
-    if(figures && (m==48 || m==49)){
-        float sheen=1.-saturate(dot(n,view));
-        if(m==48){
-            base+=float3(-.037,.06,.09)*sheen;
-            rough=.29+.12*sheen;
-        } else {
-            if(dot(n,view)<0.)n=-n;
-            base*=float3(.91,1.,.97);
-            rough=.39;
+    if(m>=175 && m<=180) {
+        float2 q=in.local;
+        float2 phase=q*float2(53.,3.);
+        if(m==175) {
+            float fleck=noise(phase*5.4)+.45*noise(phase*float2(18.3,14.6));
+            float pore=smoothstep(1.02,1.34,fleck);
+            float spot=sin(24.*q.x+q.y)*.71;
+            base*=1.089-.13*fleck-.25*pore;
+            base+=float3(-.059,.018,.12)*spot;
+            if(q.x>.771)base*=1.-.28*smoothstep(.772,.848,q.x);
         }
+        ao=1.;
+        float scaleAngle=1.-saturate(dot(n,view));
+        float blue=pow(scaleAngle,1.79)*smoothstep(.12,.42,base.g);
+        rough=.38-.119*blue;
+        if(m==176) {
+            float y=fract(q.y+.015);
+            float x=q.x;
+            float r=sqrt(y*y+.44*x*x);
+            float backing=.819+.176*smoothstep(.12,.73,y);
+            float support=grainPitch*69./max(.003,in.c.w);
+            float striae=1.-smoothstep(.022,.135+min(.15,5.*support),abs(fract(10.*r)-.5));
+            float trim=1.-smoothstep(.012,.126+support,abs(q.y-round(q.y)));
+            float pore=q.y<0. ? 1.-smoothstep(.035,.165,length(float2(x*.716,y-.69))):0.;
+            float rim=1.-smoothstep(.023,.228,1.-abs(x));
+            float glints=noise(q*float2(13.,8.));
+            base*=backing*(1.09-.159*glints-.055*striae-.109*trim-.086*rim-.41*pore);
+            n=normalize(n+float3(0.,x*(.018+.042*rim),.021*sin(9.*r)));
+            rough=.278+.092*rim;
+        }
+        if(m==177) {
+            float reed=1.-smoothstep(.29,.61,abs(q.y-.53));
+            float gill=smoothstep(.89,.992,q.x);
+            float skirt=.069*cos(41.*q.y-4.*q.x+3.*sin(q.x*6.));
+            float colour=noise(float2(q.x*12.,q.y*10.))+.54*noise(q*33.);
+            base*=1.036+skirt-.097*colour;
+            float crescent=.093*sin(q.y*11.+q.x*9.);
+            base+=float3(crescent,.049,.061)*reed-.2*gill;
+            base+=float3(.153,.081,-.149)*smoothstep(.61,.95,q.y);
+            n=normalize(n+float3(.0,.43*(.648-q.y),.09*sin(q.x*7.)));
+            rough=.284;
+        }
+        base=mix(base,base.bgr*float3(.77,1.,1.1),blue*.51);
+        if(m==179) {
+            float radial=length(q);
+            float angle=atan2(q.y,q.x);
+            float bars=.064*sin(57.*angle+8.*radial)+.078*sin(91.*angle-4.*radial);
+            float pupil=1.-smoothstep(.49,.527,length(q-float2(.055,-.019)));
+            float3 iris=mix(float3(.91,.79,.454),float3(.679,.477,.178),smoothstep(-.4,.74,q.y));
+            iris*=.834+bars+.096*cos(33.*radial);
+            iris*=1.-.49*smoothstep(.56,.82,q.y);
+            iris=mix(iris,float3(.167,.113,.087),smoothstep(.78,.956,radial));
+            base=mix(iris,float3(.029,.041,.052),pupil);
+            rough=.127;
+        }
+        if(m==178){
+            float k=abs(fract(q.x+.5)-.5);
+            base=mix(float3(.285,.456,.403),base,.51-.31*k);
+            if(dot(n,view)<0.)n=-n;
+        }
+        if(m==180)rough=.36;
     }
     if(figures && m==118) {
         float2 st=in.local;
@@ -2307,9 +2361,26 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float fold=smoothstep(.039,.18,base.x);
         color+=day*float3(.013,.016,.022)*wet*fold*(1.5-rough)*(1.2-.6*nv);
     }
-    if(figures && (m==48 || m==49)) {
+    if(m>=175 && m<=180) {
+        float3 gleam=reflect(-view,n);
+        float patch=smoothstep(.257,.89,gleam.y);
         float sheen=1.-saturate(dot(n,view));
-        color+=day*albedo*(.29+.21*sheen)*float3(.79,1.1,1.13);
+        float gold=pow(saturate(dot(gleam,normalize(float3(-.41,.93,.13)))),28.);
+        float pearl=pow(saturate(dot(gleam,normalize(float3(.29,.68,-.59)))),74.);
+        float3 tint=mix(float3(.79,.76,.53),float3(.479,.844,1.),saturate(.64*patch+sheen));
+        color+=day*albedo*float3(.173,.26,.285);
+        float strength=m==176 ? 1.:m==177 ? 1.26:.68;
+        color+=day*tint*strength*(.056*gold+.081*pearl+.039*patch+.074*sheen*sheen)*smoothstep(.03,.464,base.g);
+        if(m==179) {
+            float3 reflection=reflect(-view,n);
+            float spot=pow(saturate(dot(reflection,normalize(float3(.47,.68,-.62)))),183.);
+            float dome=smoothstep(.28,1.,reflection.y);
+            float edge=smoothstep(.85,.97,length(in.local));
+            float arc=length((in.local-float2(.19,.39))*float2(.79,1.));
+            float dotLight=1.-smoothstep(.041,.126,arc);
+            spot+=dotLight*.64+.087*exp(-7.*arc);
+            color+=day*float3(.79,.946,1.)*(.21*dome+spot+.37*pearl+.27*sheen)*(1.-edge);
+        }
     }
     if(m==141 || m==142) {
         float angle=abs(in.local.x),row=in.local.y;
@@ -2729,6 +2800,26 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
     float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
     if(m>=114 && m<=117)fog=1.-(1.-fog)*exp(-max(0.,dist-8.)*(.00055+.0021*rain));
+    if(u.dive.x>0.) {
+        // Only the segment between the eye and the water surface absorbs.
+        // The mirrored distance already includes the segment to the surface.
+        float path=dist;
+        if(u.eye.w>0. && p.y>0.)path*=saturate(-u.eye.y/(p.y-u.eye.y));
+        float3 loss=exp(-path*float3(1.79,.897,.81)*(1.+rain*.51));
+        float3 scatter=float3(.059,.188,.162)*(.076+day);
+        float2 q=p.xz+max(.0,-p.y)*u.sun.xz/max(.17,u.sun.y);
+        q.y+=.211*t;
+        float2 ripple=q*float2(21.,15.);
+        float a=sin(1.2*ripple.x+.73*ripple.y+2.*noise(ripple*1.1)+1.2*t);
+        float b=sin(1.63*ripple.y-.54*ripple.x+3.*noise(ripple*.74)-1.67*t);
+        float caustic=pow(saturate(1.-abs(a+b)*.63),3.);
+        color*=(.88+.67*caustic*sun*(1.-rain)*day);
+        float3 depth=exp(min(.0,p.y)*float3(1.33,.56,.38));
+        color=color*depth*loss+(1.-loss)*scatter;
+    }
+    if(u.dive.x>0. && u.eye.w>0. && p.y>0.)return float4(mix(color,air,fog),1.94);
+    if(m>=175 && m<=180 && u.dive.x==0.)
+        return float4(mix(color,air,fog),1.25+clamp(-p.y,.0,.60));
     // Alpha is the response to a shortfall of ambient light.
     // Scattering through filaments, rain water, fog and direct
     // illumination limit the darkening of those surfaces.

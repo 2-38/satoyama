@@ -199,7 +199,7 @@ extension Mesh {
                     seat.y=min(seat.y,0.701-1.24*size.y)
                 }
             }
-            rock(seat,size,stone*rng.r(0.62,1.19),0.98,3)
+            rock(streamSeat(seat,size),size,stone*rng.r(0.62,1.19),0.98,3)
         }
         for _ in 0..<4600 {
             let z=rng.r(-30,30), s:Float=rng.r()<0.5 ? -1:1

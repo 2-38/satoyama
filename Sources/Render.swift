@@ -9,7 +9,9 @@ struct Camera: Codable {
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
     func vp(_ aspect:Float,clearance:Float=0)->M {
-        let f:Float=2.14, near=max(clearance,0.004,min(0.075,0.3125*radius),radius*0.001), z:Float = -13000/(13000-near)
+        let river=radius<1.9 && abs(eye.y)<0.28 && abs(eye.x-stream(eye.z))<1.94
+        let front:Float=river ? min(0.022,0.0018+abs(eye.y)*0.29):max(0.004,min(0.075,0.3125*radius))
+        let f:Float=2.14,near=max(clearance,front,radius*0.001),z:Float = -13000/(13000-near)
         return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*near,0)))
     }
 }
@@ -20,6 +22,7 @@ struct Uniforms {
     var wash=F.zero
     var spot=matrix_identity_float4x4,penumbra=F.zero
     var cars=M(diagonal:.zero)
+    var dive=F.zero
 }
 struct Batch {
     var verts:MTLBuffer
@@ -89,7 +92,7 @@ class Renderer {
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
-    let water:WaterSheet, currents,gauze,dewdrop,windshield:MTLRenderPipelineState
+    let water:WaterSheet, currents,gauze,dewdrop,fin,windshield:MTLRenderPipelineState
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
     var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
@@ -305,6 +308,7 @@ class Renderer {
         film=try pipeline("poolVS","poolFS")
         splash=try pipeline("splashVS","splashFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
+        fin=try pipeline("instanceVS","membraneFS")
         windshield=try pipeline("instanceVS","windscreenFS")
         dewdrop=try pipeline("instanceVS","dropFS")
         scene=try pipeline("sceneVS","sceneFS")
@@ -555,6 +559,15 @@ class Renderer {
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
+        if camera.eye.y<0 && underground.mode==0 && !world.setting.volcano &&
+            abs(camera.eye.x-stream(camera.eye.z))<1.95 && abs(camera.eye.z)<34 {
+            // Leave room for reflection rays deflected at the edge of
+            // the frame. Expand the culling volume by the same factor.
+            u.dive=F(1,1.65,0,0)
+            let angle=1/u.dive.y
+            u.vp=M(diagonal:F(angle,angle,1,1))*mirror
+            u.mirror=u.vp;u.inv=u.vp.inverse
+        }
         if let paving {u.lights=paving.lights}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {
@@ -601,6 +614,7 @@ class Renderer {
             return e
         }
         let lensView=ViewCone(camera,w,h,shake)
+        let reflected=u.dive.x>0 ? ViewCone(camera,w,h,shake,extra:u.dive.y):lensView
         // One extra plane only when the water actually occupies a significant
         // area, above its rim. A second bowl at another height uses the sky.
         if underground.mode==0 && compareLineage==nil {
@@ -702,6 +716,7 @@ class Renderer {
                 u.eye.y+=2*u.wash.y;u.eye.w = -2
             }
             if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye,1)}
+            let cone=pass==0 ? reflected:lensView
             let e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
             if pass==0,let window {e.setScissorRect(window)}
             e.setRenderPipelineState(sky)
@@ -769,11 +784,11 @@ class Renderer {
                 }
                 for part in batch.parcels {
                     #if DETAIL_STUDY
-                    if !wholeScene && !part.visible(lensView,plane,tide) {continue}
+                    if !wholeScene && !part.visible(cone,plane,tide) {continue}
                     #else
-                    if !part.visible(lensView,plane,tide) {continue}
+                    if !part.visible(cone,plane,tide) {continue}
                     #endif
-                    let clip=part.masked || (!main && (basin && part.basin ||
+                    let clip=part.masked || (!main && (u.dive.x>0 || basin && part.basin ||
                         part.low.y<(plane ?? 0)+max(tide,0)+0.002))
                     if part.start != last || masked != clip {
                         issue();first=part.start;masked=clip
@@ -782,8 +797,9 @@ class Renderer {
                 }
                 issue()
             }
-            fittings.encode(e,primary:main,cut:u.cave.x==1)
+            fittings.encode(e,primary:main,cut:u.cave.x==1,dive:!main && u.dive.x>0)
             if main {
+                fittings.glaze(e,fin,fins:true)
                 if !pools.isEmpty {
                     e.setRenderPipelineState(film)
                     e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
