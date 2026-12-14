@@ -29,10 +29,11 @@ struct Batch {
     let parts:Parts?
     let pelts:[Pelt]
     let patches:[Relief]
+    let groundGrid:SoilGrid?
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false){
         parcels=dynamic || template ? []:DrawRange.make(mesh)
         masked=dynamic && mesh.v.contains{DrawRange.masked($0.n.w)}
-        pelts=mesh.pelts;patches=mesh.patches
+        pelts=mesh.pelts;patches=mesh.patches;groundGrid=mesh.groundGrid
         parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
         // Dynamic geometry changes on every frame. Check any other batch
@@ -82,6 +83,7 @@ class Renderer {
     var worldBatch:Batch
     let fittings:DetailLibrary
     let groom:Groom?
+    let topsoil:Topsoil
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
@@ -242,7 +244,7 @@ class Renderer {
             throw CocoaError(.fileNoSuchFile)
         }
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
-        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl"]+(meshShading ? ["Groom.msl"]:[])
+        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl"]+(meshShading ? ["Groom.msl"]:[])
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func function(_ name:String) throws -> MTLFunction {
@@ -277,6 +279,7 @@ class Renderer {
             if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
+        topsoil=try Topsoil(d,lib,url)
         #if DETAIL_STUDY
         groom=meshShading ? try Groom(d,lib):nil
         #else
@@ -307,7 +310,10 @@ class Renderer {
         leaves=try leafTexture(load);needles=try cedarTexture(load)
         for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path"] {
             for type in ["diff","nor_gl","arm"] {
-                let path=url.appendingPathComponent(name+"_"+type+"_1k.jpg")
+                let fine=name=="stony_dirt_path"
+                let soil=fine || name=="forest_ground_04" || name=="grass_path_2"
+                let resolution=fine && type != "arm" ? "4k":soil ? "2k":"1k"
+                let path=url.appendingPathComponent(name+"_"+type+"_"+resolution+".jpg")
                 maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
             }
         }
@@ -669,18 +675,32 @@ class Renderer {
                 if current !== state {e.setRenderPipelineState(state);current=state}
             }
             for batch in batches where batch.count>0 {
+                var window:SoilWindow?
+                if main,batch.groundGrid != nil {
+                    #if DETAIL_STUDY
+                    topsoil.all=wholeScene
+                    #endif
+                    window=topsoil.encode(e,batch,&u,lensView,footpathMask ?? maps[0])
+                    if window != nil {
+                        e.setRenderPipelineState(current)
+                    }
+                }
+                func ordinary(_ range:Range<Int>) {
+                    if let window {window.remaining(range){batch.draw(e,$0)}}
+                    else {batch.draw(e,range)}
+                }
                 if batch.parcels.isEmpty || full {
                     setShader(batch.figures,full || !main || batch.masked)
                     if main,!batch.patches.isEmpty,let groom {
                         groom.faces(e,batch,&u,lensView,current)
-                    } else {batch.draw(e)}
+                    } else if window != nil {ordinary(0..<batch.count)} else {batch.draw(e)}
                     continue
                 }
                 var first=0,last=0,masked=false
                 func issue() {
                     if last>first {
                         setShader(batch.figures,masked)
-                        batch.draw(e,first..<last)
+                        ordinary(first..<last)
                     }
                 }
                 for part in batch.parcels {

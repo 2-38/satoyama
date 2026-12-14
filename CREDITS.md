@@ -1,7 +1,8 @@
 # 素材とデータ
 
-- [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path)（eye-candy.xyz、Poly Haven、[CC0](https://polyhaven.com/license)）。1K JPEG の diffuse・OpenGL normal・ARM。撮影幅2.2 mを基準に道と畝の地表へ適用。踏み固め、雨、路肩の混ざり方はゲーム内で計算。
-- Poly Haven [Forest Ground 04](https://polyhaven.com/a/forest_ground_04)、[Wood Table 001](https://polyhaven.com/a/wood_table_001)、[Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02)、[Grass Path 2](https://polyhaven.com/a/grass_path_2)。1K diffuse・OpenGL normal・ARM を使用。[CC0](https://polyhaven.com/license)。
+- 道と畝には [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path)（eye-candy.xyz、Poly Haven、[CC0](https://polyhaven.com/license)）を使いました。撮影幅2.2 mに合わせ、色（diffuse）と法線（OpenGL normal）には4K、高さとARMには2KのJPEGを使います。道の中央は踏み固めた土の起伏を浅くし、雨が降ると土の色が濃くなります。
+- 林床と草地には Poly Haven の [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) と [Grass Path 2](https://polyhaven.com/a/grass_path_2) を使いました。色、法線、高さ、ARMは2Kです。いずれも [CC0](https://polyhaven.com/license) で、[地表素材の照合用ハッシュ](Research/Ground.sha256) を記録しました。
+- Poly Haven の [Wood Table 001](https://polyhaven.com/a/wood_table_001) と [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) は、色、法線、ARMに1Kの画像を使いました。[CC0](https://polyhaven.com/license) です。
 - [MakeHuman Community / MPFB2](https://github.com/makehumancommunity/mpfb2/tree/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data) の base.obj と asian-{male,female}-young.target.gz から頭部・手のみを加工。髪、色、衣服は独自制作。[コア素材は CC0](https://github.com/makehumancommunity/mpfb2/blob/master/LICENSE.md)。元プログラムは含まない。
 - 犬・猫・野ウサギ・キツネの連続面は Art/quadrupeds.py の自作距離場を等値面化し、近距離と遠距離向けに簡略化。その他の立体、葉の切り抜き、天候、音はコード生成。
 - [ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) NOAA National Centers for Environmental Information, 2022. ETOPO 2022 15 Arc-Second Global Relief Model, NOAA NCEI, [doi:10.25921/fd45-gt74](https://doi.org/10.25921/fd45-gt74)。60秒角版の氷面を2分角に再標本化し、符号付き平方根を8ビット量子化。全球表示とオフライン代替用。

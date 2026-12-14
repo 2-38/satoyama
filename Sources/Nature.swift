@@ -5,9 +5,10 @@ let bark=rgb(0x634331), stone=rgb(0x999388), timber=rgb(0x77452b)
 extension Mesh {
     func terrain(_ coastal:Bool=false){
         let surface=coastal ? beach:ground
-        let radius=180
+        groundGrid=SoilGrid(vertex:v.count,index:i.count,coast:coastal)
+        let radius=SoilGrid.radius
         func axis(_ j:Int)->Float {
-            Float(j)*0.2
+            Float(j)*SoilGrid.pitch
         }
         for j in -radius...radius {
             for l in -radius...radius {

@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -499,6 +499,20 @@ final class StageClock {
             if name=="hareProfile" {renderer.camera=Camera(center:site+V(0,0.302,0.191),yaw:1.579,pitch:0.034,radius:0.303)}
             if name=="hareFace" {renderer.camera=Camera(center:site+V(0,0.298,0.206),yaw:0.77,pitch:0.10,radius:0.39)}
             if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
+        case "grit":
+            renderer.camera=Camera(center:pos(P(6.32,0.24)),yaw:1.437,pitch:0.232,radius:0.39)
+        case "patina":
+            renderer.camera=Camera(center:pos(P(6.32,0.24)),yaw:1.437,pitch:1.249,radius:0.75)
+        case "ford":
+            renderer.camera=Camera(center:pos(P(3.82,0.12)),yaw:1.559,pitch:0.329,radius:0.88)
+        case "soil":
+            renderer.camera=Camera(center:pos(P(-14.2,-6.46)),yaw:-1.39,pitch:0.37,radius:0.516)
+        case "path":
+            renderer.camera=Camera(center:pos(P(6.2,0.55)),yaw:1.39,pitch:0.35,radius:2.99)
+        case "verge":
+            renderer.camera=Camera(center:pos(P(9.6,-1.03)),yaw:1.45,pitch:0.43,radius:0.72)
+        case "dam":
+            renderer.camera=Camera(center:pos(P(30.45,5.56)),yaw:0.23,pitch:1.08,radius:6.1)
         case "river","bank","rain":
             renderer.camera=Camera(center:V(0,0.09,2.06),yaw:0.26,pitch:0.198,radius:4.43)
             if name=="bank" {renderer.camera=Camera(center:V(0,0.037,5),yaw:1.31,pitch:0.33,radius:2.1)}
@@ -1349,6 +1363,77 @@ final class StageClock {
         Study.require(cmd.status == .completed)
         return out
     }
+    static func seams(_ r:Renderer,_ view:String,_ world:World,_ out:MTLTexture) {
+        let bed=r.topsoil
+        defer {bed.disabled=false;bed.flat=false}
+        let n=out.width*out.height
+        func z(_ disabled:Bool)->MTLBuffer {
+            bed.disabled=disabled
+            bed.flat=true
+            let cmd=r.draw(world,out)
+            cmd.commit();cmd.waitUntilCompleted()
+            Study.require(cmd.status == .completed)
+            return bufferDepth(r)
+        }
+        // Suppress only the displacement, retaining all tessellation edges.
+        // Looking straight down through a missing patch would reveal a far
+        // background, even if its colour happened to look like the soil.
+        let a=z(true),b=z(false)
+        var holes=0,jumps=0,isolated=0,maxDelta:Float=0
+        withExtendedLifetime((a,b)) {
+            let p=a.contents().bindMemory(to:Float.self,capacity:n)
+            let q=b.contents().bindMemory(to:Float.self,capacity:n)
+            for k in 0..<n where p[k] != q[k] {
+                if (p[k]==1) != (q[k]==1) {holes+=1}
+                let d=abs(p[k]-q[k])
+                if d>0.001 {
+                    jumps+=1
+                    // A grazing ray across the bank can legitimately see
+                    // over its crest when the original coarse diagonal is
+                    // re-triangulated. A hole would instead expose a new
+                    // layer unrelated to the surrounding depth samples.
+                    let x=k%out.width,y=k/out.width
+                    var adjacent=false
+                    for j in max(0,y-1)...min(out.height-1,y+1) {
+                        for i in max(0,x-1)...min(out.width-1,x+1) {
+                            let at=j*out.width+i
+                            if abs(q[k]-p[at])<0.0006 {adjacent=true}
+                        }
+                    }
+                    if !adjacent {isolated+=1}
+                }
+                maxDelta=max(maxDelta,d)
+            }
+        }
+        print("soil-check",view,"sky",holes,"above0.001",jumps,"isolated",isolated,"max",maxDelta)
+    }
+    static func gridRanges(){
+        let d=SoilGrid.side*6,end=d*SoilGrid.side+312
+        var tested=0
+        // Include the first and last clipped row and ranges that neither
+        // start nor end on a cell edge, as in the static draw list.
+        for (x,z,nx,nz) in [(1,1,84,84),(113,110,85,85),(276,276,83,83),(358,341,1,18)] {
+            let first=18+6*x+z*d
+            let bed=SoilWindow(first:first,limit:first+d*nz,width:nx*6)
+            for count in [3,1536,4443,end] {
+                var cursor=0
+                for start in stride(from:0,to:end,by:count) {
+                    let range=start..<min(end,start+count)
+                    bed.remaining(range){part in
+                        Study.require(part.lowerBound>=range.lowerBound && part.upperBound<=range.upperBound)
+                        for i in stride(from:part.lowerBound,to:part.upperBound,by:3) {
+                            if cursor>=first && cursor<bed.limit && (cursor-first)%d==0 {cursor+=bed.width}
+                            Study.require(cursor==i,"terrain indices missing or duplicated")
+                            cursor+=3
+                        }
+                    }
+                }
+                Study.require(cursor==end)
+                tested+=1
+            }
+        }
+        print("terrain-ranges",tested)
+    }
     static func depthTest(_ r:Renderer,_ scene:String,_ world:World,_ out:MTLTexture) {
         let saved=r.wholeScene,raw=r.fittings.rawLeaves,broad=r.broadPass
         defer {r.wholeScene=saved;r.broadPass=broad;r.fittings.rawLeaves=raw}
@@ -1496,6 +1581,8 @@ final class StageClock {
         let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
+        let flatSoil=args.contains("--flat-soil"),terrainAudit=args.contains("--terrain-test")
+        if terrainAudit {gridRanges()}
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
         let measure=args.contains("--cost") || stages,movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
@@ -1512,6 +1599,8 @@ final class StageClock {
         renderer.farShadowsOnly=farOnly;renderer.allCasters=allCasters
         renderer.fittings.rawLeaves=broad
         if stages {renderer.stageClock=try StageClock(device)}
+        renderer.topsoil.disabled=flatSoil
+        renderer.topsoil.inspect = !measure && !movie
         renderer.groom?.measure = !measure && !movie
         let context=CIContext(mtlDevice:device)
         let color=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
@@ -1704,6 +1793,8 @@ final class StageClock {
                     if let e=cmd.error {throw e}
                     Study.require(cmd.status == .completed)
                     if j==0 {
+                        let bed=renderer.topsoil.summary
+                        print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
                             for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric"].enumerated() where out[j*4]>0 {
@@ -1730,6 +1821,8 @@ final class StageClock {
                         try printout.sample(key,j,out)
                     } else if crawl {
                         history.sample(key,j,out)
+                    } else if terrainAudit {
+                        seams(renderer,key,w,out)
                     } else if depthAudit {
                         depthTest(renderer,key,w,out)
                     } else if testSheet {

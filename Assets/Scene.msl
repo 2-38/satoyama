@@ -443,6 +443,31 @@ Span2 footprint(float3 normal,float3 view,float pitch) {
     if(w.z>w.x)return {pitch*across.xy,pitch*along.xy};
     return {pitch*across.zy,pitch*along.zy};
 }
+// Use the identical coordinate field for the scanned height and the
+// visible colour, roughness and normal of each layer.
+inline float2 forestUV(float2 q) {
+    return q*.39+.26*float2(noise(q*.33),noise(q*.28+8.1));
+}
+inline float2 soilUV(float2 q) {
+    return q/2.2+float2(noise(q*.54),noise(q*.64+4.))*.16;
+}
+inline float4 roadSurface(float2 q,constant U& u,texture2d<float> parcelWear) {
+    float tuft=noise(q*1.29),fleck=noise(q*8.1);
+    // Wear follows the actual roads, with ragged margins on the same
+    // triangulated ground as the walkers. Coordinates are in metres.
+    float era=u.screen.w;
+    float2 a=abs(q);
+    float row=min(round(a.y*.1),min(2.,era))*10.;
+    float along=max(abs(a.y-row)-1.01,max(a.x-(era<.5?12.:21.),(row<1.?3.15:4.)-a.x));
+    float lane=min(abs(a.x-4.)-.35,abs(a.x-12.5)-.69);
+    if(era>1.5)lane=min(lane,abs(a.x-21.5)-.69);
+    float border=era<.5?along:min(along,max(lane,a.y-min(2.,era)*10.));
+    if(u.lens.w==3.)border=.62-1.65*parcelWear.sample(linearS,q/72.+.5,level(0.)).r;
+    float wear=(1.-smoothstep(-.34,.31,border+.31*(tuft-.5)+.26*(fleck-.5)))*step(era,2.5);
+    // Natural worlds without a dirt mask have no worn earth.
+    if(u.lens.w==1. || u.lens.w==2.)wear=0.;
+    return float4(tuft,fleck,border,wear);
+}
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
@@ -473,7 +498,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float2 uv=axis.y>max(axis.x,axis.z) ? p.xz:axis.z>axis.x ? p.xy:p.zy;
         uv*=m==2 ? .51:m==23 ? .63:m==24 ? .72:.39;
         if((m==2 || m==23) && axis.y<.65)uv=uv.yx;
-        if(m==1)uv+=.26*float2(noise(p.xz*.33),noise(p.xz*.28+8.1));
+        if(m==1)uv=forestUV(p.xz);
         float freq=m==2 ? .51:m==23 ? .63:m==24 ? .72:.39;
         Span2 box=footprint(n,view,pixel);
         if((m==2 || m==23) && axis.y<.65){box.a=box.a.yx;box.b=box.b.yx;}
@@ -482,28 +507,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 bump=maps[idx+1].sample(repeatS,uv,gradient2d(box.a*freq,box.b*freq)).xyz*2.-1.;
         if(m==1){
             float2 q=p.xz;
-            float tuft=noise(q*1.29), fleck=noise(q*8.1);
+            float4 track=roadSurface(q,u,parcelWear);
+            float tuft=track.x,fleck=track.y,border=track.z,wear=track.w;
             float grass=saturate(base.z*(noise(q*.45)*.75+.49));
             float2 sod=uv*.84+float2(.061*tuft,.067*noise(q*.73));
             albedo=mix(albedo*1.16,maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*float3(.83,1.,.74),grass);
             arm=mix(arm,maps[11].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb,grass);
             bump=mix(bump,maps[10].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).xyz*2.-1.,grass);
 
-            // Wear follows the actual roads, with ragged margins on the same
-            // triangulated ground as the walkers. Coordinates are in metres.
-            float era=u.screen.w;
-            float2 a=abs(q);
-            float row=min(round(a.y*.1),min(2.,era))*10.;
-            float along=max(abs(a.y-row)-1.01,max(a.x-(era<.5?12.:21.),(row<1.?3.15:4.)-a.x));
-            float lane=min(abs(a.x-4.)-.35,abs(a.x-12.5)-.69);
-            if(era>1.5)lane=min(lane,abs(a.x-21.5)-.69);
-            float border=era<.5?along:min(along,max(lane,a.y-min(2.,era)*10.));
-            if(u.lens.w==3.)border=.62-1.65*parcelWear.sample(linearS,q/72.+.5).r;
-            float wear=(1.-smoothstep(-.34,.31,border+.31*(tuft-.5)+.26*(fleck-.5)))*step(era,2.5);
-            // Natural worlds without a dirt mask have no worn earth.
-            if(u.lens.w==1. || u.lens.w==2.)wear=0.;
             if(wear>0.){
-                float2 trail=q/2.2+float2(noise(q*.54),noise(q*.64+4.))*.16;
+                float2 trail=soilUV(q);
                 float3 soil=pathMaps[0].sample(repeatS,trail,gradient2d(box.a*.455,box.b*.455)).rgb;
                 float3 grade=pathMaps[2].sample(repeatS,trail,gradient2d(box.a*.455,box.b*.455)).rgb;
                 float3 relief=pathMaps[1].sample(repeatS,trail,gradient2d(box.a*.455,box.b*.455)).xyz*2.-1.;
@@ -1747,6 +1760,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==20){ rough=.56; base*=.966+.066*noise(float2(n.x,n.y)*127.); }
     if(m==21){ rough=.39; base*=.68+.6*noise(float2(n.x*63.,n.y*7.)); }
     if(m==22){ rough=.29; }
+    if(m==134) {
+        float2 bed=float2(p.x+.422*p.z,p.y-.872*p.z);
+        float sheet=noise(bed*156.+float2(43.,12.));
+        float wet=noise(bed*41.-5.)*rain;
+        float detail=1.-smoothstep(.00034,.0015,grainPitch);
+        float dust=(noise(bed*1028.)-.5)*detail;
+        float quartz=smoothstep(.768,.854,sheet+.084*dust);
+        base*=(.67+.47*sheet+.19*dust+.21*quartz)*(1.-.22*wet);
+        n=normalize(n+float3(dust,0.,sheet-.5)*.147);
+        ao=.47+.52*smoothstep(-.15,.87,in.local.y);
+        rough=.78-.264*quartz-.315*wet;
+    }
     if(m==132 || m==133) {
         float2 st=in.local.xy;
         float ridges=noise(float2(st.x*2941.,st.y*573.));

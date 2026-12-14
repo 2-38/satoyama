@@ -44,6 +44,7 @@ class Mesh {
     #endif
     var closePortrait=false
     init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
+    var groundGrid:SoilGrid?
     var paving:Paving.Plan?
     var riffles=[F]()
     var footprints = [Footprint]()
