@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 root=$PWD
-target="$root/Satoyama.app/Contents"
+target="${SAT_APP_PATH:-$root/Satoyama.app}/Contents"
 source="$root/Bridge/Inference"
 mkdir -p "$target/Frameworks" "$target/Helpers" "$root/.build/inference/headers"
 cd "$root/.build/inference"
