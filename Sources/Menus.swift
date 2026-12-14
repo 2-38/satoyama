@@ -98,6 +98,8 @@ final class Preferences:NSObject {
     let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:536),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     let conversation=NSButton(),mute=NSButton(),motion=NSButton(),feed=NSButton(),notifications=NSButton()
     let access=NSPopUpButton(),models=NSPopUpButton()
+    let inspectSaver=NSButton()
+    var preview:SaverPreview?
     let transferBar=NSProgressIndicator(),verifyBar=NSProgressIndicator()
     let action=NSButton(),remove=NSButton(),detail=NSTextField(labelWithString:""),status=NSTextField(labelWithString:"")
     init(_ game:Game){
@@ -122,7 +124,10 @@ final class Preferences:NSObject {
         button(mute,"消音",13,26,456,96)
         button(motion,"視差を軽減",27,162,456,132)
         button(notifications,"通知の種類…",12,310,456,154,false)
-        button(feed,"スクリーンセーバーに景色を自動反映",37,26,421,425)
+        button(feed,"スクリーンセーバーに景色を自動反映",37,26,421,282)
+        button(inspectSaver,"プレビュー…",0,310,421,154,false)
+        inspectSaver.setAccessibilityLabel("スクリーンセーバーをプレビュー")
+        inspectSaver.toolTip="Macの設定を変えずに、表示される景色を別のウインドウで確認します"
         label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",398)
         label("住民の会話",352,true)
         button(conversation,"農村から端末内で相談",21,26,315,212)
@@ -158,6 +163,7 @@ final class Preferences:NSObject {
             else {game.retryModel()}
         }
         else if sender===access {game.command(30+access.indexOfSelectedItem)}
+        else if sender===inspectSaver {previewSaver()}
         else if sender===feed {game.command(feed.state == .on ? 37:38)}
         else {game.command(sender.tag)}
         sync()
@@ -203,6 +209,8 @@ final class Preferences:NSObject {
         action.setAccessibilityLabel(action.title);remove.setAccessibilityLabel(remove.title)
         mute.state=game.sound.muted ? .on:.off
         motion.state=game.reduceMotion ? .on:.off
+        motion.isEnabled = !game.systemReducesMotion
+        motion.toolTip=game.systemReducesMotion ? "Macの設定で視差効果を減らしています":"視点の移動を抑えます。スクリーンセーバーにも反映します。"
         feed.state=game.sceneryFeed.enabled ? .on:.off
         feed.isEnabled=game.replay==nil && !game.readonly && game.creation==nil
         access.selectItem(at:game.agentMode)

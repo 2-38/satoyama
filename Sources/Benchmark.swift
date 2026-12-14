@@ -64,6 +64,10 @@ extension Game {
             measurements=m
             after(duration){ [self] in measurements=nil; m.summarize(name) }
         }
+        if testing && CommandLine.arguments.contains("--saver-preview") {
+            saverPreviewStudy()
+            return
+        }
         if testing && CommandLine.arguments.contains("--movie-panel") {
             moviePanelStudy()
             return

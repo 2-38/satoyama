@@ -15,7 +15,18 @@ final class Game:MTKView,MTKViewDelegate {
     var pending:Checkpoint?
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
-    var requestID=UUID(),regionMessage="",volcanic=false,reduceMotion=false
+    var requestID=UUID(),regionMessage="",volcanic=false
+    private(set) var systemReducesMotion=false
+    private var localReduction=false
+    var reduceMotion:Bool {
+        get {systemReducesMotion || localReduction}
+        set {localReduction=newValue}
+    }
+    func toggleMotion(){
+        guard !systemReducesMotion else {say("Macの設定で視差効果を減らしています");return}
+        localReduction.toggle()
+        sceneryFeed.setTravel(localReduction)
+    }
     var prefixReady=false,modelReady=false,nextProbe=0.0,probeTask:Task<Void,Never>?
     var studyFreeBytes:Int64?
     var modelRecovery=ModelRecovery()
@@ -48,7 +59,7 @@ final class Game:MTKView,MTKViewDelegate {
     var status="",until=0.0, journal=false, stats=false, measured=0.0
     var frames=0, dragged=false
     var cursor=NSPoint.zero
-    let sceneryFeed=SceneryFeed()
+    let sceneryFeed:SceneryFeed
     var readonly=false, testing=false
     var plates=[(NSView,NSGlassEffectView)]()
     let chart=FamilyChart()
@@ -66,6 +77,7 @@ final class Game:MTKView,MTKViewDelegate {
     let gate=DispatchSemaphore(value:3)
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
+        sceneryFeed=SceneryFeed(test:test ? UUID():nil)
         residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Satoyama")
@@ -154,7 +166,11 @@ final class Game:MTKView,MTKViewDelegate {
             if plate.frame != view.frame {plate.frame=view.frame}
         }
     }
-    @objc func updateMaterial(){applyMaterial()}
+    @objc func updateMaterial(_ notification:Notification?=nil){
+        systemReducesMotion=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        applyMaterial()
+        if notification != nil {preferences.sync()}
+    }
     func applyMaterial(solidTest:Bool=false,contrastTest:Bool=false){
         let ws=NSWorkspace.shared
         let solid=solidTest || ws.accessibilityDisplayShouldReduceTransparency
@@ -174,7 +190,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func buildHUD(){
         addSubview(hud)
-        reduceMotion=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        localReduction=sceneryFeed.reduceTravel
         hud.appearance=NSAppearance(named:.darkAqua)
         chart.game=self;panel(chart);chart.isHidden=true
         for label in [info,note,log] {
@@ -205,7 +221,7 @@ final class Game:MTKView,MTKViewDelegate {
         scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
         scrub.setAccessibilityLabel("過去の時点")
         controls.addSubview(scrub)
-        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial(_:)),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         updateMaterial();refresh();resize()
     }
     func closeDetails(){
@@ -296,7 +312,7 @@ final class Game:MTKView,MTKViewDelegate {
             NSPasteboard.general.setString("'"+escaped+"' mcp",forType:.string)
             say("起動コマンドをコピーしました")
         case 37,38:
-            guard !testing,replay==nil else {return}
+            guard (!testing || sceneryFeed.isolated),replay==nil else {return}
             guard !readonly else {return}
             if sceneryFeed.set(j==37,archive) {
                 say(j==37 ? "この世界の景色を自動反映します":"自動反映を止めて内蔵の景色に戻しました")
@@ -305,7 +321,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 30...33:localAccess(j-30);preferences.sync()
         case 25:presentAtlas()
         case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false
-        case 27:reduceMotion.toggle()
+        case 27:toggleMotion()
         case 16:slots(buttons[40]!)
         case 17,18:
             tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero

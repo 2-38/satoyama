@@ -19,7 +19,9 @@ private final class FrameTrace: @unchecked Sendable {
     }
 }
 
+#if SAVER
 @objc(SatoyamaSaver)
+#endif
 final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     private var trace:FrameTrace?,frameID=0
     private var view:MTKView?
@@ -39,19 +41,36 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     private var lastShot = -1
     private var cameraStart=overview
     private var fallback:CAGradientLayer?
+    #if SAVER
     private let probe=ProcessInfo.processInfo.environment["SATO_SAVER_TEST"]
+    #else
+    private let probe:String?=nil
+    var previewRecord:(()->(data:Data?,reduced:Bool))?
+    var previewScene:((Bool)->Void)?
+    var previewSample:(tick:Int?,shot:Int,frames:Int,paused:Bool,reduced:Bool) {
+        (still==nil ? nil:state?.tick,lastShot,frameID,!isAnimating,slow)
+    }
+    #endif
     private var slow=false
     private let testSignal=ProcessInfo.processInfo.environment["SATO_TEST_SIGNAL"]=="1"
     private func updateSource(_ r:Renderer){
         nextRead=clock+0.55
+        #if SAVER
         let fixture=probe.flatMap{UUID(uuidString:$0)}
-        let prefs=(probe==nil || fixture != nil) ? Scenery.preferences(fixture):nil
-        _=prefs?.synchronize()
-        let data=prefs?.data(forKey:Scenery.key)
+        let record=(probe==nil || fixture != nil) ? Scenery.readShared(fixture):(data:nil,reduced:false)
+        #else
+        let record=previewRecord?() ?? (data:nil,reduced:false)
+        #endif
+        let data=record.data
+        slow=record.reduced || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+            (probe != nil && ProcessInfo.processInfo.environment["SATO_TEST_SLOW"]=="1")
         guard state==nil || data != source else {return}
         let candidate=data.flatMap{$0.count<524288 ? try? PropertyListDecoder().decode(Scenery.self,from:$0):nil}
         let scene=candidate?.scene()
         let picture=scene==nil ? nil:candidate
+        #if !SAVER
+        if state==nil || (picture==nil) != (still==nil) {previewScene?(picture != nil)}
+        #endif
         let w=scene ?? World()
         let switched=state?.setting.seed != w.setting.seed || state?.setting.volcano != w.setting.volcano ||
             state?.setting.coastline != w.setting.coastline || terrain != picture?.heights ||
@@ -416,24 +435,22 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         trace=probe==nil ? nil:FrameTrace();frameID=0
         r.showScale=false
         last=0;clock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll()
-        slow=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
-            (probe != nil && ProcessInfo.processInfo.environment["SATO_TEST_SLOW"]=="1")
-        if probe != nil {print("reduced",slow)}
         updateSource(r)
+        if probe != nil {print("reduced",slow)}
         animateOneFrame()
     }
     override func stopAnimation(){
         let endTick=state?.tick,endTime=clock
         super.stopAnimation()
         lastGPU?.waitUntilCompleted();lastGPU=nil
-        if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] != nil {
+        if probe != nil {
             let a=samples.sorted()
             if !a.isEmpty {print("saver",isPreview,view?.drawableSize ?? .zero,"frames",a.count,"seconds",clock,"gpu median",a[a.count/2],"p99",a[(a.count-1)*99/100])}
         }
         trace?.dump(Int(view?.drawableSize.width ?? 0));trace=nil
         samples=[];view?.delegate=nil;view?.releaseDrawables();view?.removeFromSuperview();view=nil;renderer=nil;state=nil;source=nil;terrain=nil;motion=nil;still=nil
         fallback?.removeFromSuperlayer();fallback=nil
-        if ProcessInfo.processInfo.environment["SATO_SAVER_TEST"] != nil {
+        if probe != nil {
             for _ in 0..<30 {animateOneFrame()}
             precondition(clock==endTime && lastGPU==nil && state==nil && renderer==nil)
             print("stopped",endTick ?? -1)
