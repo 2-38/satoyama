@@ -1060,6 +1060,58 @@ final class StageClock {
             }
         }
     }
+    // The animated scalp and the collar panel have to meet on the
+    // same shared row even when only one side of the neck is taut.
+    static func collarTest() {
+        let w=World()
+        var kin=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<4 {_=kin.register(w.familyTime,0,"来訪")}
+        var trials=0,edges=0,inverted=0
+        var least=Float.greatestFiniteMagnitude
+        for id in 0..<4 {
+            let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+            for age in [4,12,28,74] {
+                var m=kin.members[id]
+                m.born=w.familyTime-yearTicks*age
+                let loop=Neckline.shape(m.female,true).ring
+                let n=loop.count
+                for yaw:Float in [-0.85,-0.47,0,0.47,0.85] {
+                    for pitch:Float in [-0.14,0,0.14] {
+                        var turn=ConversationPose()
+                        turn.yaw=yaw;turn.pitch=pitch;turn.looking=true
+                        let mesh=Mesh(instanced:true,strands:true)
+                        mesh.human(p,id,true,8.6,true,m,w.familyTime,nil,turn)
+                        let skin=mesh.patches.filter{$0.kind==31}
+                        Study.require(skin.count==2)
+                        let a=skin[0],b=skin[1],s=b.range.lowerBound
+                        Study.require(a.center==b.center && a.width==b.width && a.range.upperBound<=s)
+                        Study.require(b.range.count==6*n*Neckline.rows(true))
+                        let first=Int(mesh.i[s+1])-loop[0]
+                        for j in loop.indices {
+                            let k=s+j*6
+                            Study.require(Int(mesh.i[k])==first+loop[(j+1)%n] && Int(mesh.i[k+1])==first+loop[j])
+                            edges+=1
+                        }
+                        for j in stride(from:s,to:b.range.upperBound,by:3) {
+                            let u=mesh.v[Int(mesh.i[j])]
+                            let v=mesh.v[Int(mesh.i[j+1])]
+                            let q=mesh.v[Int(mesh.i[j+2])]
+                            let crossN=cross(v.p.xyz-u.p.xyz,q.p.xyz-u.p.xyz)
+                            let norm=u.n.xyz+v.n.xyz+q.n.xyz
+                            let area=length(crossN)*500000
+                            least=min(least,area)
+                            if dot(crossN,norm)<=0 {inverted+=1}
+                            Study.require(area.isFinite && length(norm).isFinite)
+                            Study.require(Int((u.p.w*4).rounded())==age && Int((v.p.w*4).rounded())==age)
+                        }
+                        trials+=1
+                    }
+                }
+            }
+        }
+        print("collar",trials,"shared",edges,"inverted",inverted,"min area mm²",least)
+        Study.require(trials==240 && inverted==0 && least>0.1)
+    }
     // Orthographic audit of the same posed triangle sets in the primary
     // pass, before GPU skin subdivision. Count enamel exposed at rest,
     // alongside the projected area visible through each open vowel.
@@ -1870,6 +1922,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}
         if args==["--branches"] {testBranches();return}
         if args==["--roadside"] {testRoadside();return}
@@ -2139,7 +2192,7 @@ final class StageClock {
                         print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric","neck"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }

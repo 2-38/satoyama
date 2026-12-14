@@ -408,7 +408,8 @@ extension Mesh {
                 v[k].n.w=31+max(-0.23,min(0.12,rest.z))
             }
         }
-        neckline(facial,female,detail,member != nil || detail,youth)
+        let neckStart=i.count
+        neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw)
         if crouch>0 {
             for k in torso..<v.count {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz
@@ -469,6 +470,10 @@ extension Mesh {
                                       guideStart:facial+head.vertices.count,
                                       guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
                                       roots:(eye-14*roots)..<eye))
+                // Matching focus and diameter keep the tessellation
+                // factor equal across the shared row below the jaw.
+                patches.append(Relief(range:neckStart..<i.count,center:focus,width:diameter,
+                                      guideStart:0,guideCount:0,roots:0..<0))
                 pelts.append(Pelt(start:scalp,faces:comb.indices.count/3-12*roots,root:F(focus,diameter*2.45),
                                   direction:F(forward,0),kind:5))
             }

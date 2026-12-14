@@ -132,6 +132,33 @@ float sunlight(float3 p,float3 n,float bias,depth2d<float> wide,depth2d<float> s
     if(fade<1.)s=mix(shadowAt(p+n*bias,wide,u),s,fade);
     return s;
 }
+// Spread diffuse visibility in the local tangent plane, leaving the
+// surface reflection sharp. The shadow texture spans 180 m along the
+// light. Resolve the shadow of a nose or chin over millimetres of skin
+// with a wider red footprint than green or blue.
+float3 dermal(float3 p,float3 n,float raw,depth2d<float> spot,constant U& u) {
+    float pitch=u.penumbra.x;
+    if(u.penumbra.z<=0. || u.eye.w<0. || pitch>=.00184)return float3(raw);
+    float3 r=(u.spot*float4(p+n*max(.00038,.92*pitch),1.)).xyz;
+    float reach=u.penumbra.z*(1.-smoothstep(.67,.925,max(abs(r.x),abs(r.y))));
+    reach*=1.-smoothstep(.00034,.00184,pitch);
+    if(reach<=0. || r.z<=0. || r.z>=1.)return float3(raw);
+    float3 tangent=normalize(cross(n,abs(n.z)>.87 ? float3(0,1,0):float3(0,0,1)));
+    float3 uvw=float3(.5+r.x*.5,.5-r.y*.5,r.z-(.00031+.69*pitch)/180.);
+    float3 x=(u.spot*float4(tangent,0.)).xyz*float3(.5,-.5,1.);
+    float3 y=(u.spot*float4(cross(n,tangent),0.)).xyz*float3(.5,-.5,1.);
+    float2 response=0.;
+    for(int j=0;j<7;++j){
+        float a=(float(j)+.5)*2.4;
+        float3 d=cos(a)*x+sin(a)*y;
+        float r=sqrt((float(j)+.5)/7.);
+        float3 mid=uvw+d*(.001387*r),outer=uvw-d*(.003943*r);
+        response.x+=spot.sample_compare(shadowS,mid.xy,mid.z);
+        response.y+=spot.sample_compare(shadowS,outer.xy,outer.z);
+    }
+    response*=1./7.;
+    return saturate(raw+reach*(float3(.362,.36,.288)*(response.x-raw)+float3(.38,.175,.108)*(response.y-raw)));
+}
 float3 sky(float3 d,constant U& u) {
     float day=u.sun.w,rain=u.time.y, h=saturate(d.y);
     float3 color=mix(float3(.94,1.12,1.22),float3(.14,.43,.87),pow(h,.47));
@@ -431,6 +458,18 @@ constant int fixedKind [[function_constant(1)]];
 // Compute texture gradients from the receiver's tangent plane. A
 // twig can be less than one pixel across, or touch three materials
 // within a quad. Implicit derivatives there can vary between draws.
+// Skin folds follow the neutral chart and stay in the same place on
+// the throat as the head turns. The tips fade towards the ears.
+float collarCrease(float2 st) {
+    float x=st.x;
+    float q=st.y+.125-.0037*sin(x*62.+.42)-.0012*sin(x*134.-.5);
+    float2 a=float2(q+.0045,q+.025-.0028*sin(x*72.))*float2(568.,731.);
+    float2 folds=exp(-a*a);
+    return dot(folds,float2(.91,.78))*(1.-smoothstep(.026,.058,abs(x)));
+}
+float collarMask(float2 st,float depth) {
+    return (1.-smoothstep(-.117,-.096,st.y))*smoothstep(-.106,-.049,depth);
+}
 struct Span2 {float2 a,b;};
 Span2 footprint(float3 normal,float3 view,float pitch) {
     float3 crossRay=cross(normal,view);
@@ -1736,6 +1775,22 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 base*=1.+silk*softness*(.09*vermilion*lines+.033*fine.x-.025*pits);
             }
         }
+        if(h.y<-.096 && in.m<31.) {
+            float neck=collarMask(h,in.m-31.)*(1.-smoothstep(-.03,-.018,in.m-31.));
+            float maturity=smoothstep(24.,81.,in.c.w);
+            float rise=collarCrease(h);
+            float adult=smoothstep(3.,16.,in.c.w);
+            float pit=exp(-dotSelf((h-float2(0.,-.147))/float2(.018,.027)));
+            float edge=noise(h*float2(102.,71.)+float2(1.1,4.6))-.5;
+            float hair=smoothstep(.714,.87,noise(h*1210.));
+            float sand=1.-smoothstep(.00033,.00114,span);
+            float bruise=(.034+.117*maturity)*rise+.06*pit;
+            base*=1.-neck*(float3(.045,.101,.12)+float3(.72,.85,1.)*bruise
+                           -.034*(mid-.5)-.027*edge+.022*hair*sand*adult-.054*(pore-.5)*sand);
+            float anchor=smoothstep(-.179,-.119,h.y);
+            ao*=1.-(.226+.26*(1.-anchor))*neck;
+            rough=mix(rough,.567+.103*edge+.073*hair*sand,neck);
+        }
         float edgeEar=smoothstep(.064,.075,cheek.x)*(1.-smoothstep(.028,.036,abs(h.y+.012)));
         base*=1.+float3(.035,-.074,-.045)*edgeEar;
         ao*=1.-.047*blood*localFace*(1.-infant);
@@ -1980,12 +2035,18 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=1.-damp*.32;
     }
     float sun=sunlight(p,n,.018,shadow,fineShade,u);
+    float3 scattering=0.;
+    if(figures && (m==31 || m==118) && dot(n,l)>-.28 && day>0. && rain<1.) {
+        scattering=dermal(p,n,sun,fineShade,u)-sun;
+    }
     // Only low cameras. Leave the observation section and the overview alone.
     float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
     if(mass>.001 && u.cave.x==0. && u.drip.y==0.){
         float2 drift=float2(u.time.x*.011,u.time.x*.002);
         float cloud=noise(p.xz*.047+drift);
-        sun*=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
+        float opacity=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
+        sun*=opacity;
+        scattering*=opacity;
     }
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
@@ -2144,6 +2205,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 soft=saturate((dot(n,l)+wrap)/(1.+wrap));
         float3 bounce=mix(float3(.076,.051,.038),float3(.055,.043,.039),n.y*.5+.5);
         color+=albedo*(sun*light*(soft-nl)*.67+bounce*ao)*day;
+        color+=albedo*light*scattering*(nl*.46+soft*.67)*day*(1.-.9*rain);
         if(m==118) {
             float reflection=smoothstep(-.026,.84,reflect(-view,n).y);
             float nail=smoothstep(.31,.83,in.c.x);

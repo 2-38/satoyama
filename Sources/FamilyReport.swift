@@ -139,7 +139,7 @@ func faceStudy(_ renderer:Renderer) throws {
             for detail in [true,false] {
                 let boundary=Neckline.shape(m.female,detail).ring
                 let span=boundary.count
-                let rows=detail ? 5:3
+                let rows=Neckline.rows(detail)
                 for yaw:Float in [-0.85,-0.47,0,0.47,0.85] {
                     for pitch:Float in [-0.14,0,0.14] {
                         var pose=ConversationPose()
@@ -148,7 +148,7 @@ func faceStudy(_ renderer:Renderer) throws {
                         mesh.human(a,n,true,w.seconds,detail,m,w.tick,nil,pose,0.4)
                         Study.require(mesh.v.allSatisfy{dot($0.p,$0.p).isFinite && dot($0.n,$0.n).isFinite && dot($0.c,$0.c).isFinite})
                         let lower=mesh.v.count-span*rows
-                        for u in mesh.v[..<lower] where u.n.w>30.5 && u.n.w<31.5 {
+                        for u in mesh.v where u.n.w>30.5 && u.n.w<31.5 {
                             Study.require(Int((u.p.w*4).rounded())==age)
                         }
                         let j=mesh.i.count-6*span*rows

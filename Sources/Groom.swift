@@ -133,7 +133,8 @@ final class Groom {
             e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
             let tag=cloth ? 4+patch.scale:fingers ? -patch.width/0.177:patch.width/0.22
             let blend=cloth ? smooth(281,636,resolution):smooth(168,442,span)
-            var data=F(Float(steps),blend,tag,recording)
+            let neck=patch.kind==31 && patch.guideStart==0
+            var data=F(Float(steps),blend,tag,neck ? 2*recording:recording)
             e.setMeshBytes(&data,length:MemoryLayout<F>.stride,index:3)
             e.setMeshBuffer(scratch,offset:0,index:4)
             e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),

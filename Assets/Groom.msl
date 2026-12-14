@@ -67,7 +67,7 @@ float cutaneous(float2 st,float age,float front) {
     if(lane==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
-            uint slot=fabric ? 48:digits ? 44:24;
+            uint slot=fabric ? 48:digits ? 44:settings.w>1. ? 52:24;
             atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
             atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
@@ -133,7 +133,14 @@ float cutaneous(float2 st,float age,float front) {
             // Leave the open neck boundary and the moving eyelid margin
             // undisturbed. The eye must stay under the lid even at mid-blink.
             float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
-            float blend=smoothstep(-.117,-.095,st.y)*mix(.072,.566,smoothstep(.5,1.06,canthus));
+            float blend=mix(.072,.566,smoothstep(.5,1.06,canthus));
+            if(st.y<-.096) {
+                float neck=collarMask(st,q.n.w-31.);
+                float lines=collarCrease(st);
+                float depth=.125+.416*smoothstep(24.,80.,age);
+                detail+=neck*(.062*(noise(st*346.)-.5)-depth*lines)*.001;
+                blend=mix(blend,.48,1.-smoothstep(-.117,-.095,st.y));
+            }
             q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
         }
         out.set_vertex(k,projectScene(q,u));
