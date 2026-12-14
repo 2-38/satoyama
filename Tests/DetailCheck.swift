@@ -80,7 +80,7 @@ final class StageClock {
 }
 
 @main struct DetailCheck {
-    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -557,6 +557,26 @@ final class StageClock {
             world.rain=name=="rain"
         case "maple":
             renderer.camera=Camera(center:V(-2.58,3.75,-4.26),yaw:1.28,pitch:0.07,radius:2.95)
+        case "mapleDew","mapleAutumn","mapleBend":
+            let cameras=renderer.closeLooks(world,.maple)
+            let k=name=="mapleBend" ? 1:name=="mapleAutumn" ? 2:0
+            renderer.camera=Study.value(cameras.dropFirst(k).first)
+        case "fan","fork","bud":
+            let anchor=V(-1.3,3.72,-4.23)
+            let list=Study.value(renderer.worldBatch.parts).items.filter{ item in
+                if name=="fork" {return item.shape == .limb && length(item.transform.x.xyz)>0.018}
+                return item.shape == .spray && item.transform.y.y>0.31 && item.transform.z.x>0.12
+            }
+            let branch=Study.value(list.min{
+                distance_squared($0.transform.anchor.xyz,anchor)<distance_squared($1.transform.anchor.xyz,anchor)
+            }).transform
+            var center=branch.anchor.xyz+branch.z.xyz*0.55
+            let wind=sin(center.x*1.25+center.z*0.61+world.seconds*2.1)
+            center+=V(1,0.16,0.3)*(branch.y.w+branch.x.w*0.55)*wind
+            renderer.camera=Camera(center:center,yaw:1.97,pitch:1.007,radius:name=="fan" ? 0.413:0.141)
+            if name=="fork" {
+                renderer.camera=Camera(center:branch.anchor.xyz,yaw:1.11,pitch:0.09,radius:0.654)
+            }
         case "lobes":
             renderer.camera=Camera(center:V(-1.41,3.63,-4.32),yaw:1.28,pitch:0.07,radius:1.17)
         case "stem":
@@ -1401,6 +1421,55 @@ final class StageClock {
         Study.require(cmd.status == .completed)
         return out
     }
+    static func testBranches() {
+        let cap=Mesh()
+        cap.mapleSpray(3,beads:true)
+        validate(cap)
+        let leaf=Piece.spray.shape(3)
+        validate(leaf)
+        let count=cap.v.count/61
+        Study.require(count>70 && count<400 && cap.v.count==count*61)
+        print("dew per spray",count,cap.i.count/3)
+        var forks=0,leaves=0
+        var worst:Float=0
+        for seed:UInt64 in [3,7,13,81,491,1204,11925,152701] {
+            var a=RNG(seed:seed),b=a
+            let plain=Mesh(), tree=Mesh(instanced:true)
+            let color=rgb(0x829d42)
+            plain.maple(.zero,1,color,&a)
+            tree.maple(.zero,1,color,&b)
+            Study.require(a.seed==b.seed)
+            plain.foliage(V(1.2,0.53,-3.27),V(0.46,0.48,0.44),color,32,&a)
+            tree.foliage(V(1.2,0.53,-3.27),V(0.46,0.48,0.44),color,32,&b)
+            Study.require(a.seed==b.seed)
+            let branches=tree.parts.filter{$0.shape == .limb}
+            let sprays=tree.parts.filter{$0.shape == .spray}
+            Study.require(sprays.count==4*27*11+32)
+            var joins=[V:Int]()
+            for item in tree.parts where item.shape == .limb || item.shape == .spray {
+                let s=item.transform,q=s.anchor.xyz
+                joins[q,default:0]+=1
+                Study.require([s.x,s.y,s.z].allSatisfy{
+                    let size=length_squared($0.xyz)
+                    return size.isFinite && size>1e-13
+                })
+                if item.shape == .limb {forks+=1}
+                else {leaves+=1}
+                if item.shape == .limb && s.y.w==0 {continue}
+                var delta=Float.greatestFiniteMagnitude
+                for stem in branches {
+                    let t=stem.transform
+                    if t.x.w != s.y.w {continue}
+                    delta=min(delta,length_squared(t.anchor.xyz+t.z.xyz-q))
+                }
+                Study.require(delta<0.00000000002)
+                worst=max(worst,sqrt(delta))
+            }
+            let widest=Study.value(joins.values.max())
+            Study.require(widest<=3)
+        }
+        print("branches",forks,"sprays",leaves,"joint error mm",worst*1000)
+    }
     static func testRoadside() {
         let d=Study.value(MTLCreateSystemDefaultDevice())
         for entry:Piece in [.undergrass,.trefoil,.clover] {
@@ -1687,6 +1756,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
+        if args==["--branches"] {testBranches();return}
         if args==["--roadside"] {testRoadside();return}
         if args==["--pool-test"] {testPools();return}
         if args==["--pad-test"] {soleTest();return}
@@ -1957,6 +2027,7 @@ final class StageClock {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }
+                        print("drops",key,renderer.fittings.rainTriangles)
                         for shape in Piece.allCases {
                             let offset=shape.rawValue*4
                             let levels=Array(renderer.fittings.submitted[offset..<(offset+4)])

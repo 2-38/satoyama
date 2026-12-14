@@ -146,7 +146,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 for k in 0..<min(3,sites.count) {
                     g.menuCommand(i)
                     Study.require(g.inspectingSite && r.camera.center==sites[k].center)
-                    if !inspected.contains(id) {
+                    if !inspected.contains(id) || (subject == .maple && terrain=="path") {
                         let label=terrain+"-"+String(id)+"-"+String(k)+".png"
                         try capture(r,g.world,label,1536,864)
                     }

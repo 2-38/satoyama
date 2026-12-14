@@ -216,7 +216,7 @@ extension Mesh {
                         let h=options.r(0.22,0.36)
                         rod(a,a+up*h,0.129,0.18,rgb(0xa36947),64,10)
                         rod(a+up*h,a+up*(h+0.045),0.187,0.187,rgb(0xbd8865),64,12)
-                        foliage(a+up*(h+0.143),V(0.297,0.401,0.309),rgb(0x6d803e),9,&options)
+                        foliage(a+up*(h+0.143),V(0.297,0.401,0.309),rgb(0x6d803e),9,&options,depth:0.19)
                     }
                 }
             }
@@ -249,7 +249,7 @@ extension Mesh {
             for j in 0...4 {
                 let o=bed+V((Float(j)-2)*0.214,plants.r(0.187,0.331),plants.r(-0.1,0.087))
                 let leaves=rgb(j%2==0 ? 0x64803e:0x879943)
-                foliage(o,V(0.277,0.194,0.221),leaves,18,&plants)
+                foliage(o,V(0.277,0.194,0.221),leaves,18,&plants,depth:0.253)
             }
         }
         box(p+V(0,0.041,0.586),V(2.23,0.077,0.45),tone,64)

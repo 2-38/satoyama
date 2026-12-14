@@ -253,7 +253,7 @@ extension Mesh {
                 if j%3==0 && side>0 {
                     let o=V(2.27,h+0.24,Float(k)*0.86)
                     box(o,V(1.12,0.39,0.86),color)
-                    foliage(o+up*0.43,V(0.61,0.49,0.59),rgb(0x5b7834),21,&rng)
+                    foliage(o+up*0.43,V(0.61,0.49,0.59),rgb(0x5b7834),21,&rng,depth:0.32)
                     continue
                 }
                 let p=V(side*2.24,h+0.18,Float(k)*0.85)

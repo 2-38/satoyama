@@ -768,6 +768,20 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.79;
         m=4;
     }
+    if(m==139) {
+        float2 q=in.local;
+        float detail=saturate(1.-grainPitch*67.);
+        float mip=max(0.,log2(grainPitch*3.*float(maps[12].get_width())));
+        float3 wood=maps[12].sample(repeatS,q,level(mip)).rgb;
+        float3 groove=maps[13].sample(repeatS,q,level(mip)).xyz*2.-1.;
+        float3 arm=maps[14].sample(repeatS,q,level(mip)).xyz;
+        float3 tan=normalize(cross(abs(n.y)>.89 ? float3(1.,0.,0.):float3(0.,1.,0.),n));
+        n=normalize(n+(tan*groove.x+cross(n,tan)*groove.y)*(.39*detail));
+        float flank=1.-.147*saturate(in.c.w);
+        base*=mix(float3(.527,.476,.422),wood*1.20,.59)*flank;
+        ao=(.63+.37*arm.x)*(.72+.28*smoothstep(.01,.26,in.c.w));
+        rough=.82-.21*rain;
+    }
     if(m==135) {ao=.86;rough=.67;m=4;}
     if(m==137) {
         float2 q=in.local;
@@ -898,13 +912,20 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==68)rough=.95;
     if(m==65) {
         float s=abs(in.local.x),v=in.local.y;
-        float vein=1.-smoothstep(.008,.044+grainPitch*67.,s);
-        float cells=saturate((.27-grainPitch*126.)/.24);
-        float ribs=1.-smoothstep(0.,.094,abs(fract(8.*v-.303*s)-.5));
-        float glow=(.14*ribs+.26*vein)*cells*(1.-v*.55);
-        base*=1.+float3(1.42,.93,.39)*glow;
-        base+=float3(.015,.012,.003)*s;
-        ao=.95;m=4;
+        float cover=clamp(grainPitch*43.,.003,.27);
+        float vein=1.-smoothstep(.014,.047+cover,s);
+        float cells=1.-smoothstep(.00021,.00214,grainPitch);
+        float line=abs(fract(12.*(v-.081*s+.016*s*s)-.045)-.5);
+        float ribs=(1.-smoothstep(.033,.081+cover,line))*(1.-s*.77);
+        float rim=smoothstep(.92,1.,s);
+        float freckles=noise(in.local*float2(47.,91.))-.5;
+        float dull=smoothstep(.8,.982,v)-.61*freckles;
+        float glow=(.123*ribs+.29*vein)*cells*(1.-v*.45);
+        base*=1.+float3(1.49,.971,.41)*glow+cells*freckles*.095;
+        base+=float3(.032,.019,.009)*s;
+        base=mix(base,base*float3(1.34,.626,.36),saturate(dull*.91+rim)*rim*.58*cells);
+        emission=.19*day*base*max(0.,-dot(n,l))*(1.-.4*vein);
+        ao=.89+.08*v;m=4;
     }
     if(m==66) {
         base*=float3(.54,.46,.32)*(.95+.11*sin(78.*p.y));

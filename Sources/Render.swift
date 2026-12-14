@@ -87,7 +87,7 @@ class Renderer {
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
-    let water:WaterSheet, currents,gauze:MTLRenderPipelineState
+    let water:WaterSheet, currents,gauze,dewdrop:MTLRenderPipelineState
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
     var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
@@ -302,6 +302,7 @@ class Renderer {
         film=try pipeline("poolVS","poolFS")
         splash=try pipeline("splashVS","splashFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
+        dewdrop=try pipeline("instanceVS","dropFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
         opaque=try pipeline("sceneVS","sceneFS",kind:-1)
@@ -765,6 +766,7 @@ class Renderer {
                 groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
+                fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR

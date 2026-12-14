@@ -70,6 +70,13 @@ float3 surfaceRipple(float2 q,Placement b,constant U& u){
     return value+float3(lift,q/len*(lift*538.));
 }
 float3 piecePoint(V a,Placement b,constant U &u) {
+    if(a.n.w==139.) {
+        float t=saturate(a.p.z);
+        float r=mix(1.,b.z.w,t);
+        float3 p=b.anchor.xyz+b.z.xyz*t+normalize(b.x.xyz)*(b.anchor.w*(4.*t*(1.-t)));
+        p+=r*(b.x.xyz*a.p.x+b.y.xyz*a.p.y+normalize(b.z.xyz)*length(b.x.xyz)*(a.p.z-t));
+        return sway(float4(p,mix(b.y.w,b.x.w,t)),u);
+    }
     if(a.n.w==45.) {
         float2 sample=a.p.xz*.15865;
         float height=surfaceRipple(sample,b,u).x;
@@ -92,7 +99,7 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     }
     if(a.n.w==108.)p+=b.x.xyz*canvas(a.p.w,a.c.w,u.time.x).x;
     if(a.n.w==69. && a.p.y>1.) p.xz-=b.y.xz*(a.p.y-1.);
-    if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66.) {
+    if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66. || a.n.w==140.) {
         p=sway(float4(p,b.y.w+b.x.w*saturate(a.p.z)),u);
     }
     if((a.n.w>=18. && a.n.w<18.5) || a.n.w==67. || a.n.w==68.) {
@@ -159,6 +166,18 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat==140.) {
+        float3 axis=normalize(x*(a.c.x/dot(x,x))+y*(a.c.y/dot(y,y))+z*(a.c.z/dot(z,z)));
+        c=float4(axis,b.anchor.w);
+    }
+    if(mat==139.) {
+        float h=length(z),w=length(x);
+        float radial=(b.z.w-1.)*w;
+        float bend=b.anchor.w*(4.-8.*a.p.z);
+        if(a.p.z>=0. && a.p.z<=1.)n=normalize(n-z*((radial+bend*dot(n,x)/w)/(h*h)));
+        st=float2(a.p.w*max(1.,round(6.283185*w*3.)),a.c.w*h*2.53);
+        c.w=a.c.w;
+    }
     if(mat>=125. && mat<125.04)st=(a.p.xz+a.p.y*float2(.43,.32))*1000.;
     if(mat>=124. && mat<=128. && a.p.w==0. && a.c.w==1.)st=(a.p.xz+a.p.y*float2(.61,.28))*1000.;
     if(mat==45.) {
@@ -214,4 +233,32 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==77. || a.n.w==95. || a.n.w==96.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {surfacePosition(p,u),p,n,c,mat,st};
+}
+
+// Small transparent caps on the ridges of the upper leaf surface.
+// Fetch the shaded blade at the point of contact. Attenuate the far side,
+// then add a narrow transmitted arc and a reflected patch of sky.
+fragment half4 dropFS(Out in [[stage_in]],half4 leaf [[color(0)]],constant U& u [[buffer(1)]]) {
+    float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    float nv=dot(n,eye);
+    if(nv<=0. || in.c.y<-.12)discard_fragment();
+    float3 r=reflect(-eye,n);
+    float3 through=refract(-eye,n,.751);
+    float3 root=normalize(in.c.xyz);
+    float grazing=pow(1.-nv,4.);
+    float envelope=smoothstep(-.26,.36,in.c.y);
+    float light=dot(through,normalize(float3(.39,-.87,.33)));
+    float3 pigment=float3(leaf.rgb)*(.49+.78*pow(saturate(light),12.));
+    float caustic=pow(saturate(dot(r,normalize(float3(.31,-.73,-.55)))),5.);
+    float upper=smoothstep(.06,.39,r.y)*(.5+.47*smoothstep(.74,.984,r.y));
+    float gleam=pow(saturate(dot(r,normalize(float3(-.54,.65,.54)))),28.);
+    float ray=pow(saturate(dot(n,normalize(eye+u.sun.xyz))),119.);
+    float window=pow(saturate(dot(r,normalize(float3(.43,.53,.756)))),66.);
+    float day=u.sun.w,edge=.037+.921*grazing;
+    float3 dome=float3(.749,.872,.943)*(upper+gleam+.14)*(day+.037);
+    float3 body=mix(pigment,dome,edge);
+    body+=(.096*caustic+.041*upper+.81*pow(gleam,2.)+.38*window+1.04*ray)*(day+.026);
+    body+=pigment*(1.24*caustic+.027)*day;
+    body+=float3(.33,.52,.17)*day*pow(saturate(dot(-through,root)),31.)*.305;
+    return half4(half3(mix(float3(leaf.rgb),body,envelope*in.c.w)),leaf.a);
 }

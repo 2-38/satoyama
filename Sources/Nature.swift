@@ -32,7 +32,8 @@ extension Mesh {
         add(tip,n,col,4,sway)
         i += [k,k+1,k+2]
     }
-    func foliage(_ p:V,_ size:V,_ color:V,_ clusters:Int,_ rng:inout RNG) {
+    func foliage(_ p:V,_ size:V,_ color:V,_ clusters:Int,_ rng:inout RNG,depth:Float?=nil) {
+        if instanced {leafFan(p,size,color,clusters,&rng,nil,depth);return}
         for _ in 0..<clusters {
             let d=dir(rng.r(0,tau)), y=rng.r(-0.85,0.95)
             let o=p+(d*sqrt(1-y*y)+up*y)*size*rng.r(0.32,1)
@@ -42,17 +43,6 @@ extension Mesh {
             let axis=normalize(o-p+up*0.17)
             let tip=o+axis*r*0.57, stem=o-axis*r*0.5
             let width=normalize(cross(axis,a+up*0.6))*r*0.47
-            if instanced {
-                let crossAxis=normalize(cross(axis,width))
-                let tilt=dot(crossAxis,up)<0 ? -crossAxis:crossAxis
-                fit(.spray,stem,width*2,tilt*r,tip-stem,c,size:r,bounds:1.37*r,wind:0.041,offset:0.023)
-                if length(stem-p)>0.0001 {
-                    let k=v.count
-                    rod(p,stem,0.005,0.002,bark,23,3)
-                    for j in stride(from:k+1,to:v.count,by:2) {v[j].p.w=0.023}
-                }
-                continue
-            }
             let k=start
             add(stem-width,n,c,14,0.023,1)
             add(stem+width,n,c,14.4,0.023,1)
@@ -74,6 +64,11 @@ extension Mesh {
             let start=fork+up*scale*Float(j)*0.215
             let mid=start+(up*rng.r(0.52,0.92)+d*0.62)*scale
             let end=fork+d*reach+up*scale*(1.25+Float(j)*0.22)
+            if instanced {
+                mainLimb(start,mid,scale,d)
+                crownFork(mid,end,d,scale,col,&rng)
+                continue
+            }
             rod(start,mid,scale*0.088,scale*0.056,bark,23)
             rod(mid,end,scale*0.056,scale*0.021,bark,23)
             for _ in 0..<4 {

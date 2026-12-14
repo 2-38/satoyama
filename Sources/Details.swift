@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case limb
     case undergrass,trefoil,clover
     case shingle
     case dogPads,catPads,wristPad
@@ -41,6 +42,7 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .limb:return V(28,127,448)
         case .undergrass:return V(54,159,479)
         case .trefoil:return V(58,183,568)
         case .clover:return V(52,170,471)
@@ -91,7 +93,7 @@ enum Piece:Int,CaseIterable {
         case .trunk:return V(23,112,373)
         case .sugi:return V(154,505,1120)
         case .bough:return V(154,505,1120)
-        case .spray:return V(85,222,640)
+        case .spray:return V(85,279,960)
         case .windowBay:return V(40,132,281)
         case .blindBay:return V(40,132,281)
         case .balustrade:return V(39,108,291)
@@ -112,6 +114,7 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .limb:m.twigMesh(level)
         case .undergrass:m.lawn(level)
         case .trefoil:m.shamrock(level,false)
         case .clover:m.shamrock(level,true)
@@ -328,6 +331,39 @@ final class DetailLibrary {
     private var mirror=[(Batch,MTLBuffer,Int)]()
     private var reflected=[[Placement]](repeating:[],count:Piece.allCases.count*2)
     private var hasShelf=false
+    private var droplets:Batch?
+    private(set) var rainTriangles=0
+    func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Bool) {
+        rainTriangles=0
+        if !rain {return}
+        var wet=[Placement]()
+        for var place in close[Piece.spray.rawValue*4+3] {
+            let z=place.z.xyz
+            let delta=place.anchor.xyz+z*0.39-view.eye
+            let width=length(z)
+            let d=length(delta)
+            if d>1.47 || !view.sees(delta,dot(delta,view.direction),width*0.733+0.165) {continue}
+            let pixels=view.scale*width/max(0.046,d)
+            let visibility=smooth(1460,3060,pixels)*(1-smooth(0.89,1.47,d))
+            if visibility<=0.001 {continue}
+            place.anchor.w=visibility
+            wet.append(place)
+        }
+        guard !wet.isEmpty else {return}
+        if droplets==nil {
+            let m=Mesh()
+            m.mapleSpray(3,beads:true)
+            droplets=Batch(m,device,template:true)
+        }
+        guard let model=droplets,
+              let instances=device.makeBuffer(bytes:wet,length:MemoryLayout<Placement>.stride*wet.count) else {return}
+        e.setRenderPipelineState(state)
+        e.setVertexBuffer(instances,offset:0,index:3)
+        e.setVertexBuffer(model.verts,offset:0,index:0)
+        e.drawIndexedPrimitives(type:.triangle,indexCount:model.count,indexType:.uint32,indexBuffer:model.indices,
+            indexBufferOffset:0,instanceCount:wet.count)
+        rainTriangles=wet.count*model.count/3
+    }
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState) {

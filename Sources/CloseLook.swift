@@ -4,7 +4,7 @@ import simd
 // Read only the placements already used for the current frame. Choosing
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
-    case bloom=53,clover,pool,wood,tiles,window
+    case bloom=53,clover,pool,wood,tiles,window,maple
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -13,6 +13,7 @@ enum CloseLook:Int,CaseIterable {
         case .wood:return "薪の木口"
         case .tiles:return "軒の瓦"
         case .window:return "窓辺"
+        case .maple:return "川辺のモミジ"
         }
     }
     var shape:Piece? {
@@ -23,6 +24,7 @@ enum CloseLook:Int,CaseIterable {
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .window:return .windowBay
+        case .maple:return .spray
         }
     }
     func camera(_ pose:Placement)->Camera? {
@@ -46,6 +48,21 @@ enum CloseLook:Int,CaseIterable {
         case .window:
             return Camera(center:start,yaw:toward-0.319,pitch:0.172,radius:2.52)
         case .pool:return nil
+        case .maple:
+            guard start.y>2.7,pose.y.y>0.316,abs(start.x)<5 else {return nil}
+            let yaw:Float=start.x<0 ? 1.32:-1.29
+            let axis=dir(yaw)*cos(0.944)+up*sin(0.944)
+            let basis=simd_float3x3(columns:(pose.x.xyz,pose.y.xyz,pose.z.xyz))
+            let local=basis.transpose*axis
+            guard let choice=Mesh.mapleEyes.max(by:{ a,b in
+                func reach(_ m:(V,V,Float))->Float {
+                    dot(m.0,local)+0.42*dot(m.1,local)+m.2
+                }
+                return reach(a)<reach(b)
+            }) else {return nil}
+            let head=start+basis*choice.0
+            let ratio=choice.2*length(pose.z.xyz)
+            return Camera(center:head,yaw:yaw,pitch:0.944,radius:min(0.213,max(0.145,ratio*2.26)))
         }
     }
 }
@@ -66,9 +83,22 @@ extension Renderer {
                     if entry == .window && c.center.y<4 {continue}
                     candidates.append(c)
                 }
-                if !candidates.isEmpty {results.append(candidates[candidates.count/2])}
+                if entry == .maple {
+                    // Select the tips that overhang the water. There is open
+                    // space between these leaves and the camera in the stream.
+                    for (p,_) in Mesh.riverMaples {
+                        let axis=normalize(V(p.x<0 ? 1:-1,0.389,0.36))
+                        let group=candidates.filter {($0.center.x<0)==(p.x<0) && abs($0.center.z-p.y)<3.7}
+                        if let end=group.max(by:{dot($0.center,axis)<dot($1.center,axis)}) {results.append(end)}
+                    }
+                } else if !candidates.isEmpty {results.append(candidates[candidates.count/2])}
             }
             if entry == .clover {gather(currentGarden)}
+            else if entry == .maple {
+                // The trees on the bank are the same before and after the
+                // bridge is built, including in unsurveyed regions.
+                gather(worldBatch.parts)
+            }
             else {for i in w.lots.indices {gather(tiles[i]?.1.parts)}}
         } else {
             for point in standingWater(w) {
