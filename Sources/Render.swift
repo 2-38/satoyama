@@ -23,7 +23,9 @@ struct Batch {
     let count:Int
     let figures:Bool
     let parts:Parts?
+    let pelts:[Pelt]
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false){
+        pelts=mesh.pelts
         parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
         // Dynamic geometry changes on every frame. Check any other batch
@@ -44,6 +46,7 @@ class Renderer {
     let less:MTLDepthStencilState
     var worldBatch:Batch
     let fittings:DetailLibrary
+    let groom:Groom?
     let water:WaterSheet, currents:MTLRenderPipelineState
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
@@ -188,7 +191,9 @@ class Renderer {
         guard let url=satoyamaBundle.resourceURL?.appendingPathComponent("Assets") else {
             throw CocoaError(.fileNoSuchFile)
         }
-        let source=try ["Scene.msl","Current.msl","Instances.msl","Underground.msl"].map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
+        let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
+        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl"]+(meshShading ? ["Groom.msl"]:[])
+        let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func function(_ name:String) throws -> MTLFunction {
             guard let function=lib.makeFunction(name:name) else {
@@ -220,6 +225,7 @@ class Renderer {
             if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
+        groom=meshShading ? try? Groom(d,lib):nil
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid))
         currents=try pipeline("streamVS","streamFS")
         scene=try pipeline("sceneVS","sceneFS")
@@ -333,7 +339,7 @@ class Renderer {
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }
-        let dynamic=Mesh()
+        let dynamic=Mesh(strands:groom != nil)
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
@@ -405,7 +411,8 @@ class Renderer {
             e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             return e
         }
-        fittings.prepare(batches,ViewCone(camera,w,h,shake))
+        let lensView=ViewCone(camera,w,h,shake)
+        fittings.prepare(batches,lensView)
         let s=encoder(nil,shade)
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
@@ -439,6 +446,7 @@ class Renderer {
             }
             fittings.encode(e,primary:main)
             if main {
+                groom?.encode(e,batches,&u,lensView)
                 e.setRenderPipelineState(currents)
                 water.draw(e,world,camera,coast != nil)
                 if underground.mode != 0 {

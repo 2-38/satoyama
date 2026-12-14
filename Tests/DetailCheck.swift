@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","fish","heron","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -57,14 +57,16 @@ class SaverSurface:NSObject {
         case "human":
             world.people=[Person(species:0,p:p,goal:p)]
             renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
-        case "fox","hare","fish","heron","sparrow":
-            let s:Species=name=="fox" ? .fox:name=="hare" ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
+        case "fox","hare","foxFace","hareFace","fish","heron","sparrow":
+            let s:Species=name.hasPrefix("fox") ? .fox:name.hasPrefix("hare") ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
             let a:Critter=Study.value(World().ecology.animals.first{$0.species==s})
             let pt=s == .fish ? P(stream(6),6):p
             world.ecology.animals=[Critter(id:a.id,species:s,female:true,p:pt,goal:pt,born: -s.maturity-800)]
             let c=site+up*(s == .fox ? 0.37:s == .hare ? 0.206:s == .heron ? 0.49:0.077)
             let r:Float=s == .fox ? 1.29:s == .hare ? 0.67:s == .heron ? 1.48:0.23
             renderer.camera=Camera(center:c,yaw:0.95,pitch:0.09,radius:r)
+            if name=="foxFace" {renderer.camera=Camera(center:site+V(0,0.432,0.34),yaw:0.48,pitch:0.025,radius:0.39)}
+            if name=="hareFace" {renderer.camera=Camera(center:site+V(0,0.298,0.206),yaw:0.77,pitch:0.10,radius:0.39)}
             if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
         case "river","bank","rain":
             renderer.camera=Camera(center:V(0,0.09,2.06),yaw:0.26,pitch:0.198,radius:4.43)
@@ -115,7 +117,7 @@ class SaverSurface:NSObject {
             print("assembly",shape,counts[shape] ?? [])
         }
         for name in ["dog","cat","fox","hare","fish","heron","sparrow","human","home","tower","cedar","maple"] {
-            let m=Mesh(instanced:true)
+            let m=Mesh(instanced:true,strands:true)
             var rng=RNG()
             switch name {
             case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
@@ -139,14 +141,20 @@ class SaverSurface:NSObject {
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst())
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
-        let measure=args.contains("--cost"),movie=args.contains("--movie")
-        let count=args.contains("--long") ? 180:args.contains("--short") ? 24:90
+        let film=args.contains("--film"),travel=args.contains("--pull")
+        let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
+        let measure=args.contains("--cost"),movie=args.contains("--movie") || film
+        let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
         args.removeAll{$0.hasPrefix("--")}
         if args.isEmpty {args=scenes}
         Study.require(args.allSatisfy{scenes.contains($0)})
         let device=Study.value(MTLCreateSystemDefaultDevice(),"Metal required")
         let renderer=try Renderer(device)
+        if device.supportsFamily(.apple7) && device.supportsFamily(.metal3) && renderer.groom==nil {
+            Study.fail("Metal mesh pipeline failed to initialize")
+        }
+        renderer.groom?.measure = !measure && !movie
         let context=CIContext(mtlDevice:device)
         let color=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
         let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
@@ -155,16 +163,34 @@ class SaverSurface:NSObject {
         print("detail",device.name,width,height)
         countModels()
         for key in args {
-            let base=setup(key,renderer)
+            var base=setup(key,renderer)
+            if dark {renderer.studySunHour=20.5}
+            if wet {base.rain=true}
             let cam=renderer.camera
             print("shot",key,"tick",base.tick,"camera",cam.center,cam.radius)
             var gpu=[Double](),cpu=[Double](),wall=[Double]()
             let frames=measure || movie ? count:1
             var buffer=Data(count:movie ? width*height*4:0)
-            let output=URL(fileURLWithPath:key+(movie ? ".bgra":".png"))
+            let output=URL(fileURLWithPath:key+(film ? ".mp4":movie ? ".bgra":".png"))
             if !measure {Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new folder")}
-            if movie {Study.require(FileManager.default.createFile(atPath:output.path,contents:nil))}
-            let raw=movie ? try FileHandle(forWritingTo:output):nil
+            let job=Process()
+            var raw:FileHandle?
+            if film {
+                let pipe=Pipe()
+                job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
+                job.arguments=["-v","error","-n","-f","rawvideo","-pixel_format","bgra",
+                               "-video_size","\(width)x\(height)","-framerate","30","-i","-",
+                               "-an","-vf","scale=out_color_matrix=bt709,format=nv12",
+                               "-c:v","h264_videotoolbox","-b:v",width>2000 ? "91M":"35M",
+                               "-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709",
+                               "-movflags","+faststart",output.path]
+                job.standardInput=pipe
+                try job.run()
+                raw=pipe.fileHandleForWriting
+            } else if movie {
+                Study.require(FileManager.default.createFile(atPath:output.path,contents:nil))
+                raw=try FileHandle(forWritingTo:output)
+            }
             for j in (measure ? -12:0)..<frames {
                 try autoreleasepool {
                     var w=base
@@ -174,6 +200,20 @@ class SaverSurface:NSObject {
                         renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
                         renderer.fraction=1+Float(step%3)/3
                         w.tick+=step/3
+                        if travel {
+                            renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
+                        }
+                        if walk {
+                            let gait=Float(step)*0.18
+                            for index in w.people.indices {
+                                w.people[index].pace=0.78
+                                w.people[index].gait=gait
+                            }
+                            for index in w.ecology.animals.indices {
+                                w.ecology.animals[index].pace=0.8
+                                w.ecology.animals[index].phase=gait
+                            }
+                        }
                     }
                     let t=ProcessInfo.processInfo.systemUptime
                     let cmd=renderer.draw(w,out)
@@ -183,6 +223,12 @@ class SaverSurface:NSObject {
                     if let e=cmd.error {throw e}
                     Study.require(cmd.status == .completed)
                     if j==0 {
+                        if let g=renderer.groom,g.measure {
+                            let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
+                            for (j,kind) in ["dog","cat","fox","hare"].enumerated() where out[j*4]>0 {
+                                print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
+                            }
+                        }
                         for shape in Piece.allCases {
                             let offset=shape.rawValue*4
                             let levels=Array(renderer.fittings.submitted[offset..<(offset+4)])
@@ -209,6 +255,7 @@ class SaverSurface:NSObject {
                 }
             }
             try raw?.close()
+            if film {job.waitUntilExit();Study.require(job.terminationStatus==0,"video encoding failed")}
             func stats(_ a:[Double])->String {
                 let sorted=a.sorted()
                 return [50,95,99].map{String(format:"%.2f",sorted[($0*sorted.count+99)/100-1])}.joined(separator:"/")
