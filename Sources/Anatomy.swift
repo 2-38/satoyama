@@ -28,17 +28,36 @@ extension Mesh {
         for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
         for index in surface.indices { i.append(index+k) }
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float=0,_ turn:ConversationPose=ConversationPose()){
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool){
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
-        if close {express(name,origin,nod,turn,t)}
+        if close {express(name,origin,nod,turn,t,eyes)}
         else {asset(name+lod,origin,nod)}
-        asset(name+"Hair"+lod,origin,nod)
+        let hair=Surface.get(name+"Comb"+lod)
+        let offset=start
+        let reflection=V(mirror ? -1:1,1,1)
+        for x in hair.vertices {
+            var p=x.p.xyz
+            if youth>0 && x.c.w>0.30 {
+                let anchor=V(-0.006,0.036,-0.173)
+                p+=(anchor-p)*(0.46*youth)
+            }
+            add(origin+nod*(p*reflection),nod*(x.n.xyz*reflection),x.c.xyz,38,x.p.w,x.c.w)
+        }
+        if mirror {
+            for k in stride(from:0,to:hair.indices.count,by:3) {
+                i.append(hair.indices[k]+offset)
+                i.append(hair.indices[k+2]+offset)
+                i.append(hair.indices[k+1]+offset)
+            }
+        } else {
+            for index in hair.indices {i.append(index+offset)}
+        }
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
-            let gaze=turn.engaged || turn.looking ? turn.gaze:P(0.0005*sin(t*1.43),0.00044*sin(t*2.25)-0.00043)
+            let gaze=eyes.gaze
             let rings=close ? 12:6,segments=close ? 32:16
             let start=v.count
             for ring in 0...rings {
@@ -69,48 +88,6 @@ extension Mesh {
                 oval(origin+nod*V(u*0.0058,h,z),V(0.0034,0.0037,0.0016),rgb(0x958475),0,10)
             }
         }
-        if close && !hat {
-            // Root strip conforms to the forehead. Taper individual tufts over it.
-            let curl=0.0007*sin(t*1.7)
-            func fringe(_ x:Float,_ u:Float)->V {
-                let w=x*15
-                let edge=smooth(0.040,0.063,abs(x))
-                let part:Float=female ? 0.032:-0.019
-                let sweep=sin(38*(x-part))
-                let root:Float=(female ? 0.052:0.049)+0.0048*sweep+0.0018*cos(123*x)
-                let start=root-0.023*w*w+0.014*edge+0.00071*sin(x*519)
-                let y=start+u*0.042
-                let side=x+u*(0.019*sweep+0.003*sin(62*x))+curl*u
-                let z:Float=(female ? 0.024:0.027)-5.85*side*side-4.4*(y-0.026)*(y-0.026)
-                let layer=z+0.0022*sin(u*3.14)+0.00065*cos(x*348)
-                return origin+nod*V(side,y,layer-0.018*edge)
-            }
-            let first=v.count
-            for j in 0...7 {
-                for k in 0...92 {
-                    let x=Float(k-46)*0.00134
-                    let p=fringe(x,Float(j)/7)
-                    let n=normalize(V(x*11,0.33+0.067*Float(j),1))
-                    add(p,n,rgb(0x312221)*(0.85+0.15*sin(335*x)),21)
-                    if j>0 && k>0 {
-                        let a=UInt32(first+j*93+k)
-                        face(a-94,a-93,a,a-1)
-                    }
-                }
-            }
-            // Unequal spacing and lengths at the hairline avoid a sawtooth silhouette.
-            for j in -77...77 {
-                let id=Float(j),r=sin(id*8.76+cos(0.37*id))
-                let x=id*0.00064+r*0.00045
-                let col=rgb(0x392624)*(0.88+0.25*sin(x*374)+0.1*r)
-                let root=fringe(x,0.34+0.18*r)+south*0.0009
-                let mid=fringe(x,0.04)+south*(0.00051+0.00032*r)
-                let end=fringe(x-0.003+0.0028*r,-0.013-0.046*r)+south*0.00031
-                rod(root,mid,0.00016,0.00017,col,21,3)
-                rod(mid,end,0.00017,0.000018,col,21,3)
-            }
-        }
-        if female { oval(origin+V(0,0.048,-0.198),V(0.057,0.054,0.066),rgb(0x251b14),21,16) }
         if hat {sedgeHat(close,nod,origin)}
     }
     // The crown, bound edge and underside share a single profile. Coordinates
