@@ -41,6 +41,33 @@ class Renderer {
     let less:MTLDepthStencilState
     var worldBatch,river:Batch
     var road:(Int,Batch)?
+    private var footpaths:Footpaths?
+    private var footpathMask:MTLTexture?
+    private func updateFootpaths(_ world:World) {
+        let layout=Footpaths.Layout(world)
+        guard layout != footpaths?.layout else {return}
+        let old=footpaths
+        footpaths=layout.map{Footpaths(world,$0)}
+        for j in world.lots.indices where world.lots[j].key==0 && tiles[j] != nil {
+            if footpaths?.changed(j,from:old) ?? old?.changed(j,from:nil) ?? false {
+                tiles[j]=nil
+            }
+        }
+        footpathMask=nil
+        guard let footpaths else {return}
+        // Publish a new immutable texture. A previous Metal frame may
+        // still be sampling the prior layout on either reflection pass.
+        let n=Footpaths.edge
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:n,height:n,mipmapped:false)
+        desc.storageMode = .shared
+        desc.usage = .shaderRead
+        guard let mask=device.makeTexture(descriptor:desc) else {return}
+        footpaths.distanceField.withUnsafeBytes { bytes in
+            mask.replace(region:MTLRegionMake2D(0,0,n,n),mipmapLevel:0,
+                         withBytes:bytes.baseAddress!,bytesPerRow:n)
+        }
+        footpathMask=mask
+    }
     var tiles=[Int:(Int,Batch)]()
     private var parcelRoots=[Int:[P]]()
     var groveRoots:[P] {
@@ -265,27 +292,29 @@ class Renderer {
         if layoutSeed != identity || layoutTerrain != world.setting.terrain {
             tiles.removeAll();parcelRoots.removeAll();layoutSeed=identity;layoutTerrain=world.setting.terrain
         }
+        updateFootpaths(world)
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
-            let key=tent && lot.key==0 ? -1:lot.key==0 && !world.hasPaths ? -2:lot.key
+            let key=tent && lot.key==0 ? -1:lot.key==0 && world.season != nil && world.era<3 ? -2:lot.key
             if tiles[j]?.0 != key {
                 let mesh=Mesh()
                 parcelRoots[j]=nil
                 if key == -1 {
                     mesh.camp(world.site(j))
                 } else if world.season != nil && lot.key==0 {
-                    parcelRoots[j]=mesh.woodland(j,world)
+                    parcelRoots[j]=mesh.woodland(j,world,footpaths)
                 } else {mesh.plot(j,lot,world.site(j))}
                 tiles[j]=(key,Batch(mesh,device))
             }
             batches.append(tiles[j]!.1)
         }
-        if road?.0 != world.era && world.era>0 {
+        let fixedStreets=world.season == nil ? world.era>0:world.era>=3
+        if fixedStreets && road?.0 != world.era {
             let roads=Mesh(); roads.streets(world.era)
             road=(world.era,Batch(roads,device))
         }
-        if let road,world.era>0 { batches.append(road.1) }
+        if let road,fixedStreets { batches.append(road.1) }
         let dynamic=Mesh()
         blast=dynamic.effects(world,fraction,camera.eye)
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
@@ -317,7 +346,7 @@ class Renderer {
         let radius=camera.radius
         let lensSize:Float = closeup ? min(0.014,0.006/max(0.25,radius))*Float(h) : 0
         let power=smooth(4.8,1.95,radius)*smooth(1.1,3.3,lensSize)
-        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),world.season==nil ? 0:world.hasPaths ? 2:1)
+        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),world.season==nil ? 0:footpathMask != nil ? 3:world.hasPaths ? 2:1)
         var contacts=[F.zero]
         if compareLineage==nil && camera.radius<10 && !dynamic.footprints.isEmpty {
             let eye=camera.eye
@@ -341,6 +370,7 @@ class Renderer {
             captureTransition=false
         }
         if outgoing==nil {u.saver.z=1}
+        if saver.x==0 && world.season != nil && !world.hasBridge {u.saver.w=1}
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
             if let target {
@@ -375,6 +405,7 @@ class Renderer {
             e.setFragmentTexture(shade,index:0)
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
             e.setFragmentTextures(Array(maps.suffix(3)),range:25..<28)
+            e.setFragmentTexture(footpathMask ?? maps[0],index:29)
             e.setFragmentTexture(main ? ref:maps[0],index:22)
             var current=false
             for batch in batches {
