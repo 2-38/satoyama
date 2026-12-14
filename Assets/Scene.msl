@@ -42,8 +42,8 @@ fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(23)]]
         if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<cedarThreshold(in.uv)) discard_fragment();
     } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
 }
-vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
-    V a=v[j]; float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
+Out projectScene(V a,constant U& u){
+    float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
     float2 st=float2(a.p.w,a.c.w);
     if(a.n.w>30.5 && a.n.w<31.5){
         // Keep the skin's two neutral coordinates in st. Age can now
@@ -52,6 +52,9 @@ vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant
         st.x-=.25*a.c.w;
     }
     return {u.vp*float4(p,1),p,a.n.xyz,a.c,a.n.w,st};
+}
+vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
+    return projectScene(v[j],u);
 }
 float shadowAt(float3 p,depth2d<float> tex,constant U& u){
     float3 q=(u.light*float4(p,1)).xyz;
@@ -278,6 +281,10 @@ float contactShadow(float3 p, float3 n, constant float4 *contacts) {
 // Terrain, trees and buildings never sample the close-up materials.
 // Compile those functions out when shading a static batch.
 constant bool figures [[function_constant(0)]];
+// Opaque close geometry can use the GPU's hidden-surface removal.
+// Keep clipping and leaf cutouts in the general pass (0). A positive
+// kind also specializes a very dense single-material draw.
+constant int fixedKind [[function_constant(1)]];
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
@@ -285,14 +292,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
   texture2d<float> parcelWear [[texture(29)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
-    if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
-    if(u.eye.w<0. && p.y<0.) discard_fragment();
+    if(fixedKind==0) {
+        if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
+        if(u.eye.w<0. && p.y<0.) discard_fragment();
+    }
     float3 base=in.c.xyz;
-    int m=int(in.m+.5);
+    int m=fixedKind>0 ? fixedKind:int(in.m+.5);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
     float dist=distance(p,u.eye.xyz);
     float3 emission=0;
-    if(m==1 && distance(p.xz,float2(31.,7.))<1.26)discard_fragment();
+    if(fixedKind==0 && m==1 && distance(p.xz,float2(31.,7.))<1.26)discard_fragment();
     if((m>=1 && m<=3) || m==23 || m==24){
         int idx=m==1 ? 0:m==2 ? 18:m==23 ? 12:m==24 ? 15:6;
         float3 axis=abs(n);
@@ -369,13 +378,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // Exit before unpremultiplying a masked texel. With just the
     // discard, some transparent areas of overlapping foliage cards
     // appeared black against the sky in the low-angle Metal pass.
-    if(m==18){
+    if(fixedKind==0 && m==18){
         float4 tex=cedar.sample(repeatS,float2((in.m-18.)*2.5,in.c.w));
         if(tex.a<cedarThreshold(float2((in.m-18.)*2.5,in.c.w))) { discard_fragment(); return float4(0.); }
         base*=tex.r/tex.a*1.38;
         ao=1.;m=4;
     }
-    if(m==14){
+    if(fixedKind==0 && m==14){
         float4 tex=leaf.sample(repeatS,float2((in.m-14.)*2.5,in.c.w));
         if(tex.a<.39) { discard_fragment(); return float4(0.); }
         base*=tex.r/max(.01,tex.a)*1.32*float3(.86+tex.g*.27,1.,.93);
@@ -725,6 +734,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==7) { rough=.41; base*=.89+.18*noise(p.xz*15.+p.y*3.); }
     if(m==5){base*=.78+.19*noise(p.xy*1.28)+.035*noise(p.xy*140.);}
+    if(m==86) {
+        float2 st=in.local;
+        float u=st.x+.024*sin(179.*st.y+.36*st.x);
+        float gain=1.-smoothstep(.08,.57,fwidth(u));
+        float strands=noise(float2(u*15.,st.y*67.));
+        float stain=noise(float2(3.2*u,st.y*37.));
+        base*=.966+.095*(stain-.46)+.147*gain*(strands-.51);
+        rough=.72+.06*strands;
+        ao=.968-.083*abs(u);
+    }
     if(figures && (m==37)){
         // Tangential reeds are tied down at intervals by radial strands.
         // Both periods wrap exactly. Suppress subpixel stripe flicker.
@@ -937,7 +956,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float strands=noise(float2(angle*51.,irisR*7.));
         float ring=1.-smoothstep(.78,1.03,irisR);
         float pupil=1.-smoothstep(.399+.19*(1.-day),.47+.19*(1.-day),irisR);
-        float3 iris=mix(float3(.11,.075,.051),float3(.446,.278,.15),strands);
+        float crypt=noise(float2(angle*107.+.7*strands,irisR*12.));
+        float3 iris=mix(float3(.108,.069,.044),float3(.485,.292,.135),strands);
+        iris*=.82+.37*crypt;
+        iris+=float3(.067,.037,.013)*exp(-dotSelf(float2(irisR-.524,0.))*240.);
         iris*=.77+.25*noise(uv*28.);
         iris*=.67+.41*smoothstep(.2,.6,irisR);
         iris=mix(float3(.056,.039,.036),iris,ring);
@@ -946,7 +968,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float edge=1.-smoothstep(.23,1.09,abs(uv.y+.29));
         float pink=smoothstep(1.14,2.3,abs(uv.x));
         base=mix(iris,mix(float3(.804,.752,.68),float3(.76,.49,.43),pink),white);
-        base*=.61+.32*edge-.08*pink;
+        float capillary=abs(sin(uv.y*23.+sin(uv.x*12.+uv.y*9.)+noise(uv*11.)));
+        float vein=white*pink*(1.-smoothstep(.02,.095+fwidth(uv.y)*9.,capillary));
+        base*=1.-vein*float3(.012,.068,.049);
+        base*=.65+.32*edge-.08*pink;
         rough=.215;
         ao=.38+.56*edge;
     }
@@ -1014,13 +1039,45 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             rough+=mature*.058;
         }
         base*=1.+infant*float3(.035,.012,.014)*blood;
+        // Metric coordinates stay attached through the speech and age
+        // blend shapes. Build the shallow oil film and pores in this frame.
+        if(span<.0018) {
+            float2 dx=dfdx(h),dy=dfdy(h);
+            float3 tangent=dfdx(p)*dy.y-dfdy(p)*dx.y;
+            float handed=sign(dx.x*dy.y-dx.y*dy.x);
+            float3 across=tangent-dot(n,tangent)*n;
+            if(dot(across,across)>1.e-24 && handed!=0.) {
+                across=normalize(across)*handed;
+                float3 vertical=cross(n,across);
+                float silk=1.-smoothstep(.00023,.0012,span);
+                float2 tex=h*float2(1550.,1420.);
+                float2 grit=float2(noise(tex),noise(tex+17.64))-.5;
+                float pits=smoothstep(.63,.97,grit.x+.5);
+                float2 poreSlope=grit*(.039+.033*tip)*silk;
+                float2 fine=float2(noise(h*777.+11.1),noise(h*728.))-.5;
+                float2 slope=poreSlope+.029*fine;
+                float vermilion=lip*localFace*(1.-blood);
+                float lines=noise(h*float2(1400.,124.))-.5;
+                slope.x+=vermilion*.14*lines*silk;
+                float softness=localFace*(1.-.61*infant);
+                n=normalize(n+softness*(across*slope.x+vertical*slope.y));
+                rough=clamp(rough+softness*(.115*grit.y*silk-.073*vermilion),.275,.83);
+                base*=1.+silk*softness*(.09*vermilion*lines+.033*fine.x-.025*pits);
+            }
+        }
+        float edgeEar=smoothstep(.064,.075,cheek.x)*(1.-smoothstep(.028,.036,abs(h.y+.012)));
+        base*=1.+float3(.035,-.074,-.045)*edgeEar;
+        ao*=1.-.047*blood*localFace*(1.-infant);
     }
     if(figures && (m==32)){
         float2 uv=in.local;
         float wave=sin(uv.y*25.+uv.x*13.)*.013;
         float strand=noise(float2((uv.x+wave)*1420.,uv.y*63.));
         float tuft=noise(float2((uv.x+wave)*203.,uv.y*26.));
-        base*=.87+.65*strand+.45*tuft;
+        if(in.m<32.17) {
+            base*=.87+.65*strand+.45*tuft;
+            base+=float3(.096,.061,.045);
+        } else {base*=.74+.31*uv.y;}
         rough=.51+.13*strand;
         ao=.82;
     }
@@ -1039,7 +1096,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=1.27+.74*clump+.85*fine;
         if(st.y>0. && st.y<.017){
             float roots=(1.-smoothstep(.0015,.012,st.y+.0027*fine+.0015*clump));
-            base=mix(base,float3(.48,.303,.236),roots*.82);
+            base=mix(base,float3(.632,.432,.341),roots*.80);
         }
         rough=.67+.09*fine;
         ao=.88;
@@ -1069,7 +1126,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         emission=mix(float3(1.24,.72,.29),float3(.65,.86,1.),step(.88,lit))*lit*lit*step(.47,lit)*(1.-day);
         base+=sky(reflect(-view,n),u)*.24;
     }
-    if(m==17) {
+    if(fixedKind==0 && m==17) {
         if(hash(in.position.xy)<.29+abs(dot(n,view))*(-.2)) discard_fragment();
         base*=.77+.44*noise(p.xy*2.+t);
     }
@@ -1115,7 +1172,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float vis=1./max(.0001,4.*(nv*(1.-k)+k)*(nl*(1.-k)+k));
     float F=.04+.96*pow(1.-saturate(dot(view,normalize(view+l))),5.);
     float spec=min(1.45,.31831*r2*F*vis/(denom*denom+.00001));
-    if(figures && (m==38))spec*=.25;
+    if(figures && (m==38 || m==32))spec*=.25;
     if(figures && (m==39 || m==40))spec*=.10;
     if(figures && (m==41 || m==42 || m==53 || m==54))spec*=.49-.46*smoothstep(.18,.52,in.c.x);
     float sunset=1.-smoothstep(.04,.52,abs(u.time.z));
@@ -1209,6 +1266,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color*=1.-weight*(.18*noseShadow+.042*nasolabial+.135*lowerLip);
         }
         color+=float3(.084,.019,.009)*pow(1.-nv,3.)*day*ao*(1.-sun*.7);
+        if(m==31){
+            float ear=smoothstep(.064,.076,abs(in.local.x))*(1.-smoothstep(.018,.05,abs(in.local.y+.012)));
+            float back=saturate(dot(view,-l));
+            color+=day*(.22+.78*back)*ear*float3(.053,.009,.0035);
+            float moist=pow(saturate(dot(reflect(-view,n),normalize(view+float3(-.26,.55,-.03)))),16.);
+            color+=day*ao*float3(.027,.026,.025)*moist*pow(saturate(1.05-rough),1.3);
+        }
     }
     if(figures && (m==30)){
         float3 refl=reflect(-view,n);
@@ -1216,7 +1280,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float catchLight=pow(saturate(dot(refl,l)),155.);
         float3 windowDir=normalize(view*.86+float3(-.29,.28,.14)+l*.19);
         float glint=pow(saturate(dot(refl,windowDir)),340.);
-        color+=float3(.69,.78,.88)*glint*(.48+.52*ao)*day;
+        float glint2=pow(saturate(dot(refl,normalize(view+float3(.35,.18,.31)))),744.);
+        float tear=exp(-dotSelf(float2((in.local.y+.63-.135*in.local.x*in.local.x)*24.,in.local.x*.54)));
+        color+=day*float3(.69,.78,.88)*((.34+.53*ao)*(glint+.3*glint2)+.036*tear);
         color+=day*(env*float3(.045,.061,.078)*ao+light*catchLight*(.2+sun*1.32));
     }
     if(figures && (m==32)){
