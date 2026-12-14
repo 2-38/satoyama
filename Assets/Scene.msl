@@ -474,6 +474,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==109) {rough=.216;ao=.94;}
     if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}
+    if(m==113) {
+        float2 uv=(n.y>.48 ? p.xz:p.xy+p.zy)*.832;
+        float3 chip=maps[6].sample(repeatS,uv).rgb;
+        float3 q=maps[7].sample(repeatS,uv).rgb*2.-1.;
+        float mark=noise(p.xz*4.17);
+        float speckle=noise(uv*163.);
+        base*=mix(float3(.87),chip*1.537,.53)*(.79+.29*speckle)*(.84+.32*mark);
+        float wet=rain*.212+.14*(1.-smoothstep(.085,.52,mark));
+        base*=1.-wet;
+        rough=.88-1.41*wet;ao=.834;
+        if(n.y>.17)n=normalize(n+.43*float3(q.x,0.,q.y));
+    }
+    if(m==112) {rough=.102;ao=1.;}
     if(m==103) {
         float2 q=in.local;
         float2 ring=float2(cos(6.283185*q.x),sin(6.283185*q.x));
@@ -1483,6 +1496,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float damp=.18+.82*rain;
         color+=float3(.079,.115,.164)*(.18+.82*blue)*(.27+.73*damp)*day*ao*(.18+.82*pow(1.-nv,2.));
     }
+    if(m==112) {
+        float3 r=reflect(-view,n);
+        float edge=pow(1.-nv,3.6);
+        float shine=pow(saturate(dot(normalize(view+l),n)),267.);
+        color=color*(.49+.21*nv)+ao*day*sky(r,u)*(.053+.49*edge);
+        color+=in.c.rgb*day*pow(saturate(dot(n,-l)),3.)*.41+shine*sun*.98;
+    }
     if(m==106 || m==109 || m==105) {
         float3 r=reflect(-view,n);
         float skyWeight=smoothstep(-.09,.096,r.y);
@@ -1575,6 +1595,23 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 dome=mix(float3(.081,.142,.083)*(.079+day),sky(ray,u),shade);
         dome=mix(float3(.21,.093,.036)*(.061+day),dome,visible);
         color=mix(color,dome*(.39+.239*sun),f*edge);
+    }
+    if(day<1. && u.stage.w>0. && u.stage.y==0. && (u.lens.w==0. || u.screen.w>=2.) &&
+       p.z< -38. && p.z> -51.2 && p.x> -17. && p.x< -4.) {
+        // The paper lantern, the workshop itself and the shuttered
+        // windows at the rack. Keep this pool of light off the wild bay.
+        float3 a=float3(-12.267,2.233,-48.003)-p;
+        float3 b=float3(-13.042,2.22,-48.71)-p;
+        float3 c=float3(-8.907,2.14,-48.31)-p;
+        float3 d=float3(dot(a,a),dot(b,b),dot(c,c));
+        float3 lambert=saturate(float3(dot(a,n),dot(b,n),dot(c,n))*rsqrt(d+.003));
+        float3 gain=(.24+.76*lambert)/(1.+float3(1.31,.93,.716)*d);
+        gain.y*=1.-smoothstep(.68,1.92,abs(p.x+13.042));
+        gain.z*=smoothstep(-48.54,-48.19,p.z);
+        float e=dot(gain,float3(2.23,1.45,.802));
+        float leak=(1.-smoothstep(2.4,3.41,p.y))*(1.-smoothstep(3.1,4.95,abs(p.x+11.)))
+                         *smoothstep(-51.2,-49.8,p.z)*(1.-smoothstep(-44.,-38.,p.z));
+        color+=albedo*float3(1.,.56,.25)*((1.-day)*ao*e*leak);
     }
     if(u.lens.w==0. && abs(p.z)<4. && abs(p.x)<14. && p.y<3.8 && m!=8){
         float2 lantern=float2(min(abs(abs(p.x)-5.),abs(abs(p.x)-10.8)),p.z+1.95);

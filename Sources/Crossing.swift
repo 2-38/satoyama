@@ -5,6 +5,12 @@ import simd
 // after the previous passengers disembark to turn in clear water.
 // This pose neither consumes supplies nor changes the saved phase.
 struct Passage {
+    static let quay=Camera(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
+    static func camera(_ w:World,_ fraction:Float)->Camera {
+        let leg=Passage(w,w.seconds+(fraction-1)*0.1)
+        let sail=w.era<3
+        return Camera(center:leg.center+up*(sail ? 1.58:1.12),yaw:-0.52,pitch:0.167,radius:sail ? 5.96:5.17)
+    }
     let center:V
     let yaw,speed:Float
     let cant:simd_float3x3

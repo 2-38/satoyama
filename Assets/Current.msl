@@ -241,6 +241,13 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float gleam=pow(saturate(dot(n,normalize(view+float3(.2,.6,-.4)))),58.);
         color+=float3(.045,.097,.17)*(1.-day)*(.14+gleam+.085*caustic);
     }
+    if(u.stage.w>0. && u.stage.y==0. && (u.lens.w==0. || u.screen.w>=2.) && day<1. && sea>.1) {
+        float3 source=float3(-12.267,2.233,-48.003)-p;
+        float3 glow=normalize(source);
+        float shine=pow(saturate(dot(reflect(-view,n),glow)),103.);
+        float reach=(1.-day)*smoothstep(-47.47,-47.19,p.z)/(1.+.094*dot(source,source));
+        color+=float3(.95,.52,.23)*reach*(shine*.69+.009);
+    }
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
     if(u.preview.w>0.) {
         float d=distance(q,u.preview.xz);

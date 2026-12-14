@@ -38,6 +38,7 @@ final class Game:MTKView,MTKViewDelegate {
     var talkRecovery=TalkRecovery()
     var guidePage=0
     var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
+    var watchFerry=false
     var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?
     var wildlifeID:Int?,census=false
     var archive:Archive
@@ -261,7 +262,7 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird {follow=nil;wildlifeID=nil;watchBird=false}
+        else if follow != nil || wildlifeID != nil || watchBird || watchFerry {follow=nil;wildlifeID=nil;watchBird=false;watchFerry=false}
         else if replay != nil {command(8)}
         else if hudHidden {command(15)}
         refresh()
@@ -279,7 +280,7 @@ final class Game:MTKView,MTKViewDelegate {
         if [0,1,2,3,4,8,9,10,17,18,20].contains(j) {closeDetails();summaryOpen=false}
         if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
         if j==9 || j==10 {renderer.underground.mode=0}
-        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false}
+        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
         switch j {
         case 0...4:
             if replay==nil { tool=tool==j ? 0:j;until=0;follow=nil;renderer.preview = .zero }
@@ -289,6 +290,14 @@ final class Game:MTKView,MTKViewDelegate {
         case 47: trackConversation()
         case 48: reviewConversation()
         case 49: startNaturalHere()
+        case 50,51:
+            guard world.setting.coastline && world.hasHarbour,
+                  j==50 || !world.setting.volcano else {return}
+            command(10);until=0
+            if j==50 {
+                watchFerry=true
+                renderer.camera=Passage.camera(world,renderer.fraction)
+            } else {renderer.camera=Passage.quay}
         case 6: frozen.toggle()
         case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
@@ -474,6 +483,11 @@ final class Game:MTKView,MTKViewDelegate {
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
         if let s=genealogy,s.group != 0,follow==nil,wildlifeID==nil,!watchBird {msg="家系記録 #\(s.id)　追跡なし"}
+        if watchFerry && msg.isEmpty {
+            let f=w.ferry
+            let state=(55..<330).contains(f.phase) ? "対岸へ":(400..<675).contains(f.phase) ? "帰り道":"停泊中"
+            msg="渡し船　"+state+"　乗客 "+String(f.passengers)+"人　積み荷 "+String(Int(f.cargo))
+        }
         if watchBird && msg.isEmpty {
             if birdSlot==4,let a=w.ecology.animals.first(where:{$0.id==observedSparrow}) {
                 let stage=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
@@ -565,6 +579,14 @@ final class Game:MTKView,MTKViewDelegate {
         case .catchUp: break
         }
     }
+    func centerFerry(_ w:World,_ fraction:Float) {
+        guard w.setting.coastline && w.hasHarbour else {
+            watchFerry=false;renderer.camera=defaultCamera;return
+        }
+        // An orbit or zoom belongs to the viewer. Translate the lens
+        // with the vessel without dragging the horizon round at a turn.
+        renderer.camera.center=Passage.camera(w,fraction).center
+    }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){}
     func draw(in view:MTKView){
         let now=CACurrentMediaTime()
@@ -605,6 +627,7 @@ final class Game:MTKView,MTKViewDelegate {
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
+        if watchFerry {centerFerry(w,t)}
         if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
         if watchBird {
             let individual=observedSparrow.flatMap{id in w.ecology.animals.first{$0.id==id && $0.species == .sparrow}}

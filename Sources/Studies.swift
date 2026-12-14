@@ -32,6 +32,60 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
     if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
+    if mode=="harbours" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        let menu=NSMenu(title:"港を眺める")
+        g.archive=Archive(seed:81)
+        g.menuNeedsUpdate(menu)
+        Study.require(!menu.items.contains{$0.tag==50})
+        for north in [false,true] {
+            let region=Region.japan(north)
+            let bay=north ? "north":"south"
+            let setting=Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1)
+            g.archive=Archive.natural(seed:81,setting:setting,region:region)
+            g.menuNeedsUpdate(menu)
+            Study.require(!menu.items.contains{$0.tag==50})
+            g.command(50)
+            Study.require(!g.watchFerry)
+            g.archive=Archive(seed:81,setting:setting,region:region)
+            r.region(region,81);r.fraction=1
+            g.menuNeedsUpdate(menu)
+            Study.require(menu.items.map{$0.tag}==[50,51])
+            let ship=Study.value(menu.item(withTag:50)),quay=Study.value(menu.item(withTag:51))
+            g.command(43)
+            g.menuCommand(ship)
+            Study.require(g.validateMenuItem(ship) && ship.state == .on && !g.watchBird && g.watchFerry)
+            for _ in 0..<780 {
+                g.archive.forward()
+                let phase=g.world.ferry.phase
+                g.centerFerry(g.world,1)
+                if [45,192,368,512,712].contains(phase) {
+                    print("voyage",bay,g.world.tick,g.world.era,phase,g.world.ferry.passengers)
+                    try capture(r,g.world,bay+"-crossing-"+String(g.world.tick)+".png",1600,900)
+                }
+            }
+            let initial=try enc.encode(g.world)
+            r.camera.yaw=0.73;r.camera.radius=4.33
+            g.centerFerry(g.world,0.6)
+            Study.require(r.camera.yaw==0.73 && r.camera.radius==4.33)
+            g.back()
+            Study.require(!g.watchFerry)
+            g.menuCommand(ship);g.command(43)
+            Study.require(g.watchBird && !g.watchFerry)
+            g.menuCommand(ship);g.menuCommand(quay)
+            Study.require(!g.watchFerry && !g.watchBird && r.camera.center==Passage.quay.center)
+            try capture(r,g.world,bay+"-quay.png",1600,900)
+            g.command(9)
+            let encoded=try PropertyListEncoder().encode(g.archive)
+            let loaded=try PropertyListDecoder().decode(Archive.self,from:encoded)
+            let saved=try enc.encode(g.world),replay=try enc.encode(loaded.past(loaded.world.tick).world)
+            Study.require(saved==initial && saved==replay)
+            print("menu save replay OK",bay,g.world.tick)
+        }
+        return true
+    }
     if mode=="lenses" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true;g.agentMode=3

@@ -167,6 +167,7 @@ struct ConversationReturn {
     let previous:World
     let follow:Int?
     let wild:Int?
+    let ferry:Bool
     let bird:Bool
     let birdID:Int?
     let selectedBird:Int
@@ -177,6 +178,7 @@ struct ConversationReturn {
         camera=game.renderer.camera
         speed=game.speed;paused=game.frozen;carry=game.carry
         previous=game.previous;follow=game.follow;wild=game.wildlifeID
+        ferry=game.watchFerry
         bird=game.watchBird;birdID=game.observedSparrow;selectedBird=game.birdSlot
         underground=game.renderer.underground
         tracking=game.watchTalk
@@ -186,6 +188,7 @@ struct ConversationReturn {
         game.renderer.camera=camera
         game.speed=speed;game.frozen=paused;game.carry=carry
         game.previous=previous;game.follow=follow;game.wildlifeID=wild
+        game.watchFerry=ferry
         game.watchBird=bird;game.observedSparrow=birdID;game.birdSlot=selectedBird
         game.renderer.underground=underground
         game.showTalk=true;game.watchTalk=tracking
@@ -196,7 +199,7 @@ extension Game {
     // Only a new, unsolicited panel should disappear on its own. Browsing,
     // following a pair or pausing leaves the reader in control.
     func revealConversation(at now:Double) {
-        guard !hudHidden,!summaryOpen,!watchBird,genealogy==nil,!guide,!census,!journal,tool==0,
+        guard !hudHidden,!summaryOpen,!watchBird,!watchFerry,genealogy==nil,!guide,!census,!journal,tool==0,
               renderer.underground.mode==0,follow==nil,wildlifeID==nil,watchPanel==nil,
               world.council?.answer.silent != true else {return}
         if !showTalk || autoTalkEnd != nil {autoTalkEnd=now+15}
@@ -223,7 +226,7 @@ extension Game {
         autoTalkEnd=nil
         watchTalk.toggle()
         if watchTalk {
-            follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
+            follow=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
         }
     }
     func reviewConversation() {
@@ -250,7 +253,7 @@ extension Game {
         replay=player
         if distant {jump=ReplayJump(archive,start,conversation:true)}
         speed=0;frozen=false;carry=0;previous=world
-        follow=nil;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
+        follow=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
         tool=0;renderer.preview = .zero
         until=0;watchTalk = !distant
         resize()

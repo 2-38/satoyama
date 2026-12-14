@@ -92,28 +92,6 @@ extension Mesh {
             if p.y>0.5 { cedar(p,rng.r(0.37,1.01)*region.span/72,&rng,true) }
         }
     }
-    func pier(_ wide:Bool) {
-        var rng=RNG(seed:124)
-        for q in [V(5,0,-31.5),V(-11,0,-48)]{
-            if wide && q.z < -40 {continue}
-            let d:Float=q.z < -40 ? 1:-1
-            for j in 0..<(d<0 ? 48:18) {
-                let o=q+south*Float(j)*0.16*d
-                box(o+up*0.44,V(2.86,0.16,0.153),timber*rng.r(0.87,1.2),2)
-                if j%6==0 {
-                    for s:Float in [-1,1] { rod(o+east*1.28*s-up*0.42,o+east*1.28*s+up*0.76,0.084,0.085,bark,2) }
-                }
-            }
-        }
-        if wide {return}
-        for j in 0..<5 {
-            let p=V(-14+Float(j)*1.48,0.27,-48.74)
-            box(p-up*0.12,V(1.52,0.83,2.48),stone,3)
-            box(p+up*0.64,V(1.22,0.96,1.56),rgb(0xe2d1b3))
-            box(p+up*1.14,V(1.31,0.19,1.69),rgb(0x525659),7)
-            box(p+V(0,0.68,0.79),V(0.73,0.48,0.06),rgb(0xfcc47f),5)
-        }
-    }
     func marine(_ w:World,_ t:Float) {
         if w.hasHarbour {ferryBoat(w,t)}
         let slots=Watch.slots(w)

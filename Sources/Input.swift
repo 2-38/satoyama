@@ -41,7 +41,7 @@ extension Game {
             if showTalk {command(47);return}
             if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id && $0.canObserve}) {
                 renderer.compareLineage=nil
-                watchBird=false;follow=nil;wildlifeID=a.id
+                watchFerry=false;watchBird=false;follow=nil;wildlifeID=a.id
                 renderer.camera=renderer.wildlifeLens(a,world)
             }
         case "k":command(23)
@@ -95,7 +95,7 @@ extension Game {
         renderer.camera.pitch=max(0.06,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
     }
     override func rightMouseDragged(with event:NSEvent){
-        dragged=true;follow=nil
+        dragged=true;follow=nil;watchFerry=false
         let cam=renderer.camera
         let dx=Float(event.deltaX),dz=Float(event.deltaY)
         let change=(cross(up,dir(cam.yaw))*dx+dir(cam.yaw)*dz)*cam.radius/Float(bounds.height)
@@ -103,7 +103,10 @@ extension Game {
             let q=cam.center-change
             let p=simd_clamp(P(q.x,q.z),P(repeating:-1496),P(repeating:1496))
             renderer.camera.center=Cone.point(p)+up*1.3
-        } else {renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,-32),V(32,32,32))}
+        } else {
+            let edge:Float=world.setting.coastline ? -83:-32
+            renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,edge),V(32,32,32))
+        }
     }
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)
@@ -170,7 +173,7 @@ extension Game {
                 let t=dot(q,d)
                 if t>0 && length(q-d*t)<max(0.49,t*0.014) && t<nearest { nearest=t;follow=j }
             }
-            genealogy=nil;wildlifeID=nil;watchBird=false
+            genealogy=nil;wildlifeID=nil;watchFerry=false;watchBird=false
             if follow != nil {renderer.camera.radius=min(5,renderer.camera.radius);familyToggle()}
         }
     }

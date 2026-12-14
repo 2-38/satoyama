@@ -79,7 +79,7 @@ extension Game {
     func selectFamily(_ s:Selection) {
         genealogy=s;journal=false;census=false;wildlifeID=nil;follow=nil;tool=0
         renderer.underground.mode=0
-        watchBird=false;observedSparrow=nil;watchTalk=false
+        watchFerry=false;watchBird=false;observedSparrow=nil;watchTalk=false
         if s.group==2 {
             if let a=world.ecology.animals.first(where:{$0.id==s.id}) {
                 if a.species == .sparrow && Watch.slots(world).contains(4) && FieldBird.inView(a,world) {

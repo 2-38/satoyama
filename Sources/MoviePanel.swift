@@ -215,7 +215,7 @@ extension Game {
         let current = lastView ?? renderer.camera, full = defaultCamera, section = renderer.underground
         let water = renderer.showWater
         let options = MovieOptions(earliest: archive.migration?.world.tick ?? 0, last: endpoint.tick,
-                                   audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || wildlifeID != nil,
+                                   audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || watchFerry || wildlifeID != nil,
                                    calendar:SeasonTimeline(endpoint,snapshot.commands))
         let deliver: (URL) -> Void = { [weak self] url in
             guard let self, let t = options.timeline else { return }

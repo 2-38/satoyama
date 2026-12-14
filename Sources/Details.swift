@@ -9,6 +9,8 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case quayside
+    case mooring,buffer,netting,basket,coil,floatBall
     case wabune,motorLaunch,freight
     case oakPerch,winterPerch,divingPerch
     case roost
@@ -31,6 +33,13 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .quayside:return V(25,108,195)
+        case .mooring:return V(24,93,297)
+        case .buffer:return V(17,68,170)
+        case .netting:return V(60,175,715)
+        case .basket:return V(33,112,286)
+        case .coil:return V(26,66,155)
+        case .floatBall:return V(14,59,125)
         case .wabune:return V(68,287,827)
         case .motorLaunch:return V(68,287,827)
         case .freight:return V(23,82,242)
@@ -78,6 +87,13 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .quayside:m.stoneSlab(level)
+        case .mooring:m.belayingPin(level)
+        case .buffer:m.dockRubber(level)
+        case .netting:m.dryNet(level)
+        case .basket:m.weaveBasket(level)
+        case .coil:m.laidCoil(level)
+        case .floatBall:m.glassFloat(level)
         case .wabune:m.hull(level,false)
         case .motorLaunch:m.hull(level,true)
         case .freight:m.provisions(level)

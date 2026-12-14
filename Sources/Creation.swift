@@ -64,7 +64,7 @@ extension Game {
             previous=archive.world;frozen=false;last=0
             if creation==nil {say(archive.returnMessage(elapsed),7)}
         }
-        renderer.underground=Subsurface();genealogy=nil;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
+        renderer.underground=Subsurface();genealogy=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
         if !testing && !readonly {sceneryFeed.publish(archive,flush:true)}

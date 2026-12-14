@@ -13,6 +13,19 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             }
             return
         }
+        if menu.title=="港を眺める" {
+            if !world.setting.coastline || !world.hasHarbour {
+                let hint=world.setting.coastline ? "港ができると渡し船が通います":"海のある世界で観察できます"
+                menu.addItem(withTitle:hint,action:nil,keyEquivalent:"")
+                return
+            }
+            for (id,title) in [(50,"渡し船を追う"),(51,"対岸の作業場")] {
+                if id==51 && world.setting.volcano {continue}
+                let entry=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                entry.target=self;entry.tag=id
+            }
+            return
+        }
         let slots=Watch.slots(world)
         if slots.isEmpty {menu.addItem(withTitle:"現在観察できる地域の鳥はいません",action:nil,keyEquivalent:"")}
         for slot in slots {
@@ -69,6 +82,9 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let animals=NSMenu(title:"野生動物を選ぶ")
         animals.delegate=self
         observe.insertItem(withTitle:animals.title,action:nil,keyEquivalent:"",at:4).submenu=animals
+        let harbour=NSMenu(title:"港を眺める")
+        harbour.delegate=self
+        observe.insertItem(withTitle:harbour.title,action:nil,keyEquivalent:"",at:7).submenu=harbour
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -91,6 +107,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             let a=world.ecology.animals.filter{$0.species==kind && $0.canObserve}
             item.state=a.contains{$0.id==wildlifeID} ? .on:.off
             return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !a.isEmpty
+        }
+        if id==50 || id==51 {
+            item.state=watchFerry && id==50 ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow &&
+                world.setting.coastline && world.hasHarbour && (id==50 || !world.setting.volcano)
         }
         if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
         if (100...109).contains(id) {

@@ -154,7 +154,7 @@ class SaverSurface:NSObject {
             print("observed",name,"triangles",m.i.count/3)
         }
     }
-    static let coastViews=["port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static let coastViews=["net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
     static func moor(_ key:String,_ r:Renderer)->World {
         let north=["islandNorth","northHarbor"].contains(key)
         let bay=Region.japan(north)
@@ -180,6 +180,13 @@ class SaverSurface:NSObject {
         case "mooring":r.camera=Camera(center:V(4.04,0.515,-37.34),yaw:-0.58,pitch:0.213,radius:2.38)
         case "wharf":r.camera=Camera(center:V(-11,0.87,-48),yaw:0.712,pitch:0.369,radius:9.7)
         case "shed":r.camera=Camera(center:V(-10.91,0.961,-48.2),yaw:0.259,pitch:0.147,radius:3.94)
+        case "basket":r.camera=Camera(center:V(-13.37,0.827,-47.826),yaw:-0.488,pitch:0.256,radius:1.69)
+        case "tyre":r.camera=Camera(center:V(6.43,0.316,-37.426),yaw:1.114,pitch:0.17,radius:1.02)
+        case "net":r.camera=Camera(center:V(-8.672,1.239,-47.84),yaw:0.41,pitch:0.089,radius:1.79)
+        case "bollard":r.camera=Camera(center:V(3.724,0.669,-37.423),yaw:0.657,pitch:0.195,radius:1.06)
+        case "cork":r.camera=Camera(center:V(-14.27,1.766,-48.142),yaw:0.37,pitch:0.227,radius:1.33)
+        case "openShed":r.camera=Camera(center:V(-13.047,1.954,-48.3),yaw:-0.145,pitch:0.09,radius:4.14)
+        case "portFront":r.camera=Camera(center:V(-11.181,1.838,-48.1),yaw:0.063,pitch:0.124,radius:6.34)
         case "island","islandNorth":r.camera=Camera(center:V(1,1.72,-63),yaw:0.27,pitch:0.391,radius:27)
         case "strait":r.camera=Camera(center:V(-2,2.64,-53),yaw:-0.263,pitch:0.057,radius:13)
         case "beach":r.camera=Camera(center:V(-4,0.59,-35),yaw:2.82,pitch:0.182,radius:6.73)
