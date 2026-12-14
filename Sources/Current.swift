@@ -58,12 +58,35 @@ struct WaterSheet {
         rapids=map
     }
 
-    func draw(_ encoder:MTLRenderCommandEncoder,_ world:World,_ camera:Camera,_ bay:Bool) {
+    func draw(_ encoder:MTLRenderCommandEncoder,_ world:World,_ camera:Camera,_ bay:Bool,_ t:Float) {
         let volcano=world.setting.volcano
         let places=world.ecology.animals.filter{$0.species == .fish && distance_squared(camera.eye,V($0.p.x,0,$0.p.y))<64}
         let wakes=places.prefix(8).map{F($0.p.x,$0.p.y,$0.heading,$0.pace)}
-        var packet=[F(0,1,Float(wakes.count),volcano ? 1:0)]
+        var packet=[F(0,0,Float(wakes.count),volcano ? 1:0)]
         packet+=wakes
+        if Watch.slots(world).contains(FieldBird.duck.rawValue) {
+            let (origin,heading)=FieldBird.duck.location(world,t)
+            let delta=origin-camera.eye
+            if length_squared(delta)<32*32 {
+                // The two feet produce alternating pulses along the
+                // actual swim path. Evaluate those past locations from
+                // the game clock, including in a paused or rewound shot.
+                let period=Float.pi/4.2
+                let beat=floor(t/period)
+                let axis=dir(heading)
+                packet[0].y=4
+                packet.append(F(origin.x,origin.z,axis.x,axis.z))
+                for j in 0..<4 {
+                    let stroke=beat-Float(j)
+                    let stamp=stroke*period
+                    let (p,yaw)=FieldBird.duck.location(world,stamp)
+                    let side:Float=Int(stroke)%2==0 ? -1:1
+                    let at=p+0.066*side*cross(up,dir(yaw))-dir(yaw)*0.086
+                    let age=t-stamp
+                    packet.append(F(at.x,at.z-0.091*age,age,side))
+                }
+            }
+        }
         encoder.setVertexTexture(rapids,index:0)
         encoder.setFragmentTexture(rapids,index:30)
         func surface(_ sea:Bool,_ patches:Int) {

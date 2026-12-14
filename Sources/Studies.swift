@@ -32,6 +32,77 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
     if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
+    if mode=="lenses" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true;g.agentMode=3
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        g.archive=Archive(seed:81)
+        let initial=try enc.encode(g.world)
+        r.fraction=1
+        try capture(r,g.world,"lens-start.png",960,540)
+        let menu=NSMenu(title:"野生動物を選ぶ")
+        g.menuNeedsUpdate(menu)
+        Study.require(menu.items.map{$0.tag}==Species.allCases.map{120+$0.rawValue})
+        for kind in Species.allCases {
+            let item=Study.value(menu.item(withTag:120+kind.rawValue))
+            let group=g.world.ecology.animals.filter{$0.species==kind}
+            Study.require(g.validateMenuItem(item) && !group.isEmpty)
+            g.command(17)
+            let start=r.wildlifeEntry(group,g.world)
+            for offset in 0...group.count {
+                let a=group[(start+offset)%group.count]
+                g.menuCommand(item)
+                Study.require(r.underground.mode==0 && g.validateMenuItem(item) && item.state == .on)
+                Study.require(g.wildlifeID==a.id && distance(r.camera.center,a.focus(g.world.seconds,in:g.world))<0.00001)
+                Study.require(r.camera.radius>=a.closestLens && r.camera.radius.isFinite)
+            }
+            g.command(10)
+            Study.require(g.wildlifeID==nil)
+            let a=group[start], key="wild:"+String(a.id)
+            let cmd:Object=["op":"follow","target":key,"world":g.archive.id.uuidString,"request":"observe-"+String(a.id)]
+            let response=g.agentRequest(cmd)
+            Study.require(response["ok"] as? Bool==true && g.wildlifeID==a.id)
+            r.fraction=1;r.caption=""
+            let name="lens-"+String(kind.rawValue)
+            print(name,kind.name,a.id,group.count,r.camera.radius)
+            try capture(r,g.world,name+".png")
+            g.command(10)
+        }
+        let after=try enc.encode(g.world)
+        Study.require(initial==after)
+        for i in g.archive.world.ecology.animals.indices {g.archive.world.ecology.animals[i].state="休息"}
+        g.archive.world.ecology.animals.removeAll{$0.species == .fox}
+        g.menuNeedsUpdate(menu)
+        for kind in Species.allCases {
+            let item=Study.value(menu.item(withTag:120+kind.rawValue))
+            let hidden=kind == .bat || kind == .firefly || kind == .fox
+            Study.require(g.validateMenuItem(item) != hidden)
+            if hidden {
+                g.menuCommand(item);Study.require(g.wildlifeID==nil)
+                if let a=g.world.ecology.animals.first(where:{$0.species==kind}) {
+                    let cmd:Object=["op":"follow","target":"wild:"+String(a.id),"world":g.archive.id.uuidString,"request":"asleep-"+String(a.id)]
+                    let response=g.agentRequest(cmd)
+                    Study.require(response["ok"] as? Bool==false && g.wildlifeID==nil)
+                }
+            }
+        }
+        var setting=Setting()
+        setting.origin=CivilOrigin(Date(timeIntervalSince1970:1797224400),TimeZone(secondsFromGMT:32400)!)
+        for seed:UInt64 in [81,13,37] {
+            g.archive=Archive(seed:seed,setting:setting)
+            try capture(r,g.world,"natural-"+String(seed)+".png",960,540)
+            for kind in Species.allCases {
+                if !g.world.ecology.animals.contains(where:{$0.species==kind && $0.canObserve}) {continue}
+                g.command(120+kind.rawValue)
+                let name="natural-"+String(seed)+"-"+String(kind.rawValue)
+                print(name,"selected",g.wildlifeID ?? -1)
+                try capture(r,g.world,name+".png",1280,720)
+                g.command(10)
+            }
+        }
+        print("wildlife menu and follow: eight species, full cycle, hidden targets, unchanged world")
+        return true
+    }
     if mode=="avian" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true

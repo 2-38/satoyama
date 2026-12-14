@@ -224,84 +224,156 @@ extension Mesh {
     func heron(_ a:Critter,_ k:Float,_ t:Float,_ range:Float,_ tick:Int) {
         let close=range<3.4*k
         let mid=range<10*k
-        let white=rgb(0xe4ebec), legs=rgb(0x393831)
-        let drive=sat(a.pace), pulse=sin(t*2.4+Float(a.id))
-        let lift:Float=pulse*0.0023+sin(a.phase*2)*drive*0.013
-        let body=up*lift*k
-        attach(close ? Egret.cover:mid ? Egret.middle:Egret.distant,body,k)
+        let white=rgb(0xe4ebec), plume=rgb(0xd7e0dc), shade=rgb(0xc8d2ce), legs=rgb(0x393831)
+        let pulse=sin(t*2.4+Float(a.id))
+
+        // Smooth spring-damped hunting/coiling/strike/swallow state from AvianSkeleton.
+        let distGoal=distance(a.p,a.goal)
+        let motion=(poseHistory?.birds ?? AvianMotion()).heronMotion(
+            id:a.id,state:a.state,target:a.target,nextTick:a.next,
+            distanceToGoal:distGoal,pace:a.pace,t:t,tick:tick
+        )
+        let coil=motion.coil, strike=motion.strike, wingOpen=motion.wing, swallow=motion.swallow
+        let resting=a.state=="休息"
+
+        // Stealthy asymmetric wading gait (66% stance / 34% swing with toe curl).
+        let walkAmp=smooth(0.05,0.45,a.pace)*(1-strike*0.85)*(resting ? 0:1)
+        let leftGait=avianStealthGait(phase:a.phase,amp:walkAmp,stride:0.22*k,liftHeight:0.089*k)
+        let rightGait=avianStealthGait(phase:a.phase + .pi,amp:walkAmp,stride:0.22*k,liftHeight:0.089*k)
+
+        // Lateral weight shift, hunting crouch & lunge pitch driven around Egret mantle pivot (y=0.483).
+        let weightShift=(rightGait.stance-leftGait.stance)*0.014*k*walkAmp
+        let strideBounce=(leftGait.lift+rightGait.lift)*0.068
+        let crouch=coil*0.036*k+strike*0.072*k+(resting ? 0.018*k:0)
+        let bodyPitch:Float=0.14*coil+0.32*strike+0.03*sin(a.phase*2)*walkAmp
+        let bodyRot=simd_float3x3(simd_quatf(angle:bodyPitch,axis:east))
+        let pivot=V(0,0.483,0)*k
+        let bodyShift=V(weightShift,pulse*0.0023*k+strideBounce-crouch,strike*0.052*k-coil*0.016*k)
+        let bodyOrigin=pivot+bodyShift-bodyRot*pivot
+        func bodyPt(_ local:V)->V { pivot+bodyShift+bodyRot*(local*k) }
+
+        // 1. Cached Egret feathered mantle (body contour, primaries, layered coverts, scapular plumes).
+        attach(close ? Egret.cover:mid ? Egret.middle:Egret.distant,bodyOrigin,k,bodyRot)
+
+        // 2. 3-segment wading legs solved with exact analytical 2-bone IK + tarsus scales + 4 toes.
+        let legSpec=AvianLegSpec(
+            femur:0.088*k,
+            tibiotarsus:0.236*k,
+            tarsometatarsus:0.226*k,
+            toeInner:0.068*k,
+            toeMiddle:0.096*k,
+            toeOuter:0.070*k,
+            hallux:0.049*k,
+            toeSpread:0.44,
+            tuckStyle:.trailBack
+        )
+        let segments=close ? 13:7
         var toes=[V]()
         for sign:Float in [-1,1] {
-            let swing=sin(a.phase)*sign*drive
-            let push=0.089*max(0,cos(a.phase)*sign)*drive
-            let foot=V(0.039*sign,0.007+push,0.107*swing+0.018*sign)
-            let heel=V(0.042*sign,0.211+push*0.32,-0.048+0.071*swing)
-            let thigh=V(0.046*sign,0.412+lift,0.027+0.042*swing)
-            let knee=V(0.043*sign,0.347+lift,0.053+0.062*swing)
-            let segments=close ? 13:7
-            rod(foot*k,heel*k,0.006*k,0.0077*k,legs,9,segments)
-            rod(heel*k,knee*k,0.008*k,0.014*k,legs*1.13,9,segments)
-            rod(knee*k,thigh*k,0.017*k,0.028*k,white*0.87,9,segments)
-            oval(heel*k,V(0.009,0.014,0.012)*k,legs,9,close ? 15:7)
+            let g=sign<0 ? leftGait:rightGait
+            let hip=bodyPt(V(0.046*sign,-0.071,0.020))
+            let restLift:Float=(resting && sign>0) ? 0.11*k:0
+            let footTarget=V(0.042*sign*k+weightShift*0.12,
+                             0.007*k+g.lift+restLift,
+                             g.footZ+0.018*sign*k-(resting && sign>0 ? 0.03*k:0))
+            let femurPitch:Float=0.58+0.16*coil+0.20*strike-0.14*(g.footZ/max(0.05,0.22*k))
+            let leg=legSpec.solve(
+                side:sign,hip:hip,footTarget:footTarget,
+                tuck:0,toeCurl:max(g.toeCurl,resting && sign>0 ? 0.75:0),
+                gripCurl:0,femurAngle:femurPitch,clawScale:mid ? 0.21:0
+            )
+            // Feathered upper thigh -> tibiotarsus -> ankle joint -> scaled tarsometatarsus.
+            rod(leg.hip,leg.knee,0.028*k,0.017*k,white*0.87,9,segments)
+            rod(leg.knee,leg.ankle,0.014*k,0.008*k,legs*1.13,9,segments)
+            rod(leg.ankle,leg.foot,0.0077*k,0.006*k,legs,9,segments)
+            oval(leg.ankle,V(0.009,0.014,0.012)*k,legs,9,close ? 15:7)
             if mid {
                 if close {
+                    let tarsus=leg.ankle-leg.foot
                     for j in 1...27 {
                         let u=Float(j)/29
-                        let q=foot+(heel-foot)*u
+                        let q=leg.foot+tarsus*u
                         let r=(0.006+0.002*u)*k
-                        rod(q*k,(q+(heel-foot)*0.009)*k,r,r*1.07,legs*1.21,9,10)
+                        rod(q,q+tarsus*0.009,r,r*1.07,legs*1.21,9,10)
                     }
                 }
-                for j in -1...2 {
-                    let short=j==2
-                    let tip=short ? V(0,0.003,-0.049):V(Float(j)*0.038,0.003,0.096-0.027*Float(abs(j)))
-                    let toe=V(tip.x*sign,tip.y,tip.z)+V(foot.x,push,foot.z)
-                    let joint=foot+(toe-foot)*0.6+up*0.0017
-                    let nail=toe+(toe-joint)*0.21-up*0.0027
-                    rod(foot*k,joint*k,0.0048*k,0.0036*k,legs,9,segments)
-                    rod(joint*k,toe*k,0.0038*k,0.0021*k,legs*1.17,9,segments)
-                    rod(toe*k,nail*k,0.0027*k,0.00021*k,legs*0.65,9,segments)
+                for toe in leg.toes {
+                    rod(leg.foot,toe.mid,0.0048*k,0.0036*k,legs,9,segments)
+                    rod(toe.mid,toe.tip,0.0038*k,0.0021*k,legs*1.17,9,segments)
+                    if let claw=toe.claw {
+                        rod(toe.tip,claw,0.0027*k,0.00021*k,legs*0.65,9,segments)
+                    }
                 }
             }
-            toes.append(base+rotate(foot*k))
+            toes.append(base+rotate(leg.foot))
         }
         if mid {footprints.append(Footprint(center:base,direction:forward,size:k*0.52,paws:toes))}
-        let hunting=a.state=="追跡" || a.state=="捕食"
-        let ready:Float=hunting ? 0.21:0
-        let elapsed=Float(36-(a.next-tick))+t*10-floor(t*10)
-        let snap=smooth(0,2.6,elapsed)*(1-smooth(3.29,8.35,elapsed))
-        let strike=ready+(hunting && a.target==0 ? 0.79*snap:0)
-        let bend=0.045*sin(t*1.37+Float(a.id))
-        let head=V(0,0.911+lift-0.588*strike,0.237+0.024*pulse+0.224*strike)
-        let angle=simd_quatf(angle:0.179+bend+0.921*strike,axis:east)
-        let turn=simd_quatf(angle:(1-strike)*0.23*sin(t*1.264+Float(a.id)),axis:up)
-        let basis=simd_float3x3(turn*angle)
-        let root=head+basis*V(0,-0.012,-0.028)
-        let centers:[V]=[
-            V(0,0.466+lift,0.114),V(0,0.547+lift-0.079*strike,0.193),
-            V(0,0.656+lift-0.198*strike,0.178+strike*0.116),
-            V(0,0.768+lift-0.349*strike,0.077+strike*0.284),
-            V(0,0.842+lift-0.479*strike,0.101+strike*0.304),root]
-        let radii:[Float]=[0.085,0.066,0.045,0.032,0.029,0.034]
-        let steps=close ? 14:mid ? 7:3
-        var spine=[(V,Float,Float)]()
-        for j in 0..<(centers.count-1) {
-            let a=centers[j],b=centers[j+1]
-            let da=(b-centers[max(0,j-1)])*0.5,db=(centers[min(centers.count-1,j+2)]-a)*0.5
-            for i in 0..<steps {
-                let u=Float(i)/Float(steps),v=1-u
-                let point=a+da*(u*v*v)+(b-a)*(u*u*(3-2*u))-db*(u*u*v)
-                let r=radii[j]+(radii[j+1]-radii[j])*smooth(0,1,u)
-                spine.append((point*k,r*k,r*1.09*k))
+
+        // 3. Counterbalance wing flare during hunting spear strike or brisk escape.
+        if wingOpen>0.04 {
+            let wingSpec=AvianWingSpec(
+                halfSpan:0.64*k,innerChord:0.165*k,wristChord:0.135*k,
+                humerusFrac:0.31,forearmFrac:0.34,sweepBack:0.12*k,elbowBack:0.05*k
+            )
+            let flapPhase=t*9.5+Float(a.id)*1.3
+            let beat=0.28+0.26*sin(flapPhase)
+            let vel=cos(flapPhase)*0.65
+            for side:Float in [-1,1] {
+                let shoulder=bodyPt(V(side*0.092,0.042,0.068))
+                let foldElbow=bodyPt(V(side*0.114,-0.006,-0.082))
+                let foldWrist=bodyPt(V(side*0.108,0.024,0.086))
+                let foldTip=bodyPt(V(side*0.044,-0.026,-0.285))
+                let wPose=wingSpec.solve(
+                    side:side,shoulder:shoulder,open:wingOpen,beat:beat,upstrokeVel:vel,
+                    glide:0.25,bank:0,dihedral:0.24,anhedral:0.06,diveSweep:0,
+                    foldElbow:foldElbow,foldWrist:foldWrist,foldTip:foldTip
+                )
+                remiges(
+                    wPose,side:side,upperColor:white,lowerColor:shade,trailingColor:white*1.02,
+                    primaryColor:plume,thickness:0.017*k,primaryCount:close ? 6:4,
+                    primarySpanStart:0.56,material:35,detail:close
+                )
             }
         }
-        spine.append((root*k,0.034*k,0.038*k))
+
+        // 4. Multi-segment S-curve cervical spine + walking hold-and-thrust head-bob + Egret cornea head.
+        let bobU=avianFract(a.phase/Float.pi)
+        let headBobZ:Float = bobU<0.62
+            ? (0.5-bobU/0.62)*0.044*k*walkAmp
+            : (-0.5+smooth(0.62,1.0,bobU))*0.044*k*walkAmp
+        let bend=0.045*sin(t*1.37+Float(a.id))
+        let idleScan=(1-strike)*(1-coil*0.8)*0.23*sin(t*1.264+Float(a.id))
+
+        let headRest=V(weightShift*0.4,0.911*k+pulse*0.0023*k+strideBounce,0.237*k+0.024*pulse*k+headBobZ)
+        let headCoiled=V(weightShift*0.3,0.745*k,0.165*k)
+        let headStruck=V(weightShift*0.2,0.245*k,0.470*k)
+        let preStrike=avianMix(headRest,headCoiled,coil)
+        let headPos=avianMix(preStrike,headStruck,strike)+V(0,0.042*swallow*k,-0.02*swallow*k)
+        let headPitch:Float=0.179+bend+0.20*coil+0.921*strike-0.36*swallow+(resting ? 0.14:0)
+        let headBasis=simd_float3x3(simd_quatf(angle:idleScan,axis:up)*simd_quatf(angle:headPitch,axis:east))
+        let root=headPos+headBasis*V(0,-0.012,-0.028)*k
+        let neckBase=bodyPt(V(0,-0.017,0.114))
+
+        let neckSpec=AvianNeckSpec(
+            segments:close ? 14:mid ? 9:5,
+            baseRadiusX:0.085*k,baseRadiusY:0.092*k,
+            midRadiusX:0.036*k,midRadiusY:0.040*k,
+            topRadiusX:0.034*k,topRadiusY:0.038*k
+        )
+        let neck=neckSpec.solve(
+            base:neckBase,headTarget:root,
+            coil:coil+(resting ? 0.30:0),strike:strike,
+            sDepth:0.125*k,sHeight:0.46,
+            headYaw:idleScan,headPitch:headPitch,headRoll:0,
+            lateralSway:sin(idleScan)*0.020*k
+        )
         let first=v.count
-        sweep(spine,white,35,close ? 28:mid ? 16:9)
+        sweep(neck.rings,white,35,close ? 28:mid ? 16:9)
         for j in first..<v.count {
             let d=v[j].p.xyz-base
             v[j].p.w=(dot(d,forward)+0.47*abs(dot(d,right)))*1000/k
             v[j].c.w=d.y*1000/k
         }
-        attach(close ? Egret.face:mid ? Egret.side:Egret.dot,head*k,k,basis)
+        attach(close ? Egret.face:mid ? Egret.side:Egret.dot,headPos,k,headBasis)
     }
 }

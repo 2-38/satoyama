@@ -78,13 +78,13 @@ extension Mesh {
         let radius:Float=cat ? 0.019:hare ? 0.0158:fox ? 0.0174:0.0166
         let globe:Float=cat ? 0.0242:hare ? 0.0215:0.0221
         let iris:Float=cat ? 0.0177:hare ? 0.0142:fox ? 0.0131:0.0134
-        let columns=close ? 48:12, rows=close ? 23:6, folds=close ? 8:4
-        let dilate:Float=(cat ? 0.78-0.361*light:fox ? 0.72-0.25*light:hare ? 0.765:0.714-0.126*light)
+        let columns=close ? 62:12, rows=close ? 24:6, folds=close ? 13:4
+        let dilate:Float=(cat ? 0.78-0.361*light:fox ? 0.793-0.216*light:hare ? 0.765:0.754-0.126*light)
         let material:Float=(cat ? 42:fox ? 53:hare ? 54:41)+(dilate+0.046*skull.young)*0.31
-        let height:Float=cat ? 0.012:hare ? 0.0116:fox ? 0.0083:0.0087
+        let height:Float=cat ? 0.012:hare ? 0.0116:fox ? 0.0092:0.0088
         for side:Float in [-1,1] {
             let orbit=Orbit.sample(kind,close,side)
-            let pole=max(orbit.skin(0,0)+0.009,pet ? 0.0054:hare ? 0.0076:0.004)
+            let pole=max(orbit.skin(0,0)+0.009,pet ? 0.0054:hare ? 0.00725:0.00485)
             let lateral=orbit.lateral,axis=orbit.axis
             func point(_ x:Float,_ y:Float,_ z:Float)->V {
                 let q=orbit.center+lateral*x+up*y+axis*z
@@ -92,9 +92,9 @@ extension Mesh {
             }
             let first=start,span=UInt32(rows+2*folds+1)
             for j in 0...columns {
-                let u=2*Float(j)/Float(columns)-1,x=radius*u
+                let u=sin((Float(j)/Float(columns)-0.5)*Float.pi),x=radius*u
                 let arch=pow(max(0,1-u*u),hare ? 0.57:cat ? 0.67:0.75)
-                let slant:Float=(hare ? 0.0012:cat ? 0.0031:0.0042)*u
+                let slant:Float=(hare ? 0.0012:cat ? 0.0028:fox ? 0.0035:0.0036)*u
                 let top=slant+height*arch*(1+(cat ? 0.13:0.22)*u)
                 let bottom=slant-height*arch*(1-(cat || hare ? 0.03:0.2)*u)
                 let seam=slant-0.0024*arch
@@ -106,13 +106,18 @@ extension Mesh {
                     let depth=max(pole+z-globe,orbit.skin(x,y)+(hare ? 0.0028:0.00135))
                     let upper=l>rows, sign:Float=upper ? 1:-1
                     let a=Float(max(0,max(-l,l-rows)))/Float(folds)
-                    let reach:Float=(upper ? 0.0078:0.0064)*(0.45+0.55*arch)*a
-                    let xx=x+u*a*0.0044
+                    let reach:Float=(upper ? 0.0078:0.0064)*(0.17+0.83*arch)*a
+                    let xx=x+u*a*(fox ? 0.0083:0.0062)
                     let base=upper ? top:bottom
                     let yy=y+(base-y)*min(1,a*1.5)+sign*reach
                     let skin=orbit.skin(xx,yy)
-                    let height=depth*(1-a)+skin*a+0.0012*sin(a*Float.pi)
-                    let thick=max(height,skin+(hare ? 0.0019:0.00098))-smooth(0.65,1,a)*0.0027
+                    // Continue the spherical surface over the lip of the
+                    // lid. Only the outer fold tracks the scanned skin.
+                    // A direct interpolation drops into the tear duct.
+                    let outer=smooth(0.18,1,a)
+                    let bulge=0.00086*sin(min(1,a*1.92)*Float.pi)
+                    let fold=depth*(1-outer)+skin*outer+bulge
+                    let thick=max(fold,skin+(hare ? 0.0019:0.00098))-smooth(0.5,1,a)*0.0027
                     let vertex=a>0 ? point(xx,yy,thick):point(x,y,depth)
                     let n=normalize(normal+up*(sign*min(1,a*4)*0.18)+axis*min(1,a*4)*0.85)
                     let correction:Float=hare ? 0.0007:fox ? 0.0029:cat ? 0.0025:0.0021

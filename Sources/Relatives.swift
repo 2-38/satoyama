@@ -86,7 +86,7 @@ extension Game {
                     observedSparrow=s.id;birdSlot=4;watchBird=true
                     renderer.camera=Watch.view(world,world.seconds,4,a)
                 } else {
-                    wildlifeID=s.id
+                    if a.canObserve {wildlifeID=s.id;renderer.camera=renderer.wildlifeLens(a,world)}
                 }
             }
         } else {

@@ -16,6 +16,10 @@ final class Overlay:NSView {
     }
 }
 extension Game {
+    private var closestLens:Float {
+        guard let id=wildlifeID else {return 0.24}
+        return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
+    }
     override func keyDown(with event:NSEvent){
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
         // An unhandled shortcut such as ⌘C must never fall through to C and
@@ -35,10 +39,10 @@ extension Game {
         case "y":command(22)
         case "d":
             if showTalk {command(47);return}
-            if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id}) {
+            if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id && $0.canObserve}) {
                 renderer.compareLineage=nil
                 watchBird=false;follow=nil;wildlifeID=a.id
-                renderer.camera=Camera(center:a.focus(world.seconds),yaw:1.2,pitch:0.79,radius:0.24)
+                renderer.camera=renderer.wildlifeLens(a,world)
             }
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
@@ -72,9 +76,9 @@ extension Game {
         if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
         if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
         if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
-        renderer.camera.radius=max(0.24,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
     }
-    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(0.24,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.magnification)))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }

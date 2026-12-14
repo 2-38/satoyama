@@ -106,10 +106,11 @@ extension Game {
             guard let rain=flag("rain") else {return failure("rain")}
             if rain != world.rain {command(5)}
         case "follow":
-            guard j != nil || wild != nil else {return failure("target")}
+            guard j != nil || wild?.canObserve == true else {return failure("target")}
             watchTalk=false;watchBird=false;genealogy=nil;follow=j;wildlifeID=wild?.id
             renderer.camera.radius=4;renderer.camera.pitch=0.74
             if let j {renderer.camera.yaw=world.people[j].p.x<0 ? 1.57:-1.57}
+            if let wild {renderer.camera=renderer.wildlifeLens(wild,world)}
         case "food","water","demolish","meteor":
             let kind=["food":1,"water":2,"demolish":3,"meteor":4][op]!
             let p:P

@@ -7,6 +7,7 @@ func companionStudy(_ renderer: Renderer) throws {
     if args.contains("--family") { return try companionFamily(renderer) }
     if args.contains("--sweep") { return reachSweep() }
     if args.contains("--contact") { return try sipStudy(renderer) }
+    if args.contains("--metrics") { return quadrupedMetrics() }
     let movieWanted = args.contains("--turn")
     let p = P(6.3, 0.04)
     var scene = Archive().world
@@ -316,5 +317,175 @@ private func reachSweep() {
         print("sweep",species,cases,"lowest nose/coat mm",lowest*1000,lowestCoat*1000,
               "rim gap mm",rim*1000,"tongue min/max mm",wet*1000,high*1000,"max radius mm",furthest*1000)
         Study.require(lowest>0 && lowestCoat>0 && rim>0 && wet > -0.007 && high<0 && furthest<0.128)
+    }
+}
+
+// Quantitative biomechanical verification for rigged quadrupeds:
+// 1) Bone length preservation across all limb segments
+// 2) Midline (x = 0) triangle edge stretch ratio during full locomotion
+// 3) Grounded foot sliding (world mm & % of body travel) across speeds & sizes
+func quadrupedMetrics() {
+    let limbBones: [QuadBone] = [
+        .scapulaL, .humerusL, .radiusL, .frontPawL,
+        .scapulaR, .humerusR, .radiusR, .frontPawR,
+        .femurL, .tibiaL, .metatarsusL, .hindPawL,
+        .femurR, .tibiaR, .metatarsusR, .hindPawR
+    ]
+    let cases: [(label: String, kind: String, size: Float, pace: Float, gaitRate: Float)] = [
+        ("dog-adult-walk",    "dog",  0.72,  0.65, 13.2),
+        ("dog-adult-trot",    "dog",  0.72,  1.45, 13.2),
+        ("dog-adult-gallop",  "dog",  0.72,  2.65, 13.2),
+        ("dog-puppy-walk",    "dog",  0.252, 0.70, 13.2),
+        ("dog-bowl-approach", "dog",  0.72,  0.85,  5.5),
+        ("cat-adult-walk",    "cat",  0.56,  0.85, 17.0),
+        ("cat-adult-stroll",  "cat",  0.56,  1.08, 17.0),
+        ("cat-adult-trot",    "cat",  0.56,  1.50, 17.0),
+        ("cat-adult-gallop",  "cat",  0.56,  2.65, 17.0),
+        ("cat-kitten-walk",   "cat",  0.252, 0.70, 17.0),
+        ("cat-bowl-approach", "cat",  0.56,  0.70,  5.5),
+        ("fox-adult-walk",    "fox",  0.86,  0.65,  7.7),
+        ("fox-adult-trot",    "fox",  0.86,  1.25,  7.7),
+        ("fox-adult-gallop",  "fox",  0.86,  2.00,  7.7),
+        ("fox-young-trot",    "fox",  0.34,  1.25,  7.7),
+        ("hare-adult-hop",    "hare", 0.49,  0.92,  7.7),
+        ("hare-adult-flee",   "hare", 0.49,  1.47,  7.7),
+        ("hare-young-hop",    "hare", 0.19,  0.92,  7.7),
+    ]
+
+    for (idx, c) in cases.enumerated() {
+        let history=QuadMotionCache()
+        let surface = Surface.get(c.kind + "Near")
+        let rig = Study.value(QuadRig.get(c.kind + "Near"), "missing rig \(c.kind)Near")
+        let isCat = c.kind == "cat"
+        let coat = CompanionCoat(cat: isCat, genes: nil)
+        let skull = CompanionSkull(isCat, c.size)
+        let id = 1000 + idx
+        let dt: Float = 1.0 / 60.0
+        var zPos: Float = 0
+        var gait: Float = 0
+        var maxBoneErr: Float = 0
+        var maxMidStretch: Float = 1.0
+        var maxChestGroinStretch: Float = 1.0
+        var maxChestGroinMM: Float = 0
+        var slideSum: Float = 0
+        var bodyMoveSum: Float = 0
+        var minHeadY: Float = .infinity
+        var maxHeadY: Float = -.infinity
+        var prevPaw = [V](repeating: .zero, count: 4)
+        var prevGrounded = [Bool](repeating: false, count: 4)
+
+        let paws: [QuadBone] = [.frontPawL, .frontPawR, .hindPawL, .hindPawR]
+        let pawSamples = paws.map { bone in
+            rig.skin.indices.filter { Int(rig.skin[$0].j0) == bone.rawValue && rig.skin[$0].w0 > 0.5 }
+        }
+        var footLow = [Float](repeating: .infinity, count: 4)
+        var groundLow = footLow, groundHigh = [Float](repeating: -.infinity, count: 4)
+
+        // Precompute midline-crossing edges in bind space
+        var crossEdges = [(Int, Int, Float, Bool)]()
+        let chestGroinCutY: Float = c.kind == "dog" ? 0.42 : c.kind == "fox" ? 0.44 : 0.34
+        for tIdx in stride(from: 0, to: surface.indices.count, by: 3) {
+            let a = Int(surface.indices[tIdx])
+            let b = Int(surface.indices[tIdx + 1])
+            let d = Int(surface.indices[tIdx + 2])
+            let xa = surface.vertices[a].p.x, xb = surface.vertices[b].p.x, xd = surface.vertices[d].p.x
+            if min(xa, min(xb, xd)) < 0 && max(xa, max(xb, xd)) > 0 {
+                for (u, w) in [(a, b), (b, d), (d, a)] {
+                    let len = simd_distance(surface.vertices[u].p.xyz, surface.vertices[w].p.xyz)
+                    let midY = 0.5 * (surface.vertices[u].p.y + surface.vertices[w].p.y)
+                    if len > 0.0005 { crossEdges.append((u, w, len, midY < chestGroinCutY)) }
+                }
+            }
+        }
+
+        for step in 0..<180 {
+            let t = Float(step) * dt
+            let base = V(6.3, 0.583, zPos)
+            let pose = QuadSolver.solve(
+                kind: c.kind, rig: rig, bodySize: c.size, size: c.size,
+                gait: gait, pace: c.pace, eat: 0, t: t, waterHeight: nil,
+                paved: false, paving: nil, base: base, right: east, forward: south,
+                identity: id, skull: skull, coat: coat, cache: history
+            )
+            // 1. Bone length preservation
+            for b in limbBones {
+                let bi = b.rawValue
+                let bindLen = rig.bones[bi].length
+                let posedLen = simd_distance(pose.pos[bi], pose.tip[bi])
+                maxBoneErr = max(maxBoneErr, abs(posedLen - bindLen) / bindLen)
+            }
+            // 2. Foot sliding & head vertical stability during continuous stance (skip warmup first 15 frames)
+            if step >= 15 {
+                let headYWorld = pose.headPos.y * c.size
+                minHeadY = min(minHeadY, headYWorld)
+                maxHeadY = max(maxHeadY, headYWorld)
+                let frameBodyStep = c.pace * dt
+                for f in 0..<4 {
+                    if pose.pawGrounded[f] && prevGrounded[f] {
+                        let dx = pose.pawWorld[f].x - prevPaw[f].x
+                        let dz = pose.pawWorld[f].z - prevPaw[f].z
+                        slideSum += hypot(dx, dz)
+                        bodyMoveSum += frameBodyStep
+                    }
+                }
+            }
+            prevPaw = pose.pawWorld
+            prevGrounded = pose.pawGrounded
+
+            func skinPos(_ vi: Int) -> V {
+                let p = surface.vertices[vi].p.xyz
+                let s = rig.skin[vi]
+                var q = (pose.rot[Int(s.j0)] * p + pose.off[Int(s.j0)]) * s.w0
+                if s.w1 > 0 { q += (pose.rot[Int(s.j1)] * p + pose.off[Int(s.j1)]) * s.w1 }
+                if s.w2 > 0 { q += (pose.rot[Int(s.j2)] * p + pose.off[Int(s.j2)]) * s.w2 }
+                if s.w3 > 0 { q += (pose.rot[Int(s.j3)] * p + pose.off[Int(s.j3)]) * s.w3 }
+                return q
+            }
+            // Measure the deformed underside, independently of the IK markers.
+            // The four paws have the same bone slots on the four 28-bone rigs.
+            if step >= 15 {
+                for f in 0..<4 {
+                    var contact = Float.greatestFiniteMagnitude
+                    for vi in pawSamples[f] {
+                        let p = base + skinPos(vi) * c.size
+                        let gap = p.y - floorY(P(p.x,p.z))
+                        contact = min(contact,gap*1000)
+                    }
+                    footLow[f] = min(footLow[f],contact)
+                    if pose.pawGrounded[f] {
+                        groundLow[f] = min(groundLow[f],contact)
+                        groundHigh[f] = max(groundHigh[f],contact)
+                    }
+                }
+            }
+            // 3. Midline triangle max edge stretch (sample every 6 frames)
+            if step >= 15 && step % 6 == 0 {
+                for (u, w, bindLen, isChestGroin) in crossEdges {
+                    let posedLen = simd_distance(skinPos(u), skinPos(w))
+                    let ratio = posedLen / bindLen
+                    if isChestGroin {
+                        maxChestGroinStretch = max(maxChestGroinStretch, ratio)
+                        maxChestGroinMM = max(maxChestGroinMM, max(0, posedLen - bindLen) * c.size * 1000)
+                    }
+                    if ratio > maxMidStretch {
+                        maxMidStretch = ratio
+                    }
+                }
+            }
+            zPos += c.pace * dt
+            gait += c.pace * c.gaitRate * dt
+        }
+        print("contact-mm",c.label,footLow,groundLow,groundHigh)
+        for f in 0..<4 {
+            Study.require(groundLow[f] <= groundHigh[f] && footLow[f] > -1 && groundHigh[f] < 2,
+                          "paw \(f) missed the terrain in \(c.label)")
+        }
+        let slidePct = bodyMoveSum > 1e-5 ? (slideSum / bodyMoveSum) * 100.0 : 0
+        let headBobMM = (maxHeadY - minHeadY) * 1000.0
+        print(String(format: "metrics %-18s boneErr=%.4f%% chestGroin=%.3fx (+%.2f mm) midlineMax=%.3fx footSlide=%.2f%% (%.2f mm/m) headBob=%.2f mm",
+                     (c.label as NSString).utf8String!, maxBoneErr * 100, maxChestGroinStretch, maxChestGroinMM, maxMidStretch, slidePct, slidePct * 10, headBobMM))
+        Study.require(bodyMoveSum>0 && slidePct<1.0, "sliding reached 1% of stance travel for \(c.label)")
+        Study.require(maxBoneErr < 0.005, "bone length error exceeded 0.5% for \(c.label)")
+        Study.require(maxChestGroinMM < 3.0, "chest/groin midline stretch exceeded 3 mm for \(c.label)")
     }
 }

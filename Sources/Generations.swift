@@ -120,6 +120,12 @@ struct Kingfisher:Codable {
         let u=tick-Float(start)
         return smooth(0,11,u)*(1-smooth(12,25,u))
     }
+    func divePhase(_ tick:Float)->(depth:Float,velocity:Float) {
+        if target==0 {return (0,0)}
+        let d=dive(tick)
+        let dt:Float=0.05
+        return (d,(dive(tick+dt)-dive(tick-dt))/(2*dt))
+    }
     mutating func fish(_ ecology:inout Ecology,_ tick:Int,_ active:Bool,_ wildTime:Int?=nil,_ pulse:Bool=true){
         if pulse {energy=max(0,energy-0.00072)}
         if target==0 && active && pulse && energy<0.76 && (start==0 || tick-start>62) {

@@ -14,6 +14,49 @@ inline void addCrest(thread float3 &v, float2 x, float2 k, float phase, float he
     v.y+=height*sincos(dot(k,x)+phase,cosine);
     v.xz+=height*cosine*k;
 }
+// A bow crest travels with the chest. Ripples from each power stroke
+// drift with the river and intersect the wake on the side it was shed.
+float3 paddle(float2 p,constant float4 *packet,bool fine) {
+    int base=1+int(packet[0].z);
+    float4 body=packet[base];
+    float2 d=p-body.xy;
+    if(dot(d,d)>9.) return 0.;
+    float3 out=0.;
+    float2 side=float2(body.w,-body.z);
+    float x=dot(d,side),y=dot(d,body.zw);
+    float2 bow=float2(x,(y-.041)*.54);
+    float r=max(.0001,length(bow));
+    float ring=r-.11;
+    float rim=exp2(-ring*ring*394.)*smoothstep(-.214,.055,y);
+    float2 slope=float2(bow.x,bow.y*.54)/r;
+    if(fine) {
+        float trail=.096-max(-.28,min(.11,y))*.372;
+        float curl=abs(x)-trail;
+        float ridge=exp2(-curl*curl*235.)*smoothstep(-.65,-.26,y)*(1.-smoothstep(-.1,.1,y));
+        out.xz+=(side*sign(x)+body.zw*.372)*ridge*.106*cos(curl*51.);
+        out.xz+=(side*slope.x+body.zw*slope.y)*(.089*rim*cos(77.*ring));
+    } else {
+        float c;
+        out.y=.0058*rim*sincos(27.*ring,c);
+        out.xz+=(side*slope.x+body.zw*slope.y)*(.1566*rim*c);
+    }
+    for(int j=1;j<=int(packet[0].y);++j) {
+        float4 foot=packet[base+j];
+        float2 offset=p-foot.xy;
+        float radius=max(.001,length(offset));
+        float u=radius-.035-foot.z*.33;
+        float fade=smoothstep(.0,.16,foot.z)*(1.-smoothstep(.24,2.98,foot.z));
+        float wave=exp2(-u*u*62.)*fade;
+        if(fine) {
+            out.xz+=(offset/radius)*(.147*wave*cos(89.*u-2.1*foot.z));
+        } else {
+            float c;
+            out.y+=.0025*wave*sincos(32.*u,c);
+            out.xz+=(offset/radius)*(.08*c*wave);
+        }
+    }
+    return out;
+}
 vertex FlowPoint streamVS(uint i [[vertex_id]],uint j [[instance_id]],constant U& u [[buffer(1)]],
                            constant float4 *patch [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
     float2 grid=float2(i%17,i/17)*(1./16.);
@@ -39,7 +82,7 @@ vertex FlowPoint streamVS(uint i [[vertex_id]],uint j [[instance_id]],constant U
     float current=1.-mixSea;
     float bend=.312*cos(q.y*.26)+.176*cos(q.y*.55);
     float2 s=q+float2(-flowCenter(q.y),0.);
-    float2 lee=rapids.sample(linearS,rapidUV(q),level(0.)).rg*patch[0].y;
+    float2 lee=rapids.sample(linearS,rapidUV(q),level(0.)).rg;
     float impact=0.;
     float3 a=float3(0.);
     float phase=sin(s.x*1.9+.22*t+q.y*.8);
@@ -69,6 +112,7 @@ vertex FlowPoint streamVS(uint i [[vertex_id]],uint j [[instance_id]],constant U
         a.xz+=41.*r*c*d/dist;
         impact+=r*125.;
     }
+    if(patch[0].y>0.) a+=paddle(q,patch,false);
     float tide=(u.stage.w>0. || cone) ? u.stage.z*(1.-smoothstep(-34.,-30.,q.y)):0.;
     float3 p=float3(q.x,a.y+tide,q.y);
     return {u.vp*float4(p,1.),p,a.xz,float2(mixSea,impact)};
@@ -96,13 +140,14 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float3 view=normalize(u.eye.xyz-p);
     float dist=distance(p,u.eye.xyz);
     float sea=in.activity.x;
-    float2 lee=rapids.sample(linearS,rapidUV(q)).rg*patch[0].y;
+    float2 lee=rapids.sample(linearS,rapidUV(q)).rg;
     float banks=abs(q.x-flowCenter(q.y))+.13*sin(q.y*1.7);
     float shallow=(1.-sea)*smoothstep(.98,1.92,banks);
     float2 advect=q+float2(-flowCenter(q.y),.37*t);
     float2 flow=mix(advect,q+float2(.11*t,-.54*t),sea);
     float close=1.-smoothstep(5.,27.,dist);
     float2 slope=in.slope;
+    if(patch[0].y>0.) slope+=paddle(q,patch,true).xz*close;
     float n1=noise(flow*float2(13.,7.)),n2=noise(flow*float2(7.,14.)+.41*t);
     float turbulence=.63+lee.x+.89*lee.y+.52*in.activity.y;
     slope+=float2(n1-.5,n2-.5)*.105*turbulence*close;
