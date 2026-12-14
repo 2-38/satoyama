@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","river","bank","rain","maple","cedar","house","tile","door","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -57,14 +57,24 @@ class SaverSurface:NSObject {
         case "human":
             world.people=[Person(species:0,p:p,goal:p)]
             renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
-        case "fox","hare","foxFace","hareFace","fish","heron","sparrow":
+        case "fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow":
             let s:Species=name.hasPrefix("fox") ? .fox:name.hasPrefix("hare") ? .hare:name=="fish" ? .fish:name=="sparrow" ? .sparrow:.heron
             let a:Critter=Study.value(World().ecology.animals.first{$0.species==s})
-            let pt=s == .fish ? P(stream(6),6):p
+            let wade=name=="wade" || name=="strike"
+            let pt=s == .fish ? P(stream(6),6):wade ? P(stream(5)-1.54,5):p
             world.ecology.animals=[Critter(id:a.id,species:s,female:true,p:pt,goal:pt,born: -s.maturity-800)]
             let c=site+up*(s == .fox ? 0.37:s == .hare ? 0.206:s == .heron ? 0.49:0.077)
             let r:Float=s == .fox ? 1.29:s == .hare ? 0.67:s == .heron ? 1.48:0.23
             renderer.camera=Camera(center:c,yaw:0.95,pitch:0.09,radius:r)
+            if wade {
+                world.ecology.animals[0].heading=1.57
+                renderer.camera=Camera(center:V(pt.x+0.742,0.394,pt.y),yaw:0.54,pitch:0.095,radius:1.53)
+                if name=="strike" {
+                    world.ecology.animals[0].state="捕食"
+                    world.ecology.animals[0].next=world.wildTime+33
+                }
+            }
+            if name=="plume" {renderer.camera=Camera(center:site+V(0,0.553,-0.005),yaw:1.67,pitch:0.25,radius:0.539)}
             if name=="foxFace" {renderer.camera=Camera(center:site+V(0,0.432,0.34),yaw:0.48,pitch:0.025,radius:0.39)}
             if name=="hareFace" {renderer.camera=Camera(center:site+V(0,0.298,0.206),yaw:0.77,pitch:0.10,radius:0.39)}
             if s == .fish {renderer.camera=Camera(center:V(pt.x,0,pt.y),yaw:1.1,pitch:0.67,radius:0.32)}
@@ -200,6 +210,7 @@ class SaverSurface:NSObject {
                         renderer.camera.yaw=cam.yaw+(movie ? (smooth(0,1,u)-0.5)*0.64:0.062*sin(6.28*u))
                         renderer.fraction=1+Float(step%3)/3
                         w.tick+=step/3
+                        if key=="strike" {w.ecology.animals[0].next=base.wildTime+52}
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
                         }
@@ -225,7 +236,7 @@ class SaverSurface:NSObject {
                     if j==0 {
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
-                            for (j,kind) in ["dog","cat","fox","hare"].enumerated() where out[j*4]>0 {
+                            for (j,kind) in ["dog","cat","fox","hare","sparrow"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
                         }
