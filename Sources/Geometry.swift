@@ -16,9 +16,10 @@ struct Footprint {
     }
 }
 class Mesh {
-    let instanced:Bool
+    let instanced:Bool,strands:Bool
     var parts=[Fitting]()
-    init(instanced:Bool=false) {self.instanced=instanced}
+    var pelts=[Pelt]()
+    init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
     var paving:Paving.Plan?
     var riffles=[F]()
     var footprints = [Footprint]()

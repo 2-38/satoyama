@@ -1,6 +1,7 @@
 """Implicit anatomy, in metres in the dog's bind space. Exports a watertight skinned surface."""
 import numpy as np, trimesh, sys
 from skimage.measure import marching_cubes
+from wildcoat import form, pigment
 from common import export,smooth,mix
 lo=np.array([-.192,-.04,-.44])
 def make(kind):
@@ -10,10 +11,10 @@ def make(kind):
     dog=kind=='dog'
     slim=cat or fox
     h=.344 if cat else .347 if hare else .422
-    head=np.array([0,h+(.146 if cat else .177),.352 if not hare else .245])
+    head=np.array([0,h+(.146 if cat else .177),.352 if not hare else .306])
     companion=dog or cat
-    # Both LODs sample the same continuous field. Leave the other species alone.
-    step=.0028 if companion else .004
+    # Both LODs sample the same continuous field.
+    step=.0028
     grid=np.ones(tuple(np.ceil((np.array([.192,1.08,.78])-lo)/step).astype(int)),np.float32)
     def muscle(center,size,k=.019,angle=0,roll=0,subtract=False):
         center=np.asarray(center)
@@ -32,21 +33,18 @@ def make(kind):
         if subtract:old=-old
         soft=np.maximum(0,k-np.abs(field-old))/k
         grid[slices]=(np.minimum(old,field)-soft**2*k*.25)*(-1 if subtract else 1)
-    # pelvis, lumbar spine, rib cage and shoulder girdle
-    width=.101 if slim else .124
-    muscle((0,h,-.224),(width,.149,.148),.049)
-    muscle((0,h+.009,-.063),(width*.86,.127,.243),.061)
-    muscle((0,h-.012,.127),(width,.166,.211),.056,.06)
-    if companion:
-        muscle((0,h+.068,.221),(width*.88,.17,.108),.058,.48)
-        muscle((0,h+.06,.253),(width*.77,.137,.122),.055)
-    else:
-        muscle((0,h+.087,.239),(width*.81,.197,.103),.055,.54)
-        muscle((0,h+.096,.286),(width*.82,.132,.139),.036)
-    if hare: muscle((0,h,-.092),(.156,.206,.27),.06)
     def face(x,y,z,size,*args,**kwargs):
         muscle(head+[x,y,z],size,*args,**kwargs)
-    if companion:
+    if not companion:
+        form(kind,muscle,face)
+    else:
+        # pelvis, lumbar spine, rib cage and shoulder girdle
+        width=.101 if slim else .124
+        muscle((0,h,-.224),(width,.149,.148),.049)
+        muscle((0,h+.009,-.063),(width*.86,.127,.243),.061)
+        muscle((0,h-.012,.127),(width,.166,.211),.056,.06)
+        muscle((0,h+.068,.221),(width*.88,.17,.108),.058,.48)
+        muscle((0,h+.06,.253),(width*.77,.137,.122),.055)
         # Skull, zygomatic arches and the lower jaw are not a second ribcage.
         # A short, high stop on the cat breaks into paired whisker pads.
         face(0,.024,-.006,(.112,.106,.111) if cat else (.112,.108,.114),.037)
@@ -58,14 +56,7 @@ def make(kind):
             face(0,-.039,.12,(.045,.035,.082),.019,-.205)
             face(0,-.058,.117,(.057,.038,.084),.026,-.16)
             face(0,-.093,.116,(.046,.026,.076),.012,-.15)
-    else:
-        face(0,.019,-.019,(.107,.114,.123),.032)
-        face(0,-.037,.027,(.104,.083,.092),.031)
-        nose=.121 if hare else .238
-        face(0,-.055,nose*.52,(.052,.048,nose*.48),.023,-.16)
-        face(0,-.089,nose*.53,(.052,.026,nose*.41),.017,-.17)
-    for s in [-1,1]:
-        if companion:
+        for s in [-1,1]:
             # Cheek, orbit, brow. A shallow socket keeps a continuous surface
             # underneath the animated lids, including at their closed position.
             face(s*.060,-.031,.047,(.052 if cat else .055,.049,.056),.031)
@@ -86,20 +77,8 @@ def make(kind):
                 face(s*x,y,z,(.058-.051*u,.034-.022*u,.033-.024*u),.006)
             face(s*(.094 if cat else .084),.130,.022,(.027,.053,.024),.004,-.13,-s*(.29 if cat else .18),subtract=True)
             face(s*.060,.101,.013,(.010,.035,.011),.006,-.14,-s*.19)
-        else:
-            face(s*.028,-.066,nose-.038,(.037,.034,.042),.012)
-            face(s*.054,.018,.077,(.049,.035,.039),.013)
-            face(s*.047,-.002,.101,(.022,.016,.023),.006,subtract=True)
-            if hare:face(s*.077,.141,-.017,(.046,.209,.035),.015,-.14,-s*.28)
-            else:
-                for i in range(9):
-                    u=i/8
-                    face(s*(.069+.04*u),.078+.119*u,-.014-.02*u,(.059-.053*u,.039-.03*u,.039-.033*u),.008)
-            face(s*.09,.16,.014,(.033,.19 if hare else .082,.025),.008,-.14,-s*.28,subtract=True)
-
-        # forelimb and hindlimb, metacarpals and individual toes
-        x=s*(.073 if slim else .087)
-        if companion:
+            # forelimb and hindlimb, metacarpals and individual toes
+            x=s*(.073 if slim else .087)
             # In the implicit field a positive pitch tilts the top towards
             # -z. Connect stifle to hock, then hock to paw, along that axis.
             # Using the inverse pitch here leaves a spur below the knee.
@@ -117,44 +96,26 @@ def make(kind):
             muscle((x,mid,-.232),(.034,length+.039,.039),.017,angle)
             muscle((x,hock,-.284),(.029,.046,.033),.013,-.27)
             muscle((x,(hock+.04)/2,-.277),(.024,(hock-.04)/2+.032,.026),.012,.152)
-        else:
-            muscle((x,h-.016,.191),(.048,.148,.079),.037,.24)
-            muscle((x,h-.104,.166),(.042,.093,.048),.023,-.39)
-            muscle((x,h*.45,.192),(.032,h*.31,.036),.017,-.185)
-            muscle((x,.099,.212),(.024,.079,.025),.011,.14)
-            muscle((x,h-.041,-.211),(.058,.158,.088),.036,-.48)
-            muscle((x,h-.14,-.177),(.046,.103,.054),.018,.36)
-            muscle((x,h*.464,-.238),(.033,.105,.037),.016,.69)
-            muscle((x,.102,-.288),(.025,.101,.028),.012,-.11)
-        for z in [.236,-.263]:
-            muscle((x,.04,z),(.039,.034,.06),.012)
-            for j in [-1,0,1]:
-                muscle((x+j*.021,.022,z+.036-.01*abs(j)),(.017,.021,.032),.004)
+            for z in [.236,-.263]:
+                muscle((x,.04,z),(.039,.034,.06),.012)
+                for j in [-1,0,1]:
+                    muscle((x+j*.021,.022,z+.036-.01*abs(j)),(.017,.021,.032),.004)
     v,f,_,_=marching_cubes(grid,0)
     mesh=trimesh.Trimesh(v*step+lo,f)
     mesh=max(mesh.split(only_watertight=False),key=lambda m:len(m.faces))
     mesh.fix_normals()
-    for level,count in [('Near',35500 if companion else 30000),('Far',2600 if companion else 2200)]:
+    for level,count in [('Near',35500 if companion else 47800),('Far',2600 if companion else 3720)]:
         m=mesh.simplify_quadric_decimation(face_count=count)
-        if companion:
-            m=max(m.split(only_watertight=False),key=lambda part:len(part.faces))
-            m.fix_normals()
-            if not (m.is_watertight and m.is_winding_consistent):
-                raise ValueError("invalid coat topology")
+        m=max(m.split(only_watertight=False),key=lambda part:len(part.faces))
+        m.fix_normals()
+        if not (m.is_watertight and m.is_winding_consistent):
+            raise ValueError("invalid coat topology")
         x,y,z=m.vertices.T
         ax=abs(x)
         dx,dy,dz=(m.vertices-head).T
         ventral=smooth(h-.061,h-.142,y)*smooth(.255,.17,abs(z))*smooth(.104,.065,ax)
         if not companion:
-            c=np.tile([.77,.343,.118] if fox else [.54,.446,.339],(len(x),1))
-            c*= (1-.21*smooth(h,h+.16,y)*(z<.215))[:,None]
-            cream=np.array([.926,.851,.729])
-            bib=smooth(.21,.31,z)*smooth(-.018,-.09,dy)
-            cheek=smooth(-.02,-.062,dy)*smooth(.239,.455,z)*smooth(.082,.047,abs(dx))
-            c=mix(c,cream,np.maximum.reduce([ventral,bib,cheek,smooth(.156,.062,y)]))
-            c=mix(c,cream,.79*np.exp(-((ax-.047)/.023)**2-((dy-.034)/.011)**2)*smooth(.024,.066,dz))
-            c=mix(c,[.276,.181,.127],smooth(.029,.015,np.sqrt((ax-.047)**2+dy**2))*smooth(.045,.08,dz))
-            c=mix(c,[.46,.253,.209],smooth(.095,.16,dy)*smooth(-.014,.001,dz))
+            c=pigment(kind,m,head,ventral)
         else:
             def bell(x):return np.exp(-x*x)
             ear=smooth(.060,.11,dy)*smooth(.029,.011,dz)
@@ -179,26 +140,26 @@ def make(kind):
             c=mix(c,[.19,.103,.066],.79*smooth(.034,.011,orbit)*smooth(.045,.078,dz))
             c=mix(c,[.239,.116,.067] if dog else [.246,.199,.171],.80*ear)
             c=mix(c,[.775,.486,.315] if dog else [.818,.539,.513],inside)
-            # Sample ambient occlusion on a hemisphere of short rays through
-            # the same distance field, independent of the world light.
-            from scipy.ndimage import map_coordinates
-            normal=m.vertex_normals
-            origin=m.vertices
-            ao=np.zeros(len(origin))
-            total=np.zeros(len(origin))
-            for ray in range(32):
-                a=2.39996323*ray; b=1-2*(ray+.5)/32; r=np.sqrt(1-b*b)
-                d=np.array([np.cos(a)*r,b,np.sin(a)*r])
-                cosine=np.maximum(0,normal@d)
-                weight=np.zeros(len(origin))
-                for reach in [.010,.024,.051,.092]:
-                    sample=(origin+normal*.003+reach*d-lo)/step
-                    sdf=map_coordinates(grid,sample.T,order=1,cval=.1)
-                    weight=np.maximum(weight,smooth(.005,-.004,sdf)*(1-reach/.133))
-                total+=cosine
-                ao+=weight*cosine
-            if total.min()<.01:raise ValueError("zero normal")
-            c*=(1-.69*(ao/total))[:,None]
+        # Sample ambient occlusion on a hemisphere of short rays through
+        # the same distance field, independent of the world light.
+        from scipy.ndimage import map_coordinates
+        normal=m.vertex_normals
+        origin=m.vertices
+        ao=np.zeros(len(origin))
+        total=np.zeros(len(origin))
+        for ray in range(32):
+            a=2.39996323*ray; b=1-2*(ray+.5)/32; r=np.sqrt(1-b*b)
+            d=np.array([np.cos(a)*r,b,np.sin(a)*r])
+            cosine=np.maximum(0,normal@d)
+            weight=np.zeros(len(origin))
+            for reach in [.010,.024,.051,.092]:
+                sample=(origin+normal*.003+reach*d-lo)/step
+                sdf=map_coordinates(grid,sample.T,order=1,cval=.1)
+                weight=np.maximum(weight,smooth(.005,-.004,sdf)*(1-reach/.133))
+            total+=cosine
+            ao+=weight*cosine
+        if total.min()<.01:raise ValueError("zero normal")
+        c*=(1-.69*(ao/total))[:,None]
         export(kind+level,m,c,15)
         print(kind,level,len(m.vertices),m.bounds)
 for name in sys.argv[1:]:make(name)

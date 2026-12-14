@@ -21,7 +21,7 @@ extension Mesh {
             switch s {
             case .hare,.fox:
                 let id=s == .hare ? "hare":"fox"
-                mammal(id,scale*(s == .hare ? 0.49:0.86),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close)
+                mammal(id,scale*(s == .hare ? 0.55:0.715),a.phase,a.pace,a.state=="採食" || a.state=="捕食" ? 1:0,t,close)
             case .fish:
                 minnow(scale,phase,a.pace,distance(eye,o))
             case .firefly:
