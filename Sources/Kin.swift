@@ -94,12 +94,13 @@ struct Lineage:Codable {
 extension World {
     func resident(_ a:Person)->Resident? {guard let id=a.identity else {return nil};return lineage?.members[id]}
     mutating func familyLife(){
+        let tick=familyTime
         var line=lineage ?? Lineage(rng:RNG(seed:setting.seed &+ 3441))
         line.news=[]
         let homes=lots.indices.filter{[Use.home,.flat,.tower].contains(lots[$0].use)}
         for j in people.indices where people[j].species==0 && people[j].identity==nil {
             let home=homes.isEmpty ? -1:homes[j%homes.count]
-            let source=tick==0 ? "創始":setting.coastline && ferry.phase>=687 ? "船で転入":"陸路で転入"
+            let source=tick==0 ? "創始":setting.coastline && hasHarbour && ferry.phase>=687 ? "船で転入":"陸路で転入"
             let id=line.register(tick,home,source)
             people[j].identity=id
             if tick>0 {line.news.append(FamilyEvent(kind:0,title:line.members[id].name+" が"+source))}

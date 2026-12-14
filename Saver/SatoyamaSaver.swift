@@ -90,7 +90,7 @@ final class SatoyamaSaver:SaverSurface {
         if state==nil || (picture==nil) != (still==nil) {previewScene?(picture != nil)}
         #endif
         let w=scene ?? World()
-        let switched=state?.setting.seed != w.setting.seed || state?.setting.volcano != w.setting.volcano ||
+        let switched=state?.setting.seed != w.setting.seed || state?.isWilderness != w.isWilderness || state?.setting.volcano != w.setting.volcano ||
             state?.setting.coastline != w.setting.coastline || terrain != picture?.heights ||
             r.picture?.extendedCoast != picture?.extendedCoast
         if switched {
@@ -123,8 +123,8 @@ final class SatoyamaSaver:SaverSurface {
     }
     private func focus(_ w:World,_ j:Int)->V {
         let a=w.people[j]
-        if a.species==0 {return pos(a.p)+up*(1.10*(w.resident(a)?.stature(w.tick) ?? 1))}
-        let h=a.animalScale(w.tick)*(a.species==2 ? 0.39:0.45)
+        if a.species==0 {return pos(a.p)+up*(1.10*(w.resident(a)?.stature(w.familyTime) ?? 1))}
+        let h=a.animalScale(w.petTime)*(a.species==2 ? 0.39:0.45)
         return pos(a.p)+up*h+dir(a.heading)*h*0.29
     }
     // Test centre and projected silhouette edges against neighbouring body
@@ -154,8 +154,8 @@ final class SatoyamaSaver:SaverSurface {
     private func framing(_ c:Camera,_ w:World,_ j:Int)->Float {
         let a=w.people[j],eye=c.eye,z=normalize(c.center-eye)
         let x=normalize(cross(z,up)),y=cross(x,z)
-        let face=pos(a.p)+(a.species==0 ? up*1.51*(w.resident(a)?.stature(w.tick) ?? 1):
-            (up*0.54+dir(a.heading)*0.42)*a.animalScale(w.tick))
+        let face=pos(a.p)+(a.species==0 ? up*1.51*(w.resident(a)?.stature(w.familyTime) ?? 1):
+            (up*0.54+dir(a.heading)*0.42)*a.animalScale(w.petTime))
         func clutter(_ p:V,_ radius:Float)->Float {
             let d=p-eye,depth=dot(d,z)
             if depth<0.03 || depth>c.radius+2.2 {return 0}
@@ -171,7 +171,7 @@ final class SatoyamaSaver:SaverSurface {
             let other=w.people[k],p=pos(other.p)
             if distance_squared(p,eye)>pow(c.radius+2.8,2) {continue}
             if other.species==0 {
-                let h=w.resident(other)?.stature(w.tick) ?? 1
+                let h=w.resident(other)?.stature(w.familyTime) ?? 1
                 let legs=clutter(p+up*0.39*h,0.31*h)
                 let torso=clutter(p+up*1.14*h,0.36*h)
                 let head=clutter(p+up*1.59*h,0.28*h)
@@ -232,16 +232,19 @@ final class SatoyamaSaver:SaverSurface {
     // When a pet is lost in a crowd, seek a different living subject
     // before falling back to the bridge. Never spawn, move or hide animals.
     private func wildView(_ w:World,_ pet:Int,_ pass:Int)->Camera? {
-        guard pet>0,!slow else {return nil}
-        let kind:Species=pet==1 ? .heron:(pass%4==1 ? .hare:.fox)
-        let locals=w.ecology.animals.filter{$0.species==kind && $0.size(w.tick)>0.73}
+        if w.season==nil && (pet==0 || slow) {return nil}
+        let kind:Species = pet==0 ? (pass%2==0 ? .hare:.fox):pet==1 ? .heron:(pass%2==0 ? .fox:.hare)
+        let locals=w.ecology.animals.filter{$0.species==kind && $0.size(w.wildTime)>0.73}
         var best=Float.infinity,chosen:Camera?
         for (i,a) in locals.enumerated() {
             if kind == .heron && (abs(a.p.y)<3.4 || abs(a.p.y)>28) {continue}
-            let p=a.focus(w.seconds)
+            let p=a.focus(w.seconds,in:w)
             let radius:Float=kind == .heron ? 2.16:kind == .hare ? 1.24:2.12
             for yaw:Float in (kind == .heron ? [1.52,1.02,2.04]:[1.06,-1.06,1.52,-1.52]) {
-                let c=Camera(center:p,yaw:yaw,pitch:kind == .heron ? 0.26:0.33,radius:radius)
+                let viewRadius=radius*(slow ? 1.46:1)
+                // Follow the river's low horizon with a view into the grass.
+                let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:0.33
+                let c=Camera(center:p,yaw:yaw,pitch:tilt,radius:viewRadius)
                 if distance(c.eye,c.unobstructed(w).eye)>0.12 || c.eye.z>35.87 {continue}
                 let facing=abs(atan2(sin(yaw-a.heading),cos(yaw-a.heading)))
                 var cost=abs(facing-0.95)+0.028*Float((i+pass)%locals.count)
@@ -291,6 +294,10 @@ final class SatoyamaSaver:SaverSurface {
                 if probe != nil {print("focus",index,species,subject ?? -1,"cost",best)}
                 return view
             }
+            if w.isWilderness {
+                let edge=Float(species-1)*15
+                return Camera(center:V(6*side,0.8,edge),yaw:side*0.89+angle,pitch:0.83,radius:16)
+            }
             return river()
         }
         switch index%9 {
@@ -314,7 +321,7 @@ final class SatoyamaSaver:SaverSurface {
             if pass%2==0 {
                 let farms=w.lots.indices.filter{ w.lots[$0].use == .farm && w.lots[$0].damage==0 && w.lots[$0].work==0 }
                 if !farms.isEmpty {
-                    let p=lotCenter(farms[(pass/2)%farms.count])
+                    let p=w.site(farms[(pass/2)%farms.count])
                     let z:Float=p.y>0 ? 1:-1
                     return Camera(center:pos(p-P(0,z))+up*0.35,yaw:(z>0 ? Float.pi:0)-0.18,
                                   pitch:bounds.height>bounds.width ? 0.72:0.48,radius:5.25).unobstructed(w)

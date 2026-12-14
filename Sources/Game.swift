@@ -41,7 +41,10 @@ final class Game:MTKView,MTKViewDelegate {
     var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?
     var wildlifeID:Int?,census=false
     var archive:Archive
-    var replay:Playback?
+    var replay:Playback? {
+        didSet {jump?.cancel();jump=nil}
+    }
+    var jump:ReplayJump?
     var lastView: Camera?
     var activeMovie: MoviePanel?
     var moviePanel: MoviePanel {
@@ -53,7 +56,18 @@ final class Game:MTKView,MTKViewDelegate {
     var world:World { replay?.world ?? archive.world }
     private var followLift:Float=0,followAngle:Float=0
     var speed=0,frozen=false,hudHidden=false,tool=0,follow:Int?
-    let rates:[Double]=[1,4,16,48,120]
+    static let watchRates:[Double]=[1,4,16,48,120]
+    static let allRates=Season.rates.map(Double.init)
+    var rates:[Double] {archive.world.season != nil && replay==nil ? Self.allRates:Self.watchRates}
+    var effectiveRate:Int {Int(rates.indices.contains(speed) ? rates[speed]:1)}
+    func chooseSpeed(_ index:Int){
+        guard rates.indices.contains(index) else {return}
+        if speed != index {
+            if index>1 && talkTask != nil {stopTalk()}
+            speed=index;carry=0;previous=world
+        }
+        if index>=Self.watchRates.count {say(Season.speedLabel(effectiveRate)+"　F で等速に戻る",4)}
+    }
     var previous=World()
     var last=0.0, carry=0.0, savedAt=0.0, drainedAt=0.0, hudAt=0.0, timer=0.0
     var status="",until=0.0, journal=false, stats=false, measured=0.0
@@ -83,8 +97,17 @@ final class Game:MTKView,MTKViewDelegate {
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent(Channel.saveFolder)
         store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))
         archive=Archive()
-        if !test && FileManager.default.fileExists(atPath:store.url.path) {
-            do { archive=try store.load() } catch { readonly=true }
+        var away=0,keptCity=false
+        if !test {
+            let preferences=UserDefaults.standard
+            let offer = !preferences.bool(forKey:"nature-introduced-v1")
+            let seed=UInt64.random(in:1...99_999_999)
+            do {
+                let open=try store.openWorld(seed:seed,offerNature:offer)
+                archive=open.archive;store=open.store;away=open.elapsed;keptCity=open.keptCity
+                preferences.set(store.url.lastPathComponent,forKey:"currentSlot")
+                preferences.set(true,forKey:"nature-introduced-v1")
+            } catch {archive=Archive.natural(seed:seed);readonly=true}
         }
         previous=archive.world
         super.init(frame:NSRect(x:0,y:0,width:1440,height:810),device:gpu.device)
@@ -99,10 +122,10 @@ final class Game:MTKView,MTKViewDelegate {
             if !readonly {sceneryFeed.publish(archive)}
             sound.start()
             if readonly { say("保存を読み込めません。上書きを停止しました",60) }
-            else if archive.generation>0 {
-                let recent=archive.history.suffix(2).map{$0.title}.joined(separator:" ・ ")
-                say("前回の続き　"+recent,7)
-            } else { say("ドラッグで旋回　右ドラッグで移動　スクロールで拡大　個体をクリックで追跡",9) }
+            else if keptCity { say("自然から始まる新しい世界　前の街は ⌘O で開けます　時間メニューで早送り",12) }
+            else if archive.generation>1 || away>0 || archive.world.season==nil {
+                say(archive.returnMessage(away),7)
+            } else { say("野生の大地　V で動物を追う　時間メニューで早送り",9) }
         }
     }
     required init(coder:NSCoder){ fatalError() }
@@ -130,7 +153,7 @@ final class Game:MTKView,MTKViewDelegate {
             x+=(width+gap)*k
         }
         for id in [1,2,0,8] { buttons[id]?.isHidden=true }
-        place(40,past ? 161:152,8);place(6,38);place(7,55,10)
+        place(40,(past ? 161:152)+(world.day>=1000 ? 13:0),8);place(6,38);place(7,effectiveRate>=3600 ? 78:55,10)
         if past {
             scrub.frame=NSRect(x:x,y:9*k,width:190*k,height:28*k);x+=200*k
             place(8,90)
@@ -210,7 +233,7 @@ final class Game:MTKView,MTKViewDelegate {
             (id==41 ? hud:id==28 ? top:controls).addSubview(b)
             buttons[id]=b
         }
-        add(40,"集落の統計","chart.bar","時刻")
+        add(40,"世界の統計","chart.bar","時刻")
         add(6,"一時停止","pause.fill");add(7,"進行速度","","×1")
         add(1,"食べ物を置く","takeoutbag.and.cup.and.straw"," 食事")
         add(2,"水を置く","drop"," 水")
@@ -262,12 +285,17 @@ final class Game:MTKView,MTKViewDelegate {
         case 46: exportMovie()
         case 47: trackConversation()
         case 48: reviewConversation()
+        case 49: startNaturalHere()
         case 6: frozen.toggle()
-        case 7: speed=(speed+1)%rates.count
+        case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
             stopTalk()
             if replay==nil {
-                save();replay=archive.past(archive.migration?.world.tick ?? ((archive.snapshots.first?.world.tick ?? 0) <= 600 ? 0:archive.snapshots.first!.world.tick)); speed=2; follow=nil;tool=0;renderer.preview = .zero
+                save()
+                let first=archive.snapshots.first?.world.tick ?? 0
+                let start=archive.world.season != nil || first<=600 ? 0:first
+                replay=archive.past(archive.migration?.world.tick ?? start)
+                speed=2; follow=nil;tool=0;renderer.preview = .zero
                 until=0
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world
@@ -290,6 +318,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 40:summaryOpen.toggle();closeDetails()
         case 41:closeDetails()
         case 42:
+            guard world.population>0 else {say("人がやってくる前です　V で野生動物を追えます");return}
             command(10)
             if let j=world.people.firstIndex(where:{$0.species==0}) {
                 follow=j
@@ -304,7 +333,7 @@ final class Game:MTKView,MTKViewDelegate {
             }
         case 44:renderer.showWater.toggle()
         case 45:stats.toggle()
-        case 60...64:speed=j-60
+        case 60...67:chooseSpeed(j-60)
         case 29:
             let path=Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/satoyama").path
             let escaped=path.replacingOccurrences(of:"'",with:"'\\''")
@@ -340,7 +369,13 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func seek(){
         guard replay != nil else { return }
-        replay=archive.past(Int(scrub.doubleValue));previous=world;carry=0
+        let target=Int(scrub.doubleValue)
+        if archive.world.season != nil && !testing {
+            jump?.cancel()
+            jump=ReplayJump(archive,target)
+        } else {
+            replay=archive.past(target);previous=world;carry=0
+        }
         refresh()
     }
     func say(_ message:String,_ seconds:Double=3){ status=message; until=CACurrentMediaTime()+seconds }
@@ -358,18 +393,22 @@ final class Game:MTKView,MTKViewDelegate {
             note.stringValue=creatingAt != nil ? "世界を生成中　空白キーでスキップ":"1 広島　2 函館　3 火山"+(volcanic ? "有":"無")+"　4 軽減"+(reduceMotion ? "有":"無")+"　E 座標　Z 寄る　± 範囲　↵ 作成　Esc 戻る"
             return
         }
-        let stamp=Conversation.clock(w.tick)
-        info.stringValue="\(replay==nil ? "現在":"過去")　時代 〈\(eras[w.era])〉　\(w.day)日目 \(stamp)　\(w.rain ? "雨":"晴")\n人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
-        let when=" \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
+        let stamp=w.clockLabel
+        let view=(effectiveRate>=86_400 && !frozen ? "昼景":w.rain ? "雨":"晴")
+        let numbers=w.isWilderness ? "野生動物 \(w.ecology.animals.count)匹　住民はまだいません":"人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
+        info.stringValue="\(replay==nil ? "現在":"過去")　〈\(w.settlement)〉　\(w.day)日目 \(stamp)　\(view)\n"+numbers
+        let when=jump.map{" … "+$0.date} ?? " \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
         buttons[40]?.title=when
-        buttons[40]?.setAccessibilityLabel("集落の統計"+when)
+        buttons[40]?.setAccessibilityLabel("世界の統計"+when)
         buttons[0]?.setAccessibilityLabel(tool>=3 ? actions[tool]+"を解除":"地上に戻る")
         buttons[0]?.title=tool>=3 ? " "+actions[tool]+"を解除":" 地上に戻る"
         buttons[28]?.title=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
         buttons[6]?.setAccessibilityLabel(frozen ? "再開":"一時停止")
-        buttons[7]?.setAccessibilityValue("\(Int(rates[speed]))倍")
+        buttons[7]?.setAccessibilityValue(Season.speedLabel(effectiveRate))
+        let speedTip=effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速に戻る":"倍率を切り替える（F）　早送りは「時間」メニュー"
+        if buttons[7]?.toolTip != speedTip {buttons[7]?.toolTip=speedTip}
         buttons[1]?.isEnabled=replay==nil;buttons[2]?.isEnabled=replay==nil
-        buttons[7]?.title="×\(Int(rates[speed]))"
+        buttons[7]?.title=Season.speedLabel(effectiveRate,short:true)
         buttons[8]?.title=replay==nil ? "過去再生":"現在へ"
         for (id,symbol,title) in [(6,frozen ? "play.fill":"pause.fill",frozen ? "再開":"一時停止"),(13,sound.muted ? "speaker.slash":"speaker.wave.2",sound.muted ? "消音":"音あり")] where buttons[id]?.toolTip != title {
             buttons[id]?.toolTip=title
@@ -387,10 +426,10 @@ final class Game:MTKView,MTKViewDelegate {
             b.setAccessibilityValue(j==tool ? "選択中":"未選択")
         }
         scrub.isHidden=replay==nil
-        scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(w.tick)
+        scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(jump?.target ?? w.tick)
         log.isHidden = !journal
         log.stringValue="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
-            "\((e.tick+800)/2400+1)日目　"+e.title
+            "\(e.day ?? ((e.tick+800)/2400+1))日目　"+e.title
         }.joined(separator:"\n")
         if census {
             let regional=w.community.values.filter{$0>0.072}.count
@@ -419,14 +458,14 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             let parents=a.mother==0 ? "初代":"親 #\(a.mother)・#\(a.father)"
-            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.tick-a.born)/80)日　\(parents)"
+            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.wildTime-a.born)/80)日　\(parents)"
         }
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
         if let s=genealogy,s.group != 0,follow==nil,wildlifeID==nil,!watchBird {msg="家系記録 #\(s.id)　追跡なし"}
         if watchBird && msg.isEmpty {
             if birdSlot==4,let a=w.ecology.animals.first(where:{$0.id==observedSparrow}) {
-                let stage=w.tick-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
+                let stage=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
                 let bay=w.community.north ? "函館湾":"広島湾"
                 msg="\(bay) ・ スズメ #\(a.id)　\(stage)　\(a.state)"
                 if genealogy==nil && !guide && !showTalk {msg+="　Tab 次の一羽　K 家系　O 次の鳥"}
@@ -447,16 +486,28 @@ final class Game:MTKView,MTKViewDelegate {
         do { if try pending.finish(&archive,wait) {self.pending=nil} }
         catch {self.pending=nil;readonly=true;say("他の保存があるため上書きを停止しました",20)}
     }
-    func save(_ explicit:Bool=false) {
+    @discardableResult
+    func save(_ explicit:Bool=false)->Bool {
         finishCheckpoint(true)
-        guard !testing,!readonly,replay==nil else { return }
-        do { try store.save(&archive); sceneryFeed.publish(archive,flush:true); if explicit { say("保存しました") } }
-        catch { readonly=true; refresh() }
+        guard !testing,!readonly,replay==nil else {return testing}
+        do {
+            try store.save(&archive)
+            sceneryFeed.publish(archive,flush:true)
+            if explicit {say("保存しました")}
+            return true
+        } catch {readonly=true;say("保存できませんでした。世界の切り替えを止めました",10);refresh();return false}
     }
     func advance(_ dt:Double){
-        guard !frozen else { return }
-        carry+=dt*10*rates[speed]
+        guard !frozen && jump==nil else { return }
+        let rate=effectiveRate
+        let span=replay==nil && world.season != nil ? Season.span(at:rate):1
+        carry+=dt*10*Double(rate)/Double(span)
         let steps=Int(carry);carry-=Double(steps)
+        performSteps(steps,span)
+    }
+    private func performSteps(_ steps:Int,_ span:Int) {
+        guard steps>0 else {return}
+        if replay==nil && span==1 {archive.setInterval(1)}
         for _ in 0..<steps {
             previous=world
             if replay != nil {
@@ -465,12 +516,41 @@ final class Game:MTKView,MTKViewDelegate {
             } else {
                 if let g=glance, !g.clear(world) || !useTalk || speed>1 ||
                     talkTask==nil || (archive.commands.last?.tick ?? -1)>=g.start {glance=nil}
-                archive.forward()
+                if span==1 {archive.forward()} else {archive.advanceCalendar(span,reset:false)}
                 if archive.world.setting.sparrowVersion == nil { archive.upgradeSparrows() }
             }
             if let j=follow,previous.people.indices.contains(j),let key=previous.people[j].actorKey {
                 follow=world.people.firstIndex{$0.actorKey==key}
             }
+        }
+    }
+    // During sleep or a covered window there may be no draws. Reuse the
+    // on-disk catch-up path so this cannot magnify a long pause.
+    private func liveFrame(_ dt:Double) {
+        guard !testing,!readonly,let cursor=archive.lastWall else {
+            if creation==nil && !stillUI {advance(dt)}
+            return
+        }
+        let now=Date().timeIntervalSince1970*10
+        let held=frozen || creation != nil || replay != nil || stillUI
+        let plan=LiveClock.plan(now,cursor,effectiveRate,paused:held)
+        if case let .catchUp(limit)=plan {
+            if talkTask != nil {stopTalk()}
+            let actor=follow.flatMap { world.people.indices.contains($0) ? world.people[$0].actorKey:nil }
+            let elapsed=archive.resume(at:Int(now),limit:limit)
+            follow=actor.flatMap { key in world.people.firstIndex{$0.actorKey==key} }
+            previous=world;carry=0
+            if elapsed>=600 {archive.lastRead=archive.serial;say(archive.returnMessage(elapsed),5)}
+            return
+        }
+        archive.lastWall=max(cursor,Int(now))
+        switch plan {
+        case .paused: if replay != nil && !stillUI {advance(dt)}
+        case let .real(steps,fraction):
+            performSteps(steps,1)
+            carry=fraction
+        case .speed: advance(dt)
+        case .catchUp: break
         }
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){}
@@ -481,7 +561,13 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.descend(g,Float(now-start))
             if now-start>=10 {finishCreation()}
         }
-        if creation==nil && !stillUI {advance(dt);consider(now)}
+        if let completed=jump?.result(in:archive.id) {
+            replay=completed;previous=world;carry=0
+            refresh()
+        }
+        liveFrame(dt)
+        renderer.steadyDaylight = !frozen && effectiveRate>=86_400
+        if creation==nil && !stillUI {consider(now)}
         if replay==nil && !testing && creation==nil {
             if !readonly {sceneryFeed.publish(archive)}
             if now-drainedAt>6 {
@@ -518,7 +604,7 @@ final class Game:MTKView,MTKViewDelegate {
             else { renderer.camera.center+=(location-renderer.camera.center)*min(1,Float(dt)*8) }
         }
         if let j=follow,j<w.people.count {
-            let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.tick) ?? 0.39)
+            let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.familyTime) ?? 0.39)
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}

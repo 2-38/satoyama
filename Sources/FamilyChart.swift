@@ -20,7 +20,7 @@ final class FamilyChart:NSControl {
     }
     override func draw(_ rect:NSRect) {
         guard let game,let id=game.genealogy?.id,let f=game.world.lineage?.members,f.indices.contains(id) else {return}
-        let tick=game.world.tick,m=f[id]
+        let tick=game.world.familyTime,m=f[id]
         hit=[]
         func ink(_ s:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ c:NSColor = .white) {
             let a=NSAttributedString(string:s,attributes:[.font:NSFont.systemFont(ofSize:size,weight:.medium),.foregroundColor:c])

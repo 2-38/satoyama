@@ -24,7 +24,7 @@ struct Selection {
             家系図　　第\(m.generation)世代　#\(id+1)
             \(names(m.parents))
             │
-            \(m.name)　\(m.age(w.tick))歳　\(status)
+            \(m.name)　\(m.age(w.familyTime))歳　\(status)
             配偶者歴　\(names(pair))
             │
             子　\(names(m.children))
@@ -43,7 +43,7 @@ struct Selection {
         let wild=w.ecology.animals.first{$0.id==id}
         let live=group==1 ? w.people.contains{$0.pet?.id==id}:wild != nil
         var status=live ? "生存":"記録"
-        if group==2,let a=wild,a.species == .sparrow {status=w.tick-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"}
+        if group==2,let a=wild,a.species == .sparrow {status=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"}
         let summary=s.cohorts(p.kind).suffix(4).map{ g in
             "第\(g.0)世代　\(g.1)体　\(g.2*100/g.1)%　\(g.3)体"
         }.joined(separator:"\n")
@@ -93,7 +93,7 @@ extension Game {
             follow=world.people.firstIndex{ s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id }
         }
         if let j=follow {
-            let a=world.people[j],height=world.resident(a)?.stature(world.tick) ?? 0.37
+            let a=world.people[j],height=world.resident(a)?.stature(world.familyTime) ?? 0.37
             renderer.camera=Camera(center:pos(a.p)+up*height,yaw:a.heading,pitch:0.14,radius:height*2.44+0.68)
         }
         refresh()
@@ -128,7 +128,10 @@ extension Game {
         }
         if let id=wildlifeID {selectFamily(Selection(group:2,id:id));return}
         let j=follow ?? world.people.firstIndex{$0.species==0} ?? 0
-        guard world.people.indices.contains(j) else {return}
+        guard world.people.indices.contains(j) else {
+            if world.isWilderness {say("V で動物を選んでから K で家系をたどれます")}
+            return
+        }
         let a=world.people[j]
         if let id=a.pet?.id {selectFamily(Selection(group:1,id:id))}
         else if let id=a.identity {selectFamily(Selection(group:0,id:id))}

@@ -186,6 +186,7 @@ struct Scenery:Codable {
     let uses:[Use]
     let residents:[P]
     // Optional fields keep the original manual exports readable.
+    var season:Season?
     var moment:Int?,plots:[Lot]?,figures:[Figure]?,wild:[Critter]?
     var districts:[District]?,hazards:[Hazard]?,ferry:Ferry?,weather:Atmosphere?
     var gifts:[Event]?,effects:[Event]?,heights:Data?,setting:Setting?
@@ -195,6 +196,7 @@ struct Scenery:Codable {
         uses=w.lots.map{$0.use};residents=[]
         moment=w.tick;plots=w.lots;districts=w.districts;hazards=w.hazards
         setting=w.setting;setting?.latitude=34.26;setting?.climate=nil
+        setting?.origin?.midnight=0;season=w.season
         // Preserve the light, not the selected globe coordinates or monthly record.
         sunlight=terrain==0 ? (w.daylight*4).rounded()/4:w.daylight
         extendedCoast=region?.hasHiroshimaHinterland
@@ -234,7 +236,15 @@ struct Scenery:Codable {
         config.coastline=coast;config.volcano=mountain
         config.climate=nil;config.latitude=34.26
         config.terrain=terrain
+        if let season {
+            guard let origin=config.origin,(0..<Season.day).contains(origin.time),
+                  (0...Season.year*10_000).contains(season.elapsed),(0..<12).contains(season.month),
+                  (1...Season.pulse).contains(season.span),season.camp.map({uses.indices.contains($0)}) ?? true,
+                  figures != nil,plots != nil,wild != nil else {return nil}
+            config.origin?.midnight=0
+        } else if config.origin != nil {return nil}
         var w=World(seed:seed,setting:config)
+        w.season=season
         w.tick=moment ?? time;w.rain=rain;w.era=era
         if let figures,let plots,let wild {
             guard plots.count==36,figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
@@ -261,7 +271,7 @@ struct Scenery:Codable {
             var line=Lineage()
             for f in figures {
                 guard (0...2).contains(f.species),abs(f.position.x)<1700,abs(f.position.y)<1700,
-                      (0...Int.max/32).contains(f.serial ?? 0),(-1_000_000...w.tick).contains(f.born),
+                      (0...Int.max/32).contains(f.serial ?? 0),(-1_000_000...(f.species==0 ? w.familyTime:w.petTime)).contains(f.born),
                       (f.shape?.genes.count ?? 16)==16,f.heading.isFinite,f.gait.isFinite,
                       (f.pace ?? 0).isFinite else {return nil}
                 var a=Person(species:f.species,p:f.position,goal:f.position,heading:f.heading,gait:f.gait)

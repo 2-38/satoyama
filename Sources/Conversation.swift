@@ -24,6 +24,8 @@ struct Conversation {
     let tracked:Bool
     let engine:String?
     let day:Int
+    let startClock:String
+    let endClock:String?
     let finished:Int?
     static func clock(_ tick:Int)->String {
         String(format:"%02d:%02d",(tick/100+8)%24,tick%100*60/100)
@@ -44,7 +46,15 @@ struct Conversation {
         requester=m.receiver;responder=m.helper
         phase=c.phase
         finished=c.complete ? c.at:nil
-        day=((start ?? m.started)+800)/2400+1
+        let timeline=SeasonTimeline(world,commands)
+        let firstTick=start ?? m.started
+        day=timeline?.day(firstTick) ?? ((firstTick+800)/2400+1)
+        startClock=timeline?.clock(firstTick) ?? Self.clock(firstTick)
+        if let at=finished {
+            let endDay=timeline?.day(at) ?? ((at+800)/2400+1)
+            let prefix=endDay==day ? "":String(endDay)+"日目 "
+            endClock=prefix+(timeline?.clock(at) ?? Self.clock(at))
+        } else {endClock=nil}
         engine=c.answer.engine
         silent=c.answer.silent==true
         title=m.rendezvous != nil ? "散歩の誘い":m.item+"のお願い"

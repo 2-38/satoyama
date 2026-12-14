@@ -3,9 +3,11 @@ import Foundation
 struct News:Codable {
     let number,tick,category:Int
     let title:String
+    var day:Int?
 }
 struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
+    var lastWall:Int?
     var dynamics:Int?
     var agentRequests:[String]?
     var migration:Snapshot?
@@ -13,13 +15,13 @@ struct Archive:Codable {
     var id=UUID(), revision=UUID(), generation=0, saved=Date()
     var region:Region?
     var origin:UInt64=81
-    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=setting.sparrowVersion == nil ? 3 : 4;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
+    init(seed:UInt64=81,setting:Setting=Setting(),region:Region?=nil){ dynamics=setting.origin != nil ? 7:setting.sparrowVersion == nil ? 3 : 4;origin=seed;self.region=region;world=World(seed:seed,setting:setting) }
     var world=World(), commands=[Event](), snapshots=[Snapshot]()
     var history=[News](), lastRead=0, serial=0
     var damaged=false
     mutating func record(_ type:Int,_ title:String){
         serial+=1
-        history.append(News(number:serial,tick:world.tick,category:type,title:title))
+        history.append(News(number:serial,tick:world.tick,category:type,title:title,day:world.season == nil ? nil:world.day))
         if history.count>200 { history.removeFirst() }
     }
     mutating func rename(_ name:String,_ id:Int?=nil){
@@ -58,6 +60,7 @@ struct Archive:Codable {
     }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
+        let former=world.season
         world.step()
         // Upgrade only on a live tick after any pending legacy job. Log the
         // boundary so historical playback keeps the former routes and RNG.
@@ -65,8 +68,16 @@ struct Archive:Codable {
             upgradeStreets()
         }
         if let c=world.council,c.at==world.tick,c.complete {record(8,c.meeting.item+"の相談　"+c.description)}
-        if world.tick%1200==0 {for b in world.ecology.lineages where b.born==world.tick {record(7,"架空種「"+b.name+"」が"+b.region+"で分岐")}}
-        if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
+        if (world.season?.changedPulse ?? true) && world.wildTime%1200==0 {for b in world.ecology.lineages where b.born==world.wildTime {record(7,"架空種「"+b.name+"」が"+b.region+"で分岐")}}
+        if let current=world.season,let before=former {
+            if before.camp==nil,current.camp != nil {record(0,"初めて人が訪れ、野営を始めました")}
+            if before.settled==nil,current.settled != nil {record(1,"最初の家が建ちました")}
+            if before.highRise==nil,current.highRise != nil {record(1,"初めてのビルが完成しました")}
+            if current.companionWave>before.companionWave {record(0,current.companionWave==1 ? "集落に猫が来ました":"集落に犬が来ました")}
+            if current.family/50 != before.family/50 || pop != world.population {
+                for event in world.lineage?.news ?? [] {record(event.kind,event.title)}
+            }
+        } else if world.tick%50==0 {for event in world.lineage?.news ?? [] {record(event.kind,event.title)}}
         for h in world.hazards where h.tick==world.tick { record(2,["地震","津波","火山噴火"][h.kind-6]+" が発生") }
         if era != world.era { record(1,"「"+eras[world.era]+"」の時代へ") }
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }
@@ -75,14 +86,45 @@ struct Archive:Codable {
         detect()
         if world.tick%600==0 {
             snapshots.append(Snapshot(world:world,count:commands.count))
-            if snapshots.count>60 { snapshots.removeFirst() }
+            if snapshots.count>60 {
+                if world.season==nil {snapshots.removeFirst()}
+                else {thinSnapshots(to:60)}
+            }
         }
     }
+    // Keep both ends of a long year and distribute checkpoints through
+    // the intervening history. They are caches, never the source of events.
+    mutating func thinSnapshots(to limit:Int) {
+        while snapshots.count>max(2,limit) {
+            var victim=1
+            var shortest=Int.max
+            for i in 1..<(snapshots.count-1) {
+                let gap=snapshots[i+1].world.tick-snapshots[i-1].world.tick
+                if gap<shortest {shortest=gap;victim=i}
+            }
+            snapshots.remove(at:victim)
+        }
+    }
+    func forStorage()->Archive {
+        guard world.season != nil else {return self}
+        var disk=self
+        // A snapshot includes the complete genealogy of the reserve. Spend
+        // less of the file on caches as that catalogue gets larger.
+        let records=world.ecology.stock?.family.count ?? 0
+        disk.thinSnapshots(to:max(2,min(18,8_000/max(1,records))))
+        return disk
+    }
+
     mutating func drain(_ enabled:Set<Int>)->[News] {
         defer {lastRead=serial}
         return history.filter{$0.number>lastRead && enabled.contains($0.category)}
     }
     func past(_ target:Int)->Playback {
+        var player=beginReplay(target)
+        if target >= (migration?.world.tick ?? 0) {player.seek(target,commands)}
+        return player
+    }
+    func beginReplay(_ target:Int)->Playback {
         if let migration,target<migration.world.tick {
             // Older simulators had different random draws and movement. Retain
             // recorded states without re-running those ticks in a newer model.
@@ -93,9 +135,7 @@ struct Archive:Codable {
         var initial=world.setting
         if point==nil && commands.contains(where:{$0.kind==12}) {initial.sparrowVersion=nil}
         if point==nil && commands.contains(where:{$0.kind==11}) {initial.streetVersion=nil}
-        var player=Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
-        player.seek(target,commands)
-        return player
+        return Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
     }
 }
 struct Playback {
@@ -111,12 +151,46 @@ struct Playback {
         }
     }
 }
+// Compute long jumps without blocking drawing, and stop promptly while
+// the timeline is dragged. A stale result is never applied to another slot.
+final class ReplayJump:@unchecked Sendable {
+    private let gate=DispatchGroup()
+    private let lock=NSLock()
+    private var stopped=false
+    private var answer:Playback?
+    let id:UUID
+    let target:Int
+    let date:String
+    init(_ a:Archive,_ time:Int) {
+        id=a.id
+        target=max(a.migration?.world.tick ?? 0,min(time,a.world.tick))
+        date=SeasonTimeline(a.world,a.commands)?.stamp(target) ?? ""
+        gate.enter()
+        DispatchQueue.global(qos:.userInitiated).async {[self] in
+            defer {gate.leave()}
+            var player=a.beginReplay(target)
+            repeat {
+                lock.lock();let cancelled=stopped;lock.unlock()
+                if cancelled {return}
+                player.seek(min(player.world.tick+180,target),a.commands)
+            } while player.world.tick<target
+            answer=player
+        }
+    }
+    func cancel() {lock.lock();stopped=true;lock.unlock()}
+    func result(in slot:UUID,wait:Bool=false)->Playback? {
+        guard slot==id,gate.wait(timeout:wait ? .distantFuture:.now()) == .success else {return nil}
+        lock.lock();defer {lock.unlock()}
+        return stopped ? nil:answer
+    }
+}
+
 enum StoreError:Error { case conflict,version }
 struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=6 else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=7, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
@@ -138,7 +212,7 @@ struct Store {
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
-        try PropertyListEncoder().encode(result).write(to:url,options:.atomic)
+        try PropertyListEncoder().encode(result.forStorage()).write(to:url,options:.atomic)
         a=result
     }
 }
@@ -164,5 +238,124 @@ final class Checkpoint:@unchecked Sendable {
         guard let saved,archive.id==worldID,archive.revision==base else {throw StoreError.conflict}
         archive.revision=saved.revision;archive.generation=saved.generation;archive.saved=saved.saved
         return true
+    }
+}
+
+extension Archive {
+    static func natural(seed:UInt64,setting:Setting=Setting(),region:Region?=nil,
+                        at date:Date=Date(),zone:TimeZone = .current) -> Archive {
+        var fresh=setting
+        fresh.origin=CivilOrigin(date,zone)
+        var archive=Archive(seed:seed,setting:fresh,region:region)
+        archive.lastWall=CivilOrigin.instant(date)
+        archive.record(1,"川と森に野生の生き物が暮らしています")
+        return archive
+    }
+    var validClock:Bool {
+        if world.setting.origin==nil {return world.season==nil && lastWall==nil}
+        guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
+        return dynamics==7 && (0...99_999_999_999).contains(anchor) &&
+            (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
+            && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)
+            && (-100_000...1_000_000).contains(date.midnight)
+            && (time.camp.map{world.lots.indices.contains($0)} ?? true)
+    }
+    // The duration is part of the command stream. Player input at this tick
+    // retains its order and remains replayable with no snapshots or wall time.
+    mutating func setInterval(_ duration:Int) {
+        guard let season=world.season,season.span != duration,(1...Season.pulse).contains(duration) else {return}
+        let e=Event(tick:world.tick,kind:13,p:.zero,span:duration)
+        commands.append(e)
+        world.act(e)
+    }
+    mutating func advanceCalendar(_ tenths:Int,reset:Bool=true) {
+        guard tenths>0,world.season != nil else {return}
+        var remaining=tenths
+        while remaining>0 {
+            let amount=world.spanForActions(min(remaining,Season.pulse))
+            setInterval(amount)
+            forward()
+            remaining-=amount
+        }
+        if reset {setInterval(1)}
+    }
+    // The cursor is advanced only by the elapsed time actually consumed.
+    // Reading the list of worlds, watching a replay and saving a checkpoint
+    // never advance the calendar. A backwards clock cannot add time twice.
+    @discardableResult
+    mutating func resume(at instant:Int,limit:Int=Season.year)->Int {
+        guard let cursor=lastWall,world.season != nil,instant>cursor,limit>0 else {return 0}
+        let amount=min(limit,instant-cursor)
+        advanceCalendar(amount)
+        lastWall=cursor+amount
+        return amount
+    }
+}
+
+// Reconcile wall time once per frame. An actual absence always runs at
+// normal speed. A chosen multiplier applies only to time being watched.
+struct LiveClock {
+    enum Plan:Equatable {case paused, real(Int,Double), speed, catchUp(Int)}
+    static func plan(_ now:Double, _ cursor:Int, _ rate:Int, paused:Bool) -> Plan {
+        let whole=Int(floor(now))
+        guard !paused else {return .paused}
+        let gap=max(0,whole-cursor)
+        if gap>15 {return .catchUp(min(30*Season.day,gap))}
+        if rate==1 {return .real(gap,now-floor(now))}
+        return .speed
+    }
+}
+
+extension Archive {
+    @discardableResult
+    mutating func reopen(at date:Date=Date())->Int {
+        let delta=resume(at:CivilOrigin.instant(date))
+        if delta>0 {lastRead=serial}
+        return delta
+    }
+    // Summarise a return once. Keep individual milestones in the journal,
+    // without delivering a burst of notifications on the next draw.
+    func returnMessage(_ elapsed:Int) -> String {
+        let days=elapsed/Season.day,hours=elapsed/Season.hour,minutes=elapsed/600
+        let gap=days>0 ? "\(days)日":hours>0 ? "\(hours)時間": "\(minutes)分"
+        if world.season != nil && minutes>0 {
+            let previous=(world.season?.elapsed ?? elapsed)-elapsed
+            let recent=history.last { e in (e.day ?? 0)>previous/Season.day+1 && [0,1,4].contains(e.category) }
+            return "\(gap)ぶりの里山　"+(recent?.title ?? world.settlement)+"　J でできごと"
+        }
+        if world.season==nil {return "前の集落から再開　別の世界を自然から始めるには ⇧⌘N"}
+        return "前回の続き　"+world.settlement+"　"+world.clockLabel
+    }
+}
+
+// An update never silently converts a previous city or writes its file.
+// Commit a new slot first. The caller only then switches its preferences.
+struct Opening {
+    let store:Store
+    var archive:Archive
+    let keptCity:Bool
+    let elapsed:Int
+}
+extension Store {
+    func anotherWorld(_ current:Archive,seed:UInt64,at date:Date=Date())throws -> Opening {
+        var settings=current.world.setting
+        settings.sparrowVersion=1;settings.streetVersion=2
+        var fresh=Archive.natural(seed:seed,setting:settings,region:current.region,at:date)
+        let next=Store(url:url.deletingLastPathComponent().appendingPathComponent(fresh.id.uuidString+".plist"))
+        try next.save(&fresh)
+        return Opening(store:next,archive:fresh,keptCity:current.world.season==nil,elapsed:0)
+    }
+    func openWorld(seed:UInt64,offerNature:Bool,at date:Date=Date())throws -> Opening {
+        if FileManager.default.fileExists(atPath:url.path) {
+            var old=try load()
+            if offerNature && old.world.season==nil {
+                return try anotherWorld(old,seed:seed,at:date)
+            }
+            let elapsed=old.reopen(at:date)
+            return Opening(store:self,archive:old,keptCity:false,elapsed:elapsed)
+        }
+        var fresh=Archive.natural(seed:seed,at:date)
+        try save(&fresh)
+        return Opening(store:self,archive:fresh,keptCity:false,elapsed:0)
     }
 }

@@ -9,7 +9,7 @@ extension Critter {
         case .firefly:o.y=0.87+0.29*sin(phase)
         case .bat:o.y=3.85+0.78*cos(phase)
         case .sparrow:
-            if let w { return FieldBird.sparrowCenter(w,self,t,size(w.tick)) }
+            if let w { return FieldBird.sparrowCenter(w,self,t,size(w.wildTime)) }
             o.y += (flight?.height ?? (state != "休息" && pace>0 ? 1.6+sin(phase):0)) + FieldBird.sparrow.height
         case .butterfly:o.y+=state != "休息" ? 0.76+0.19*sin(phase*1.9):0.035
         case .hare,.fox:o.y+=species == .hare ? 0.18:0.32
@@ -85,8 +85,8 @@ extension Game {
         let count=w.ecology.animals.filter{$0.species==kind && $0.branch==nil}.count
         title="\n系統樹　"+String(guidePage%entries.count+1)+" / "+String(entries.count)+"　 Q 次の系統\n\n共通祖先　"+kind.name+"　現存 "+String(count)+" 匹\n"
         if let parent=entries.first(where:{$0.id==b.ancestor}) {title+="└ "+parent.name+"　#"+String(parent.id)+"\n　"}
-        title+="└ \(b.name)　ゲーム内架空種\n#\(b.id)　\(b.region)　\((b.born+800)/2400+1)日目　 第\(b.generation)世代\n"
-        title+=b.extinct.map{"\(($0+800)/2400+1)日目に絶滅"} ?? "現在 \(w.ecology.animals.filter{$0.branch==b.id}.count) 匹"
+        title+="└ \(b.name)　ゲーム内架空種\n#\(b.id)　\(b.region)　\(w.season == nil ? (b.born+800)/2400+1:b.born/80+1)日目　 第\(b.generation)世代\n"
+        title+=b.extinct.map{"\(w.season == nil ? ($0+800)/2400+1:$0/80+1)日目に絶滅"} ?? "現在 \(w.ecology.animals.filter{$0.branch==b.id}.count) 匹"
         let d0=b.differences
         title+="\n\n分岐時の形質差　新系統 − 祖先群\n色素　　斑紋　　探索\n"+String(format:"%+.2f　%+.2f　%+.2f",d0.x,d0.y,d0.z)
         title+="\n求愛受容率の比　\(Int(b.acceptance*100))%\n"+(kind == .fish ? "水中餌":"花蜜")+"の消費累計　\(Int(b.nectar))\nY 閉じる　Enter 命名　D 追跡"
@@ -118,7 +118,7 @@ func branchFilm(_ r:Renderer)throws {
         r.compareLineage=nil
     }
     for west in [false,true] {
-        guard let a=w.ecology.animals.first(where:{$0.species == .butterfly && ($0.branch != nil)==west && $0.size(w.tick)>0.96}) else {print("missing",west);continue}
+        guard let a=w.ecology.animals.first(where:{$0.species == .butterfly && ($0.branch != nil)==west && $0.size(w.wildTime)>0.96}) else {print("missing",west);continue}
         let name=west ? "descendant":"ancestor"
         g.archive.world=w;g.wildlifeID=a.id;g.snapshotHUD()
         r.camera=Camera(center:a.focus(w.seconds-0.1),yaw:0.32,pitch:1.03,radius:0.24)
@@ -142,7 +142,7 @@ extension Mesh {
     func specimens(_ w:World,_ id:Int)->Bool {
         guard let b=w.ecology.lineages.first(where:{$0.id==id}),b.kind != .fish else {return false}
         func representative(_ branch:Int?)->Critter? {
-            let group=w.ecology.animals.filter{$0.species == .butterfly && $0.branch==branch && $0.size(w.tick)>0.99}
+            let group=w.ecology.animals.filter{$0.species == .butterfly && $0.branch==branch && $0.size(w.wildTime)>0.99}
             guard !group.isEmpty else {return nil}
             let mean=group.reduce(V.zero){$0+Divergence.traits($1)}/Float(group.count)
             return group.min{distance(Divergence.traits($0),mean)<distance(Divergence.traits($1),mean)}

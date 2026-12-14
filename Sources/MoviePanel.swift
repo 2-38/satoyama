@@ -7,8 +7,10 @@ final class MovieOptions: NSView {
     let sound = NSButton(checkboxWithTitle: "川や雨などの環境音を入れる", target: nil, action: nil)
     private let summary = NSTextField(labelWithString: "")
     private let earliest, last: Int
+    let calendar:SeasonTimeline?
 
-    init(earliest: Int, last: Int, audio: Bool, closeUp: Bool) {
+    init(earliest: Int, last: Int, audio: Bool, closeUp: Bool,calendar:SeasonTimeline?=nil) {
+        self.calendar=calendar
         self.earliest = earliest
         self.last = last
         super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 180))
@@ -21,7 +23,10 @@ final class MovieOptions: NSView {
                 control.lastItem?.tag = tag
             }
         }
-        var days = [1, 3, 7].filter { $0 * MovieTimeline.day < last - earliest }
+        var days = [1, 3, 7].filter { n in
+            if let calendar {return n*Season.day<calendar.elapsed(at:last)-calendar.elapsed(at:earliest)}
+            return n * MovieTimeline.day < last - earliest
+        }
         days.append(0)
         populate(period, "期間", days.map { ($0, $0 == 0 ? "再生できる期間すべて" : "直近の\($0)日") })
         populate(duration, "動画の長さ", [10, 30, 60].map { ($0, "最長\($0)秒") })
@@ -62,13 +67,13 @@ final class MovieOptions: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     var timeline: MovieTimeline? {
-        MovieTimeline(earliest: earliest, through: last, days: period.selectedTag(), seconds: duration.selectedTag())
+        MovieTimeline(earliest: earliest, through: last, days: period.selectedTag(), seconds: duration.selectedTag(),calendar:calendar)
     }
 
     @objc func update() {
         guard let t = timeline else { return }
         let length = Double(t.frames) / Double(MovieTimeline.rate)
-        let interval = MovieTimeline.stamp(t.first) + " → " + MovieTimeline.stamp(t.last)
+        let interval = (calendar?.stamp(t.first) ?? MovieTimeline.stamp(t.first)) + " → " + (calendar?.stamp(t.last) ?? MovieTimeline.stamp(t.last))
         let style = t.album == nil ? "選んだ期間を続けて映します" : "期間が長いため、正午の景色をつないで映します"
         summary.stringValue = interval + String(format: "　%.1f秒", length) + "\n" + style
     }
@@ -195,7 +200,7 @@ extension Game {
         panel.title = "タイムラプスを書き出す"
         panel.message = "この画面を開いた時点までの景色を保存します。\nMP4・1920 × 1080・毎秒30フレーム"
         panel.prompt = "書き出す"
-        panel.nameFieldStringValue = "里山 " + MovieTimeline.stamp(t).replacingOccurrences(of: ":", with: ".") + ".mp4"
+        panel.nameFieldStringValue = "里山 " + (accessory.calendar?.stamp(t) ?? MovieTimeline.stamp(t)).replacingOccurrences(of: ":", with: ".") + ".mp4"
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.canCreateDirectories = true
         panel.accessoryView = accessory
@@ -210,7 +215,8 @@ extension Game {
         let current = lastView ?? renderer.camera, full = defaultCamera, section = renderer.underground
         let water = renderer.showWater
         let options = MovieOptions(earliest: archive.migration?.world.tick ?? 0, last: endpoint.tick,
-                                   audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || wildlifeID != nil)
+                                   audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || wildlifeID != nil,
+                                   calendar:SeasonTimeline(endpoint,snapshot.commands))
         let deliver: (URL) -> Void = { [weak self] url in
             guard let self, let t = options.timeline else { return }
             let angle = options.angle.selectedTag()

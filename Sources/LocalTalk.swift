@@ -116,6 +116,9 @@ extension Game {
             if talkTask != nil {stopTalk()}
             return
         }
+        // A wilderness has no people to consult. Avoid downloading or
+        // warming any model until the settlement can use it.
+        if world.season != nil && (world.era<1 || world.population<2 || speed>1) {return}
         lookForModel(now)
         guard useTalk,modelReady,creation==nil,replay==nil,!frozen,speed<=1,now>=nextTalk,talkTask==nil,!readonly else {return}
         // No meeting, deadline or world state is captured during cold startup.

@@ -20,14 +20,14 @@ extension Game {
         }
         let talk=job.phase==10 || job.phase==0
         if talk {
-            let h1=w.resident(a)?.stature(w.tick) ?? 1,h2=w.resident(b)?.stature(w.tick) ?? 1
+            let h1=w.resident(a)?.stature(w.familyTime) ?? 1,h2=w.resident(b)?.stature(w.familyTime) ?? 1
             target=(x+y)*0.5+up*((h1+h2)*0.762)
         }
         func blocked(_ p:V)->Bool {
             if abs(p.x)>3.85 && abs(p.z)>1.15 && abs(p.x)<31 {
                 let key=P(p.x,p.z)
                 for j in w.lots.indices {
-                    let q=abs(key-lotCenter(j))
+                    let q=abs(key-w.site(j))
                     if q.x>4.16 || q.y>3.87 {continue}
                     switch w.lots[j].use {
                     case .tower: return p.y<39
@@ -103,7 +103,7 @@ extension Game {
                 // that keep both speakers in profile.
                 views += [near-0.18,near+0.18,near-0.48,near+0.48,near-0.73,near+0.73,near-0.86,near+0.86,near-0.96,near+0.96]
             }
-            let brim = talk && separate && w.era<3 && [a,b].contains { w.resident($0)?.female == false && (w.resident($0)?.age(w.tick) ?? 0)>20 }
+            let brim = talk && separate && w.era<3 && [a,b].contains { w.resident($0)?.female == false && (w.resident($0)?.age(w.familyTime) ?? 0)>20 }
             let pitchChoices:[Float] = !separate ? [0.025,0.16,0.28] :
                 (brim ? [-0.045,0.06,0.14,0.225,0.345] : [0.025,0.14,0.28,0.43,0.55,0.695,0.81])
             for (index,yaw) in views.enumerated() {
@@ -280,7 +280,7 @@ struct ConversationView {
     init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
         let x=w.footing(a.p),y=w.footing(b.p)
         for p in [a,b] {
-            let foot=w.footing(p.p),h=w.resident(p)?.stature(w.tick) ?? 1
+            let foot=w.footing(p.p),h=w.resident(p)?.stature(w.familyTime) ?? 1
             markers.append(foot+up*(1.63*h))
             markers.append(foot+up*(1.28*h))
             markers.append(foot+up*(1.02*h)+dir(p.heading)*0.22)
@@ -290,8 +290,8 @@ struct ConversationView {
             if min(distance(x,foot),distance(y,foot))>9 {continue}
             let remain=distance(p.goal,p.p)
             let speed=min(1.8,p.pace)
-            let h=w.resident(p)?.stature(w.tick) ?? 1
-            let hat=w.era<3 && w.resident(p)?.female==false && (w.resident(p)?.age(w.tick) ?? 0)>20
+            let h=w.resident(p)?.stature(w.familyTime) ?? 1
+            let hat=w.era<3 && w.resident(p)?.female==false && (w.resident(p)?.age(w.familyTime) ?? 0)>20
             let head = foot+up*(1.62*h)
             walkers.append(Walker(foot:foot,velocity:dir(p.heading)*speed,limit:min(2.2,remain/max(0.01,speed)),
                                   height:(hat ? 1.85:1.76)*h,radius:(hat ? 0.285:0.246)*h,

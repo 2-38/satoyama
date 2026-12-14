@@ -147,9 +147,9 @@ extension Mesh {
             }
         }
     }
-    func plot(_ j:Int,_ lot:Lot){
+    func plot(_ j:Int,_ lot:Lot,_ parcel:P?=nil){
         var rng=RNG(seed:UInt64(j+112))
-        let p=lotCenter(j)
+        let p=parcel ?? lotCenter(j)
         pose(V(p.x,0.56,p.y),p.y>0 ? .pi:0)
         if lot.damage>0 {
             for _ in 0..<125 {

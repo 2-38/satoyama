@@ -18,7 +18,7 @@ func handStudy(_ frames:[World]) {
                 continue
             }
             guard let visit=a.atCup else {continue}
-            let size=resident.stature(w.tick),youth=1-smooth(0,16,Float(age))
+            let size=resident.stature(w.familyTime),youth=1-smooth(0,16,Float(age))
             let mesh=Mesh(),fraction=Float(frame%3)/3
             var arms=[(Float,V,V,V)](),cup:V?,tilt:Float=0,body=V.zero
             func final(_ q:V)->V {

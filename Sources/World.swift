@@ -28,7 +28,7 @@ struct Lot:Codable {
     var work=0
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool?; var span:Int? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -59,6 +59,7 @@ extension Person {
     }
 }
 struct World:Codable {
+    var season:Season?
     var sips:[Sip]?
     var bonds:[String:Int]?
     var memory:[Agreement]?
@@ -75,14 +76,25 @@ struct World:Codable {
     var era=0, population=4, rain=false
     var habitat:Float=0.8, priority=0
     var people=[Person](), effects=[Event](), gifts=[Event]()
-    var hour:Float { (Float(tick%2400)/100+8.0).truncatingRemainder(dividingBy:24) }
-    var day:Int { (tick+800)/2400+1 }
+    var hour:Float {
+        if let origin=setting.origin,let season {
+            return Float((origin.time+season.elapsed)%Season.day)/Float(Season.hour)
+        }
+        return (Float(tick%2400)/100+8.0).truncatingRemainder(dividingBy:24)
+    }
+    var day:Int { if let season {return season.days+1};return (tick+800)/2400+1 }
     var seconds:Float { Float(tick)*0.1 }
     var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
     init(seed:UInt64=81,setting:Setting=Setting()){
         ecology=Ecology(seed:seed);community=Community(setting.terrain);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
         if setting.sparrowVersion != nil { ecology.startFlightPaths() }
+        if let origin=setting.origin {
+            season=Season(origin)
+            ecology.openWoodland(seed:seed,coast:setting.coastline)
+            population=0;food=0;water=0;habitat=0.96
+            return
+        }
         lots[0].use = .home; lots[1].use = .home; lots[2].use = .farm
         for j in 0..<9 { spawn(j<4 ? 0 : j%2+1) }
         familyLife()
@@ -95,6 +107,10 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==13 {
+            if let n=e.span,(1...Season.pulse).contains(n) {season?.span=n}
+            return
+        }
         if e.kind==12 { setting.sparrowVersion=1;ecology.startFlightPaths(resuming:seconds);return }
         if e.kind==11 {setting.streetVersion=2;return}
         if e.kind==10 {council=e.agreement;return}
@@ -117,7 +133,7 @@ struct World:Codable {
         let meteor=e.kind==4
         var lost=0
         for j in lots.indices {
-            let q=simd_max(abs(lotCenter(j)-e.p)-P(3.45,3.1),P.zero)
+            let q=simd_max(abs(site(j)-e.p)-P(3.45,3.1),P.zero)
             if length(q) <= (meteor ? 5.2:1.3) && (lots[j].use != .vacant || lots[j].work>0) {
                 if lots[j].use != .vacant { lots[j].plan=lots[j].use }
                 lots[j].use = .vacant; lots[j].work=0; lots[j].damage=meteor ? 360:180
@@ -186,7 +202,7 @@ struct World:Codable {
         food-=1; water-=1
     }
     func entrance(_ j:Int)->P {
-        let c=lotCenter(j)
+        let c=site(j<0 ? (season?.camp ?? j):j)
         return c-P(0,c.y>0 ? 3.65:-3.65)
     }
     mutating func decide(_ a:inout Person,_ j:Int) {
@@ -206,12 +222,12 @@ struct World:Codable {
         if a.flee>tick {
             let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
             a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
-        } else if let h=human,h.age(tick)<12 {
+        } else if let h=human,h.age(familyTime)<12 {
             let parent=people.first{p in
                 guard p.identity.map({h.parents.contains($0)})==true else {return false}
                 return !city || (!busyWalking(p) && p.crossing==nil && abs(p.p.x)>5.8)
             }
-            a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(tick)<4 ? "親と一緒":"遊び"
+            a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(familyTime)<4 ? "親と一緒":"遊び"
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
             if g.kind==2 {a.waterSource=g.name}
             a.intent=g.kind==1 ? "ごはん":"水飲み"; let angle=Float(j%9)*tau/9
@@ -238,11 +254,12 @@ struct World:Codable {
             a.goal=city && busyWalking(peer) ? refuge:peer.p
         } else {
             let ids=lots.indices.filter{lots[$0].use != .vacant}
-            let j=ids.isEmpty ? 0:ids[Int(rng.r(0,Float(ids.count)))]
+            let j=ids.isEmpty ? (season?.camp ?? 0):ids[Int(rng.r(0,Float(ids.count)))]
             a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
             a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
         }
         if a.intent=="交流" {planVisit(&a)}
+        if !hasBridge && a.p.x*a.goal.x<0 {a.goal.x = -a.goal.x}
         if city {a.goal=sidewalk(a,j,a.goal)}
         a.goal=simd_clamp(a.goal,P(repeating:-30),P(repeating:30))
         if abs(a.goal.x)<4.15 { a.goal.x=a.goal.x<0 ? -4.15:4.15 }
@@ -252,29 +269,45 @@ struct World:Codable {
     }
     // Routes use the nearest lane and a continuous crossing at the bridge.
     mutating func step(){
-        tick+=1;environment()
-        ecology.step(tick,hour,month,rain,water,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature)
-        if tick%20==0 {pets()}
+        tick+=1
+        let lastFamily=familyTime,lastPet=petTime
+        if let origin=setting.origin {season?.advance(origin)}
+        environment()
+        let range=season.map{WildRange(lots:lots,coast:setting.coastline,camp:$0.camp)}
+        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range)
+        if season == nil ? tick%20==0 : (lastPet/20 != petTime/20 && !people.isEmpty) {pets()}
         if setting.terrain==1 {
             var bird=fisher ?? Kingfisher(rng:RNG(seed:setting.seed &+ 91))
             let v=community.taxa.firstIndex{$0.name=="Alcedo atthis"}.map{community.values[$0]} ?? 0
-            bird.fish(&ecology,tick,hour>=5.8 && hour<=18 && v>0.09 && !activeHazard)
+            bird.fish(&ecology,tick,hour>=5.8 && hour<=18 && v>0.09 && !activeHazard,season?.pulses,season?.changedPulse ?? true)
             fisher=bird
         }
         if tick%600==0 { for j in people.indices { people[j].next=tick } }
         for e in effects where e.kind==4 && e.tick+19==tick { impact(e) }
         effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
         gifts.removeAll{ tick-$0.tick>180 }
-        if tick%10==0 { economy() }
-        if tick%50==0 || lineage==nil {familyLife()}
+        if let current=season {
+            if current.changedPulse {provisions()}
+            if current.changedDay {
+                settle()
+                let after=WildRange(lots:lots,coast:setting.coastline,camp:season?.camp)
+                ecology.leaveBuildingSites(after)
+                ecology.disperse(after,wildTime,habitat,waterInNature,temperature,activeHazard,setting.sparrowVersion != nil)
+            }
+            if people.contains(where:{$0.species>0 && $0.pet==nil}) {pets()}
+        } else if tick%10==0 {economy()}
+        if season == nil ? (tick%50==0 || lineage==nil) : (lastFamily/50 != familyTime/50 && !people.isEmpty) {familyLife()}
         assignmentStep()
         reserveRims()
-        if tick%120==0 {community.cycle(day,temperature,daylight,rain,setting.coastline,water,era,habitat,activeHazard,&ecology)}
+        if season?.changedDay ?? (tick%120==0) {community.cycle(day,temperature,daylight,rain,setting.coastline,waterInNature,era,habitat,activeHazard,&ecology)}
         for j in people.indices {
             var a=people[j]
-            a.hunger=min(1,a.hunger+0.00065); a.thirst=min(1,a.thirst+0.00082)
+            if let clock=season {
+                let amount=Float(clock.span)/Float(Season.day)
+                a.hunger=min(1,a.hunger+amount*1.65);a.thirst=min(1,a.thirst+amount*2.15)
+            } else {a.hunger=min(1,a.hunger+0.00065);a.thirst=min(1,a.thirst+0.00082)}
             if visitBowl(&a) {people[j]=a;continue}
-            let strideScale=resident(a)?.stature(tick) ?? 1
+            let strideScale=resident(a)?.stature(familyTime) ?? 1
             // Keep both feet planted while the other pedestrians walk around the pair.
             if let job=council,(job.phase==3 || (job.phase==4 && tick-job.at<24)),
                a.identity==job.meeting.helper || a.identity==job.meeting.receiver,

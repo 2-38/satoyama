@@ -31,6 +31,7 @@ struct Meeting:Codable {
     var firstStyle:String?,secondStyle:String?
     var plannedWalk:Bool?=nil
     var bridgeArrival:Bool?=nil
+    var kitchen:Int?=nil
     var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
 }
@@ -49,7 +50,7 @@ struct Agreement:Codable {
 }
 extension World {
     func available(_ a:Person)->Bool {
-        guard let m=resident(a),m.alive,m.age(tick)>=18,a.trip==nil,a.crossing==nil,a.flee<tick else {return false}
+        guard let m=resident(a),m.alive,m.age(familyTime)>=18,a.trip==nil,a.crossing==nil,a.flee<tick else {return false}
         return abs(a.p.x)>3.8 && abs(a.p.x)<13 && abs(a.p.y)<1.58
     }
     // Score only the current walking segment. Do not step the simulation or
@@ -69,6 +70,22 @@ extension World {
         let (x,l)=estimate(a), (y,r)=estimate(b)
         return min(l,r)*(1-smooth(3.45,5,distance(x,y)))
     }
+    func kitchen(_ position:P) -> Int? {
+        guard season != nil else {
+            let j=position.x>0 ? 0:1
+            return lots[j].use == .home ? j:nil
+        }
+        return lots.indices.filter { j in
+            lots[j].use == .home && position.x*site(j).x>0 &&
+            distance(entrance(j),position)<16
+        }.min {distance(entrance($0),position)<distance(entrance($1),position)}
+    }
+    func kitchenOpen(_ m:Meeting)->Bool {
+        guard m.meal==true else {return true}
+        if season==nil {return lots[m.site.x>0 ? 0:1].use == .home}
+        guard let i=m.kitchen,lots.indices.contains(i) else {return false}
+        return lots[i].use == .home && distance(entrance(i),m.site)<0.02
+    }
     func meeting(_ mealOnly:Bool?=nil,ahead:Int=0)->Meeting? {
         guard era>=1,!activeHazard,council?.complete != false,hour>5,hour<20 else {return nil}
         let group=people.filter(available)
@@ -80,10 +97,14 @@ extension World {
                 let x=resident(a),let y=resident(b) else {continue}
             func profile(_ m:Resident)->String {
                 let v=m.personality
-                return "\(m.age(tick))歳 好奇心\(Int(v.x*100)) 社交性\(Int(v.y*100)) 慎重さ\(Int(v.z*100))"
+                return "\(m.age(familyTime))歳 好奇心\(Int(v.x*100)) 社交性\(Int(v.y*100)) 慎重さ\(Int(v.z*100))"
             }
-            let site=P((b.p.x>0 ? 1:-1)*(meal ? 8.18:4.08),meal ? -1.24:(b.p.y<0 ? -1.28:1.28))
-            if meal && lots[b.p.x>0 ? 0:1].use != .home {continue}
+            var site=P((b.p.x>0 ? 1:-1)*(meal ? 8.18:4.08),meal ? -1.24:(b.p.y<0 ? -1.28:1.28))
+            let kitchenID=meal ? kitchen(b.p):nil
+            if meal {
+                guard let parcel=kitchenID else {continue}
+                if season != nil {site=entrance(parcel)}
+            }
             var prior="なし"
             if let old=council,[old.meeting.helper,old.meeting.receiver].contains(where:{$0==x.id || $0==y.id}) {
                 prior=old.answer.reply+" "+old.description+" "+old.receipt
@@ -104,7 +125,7 @@ extension World {
             let score=max(b.thirst,b.hunger)+0.44*presence(a,b,ahead)
             if score<=rank {continue}
             rank=score
-            best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice)
+            best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice,kitchen:season==nil ? nil:kitchenID)
         }
         return best
     }
@@ -137,7 +158,7 @@ extension World {
         if !available(b) {return "requester-left"}
         if let target=m.rendezvous {
             if rain {return "rain"}
-            if tick+100>=target {return "late"}
+            if untilAppointment(target)<=100 {return "late"}
             if m.slots != nil {
                 if !walkTimes(a,b,m.site).contains(target) {
                     let hour=8+(target%2400)/100
@@ -149,7 +170,7 @@ extension World {
             if !(distance(a.p,b.p)<5) {return "apart"}
             return food>18 && water>18 ? nil:"reserves"
         }
-        if m.meal==true && lots[b.p.x>0 ? 0:1].use != .home {return "kitchen"}
+        if !kitchenOpen(m) {return "kitchen"}
         if !((m.meal==true ? b.hunger:b.thirst)>0.18) {return "need-met"}
         if !(distance(a.p,b.p)<5) {return "apart"}
         return a.p.x*m.site.x>0 && b.p.x*m.site.x>0 ? nil:"bank"
@@ -158,13 +179,13 @@ extension World {
         guard var job=council,!job.complete else {return}
         let m=job.meeting
         if let t=m.rendezvous {
-            stroll(&job,t)
+            stroll(&job,tick+untilAppointment(t))
             if job.complete {memory=Array(((memory ?? [])+[job]).suffix(32))}
             council=job
             return
         }
         let meal=m.meal==true
-        guard !activeHazard,(!meal || lots[m.site.x>0 ? 0:1].use == .home),tick-m.started<480,
+        guard !activeHazard,kitchenOpen(m),tick-m.started<480,
               let i=people.firstIndex(where:{$0.identity==m.helper}),
               let j=people.firstIndex(where:{$0.identity==m.receiver}),
               people[i].flee<tick,people[j].flee<tick,people[i].trip==nil,people[j].trip==nil else {
@@ -280,8 +301,8 @@ extension Archive {
         }
         guard world.permits(m),m.coherentRecall(a.request,true),m.coherentRecall(a.reply,false) else {return false}
         if a.engine != nil && a.silent != true {
-            guard a.ask,m.accepts(a.request,true,false),m.fitsDeliveryTime(a.request,at:world.tick),
-                  m.fitsDeliveryTime(a.reply,at:world.tick) else {return false}
+            guard a.ask,m.accepts(a.request,true,false),m.fitsDeliveryTime(a.request,at:world.appointmentTime),
+                  m.fitsDeliveryTime(a.reply,at:world.appointmentTime) else {return false}
             if a.confirmed==false {
                 guard !a.agree,a.proposed != nil,a.reply==m.hourLabel+"に橋でどう？" else {return false}
             } else if !m.accepts(a.reply,false,a.agree) {return false}
@@ -293,7 +314,7 @@ extension Archive {
             // Stored with the decision so past recordings keep their exact paths.
             m.plannedWalk=true
             m.bridgeArrival=true
-            dynamics=6
+            dynamics=max(dynamics ?? 1,6)
         }
         let job=Agreement(meeting:m,answer:a,phase:!a.ask ? (m.rendezvous != nil ? 15:5):(m.rendezvous != nil ? 10:0),at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)

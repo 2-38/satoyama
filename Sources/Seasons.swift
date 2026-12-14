@@ -1,0 +1,337 @@
+import Foundation
+import simd
+
+// Civil time is persisted as integers, never reconstructed from the current
+// machine's clock during playback. A nil origin identifies a classic world.
+struct CivilOrigin: Codable {
+    var midnight: Int    // local days since 1970 at the instant of creation
+    var time: Int        // tenths after local midnight
+    init(_ date: Date, _ zone: TimeZone = .current) {
+        let local = Self.instant(date) + zone.secondsFromGMT(for: date) * 10
+        midnight = Int(floor(Double(local) / Double(Season.day)))
+        time = local - midnight * Season.day
+    }
+    static func instant(_ date: Date) -> Int {
+        Int(floor(date.timeIntervalSince1970 * 10))
+    }
+    // Gregorian calendar without consulting a time zone after creation.
+    func month(after elapsed: Int) -> Int {
+        let days = midnight + (time + elapsed) / Season.day
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.component(.month, from: Date(timeIntervalSince1970: Double(days) * 86400)) - 1
+    }
+}
+
+struct Season: Codable {
+    static let hour = 36_000, day = 24 * hour
+    static let pulse = day / 80
+    static let year = 365 * day
+    // One active step advances the body by a tenth of a second. In long
+    // time lapses, step over up to 18 civil minutes at a time. The duration
+    // is a replay command and cannot alter the speed of a previous recording.
+    static let rates = [1, 4, 16, 48, 120, 3600, 86_400, 604_800]
+    static func span(at rate: Int) -> Int {
+        switch rate {
+        case 48: return 12
+        case 120: return 30
+        case 3600: return 900
+        case 86_400, 604_800: return pulse
+        default: return 1
+        }
+    }
+
+    static func speedLabel(_ rate:Int,short:Bool=false)->String {
+        let amount:String
+        switch rate {
+        case 3600: amount="1時間"
+        case 86_400: amount="1日"
+        case 604_800: amount="1週間"
+        default: return short ? "×\(rate)":"\(rate) 倍"
+        }
+        if short {return amount+"/秒"}
+        return "1秒で"+amount+(rate>=86_400 ? "（昼の景色）":"")
+    }
+
+    var elapsed = 0, span = 1
+    var month: Int
+    var camp: Int?
+    var settled: Int?
+    var highRise: Int?
+    var started = 0, nextProject = 0
+    var arrival = 0
+    var companionWave = 0
+    var lastArrival = 0
+    var pulses: Int { elapsed / Self.pulse }
+    var days: Int { elapsed / Self.day }
+    var changedPulse: Bool { pulses != (elapsed - span) / Self.pulse }
+    var changedDay: Bool { days != (elapsed - span) / Self.day }
+    var family: Int { elapsed * yearTicks / Self.year }
+    var companion: Int { elapsed * 24 / Self.day }
+
+    init(_ origin: CivilOrigin) {
+        month = origin.month(after: 0)
+    }
+    mutating func advance(_ date: CivilOrigin) {
+        elapsed += span
+        if (date.time + elapsed) / Self.day != (date.time + elapsed - span) / Self.day {
+            month = date.month(after: elapsed)
+        }
+    }
+}
+
+extension World {
+    var localTenths:Int? {
+        guard let origin=setting.origin,let season else {return nil}
+        return origin.time+season.elapsed
+    }
+    var clockLabel:String {
+        if let time=localTenths {
+            let minute=(time % Season.day)/600
+            return String(format:"%02d:%02d",minute/60,minute%60)
+        }
+        return String(format:"%02d:%02d",(tick/100+8)%24,tick%100*60/100)
+    }
+    var familyTime: Int { season?.family ?? tick }
+    var petTime: Int { season?.companion ?? tick }
+    var wildTime: Int { season?.pulses ?? tick }
+    var settlement: String {
+        guard let season else {return eras[era]}
+        if season.camp == nil {return "野生の大地"}
+        if season.settled == nil {return "野営地"}
+        if era == 0 {return "小さな集落"}
+        return eras[era]
+    }
+    var isWilderness: Bool {season != nil && season?.camp == nil}
+    var hasBridge: Bool {season == nil || era >= 1}
+    var hasHarbour: Bool {season == nil || era >= 2}
+    var hasTrails: Bool {season == nil || era >= 2}
+    var hasPaths: Bool {season == nil || season?.settled != nil}
+    var waterInNature: Float {season == nil ? water:max(water, Float(reservoir.soil) + 26)}
+
+    // The old footprint remains a parcel boundary for walking and impacts.
+    // Vary actual building positions, independent of the simulation RNG.
+    func site(_ j: Int) -> P {
+        let center = lotCenter(j)
+        guard season != nil, j >= 0 else {return center}
+        var r = landRandom(j)
+        let lateral: Float = j < 12 ? 0.45:0.78
+        return center + P(r.r(-lateral,lateral),r.r(-0.39,0.39))
+    }
+    func landRandom(_ j: Int) -> RNG {
+        var r = RNG(seed: (setting.seed &* 0x9e3779b97f4a7c15) ^ (UInt64(j+1) &* 0xbf58476d1ce4e5b9))
+        _ = r.r(); _ = r.r()
+        return r
+    }
+
+    // Current occupants, the meandering stream, high ground, nearby vegetation
+    // and regional climate influence the next site. No central homes are reserved.
+    func chooseLand(_ use: Use, around camp: Int?) -> Int? {
+        var best: Int?, score = -Float.infinity
+        let fields = lots.indices.filter{ lots[$0].use != .vacant }
+        for j in lots.indices where lots[j].key == 0 {
+            let p = site(j)
+            let shore = bank(p)
+            let orchard = use == .farm
+            let wet = 1-smooth(4,22,shore)
+            let frost = sat((12-temperature)/25)
+            let exposure: Float = (p.y>0) == (setting.latitude>0) ? 0.38:0
+            let slope = abs(ground(p+P(3,0))-ground(p-P(3,0)))
+            let flood = max(0, 6.3-shore)*0.36 + (setting.coastline ? max(0,-p.y-20)*0.12:0)
+            var random = landRandom(j)
+            _ = random.r(); _ = random.r()
+            var value = random.r(0,1.76) + wet * (orchard ? 1.74:1.23)
+            value += exposure*(orchard ? 1.1:frost) - slope*0.84 - flood
+            if let camp {
+                let reach = distance(site(camp),p)
+                if !hasBridge && site(camp).x*p.x < 0 {continue}
+                value += 1.8*(1-smooth(7,34,reach))
+                let near = fields.filter{distance(site($0),p)<12}
+                value += min(2,Float(near.count)) * (use == .shop ? 0.8:0.31)
+                if use == .tower || use == .flat {
+                    value += near.contains{lots[$0].use == .shop} ? 1.4:0
+                    value -= Float(near.filter{lots[$0].use == .tower || lots[$0].use == .flat}.count)*1.55
+                } else if !orchard && near.contains(where:{lots[$0].use == .farm}) {
+                    value += 0.32
+                }
+            }
+            if value>score {score=value;best=j}
+        }
+        return best
+    }
+
+    mutating func newArrival(_ kind:Int,_ parcel:Int) {
+        let p=entrance(parcel)
+        let point=Walkway.project(p+P(rng.r(-1.65,1.65),rng.r(-0.29,0.29)),era)
+        let whereAt=spaceAtEntry(point)
+        people.append(Person(species:kind,p:whereAt,goal:p,heading:rng.r(0,tau),
+                             hunger:rng.r(0.1,0.52),trait:rng.r()))
+        if kind==0 {population+=1}
+    }
+
+    mutating func provisions() {
+        guard !isWilderness else {return}
+        for j in lots.indices where lots[j].damage>0 {
+            lots[j].damage=max(0,lots[j].damage-2)
+            if lots[j].damage==0 {lots[j].work=5}
+        }
+        let farms=lots.filter{$0.use == .farm}.count
+        let human=Float(population)
+        let harvest:Float=(2.2+Float(farms)*3.9)*(rain ? 1.25:1)
+        food=min(180,max(0,food+(harvest-human*0.41)/80))
+        water=min(180,max(0,water+((rain ? 17:12)-human*0.37)/80))
+    }
+
+    // Elapsed days open opportunities. Shortages, evacuations and repairs
+    // can postpone the next project.
+    mutating func settle() {
+        guard var s=season else {return}
+        let d=s.days
+        defer {season=s}
+        if s.camp == nil {
+            let wait=4+Int(setting.seed%5)
+            guard d>=wait, !activeHazard, habitat>0.32, waterInNature>10,
+                  let place=chooseLand(.home,around:nil) else {return}
+            s.camp=place;s.arrival=d;s.lastArrival=d;s.nextProject=d+4
+            food+=18;water+=21
+            for _ in 0..<3 {newArrival(0,place)}
+            familyLife()
+            return
+        }
+        guard let camp=s.camp else {return}
+        let farms=lots.filter{$0.use == .farm}.count
+        let homes=lots.indices.filter{[Use.home,.flat,.tower].contains(lots[$0].use)}
+        let ample=food>4 && water>4
+        if !activeHazard && ample, let built=s.settled {
+            if era==0 && d>=max(55,built+35) && homes.count>=2 {era=1}
+            if era==1 && d>=145 && population>=7 && farms>=1 {era=2}
+            if era==2 && d>=258 && population>=12 && farms>=2 {era=3}
+            if era==3 && d>=355 && population>=16 {era=4}
+        }
+        let repairs=lots.contains{$0.damage>0}
+        habitat=max(0.38,0.94-Float(homes.count)*0.019-Float(era)*0.05-(repairs ? 0.06:0))
+        tech=min(650,tech+(ample && !activeHazard ? 1+Float(era)*0.1:0))
+        // Only occupied shelters can attract newcomers. Keep a few family
+        // places free. Do not conjure new people during evacuations.
+        if ample && !activeHazard && !homes.isEmpty {
+            let capacity=min(housing, min(28,4+(d-s.arrival)/13))
+            if population<capacity && d-s.lastArrival>=11 {
+                newArrival(0,homes[(population+camp)%homes.count])
+                food-=2;water-=1;s.lastArrival=d;familyLife()
+            }
+            if s.companionWave==0 && d>=s.arrival+30 {
+                newArrival(2,homes[0]);newArrival(2,homes[0]);s.companionWave=1
+            }
+            if s.companionWave==1 && d>=s.arrival+51 {
+                newArrival(1,homes[0]);newArrival(1,homes[0]);s.companionWave=2
+            }
+        }
+        guard ample,!activeHazard,!repairs else {return}
+        for j in lots.indices where lots[j].work>0 {
+            lots[j].work-=1
+            if lots[j].work==0 {
+                lots[j].use=lots[j].plan;lots[j].plan = .vacant
+                if lots[j].use == .home && s.settled==nil {s.settled=d}
+                if [.tower,.flat].contains(lots[j].use) && s.highRise==nil {s.highRise=d}
+            }
+        }
+        guard d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
+        let target: Use
+        if homes.isEmpty || (housing<min(30, population+4) && d<s.arrival+49) {target = .home}
+        else if era==4 && d>=355 && s.highRise==nil {target = .tower}
+        else if d>=335 && s.highRise==nil {return}
+        else if farms<1 && d>=s.arrival+24 || farms<2 && era>=1 || farms<3 && era>=2 {target = .farm}
+        else if housing<min(34,population+5) {target = .home}
+        else if era>=2 && !lots.contains(where:{$0.use == .shop}) {target = .shop}
+        else if era>=3 && !lots.contains(where:{$0.use == .mill}) {target = .mill}
+        else if let first=s.highRise, d-first>=48 && d-s.started>=48 {
+            let tall=lots.filter{[Use.flat,.tower].contains($0.use)}.count
+            let shops=lots.filter{$0.use == .shop}.count
+            if shops<min(4,tall+1) {target = .shop}
+            else if tall<6 {target = tall%3==0 ? .tower:.flat}
+            else {return}
+        } else {return}
+        guard let parcel = homes.isEmpty && lots[camp].key==0 ? camp:chooseLand(target,around:camp) else {return}
+        // Larger foundations away from the settlement take longer.
+        // The first residential block needs at least ten full work days.
+        let carry=distance(site(parcel),site(camp))
+        let initial = target == .tower ? 10:target == .flat ? 9:target == .farm ? 4:7
+        let travel = Int(max(0,carry-9)/5)
+        let duration = initial + (target == .tower || target == .flat ? travel+Int(max(0,6-temperature)/5):travel/3)
+        lots[parcel]=Lot(plan:target,work:duration)
+        s.started=d;s.nextProject=d+(target == .tower || target == .flat ? 48:14)
+        food-=1;water-=1
+    }
+}
+
+// The ledger stores changes of rate, never a sample per frame. This maps
+// watched seconds and long absences onto the same reversible timeline.
+struct SeasonTimeline: Codable {
+    struct Segment: Codable {
+        let frame, elapsed, span: Int
+    }
+    private(set) var segments = [Segment(frame:0,elapsed:0,span:1)]
+    let start:Int
+    init?(_ world:World,_ commands:[Event]) {
+        guard let origin=world.setting.origin else {return nil}
+        start=origin.time
+        for e in commands where e.kind==13 && e.tick<=world.tick {
+            guard let step=e.span,(1...Season.pulse).contains(step),
+                  let last=segments.last, e.tick>=last.frame,
+                  e.tick<=Season.year*10_000 else {return nil}
+            let elapsed=last.elapsed+(e.tick-last.frame)*last.span
+            if e.tick==last.frame {segments.removeLast()}
+            if segments.last?.span != step {
+                segments.append(Segment(frame:e.tick,elapsed:elapsed,span:step))
+            }
+        }
+    }
+    private func segment(_ at:Int,_ field:KeyPath<Segment,Int>) -> Segment {
+        var lo=0,hi=segments.count
+        while hi-lo>1 {
+            let mid=(hi+lo)/2
+            if segments[mid][keyPath:field]<=at {lo=mid} else {hi=mid}
+        }
+        return segments[lo]
+    }
+    func elapsed(at frame:Int)->Int {
+        let s=segment(frame,\.frame)
+        return s.elapsed+max(0,frame-s.frame)*s.span
+    }
+    func frame(at elapsed:Int)->Int {
+        let s=segment(elapsed,\.elapsed)
+        return s.frame+(max(0,elapsed-s.elapsed)+s.span-1)/s.span
+    }
+    func day(_ frame:Int)->Int {elapsed(at:frame)/Season.day+1}
+    func clock(_ frame:Int)->String {
+        let minute=((start+elapsed(at:frame))%Season.day)/600
+        return String(format:"%02d:%02d",minute/60,minute%60)
+    }
+    func stamp(_ frame:Int)->String {String(day(frame))+"日目 "+clock(frame)}
+}
+
+extension World {
+    // Slot ordinals are kept in the same 100-per-hour convention as old
+    // conversations and their model prompts. Convert to motion frames only
+    // for navigation, using exact tenths rather than rounded hours.
+    var appointmentTime:Int {
+        guard let time=localTenths else {return tick}
+        return (time+16*Season.hour)/360
+    }
+    func untilAppointment(_ slot:Int)->Int {
+        guard let time=localTenths else {return slot-tick}
+        return slot*360-(time+16*Season.hour)
+    }
+    // Near a scheduled interaction we retain individual steps. The rest
+    // of a long wait can use coarse pulses without stepping past a meeting.
+    func spanForActions(_ maximum:Int)->Int {
+        guard maximum>1,season != nil else {return maximum}
+        if gifts.contains(where:{tick-$0.tick<180}) || effects.contains(where:{$0.kind==4 && tick-$0.tick<22}) {return 1}
+        guard let job=council,!job.complete else {return maximum}
+        if job.phase==11,let slot=job.meeting.rendezvous {
+            let until=untilAppointment(slot)
+            return max(1,min(maximum,until-960))
+        }
+        return 1
+    }
+}

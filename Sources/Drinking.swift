@@ -55,7 +55,7 @@ extension World {
                 var score=d
                 for a in people {
                     let gap=distance(p,a.p)
-                    let limit:Float=a.actorKey==preferred?.actorKey ? max(0.43,a.reach(tick)):0.57
+                    let limit:Float=a.actorKey==preferred?.actorKey ? max(0.43,a.reach(petTime)):0.57
                     if gap<limit {score=100;break}
                     score+=max(0,0.72-gap)*0.22
                 }
@@ -68,13 +68,13 @@ extension World {
         let direction=atan2(a.p.x-p.x,a.p.y-p.y)
         for i in 0..<24 {
             let angle=direction+Float((i+1)/2)*(i%2==0 ? 1:-1)*tau/24
-            let q=p+P(sin(angle),cos(angle))*a.reach(tick)
+            let q=p+P(sin(angle),cos(angle))*a.reach(petTime)
             if !safeRim(q) || abs(floorY(p)-floorY(q))>0.052 {continue}
             if people.contains(where:{$0.actorKey != a.actorKey && distance($0.p,q)<0.48}) {continue}
             let line=q-a.p
             if length(line)>0.04 {
                 let u=sat(dot(p-a.p,line)/length_squared(line))
-                if distance(a.p+line*u,p)<min(0.33,a.reach(tick)-0.02) {continue}
+                if distance(a.p+line*u,p)<min(0.33,a.reach(petTime)-0.02) {continue}
                 if (1...6).contains(where:{!safeRim(a.p+line*(Float($0)/6))}) {continue}
             }
             return q
@@ -83,7 +83,7 @@ extension World {
     }
     func eligible(_ a:Person)->Bool {
         a.actorKey != nil && a.crossing==nil && a.trip==nil && a.flee<tick && !busyWalking(a) &&
-        (resident(a)?.age(tick) ?? 20)>=12 && (a.species==0 || a.animalScale(tick)>0.35)
+        (resident(a)?.age(familyTime) ?? 20)>=12 && (a.species==0 || a.animalScale(petTime)>0.35)
     }
     mutating func reserveRims(){
         for g in gifts where g.rim==true {
@@ -122,7 +122,7 @@ extension World {
         } else {
             a.pace=0
             let facing=P(sin(a.heading),cos(a.heading))
-            let lip=a.p+facing*(a.reach(tick)-0.095)
+            let lip=a.p+facing*(a.reach(petTime)-0.095)
             let height=0.075+floorY(p)-floorY(a.p)
             let contact=distance(lip,p)<0.128 && height>0.02 && height<0.131 &&
                 !people.contains(where:{$0.actorKey != a.actorKey && distance($0.p,p)<0.37})

@@ -151,11 +151,11 @@ extension Mesh {
         }
     }
     static let riverMaples=[(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.19,18),0x93a533)]
-    func nature(_ coastal:Bool=false,_ basin:Bool=false){
+    func nature(_ coastal:Bool=false,_ basin:Bool=false,unbuilt:Bool=false){
         var rng=RNG()
         diorama(coastal,basin)
         var stones=RNG(seed:881)
-        shore(&stones)
+        if !unbuilt {shore(&stones)}
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)
@@ -189,6 +189,7 @@ extension Mesh {
                 rod(middle,middle+V(0.05,0.21,-0.23),0.021,0.004,bark,23,6)
             }
         }
+        if unbuilt {return}
         for j in 0..<43 {
             let x=Float(j-21)*0.156
             let y=floorY(P(x,0))

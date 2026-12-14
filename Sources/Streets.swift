@@ -8,7 +8,7 @@ extension World {
     // Ratios from Table 7-1, Japan Survey on Time Use 2021. Only a
     // low-amplitude influence on the learned policy, not a person's timetable.
     func evening(_ person:Resident?)->P {
-        guard city,let person,person.age(tick)>=15,day%7 != 0,day%7 != 6,
+        guard city,let person,person.age(familyTime)>=15,day%7 != 0,day%7 != 6,
               hour>15,hour<19,setting.terrain==1 || setting.terrain==2 else {return .zero}
         let north=setting.terrain==2
         let work:[Float]=north ? [36.48,28.81,15.83]:[37.71,29.76,18.14]

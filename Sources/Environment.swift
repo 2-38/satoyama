@@ -26,6 +26,7 @@ struct Region:Codable {
     }
 }
 struct Setting:Codable {
+    var origin:CivilOrigin?
     var version=1
     var seed:UInt64=81
     var coastline=false, volcano=false
@@ -99,7 +100,7 @@ struct Hazard:Codable {
     }
 }
 extension World {
-    var month:Int { ((day-1)/2+4)%12 }
+    var month:Int { season?.month ?? (((day-1)/2+4)%12) }
     var daylight:Float {
         let latitude=Float(setting.latitude)*Float.pi/180
         let dec=0.409*cos(Float(month-5)*tau/12)
@@ -116,15 +117,15 @@ extension World {
         if let areas=districts {
             for k in areas.indices where areas[k].repair>0 {districts![k].repair-=1}
         }
-        if tick%10==0 {
+        if season?.changedPulse ?? (tick%10==0) {
             var air=atmosphere ?? Atmosphere()
-            rain=air.step(&reservoir,hour,temperature,daylight,precipitation,seconds,habitat)
+            rain=air.step(&reservoir,hour,temperature,daylight,precipitation,season == nil ? seconds:Float(wildTime),habitat)
             atmosphere=air
-            water=min(220,water+Float(reservoir.flux)*0.16)
-            if setting.coastline { ferry.partner=min(180,ferry.partner+0.07) }
+            if !isWilderness {water=min(220,water+Float(reservoir.flux)*0.16)}
+            if setting.coastline && hasHarbour { ferry.partner=min(180,ferry.partner+0.07) }
         }
-        if setting.coastline { ferry.sail(rain || activeHazard,&food,population) }
-        if tick%3000==0 {
+        if setting.coastline && hasHarbour && (season?.changedPulse ?? true) { ferry.sail(rain || activeHazard,&food,population) }
+        if (season?.changedPulse ?? true) && wildTime%3000==0 {
             let chance=earthRNG.r()
             if setting.volcano && chance<0.25 {
                 hazards.append(Hazard(tick:tick,kind:8,p:Cone.vent,intensity:1.4,depth:0,wind:earthRNG.r()<0.5 ? 1:-1))
@@ -148,7 +149,7 @@ extension World {
             }
             var count=0
             for j in lots.indices where lots[j].use != .vacant {
-                let q=lotCenter(j)
+                let q=site(j)
                 let severity:Float
                 switch h.kind {
                 case 6:severity=h.shake(q)

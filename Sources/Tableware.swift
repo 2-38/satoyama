@@ -72,7 +72,7 @@ struct ServicePose:Codable {
     static func localHold(_ a:Person,_ w:World)->V {
         let d=dir(a.heading)
         let p=carrying
-        return w.footing(a.p)+(cross(up,d)*p.x+up*p.y+d*p.z)*(w.resident(a)?.stature(w.tick) ?? 1)
+        return w.footing(a.p)+(cross(up,d)*p.x+up*p.y+d*p.z)*(w.resident(a)?.stature(w.familyTime) ?? 1)
     }
 }
 

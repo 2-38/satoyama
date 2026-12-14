@@ -4,7 +4,7 @@ import simd
 extension Mesh {
     func fauna(_ w:World,_ eye:V,_ t:Float){
         for a in w.ecology.animals {
-            let scale=a.size(w.tick), s=a.species
+            let scale=a.size(w.wildTime), s=a.species
             let phase=t*2+Float(a.id), active=a.state != "休息"
             let p=a.p
             var o=pos(p)
@@ -57,7 +57,7 @@ extension Mesh {
                 let phase = t * 48 + Float(a.id) * 2.31
                 let accent = smooth(0.22, 0.92, sin(t*6.4 + Float(a.id)))
                 let lift = (0.64 + 0.29 * accent) * sin(phase) + 0.08
-                let growth=Float(w.tick-a.born)/Float(Species.sparrow.maturity)
+                let growth=Float(w.wildTime-a.born)/Float(Species.sparrow.maturity)
                 treeSparrow(t,lift,flying,a.state=="採食" && !flying,a.flight,
                             age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24)
                 sparrowPose(startIndex,scale,a.flight)
