@@ -19,10 +19,15 @@ private final class FrameTrace: @unchecked Sendable {
     }
 }
 
+#if !OFFSCREEN_TOUR
+typealias SaverSurface = ScreenSaverView
+extension SatoyamaSaver:MTKViewDelegate {}
+#endif
+
 #if SAVER
 @objc(SatoyamaSaver)
 #endif
-final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
+final class SatoyamaSaver:SaverSurface {
     private var trace:FrameTrace?,frameID=0
     private var view:MTKView?
     private var renderer:Renderer?
@@ -41,7 +46,9 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     private var lastShot = -1
     private var cameraStart=overview
     private var fallback:CAGradientLayer?
-    #if SAVER
+    #if OFFSCREEN_TOUR
+    private let probe:String?=nil
+    #elseif SAVER
     private let probe=ProcessInfo.processInfo.environment["SATO_SAVER_TEST"]
     #else
     private let probe:String?=nil
@@ -53,6 +60,13 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
     #endif
     private var slow=false
     private let testSignal=ProcessInfo.processInfo.environment["SATO_TEST_SIGNAL"]=="1"
+    #if OFFSCREEN_TOUR
+    func load(_ data:Data,reduced:Bool,renderer:Renderer)->Bool {
+        slow=reduced
+        apply(data,renderer)
+        return still != nil
+    }
+    #else
     private func updateSource(_ r:Renderer){
         nextRead=clock+0.55
         #if SAVER
@@ -64,6 +78,10 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         let data=record.data
         slow=record.reduced || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
             (probe != nil && ProcessInfo.processInfo.environment["SATO_TEST_SLOW"]=="1")
+        apply(data,r)
+    }
+    #endif
+    private func apply(_ data:Data?,_ r:Renderer){
         guard state==nil || data != source else {return}
         let candidate=data.flatMap{$0.count<524288 ? try? PropertyListDecoder().decode(Scenery.self,from:$0):nil}
         let scene=candidate?.scene()
@@ -405,6 +423,18 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         let gain:Float=0.82-0.22*smooth(15,210,t)
         r.saver=F(gain,t,Float(smooth(0,slow ? 2.4:1.65,Float(clock-changedAt))),0)
     }
+    #if OFFSCREEN_TOUR
+    // Fixed, paused fixture. The offscreen runner supplies logical seconds
+    // directly, with no window, display link, shared suite or screen capture.
+    func encode(_ r:Renderer,_ texture:MTLTexture,seconds:Double)->MTLCommandBuffer? {
+        guard let w=state else {return nil}
+        clock=seconds
+        r.picture=still
+        r.fraction=1+Float(clock-loadedAt)*10
+        tour(r,w)
+        return r.draw(w,texture)
+    }
+    #else
     private func gradient(){
         wantsLayer=true
         let g=CAGradientLayer()
@@ -452,7 +482,11 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         fallback?.removeFromSuperlayer();fallback=nil
         if probe != nil {
             for _ in 0..<30 {animateOneFrame()}
-            precondition(clock==endTime && lastGPU==nil && state==nil && renderer==nil)
+            guard clock==endTime && lastGPU==nil && state==nil && renderer==nil else {
+                // Only the dedicated test process decides how to report a failed check.
+                NotificationCenter.default.post(name:Notification.Name("run.kan.satoyama.stopFailure"),object:self)
+                return
+            }
             print("stopped",endTick ?? -1)
         }
     }
@@ -499,4 +533,5 @@ final class SatoyamaSaver:ScreenSaverView,MTKViewDelegate {
         if let old=lastGPU,old.status == .completed,trace != nil,samples.count<6000 {samples.append((old.gpuEndTime-old.gpuStartTime)*1000)}
         cmd.present(drawable);cmd.commit();lastGPU=cmd
     }
+    #endif
 }

@@ -7,6 +7,7 @@ import ScreenSaver
 // Each byte is a 6x6 area average of the encoded RGB signal, not display nits.
 final class SignalProbe:NSObject,@unchecked Sendable {
     private let pipeline:MTLComputePipelineState
+    private let detail:PixelProbe?
     private let frames:FileHandle
     private let times:FileHandle
     private var size:(Int,Int)?
@@ -30,10 +31,11 @@ final class SignalProbe:NSObject,@unchecked Sendable {
         dest[p.y*((sz.x+5)/6)+p.x]=uchar((54*avg.r+183*avg.g+19*avg.b+128)>>8);
     }
     """
-    init(_ primary:ScreenSaverView) throws {
-        let device=MTLCreateSystemDefaultDevice()!
+    init(_ primary:ScreenSaverView,pixels:Bool=false) throws {
+        let device=Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
+        detail=pixels ? try PixelProbe(device):nil
         let library=try device.makeLibrary(source:Self.code,options:nil)
-        pipeline=try device.makeComputePipelineState(function:library.makeFunction(name:"brightness")!)
+        pipeline=try device.makeComputePipelineState(function:Study.value(library.makeFunction(name:"brightness")))
         func newFile(_ path:String)throws ->FileHandle {
             let url=URL(fileURLWithPath:path)
             try Data().write(to:url,options:.withoutOverwriting)
@@ -47,22 +49,25 @@ final class SignalProbe:NSObject,@unchecked Sendable {
     @objc private func read(_ note:Notification) {
         guard let command=note.userInfo?["buffer"] as? MTLCommandBuffer,
               let texture=note.userInfo?["texture"] as? MTLTexture,
-              let instant=note.userInfo?["clock"] as? Double else {preconditionFailure("invalid probe")}
+              let instant=note.userInfo?["clock"] as? Double else {Study.fail("invalid probe")}
         let w=(texture.width+5)/6,h=(texture.height+5)/6
-        if let size {precondition(size.0==w && size.1==h)} else {size=(w,h)}
-        let data=texture.device.makeBuffer(length:w*h,options:.storageModeShared)!
-        let e=command.makeComputeCommandEncoder()!
+        if let size {Study.require(size.0==w && size.1==h)} else {size=(w,h)}
+        let data=Study.value(texture.device.makeBuffer(length:w*h,options:.storageModeShared))
+        let e=Study.value(command.makeComputeCommandEncoder())
         e.setComputePipelineState(pipeline)
         e.setTexture(texture,index:0);e.setBuffer(data,offset:0,index:0)
         e.dispatchThreads(MTLSize(width:w,height:h,depth:1),threadsPerThreadgroup:MTLSize(width:8,height:8,depth:1))
         e.endEncoding()
+        detail?.encode(texture,on:command,at:instant)
         command.addCompletedHandler { [self] completed in
-            precondition(completed.status == .completed)
+            Study.require(completed.status == .completed)
             lock.lock();defer{lock.unlock()}
-            precondition(instant>previous)
+            Study.require(instant>previous)
             previous=instant
-            try! frames.write(contentsOf:Data(bytesNoCopy:data.contents(),count:w*h,deallocator:.none))
-            try! times.write(contentsOf:Data("\(records)\t\(instant)\t\(w)\t\(h)\n".utf8))
+            Study.run {
+                try frames.write(contentsOf:Data(bytesNoCopy:data.contents(),count:w*h,deallocator:.none))
+                try times.write(contentsOf:Data("\(records)\t\(instant)\t\(w)\t\(h)\n".utf8))
+            }
             records+=1
         }
     }
@@ -70,7 +75,8 @@ final class SignalProbe:NSObject,@unchecked Sendable {
         NotificationCenter.default.removeObserver(self)
         lock.lock();defer{lock.unlock()}
         try frames.close();try times.close()
-        precondition(records>20)
+        Study.require(records>20)
+        detail?.report(samples:records)
         print("source samples",records,"duration",previous)
     }
 }
