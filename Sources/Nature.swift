@@ -222,6 +222,7 @@ extension Mesh {
             }
         }
         if unbuilt {return}
+        if instanced {timberBridge(&rng);return}
         for j in 0..<43 {
             let x=Float(j-21)*0.156
             let y=floorY(P(x,0))

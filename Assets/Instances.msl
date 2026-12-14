@@ -29,6 +29,23 @@ float3 piecePoint(V a,Placement b,constant U &u) {
         float breeze=u.time.x*1.394+b.anchor.w;
         p+=b.z.xyz*(q.y*q.y*b.x.w)*(.53+.63*sin(breeze+q.x)+.49*sin(.52*breeze+q.y*3.8));
     }
+    if(a.n.w==74. || a.n.w==75. || a.n.w==76. || a.n.w==79.) {
+        float t=a.n.w==74. || a.n.w==79. ? saturate(a.p.z):saturate(length(a.p.xyz));
+        float drift=sin(u.time.x*2.61+b.anchor.w+2.3*t)+.32*cos(u.time.x*4.28+b.anchor.w);
+        p+=float3(.68,-.32,.37)*(b.x.w*(1.+.61*u.time.y)*t*t*drift);
+    }
+    if(a.n.w==80.) {
+        float t=sin(dot(a.p.xyz,float3(78,115,99))+b.anchor.w);
+        p+=a.n.xyz*(.00098*t);
+    }
+    if(a.n.w==82. || a.n.w==83.) {
+        float warp=.0012*sin(b.anchor.w+3.58*a.p.z)+.0008*cos(6.22*a.p.z+.57*b.anchor.w);
+        p+=b.y.xyz*warp;
+    }
+    if(a.n.w==73.) {
+        float r=.025*sin(b.anchor.w+dot(a.p.xyz,float3(2,4,4.6)))+.015*sin(b.anchor.w*1.7+a.p.y*17.+a.p.z*5.);
+        p+=(p-b.anchor.xyz)*r;
+    }
     if(a.n.w==50.) {
         float3 d=p-b.anchor.xyz;
         float factor=.92+.065*sin(b.anchor.w+dot(a.p.xyz,float3(3,5,-4)));
@@ -65,6 +82,12 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==62.)c.xyz=b.tint.xyz;
     if(a.n.w==59. || a.n.w==60. || a.n.w==62.)c.w=b.anchor.w;
     if(a.n.w==68. || a.n.w==66.) c.xyz=a.c.xyz;
+    if(a.n.w==80.)st=float2(b.anchor.w,a.p.y);
+    if(a.n.w>=81. && a.n.w<=85.) c.w=b.anchor.w;
+    if(a.n.w==84.) c.xyz=a.c.xyz;
+    if(a.n.w==73.)a.n.w=50.;
+    if(a.n.w==76. || a.n.w==78.)c=a.c;
+    if(a.n.w==77.)c.w=b.anchor.w;
     if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
     return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
 }

@@ -12,7 +12,7 @@ class SaverSurface:NSObject {
 }
 
 @main struct DetailCheck {
-    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dog","cat","dogSide","catSide","fox","hare","foxFace","hareFace","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","river","bank","rain","maple","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -62,6 +62,23 @@ class SaverSurface:NSObject {
                 let head=site+V(0,dog ? 0.616:0.509,dog ? 0.439:0.431)*actor.animalScale(0)
                 renderer.camera=Camera(center:head,yaw:0.46,pitch:0.053,radius:dog ? 0.365:0.277)
             }
+        case "townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand":
+            var family=Lineage(rng:RNG(seed:3522))
+            for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
+            let id=["woman","braid"].contains(name) ? 1:name=="elder" ? 2:name=="child" ? 3:0
+            let age=name=="child" ? 8:name=="elder" ? 74:27
+            family.members[id].born=world.familyTime-yearTicks*age
+            world.lineage=family
+            world.people=[Person(species:0,p:p,goal:p,identity:id)]
+            world.era=name=="resident" ? 1:3
+            let standing=family.members[id].stature(world.familyTime)
+            let origin=site+V(0,name=="child" ? 1.566:1.631,0.087)*standing
+            renderer.camera=Camera(center:origin-up*0.027,yaw:0.222,pitch:0.054,radius:0.461)
+            if name=="temple" {renderer.camera=Camera(center:origin+up*0.047,yaw:1.04,pitch:0.196,radius:0.279)}
+            if name=="braid" {renderer.camera=Camera(center:origin-south*0.093,yaw:2.58,pitch:0.164,radius:0.34)}
+            if name=="collar" {renderer.camera=Camera(center:origin-up*0.198,yaw:0.548,pitch:0.216,radius:0.431)}
+            if name=="detailEye" {renderer.camera=Camera(center:origin+V(0.016,0.001,0.001),yaw:0.106,pitch:0.104,radius:0.119)}
+            if name=="hand" {renderer.camera=Camera(center:site+V(0.288,0.788,0.082),yaw:1.321,pitch:0.038,radius:0.37)}
         case "human","gaze","hat","front","hem":
             world.people=[Person(species:0,p:p,goal:p)]
             renderer.camera=Camera(center:site+up*1.54,yaw:0.29,pitch:0.03,radius:0.69)
@@ -116,6 +133,22 @@ class SaverSurface:NSObject {
             renderer.camera=Camera(center:pos(P(2.77,13.2))+up*0.189,yaw:-1.63,pitch:0.31,radius:1.24)
         case "cedar":
             renderer.camera=Camera(center:V(32.4,3.6,0.38),yaw:-1.47,pitch:0.2,radius:4.2)
+        case "vine":
+            renderer.camera=Camera(center:V(stream(-2.86)-1.82,0.39,-2.86),yaw:1.61,pitch:0.21,radius:0.79)
+        case "wall":
+            renderer.camera=Camera(center:V(stream(-5.2)+2.108,0.51,-5.2),yaw:-0.94,pitch:0.19,radius:2.04)
+        case "pot":
+            renderer.camera=Camera(center:V(5.64,1.26,-1.981),yaw:0.322,pitch:0.265,radius:1.13)
+        case "petal":
+            renderer.camera=Camera(center:V(5.44,1.482,-1.944),yaw:-0.119,pitch:0.418,radius:0.366)
+        case "lantern":
+            renderer.camera=Camera(center:V(4.82,1.603,-2.18),yaw:-0.59,pitch:0.166,radius:1.4)
+        case "span":
+            renderer.camera=Camera(center:V(0,0.83,1.21),yaw:0.871,pitch:0.19,radius:3.02)
+        case "planks":
+            renderer.camera=Camera(center:V(1.327,0.64,0.819),yaw:-1.764,pitch:0.438,radius:1.18)
+        case "baluster":
+            renderer.camera=Camera(center:V(1.055,1.49,1.18),yaw:1.027,pitch:0.26,radius:0.66)
         case "house":
             renderer.camera=Camera(center:V(8,2.55,-5),yaw:-0.71,pitch:0.31,radius:11.8)
         case "tile":
