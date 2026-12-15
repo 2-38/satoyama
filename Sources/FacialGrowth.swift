@@ -458,7 +458,7 @@ struct HeadProfile:Sendable {
             z=z+gain*(bridge*ridge+keel*Weight(0.00082*style.bridge)
                + dome*Weight(0.0011*style.edge)+wing*Weight(0.00129*style.alar))
         }
-        if adult>0 && p.z>0 && abs(p.x)<0.023 && p.y<0.029 && p.y > -0.055 {
+        if adult>0 && p.z>0 && abs(p.x)<0.0275 && p.y<0.029 && p.y > -0.055 {
             // The nasion and the lower cartilage do not lie on one
             // straight ridge. Bring the root forward below the brow
             // and blend the two slopes through the rhinion.
@@ -482,7 +482,14 @@ struct HeadProfile:Sendable {
             let hollow=Weight(-0.023,-0.005,p.y,up)*Weight(0.016,0.002,p.y,up)
             let tissue=Weight(0.001,0.017,h,axis)*Weight(0.023,0.013,h,axis)
             let shelf=Weight((woman ? 0.00247:0.00178)+0.00034*style.alar+0.00065*style.bridge)
-            z=z+cover*hollow*tissue*shelf
+            // Keep a continuous slope over the inside edge of the
+            // socket. The shelf alone left a second dimple that cast
+            // a detached oval shadow in raking sun.
+            let crown=Weight(0.003,0.01482,h,axis)*Weight(0.0275,0.01293,h,axis)
+            let head=Weight(0.014,0.0012,p.y,up)*Weight(-0.031,-0.005,p.y,up)
+            let mass=Weight(woman ? 0.00217:0.0019)
+            let tissueDepth=Weight(adult)*Weight(0,0.012,p.z,south)
+            z=z+cover*hollow*tissue*shelf+crown*head*mass*tissueDepth
         }
         if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.122 {
             // Vary the breadth and eversion separately. Warp the entire
