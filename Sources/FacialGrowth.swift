@@ -266,9 +266,36 @@ struct HeadProfile:Sendable {
             let prominence=Weight(0.006,0.038,p.z,south)
             let soft=Weight(0.010,-0.059,p.y,up)*Weight(0.052,0.025,a,right)
             x=x+x*Weight(early)*(plump*Weight(0.014)+lips*forward*Weight(-0.109))
-            let relief=bridge*prominence*Weight(-0.0023)+plump*Weight(0.0036)
+            let relief=bridge*prominence*Weight(-0.00299)+plump*Weight(0.00337)
             let muzzle=lips*forward*Weight(-0.00325)
             z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
+            // The infant buccal pad continues into the mandibular
+            // border. Lower the maximum roundness gradually away from
+            // the malar eminence. The eyelids and teeth move together
+            // with the rest of their neighbourhood.
+            if p.y < -0.009 && p.y > -0.129 && p.z > -0.081 {
+                let top=Weight(-0.009,-0.046,p.y,up)*Weight(-0.088,-0.043,p.y,up)
+                let low=Weight(-0.023,-0.085,p.y,up)*Weight(-0.129,-0.089,p.y,up)
+                let side=Weight(0.011,0.045,a,right)*Weight(0.081,0.067,a,right)
+                let roll=Weight(-0.012,-0.053,p.y,up)*Weight(-0.098,-0.061,p.y,up)
+                let seat=Weight(-0.065,-0.020,p.z,south)*Weight(0.018,-0.017,p.z,south)
+                let plane=Weight(-0.081,-0.017,p.z,south)
+                let g=Weight(early)*plane
+                let rim=Weight(0.064,0.031,a,right)*Weight(0.006,0.023,a,right)
+                let length:Float=woman ? 0.067:0.076
+                let mouth=Weight(-0.043,-length,p.y,up)*Weight(-0.112,-length,p.y,up)
+                let middle=Weight(0.046,0.019,a,right)
+                let frontMask=Weight(-0.036,0.017,p.z,south)
+                let tuck=Weight((woman ? -0.00483:-0.00333)*front)
+                let contour=Weight(0.031,0.056,a,right)
+                let fill=roll*seat*contour
+                let sidewall=fill*Weight((woman ? 0.00312:0.00047)*front)
+                x=x+g*Weight(s)*side*(top*Weight(-0.00118*front)+low*tuck+sidewall)
+                y=y+g*(side*low*Weight(-0.00143*chin)+middle*mouth*Weight(0.00165*chin)*frontMask)
+                let malar=side*top*Weight(-0.00212)
+                let pad=low*(side*Weight(0.00213)+rim*Weight(0.00341))
+                z=z+g*Weight(front)*(malar+pad)
+            }
         }
         if tender>0 && p.y<0.042 && p.z > -0.065 {
             // In childhood the distance across the eyes is already a
@@ -283,19 +310,19 @@ struct HeadProfile:Sendable {
             let lower=Weight(-0.045,-0.076,p.y,up)*Weight(-0.134,-0.087,p.y,up)
             let hollow=Weight(-0.018,-0.055,p.y,up)*Weight(-0.098,-0.06,p.y,up)
             let top=Weight(0.042,0.024,p.y,up)*Weight(0.004,0.017,p.y,up)
-            let brow=Weight(0.065,0.049,h,axis)*top
-            let cheek=Weight(0.0017+0.0011*early)
-            let cheekSide=Weight(0.00203+0.00034*early)
+            let brow=Weight(0.076,0.044,h,axis)*top
+            let cheek=Weight(0.00219+0.00164*early)
+            let cheekSide=Weight(0.00203-0.00024*early)
             let hinge=Weight(0.022,0.053,h,axis)
             x=x+gain*fore*Weight(s)*(side*round*cheek+hinge*lower*cheekSide)
             let pads=round*side*Weight(0.00164)+hollow*apples*Weight(0.00123)
-            z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00086))
+            z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00103-0.00067*early))
             if p.z>0 && h<0.052 && p.y < 0.01 {
                 let snout=Weight(0,0.017,p.z,south)
                 let center=Weight(0.039,0.019,h,axis)
                 let base=Weight(0.01,-0.032,p.y,up)*Weight(-0.069,-0.052,p.y,up)
                 let nose=snout*base*center
-                let tip=Weight(0.018,0.036,p.z,south)
+                let tip=Weight(0.011,0.036,p.z,south)
                 let bridge=Weight(0.015,0.006,h,axis)
                 let lip:Float=woman ? 0.06854:0.07678
                 let around=Weight(-0.043,-lip+0.005,p.y,up)*Weight(-0.112,-lip-0.006,p.y,up)
@@ -306,7 +333,7 @@ struct HeadProfile:Sendable {
                 x=x+breadth*(nose*Weight(woman ? 0.107:0.005)+mouth*Weight(-narrow))
                 let turn=Weight(0.024,0.037,p.z,south)
                 y=y+gain*nose*(Weight(woman ? 0.00218:0.00141)+turn*Weight(-0.0023))
-                let pull=Weight(woman ? -0.00145:-0.00043)
+                let pull=Weight((woman ? -0.00145:-0.00043)-0.00073*early)
                 let setback=tip*pull+ridge*bridge*Weight(-0.00291)
                 z=z+gain*(nose*setback+mouth*snout*Weight(woman ? 0.00163:0.00073))
             }

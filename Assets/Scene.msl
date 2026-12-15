@@ -2915,7 +2915,21 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             bump*=min(1.,.49*rsqrt(max(1.e-9,dot(bump,bump))));
             n=normalize(n-mature*poresNear*bump);
         }
-        base*=1.+infant*float3(.035,.012,.014)*blood;
+        float newborn=1.-smoothstep(.0,6.,in.c.w);
+        float small=.59*newborn+.41*infant;
+        // A hazier film around the orbit and a warm patch low on
+        // each cheek. Keep the lid margin and the nostrils distinct.
+        float pad=exp(-dotSelf((cheek-float2(.044,-.052))/float2(.025,.026)));
+        float down=small*localFace;
+        float softOrbit=exp(-dotSelf((cheek-float2(.032,-.005))/float2(.025,.02)));
+        float rest=1.-.84*eyeOpening*exp(-dotSelf(float2(lid*321.,0.)));
+        float rosiness=blood*.34+pad*.82;
+        float philtrum=exp(-dotSelf((cheek-float2(.002,-.056))/float2(.011,.007)));
+        float3 foldLight=float3(.068,.113,.119)*rest*softOrbit+float3(.064,.084,.081)*philtrum;
+        base*=1.+down*(foldLight+float3(.063,-.039,-.011)*rosiness);
+        base*=1.+infant*(float3(.010,-.01,.03)+lip*float3(.027,-.087,-.051));
+        ao=mix(ao,1.,down*.32);
+        rough-=down*.037;
         // Metric coordinates stay attached through the speech and age
         // blend shapes. Build the shallow oil film and pores in this frame.
         if(span<.0018) {
@@ -4760,7 +4774,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float3 skyDir=normalize(float3(-.28,.88,.42)+.44*l);
             float skylight=dot(skyDir,n);
             color+=day*albedo*(1.-sun)*ao*(skylight-n.y*.66)*.114;
-            color*=1.-weight*(.18*noseShadow+.042*nasolabial+.135*lowerLip);
+            float soften=1.-.57*(1.-smoothstep(.0,13.,in.c.w));
+            color*=1.-weight*soften*(.18*noseShadow+.042*nasolabial+.135*lowerLip);
         }
         color+=float3(.084,.019,.009)*pow(1.-nv,3.)*day*ao*(1.-sun*.7);
         if(m==31){
