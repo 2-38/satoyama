@@ -3652,6 +3652,7 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
             float3 sum=0.;
             float weight=0.;
             bool strand=hdr.a<0.;
+            float fibers=0.;
             float phase=hdr.a+2.;
             float2 comb=normalize(float2(phase,1.-abs(phase)));
             for(int j=0;j<4;j++) {
@@ -3661,6 +3662,7 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
                 float4 a=img.read(uint2(site-dir)),b=img.read(uint2(site+dir));
                 if((a.a>=0. && a.a<2.) || (b.a>=0. && b.a<2.))continue;
                 strand=strand || a.a<0. || b.a<0.;
+                fibers+=float(a.a<0.)+float(b.a<0.);
                 float3 d=abs(a.rgb-b.rgb);
                 float w=1./(1.+6.*dot(d,float3(.21,.71,.08))/(.045+dot(a.rgb+b.rgb,float3(.21,.71,.08))));
                 if(hdr.a<0.) {
@@ -3673,7 +3675,12 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
                 sum+=(a.rgb+b.rgb)*(.5*w);
             }
             if(strand && weight>0.)c=mix(c,sum/weight,0.625);
-            hdr.a=hdr.a<0. ? .125:hdr.a-2.;
+            // A gap narrower than one pixel exposes the coat between
+            // strands. Use the coverage of the same neighbourhood for
+            // occlusion as for colour. Otherwise each hair looks like a
+            // solid wall taller than the gap and the gap goes black.
+            float veil=smoothstep(0.,4.,fibers);
+            hdr.a=hdr.a<0. ? .125:mix(hdr.a-2.,.125,veil);
         }
         float3 glow=0.;
         for(int j=0;j<12;j++){
