@@ -631,6 +631,66 @@ extension Mesh {
         let drink=shared+(taste-shared)*lift+up*(0.022*lift*(1-lift))
         return drink+(ServicePose.localHold(to,world)-drink)*lower
     }
+    // A contiguous slice keeps wings, droplet paths and coats in their
+    // original draw order. The parent is never accessible to the workers.
+    private func poseWildlife(_ w:World,_ eye:V,_ t:Float) {
+        let animals=w.ecology.animals
+        func mammalKey(_ a:Critter)->QuadMotionCache.Key? {
+            switch a.species {
+            case .hare,.fox:return .init(species:a.species == .hare ? 4:3,identity:a.id)
+            default:return nil
+            }
+        }
+        func independent(_ poses:PoseHistory)->Bool {
+            #if DETAIL_STUDY
+            if serialCast {return false}
+            #endif
+            var keys=Set<QuadMotionCache.Key>(),waders=Set<Int>()
+            for a in animals {
+                if let k=mammalKey(a),!keys.insert(k).inserted {return false}
+                if a.species == .heron,!waders.insert(a.id).inserted {return false}
+            }
+            return poses.mammals.states.count+keys.count<=256 && poses.birds.canAdd(waders.count)
+        }
+        guard animals.count>=8,let poses=poseHistory,independent(poses) else {
+            fauna(w,eye,t)
+            return
+        }
+        let width=max(1,(animals.count+15)/16)
+        var draws=[ActorDraw]()
+        for start in stride(from:0,to:animals.count,by:width) {
+            let slice=start..<min(start+width,animals.count)
+            let m=Mesh(instanced:instanced,strands:strands)
+            m.plumageView=plumageView
+            m.paving=paving
+            m.fineRoots=fineRoots
+            let near=animals[slice].contains {distance_squared(P(eye.x,eye.z),$0.p)<30.25}
+            poses.buffers.take(m,near)
+            let local=PoseHistory()
+            for a in animals[slice] {
+                if let k=mammalKey(a) {local.mammals.states[k]=poses.mammals.states[k]}
+                if a.species == .heron {local.birds.take(a.id,from:poses.birds)}
+            }
+            m.poseHistory=local
+            draws.append(ActorDraw(sheet:m,near:near,pet:nil) { sheet in
+                sheet.fauna(w,eye,t,slice)
+            })
+        }
+        ActorDraw.render(draws)
+        for (j,draw) in draws.enumerated() {
+            let m=draw.sheet
+            attach(m)
+            if let local=m.poseHistory {
+                for (k,v) in local.mammals.states {poses.mammals.states[k]=v}
+                for a in animals[(j*width)..<min((j+1)*width,animals.count)] where a.species == .heron {
+                    poses.birds.take(a.id,from:local.birds)
+                }
+            }
+            poses.buffers.recover(m,draw.near)
+        }
+        pose()
+    }
+
     func life(_ input:World,_ fraction:Float,_ eye:V,_ glance:Glance?=nil,_ picture:Scenery?=nil,_ motion:DeliveryMotion?=nil) {
         let world=motion?.sample(input,fraction) ?? input
         if paving==nil {paving=Paving.Layout(world).map(Paving.Plan.init)}
@@ -638,7 +698,7 @@ extension Mesh {
         #if DETAIL_STUDY
         lifeClock?.actor()
         #endif
-        fauna(world,eye,time)
+        poseWildlife(world,eye,time)
         #if DETAIL_STUDY
         lifeClock?.actor("wildlife")
         #endif

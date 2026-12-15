@@ -1432,7 +1432,7 @@ final class StageClock {
             }
         }
     }
-    static func castTest() {
+    static func castTest(wildOnly:Bool=false) {
         var world=World(seed:81)
         var count=0
         func bytes<T>(_ a:[T],_ b:[T])->Bool {
@@ -1442,16 +1442,43 @@ final class StageClock {
                 memcmp(p.baseAddress!,q.baseAddress!,p.count)==0
             }}
         }
-        for tick in [488,34200] {
+        var exercised=Set<Species>()
+        if wildOnly {
+            world.people=[]
+            world.ecology.animals=Array(world.ecology.animals.sorted{$0.id<$1.id})
+            for (n,s) in Species.allCases.enumerated() {
+                let p=P(Float(n)*0.238-0.82,2.81)
+                var a=Critter(id:470+n,species:s,female:n%2==1,p:p,goal:p,born: -s.maturity-10)
+                a.pace=0.61
+                if s == .heron {a.state="捕食";a.next=27}
+                world.ecology.animals.append(a)
+            }
+        }
+        for tick in (wildOnly ? [0,0]:[488,34200]) {
             while world.tick<tick {world.step()}
             let solo=PoseHistory(),group=PoseHistory()
             var cost=[[Double](),[Double]()]
             var far=0,near=0,size=0
             for j in 0..<64 {
-                if j%5==0 {world.step()}
+                if !wildOnly && j%5==0 {world.step()}
+                if wildOnly {
+                    // Sub-frame motion, reverse seeking and repeated time.
+                    world.tick=j<40 ? j:(j>50 ? 22:55-j)
+                    for k in world.ecology.animals.indices {
+                        world.ecology.animals[k].phase+=0.21
+                        if world.ecology.animals[k].species == .heron {
+                            world.ecology.animals[k].state=j<27 ? "捕食":j<50 ? "逃走":"休息"
+                        }
+                    }
+                }
                 let subject=(j/4)%max(1,world.people.count)
                 let face=j%4>=2 && world.people.indices.contains(subject) ? subject:nil
-                let eye=face.map{world.footing(world.people[$0].p)+V(0,1.35,0.8)} ?? (j%4==1 ? V(4,1.5,3):V(40,21,40))
+                var eye=face.map{world.footing(world.people[$0].p)+V(0,1.35,0.8)} ?? (j%4==1 ? V(4,1.5,3):V(40,21,40))
+                if wildOnly {
+                    let animal=world.ecology.animals.suffix(8)[world.ecology.animals.count-8+(j+count/64)%8]
+                    exercised.insert(animal.species)
+                    eye=animal.focus(world.seconds,in:world)+V(0.02,0.05,0.07)
+                }
                 func draw(_ k:Int)->Mesh {
                     let m=Mesh(instanced:true,strands:true)
                     m.inspectIndex=face;m.closePortrait=j%8==3
@@ -1492,6 +1519,10 @@ final class StageClock {
             }
             print("residents",world.people.filter{$0.species==0}.count,"pets",world.people.filter{$0.species != 0}.count,
                   "ordinary",far,"close",near,"peak bytes",size,"ms serial and joined",cost.map{$0.sorted()[$0.count/2]})
+        }
+        if wildOnly {
+            Study.require(exercised.count==Species.allCases.count)
+            print("fauna",exercised.count,"species")
         }
         print("cast",count,"identical poses and indices")
     }
@@ -3879,6 +3910,7 @@ final class StageClock {
         if args==["--frontage-fit"] {frontageTest();return}
         if args==["--vine-fit"] {vineTest();return}
         if args==["--roof-fit"] {roofTest();return}
+        if args==["--fauna-fit"] {castTest(wildOnly:true);return}
         if args==["--cast-fit"] {castTest();return}
         if args==["--stability"] {try stability();return}
         let mirrorTest=args.contains("--mirror-test")

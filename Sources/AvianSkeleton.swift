@@ -369,6 +369,9 @@ final class AvianMotion {
         var lastT: Float
     }
     private var herons = [Int: HeronState]()
+    // A purge belongs to a single sequential history, never to a slice.
+    func canAdd(_ n:Int)->Bool {herons.count+n<=64}
+    func take(_ id:Int,from other:AvianMotion) {herons[id]=other.herons[id]}
 
     /// Returns smooth (coil, strike, wingBalance, swallow) in [0, 1] with zero 1-tick head teleports.
     func heronMotion(id: Int, state: String, target: Int, nextTick: Int,

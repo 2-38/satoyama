@@ -5,8 +5,9 @@ extension Critter {
     var frameScale: Float { genes.map { 0.93 + 0.14 * $0[2] } ?? 1 }
 }
 extension Mesh {
-    func fauna(_ w:World,_ eye:V,_ t:Float){
-        for a in w.ecology.animals {
+    func fauna(_ w:World,_ eye:V,_ t:Float,_ slice:Range<Int>?=nil){
+        let animals=w.ecology.animals
+        for a in animals[slice ?? animals.indices] {
             let ageScale=a.size(w.wildTime), s=a.species
             let scale = ageScale * a.frameScale
             let phase=t*2+Float(a.id), active=a.state != "休息"
