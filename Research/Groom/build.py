@@ -170,6 +170,12 @@ class Groom:
         radius = (bed+1.2)*rise-1.59*(1-rise)
         if self.tied:
             radius = (skin.volume(d)-2.66+.53*furrow)*ramp((theta-lip)*4.66)-5.32*(1.-rise)
+        if skin.fringe:
+            # Let the crown dip through the scalp gradually at the
+            # hairline. Keep the part underneath the mobile fringe.
+            fore = ramp((np.cos(lon)-.42)/.4)
+            sink = (skin.volume(d)-2.8+.53*furrow)*ramp((theta-lip)*3.1)-6.8*(1.-rise)
+            radius += fore*(sink-radius)
         p = skin.scalp(d,radius)
         shade = (.99+.108*furrow*(1-t))*(1-.13*(1-rise))
         self.patch(p,d,83*tuft,93*(theta-lip),shade,True)
@@ -198,11 +204,18 @@ class Groom:
             # Project the local guides in the direction of the tie.
             lon = a + s*breadth + (.172*np.sin(a)+.018*np.cos(35.*a)-.025)*t
             theta += -.039+.014*np.cos(58.*a)+.052*np.cos(a*2.)*t
+        if skin.fringe:
+            forehead = ramp((np.cos(a)-.4)*2.79)
+            lon += ((a-lon)+s*breadth+.07*np.sin(a*1.4)*t+.112*t)*forehead
+            theta += (.037+.03*np.cos(a*2.1))*(t-.44)*forehead
         d = direction(lon,theta)
         lift = ramp((theta-skin.line(lon))*6)
         r = skin.volume(d)*lift - .52 + 2.16*np.sin(t*PI)
         if self.tied:
             r = -2.11 + (3.68+skin.volume(d)*.51)*ramp(t*1.89)-8.31*ramp((t-.65)*2.45)
+        if skin.fringe:
+            rolled = -1.29+(4.91+skin.volume(d)*.51)*ramp(t*1.33)-4.93*ramp((t-.64)*2.53)
+            r += forehead*(rolled-r)
         p = skin.scalp(d,r)
         for j in range(count):
             self.patch(p[j],d[j],s[0]*.2+81*a[j],t[0]*34-113,self.rng.uniform(1.25,1.89))
@@ -318,6 +331,7 @@ class Locks(Groom):
         self.bob = scalp.female and alternate
         self.tied = scalp.female and not self.bob
         self.skin.gather = self.tied
+        self.skin.fringe = self.bob
         self.skin.trim = not self.bob
         self.strips = []
         self.rnd = np.random.default_rng(1701 + int(scalp.female) + 17*alternate)
@@ -334,6 +348,11 @@ class Locks(Groom):
         t = np.linspace(0,1,len(line))
         root = .68+.46*np.sin(PI*t)
         tip = np.maximum(.018,1-t**2.05)**.94
+        skirt = self.bob and droop>.5 and not bangs
+        if skirt:
+            # Keep a rounded section through the jaw, then let the last
+            # few millimetres separate into individual fibres.
+            tip = .15+.85*(1.-ramp((t-.696)/.304))
         span = width*root*tip
         midpoint = line - normal*(2.5*(1.-ramp(7.*t)))[:,None]
         widthwise = span[:,None]*side
@@ -351,10 +370,12 @@ class Locks(Groom):
             # End the solid part under the fringe. Only fibres extend
             # across the brow. Use the same break at both distances.
             length = (.748+.151*rng.random()) if bangs else (.861+.068*rng.random())
+            if skirt:
+                length = .583+.367*length
             target = t*length*veil*18.
             ix = np.minimum(target.astype(int),17)
             face = face[ix]+(face[ix+1]-face[ix])*(target-ix)[:,None,None]
-            cap = (1-t*t)**.82
+            cap = (1-t**(9 if skirt else 2))**.82
             mid = midpoint+.98*lift_profile
             axis = (mid[ix]+(mid[ix+1]-mid[ix])*(target-ix)[:,None])[:,None,:]
             face = axis+(face-axis)*(.06+.94*cap)[:,None,None]
@@ -380,6 +401,9 @@ class Locks(Groom):
             extension = rng.uniform(.41,2.11)*width
             rattle = rng.uniform(-1.07,1.064)
             spread = side[h]*rattle - np.array([0.,droop,0.])
+            if skirt:
+                extension *= .53
+                spread *= .73
             if bound:
                 # Give adjacent stems different approach angles.
                 root -= normal[h]*(ramp(1.-u*3.57)*1.51+(.42+.73*abs(a))*np.maximum(0,1.-u*2.9))[:,None]
@@ -578,11 +602,14 @@ class Locks(Groom):
             lat = skin.line(a)
             lobe = .5*np.sin(12*u+.74)+.5*np.cos(7*u+.58)
             if self.bob:
-                end = .113+.05*lobe+.12*abs(u)**4+rng.uniform(-.054,.086)
-                end += .043+.049*np.exp(-((u-.03)/.21)**2)
-                end = np.clip(end,.067,.31)
-                root = .041+.675*u
-                bend = .042*crease-.005
+                # Soft curved fringe. Open a gap at the root of each
+                # tapered sweep, with longer side pieces over the cheek.
+                group = np.sin(19.*u-.16)+.53*np.sin(38.*u+1.22)
+                end = .147+.023*lobe-.207*abs(u)**4+rng.uniform(-.026,.033)
+                end += .034*np.exp(-((u-.03)/.21)**2)
+                root = .147+.617*u
+                bend = .061*crease+.013*group-.076
+                a += .016*group
             elif not self.short:
                 end = lat-.097-.072*np.cos(8*u)+rng.uniform(-.101,.078)
                 end += .026*np.exp(-((a-skin.part)/.37)**2)
@@ -607,6 +634,9 @@ class Locks(Groom):
             lon += rng.uniform(-.092,.136)*t**3*(.38 if self.short else 1.)
             tip = np.clip((t-.58)/.42,0,1)
             lon += tip**2*(crease*.043-.027+.025*lobe)
+            if self.bob:
+                lon += (.016*np.cos(12*u-.42)+.063+.021*np.sin(21*u+1.4))*ramp(t)
+                lon -= .067*np.exp(-((u-.14)/.31)**2)*wave
             if self.short:
                 lon += (.024*crease+.041*np.sin(14.2*u+.54))*ramp(t)
                 lon -= wave*crease*.063
@@ -619,11 +649,16 @@ class Locks(Groom):
             h = skin.volume(d)*(.56+.44*rise if thick else rise)
             h += -3.1+arch*wave+t*rng.uniform(3.7,6.5)
             h += (1.44+1.16*lobe)*np.sin(2*PI*t+1.32)*t
+            if self.bob:
+                h *= .853
+                h += 1.96*wave*np.cos(5.1*u+.84)
             if self.short:
                 h *= .82
                 h += .926*np.sin(i*1.603+4*t)+2.38*wave*np.sin(u*17.+.462)
             p = skin.scalp(d,h)
             width = rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2)
+            if self.bob:
+                width *= .652+.205*ramp((abs(u)-.48)*2.47)
             if self.short:
                 width *= .365+.141*ramp((u+.94)*.61)
             self.lock(p,d,width,
@@ -661,6 +696,18 @@ class Locks(Groom):
         p[...,0] += np.sign(x)*shift
         return p
 
+    def wrap_chin(self,p,angle):
+        # The hair does not stop at the widest part of the head.
+        # Sweep the ends under the ear and forward around the mandible.
+        front = ramp((np.cos(angle)+.76)/1.247)
+        side = np.sin(angle)
+        level = np.clip((-p[...,1]-6)/109,0.,1.14)
+        inside = level**2
+        p[...,0] += (3.*np.sin(PI*level)-inside*(13.+11.9*front))*side
+        p[...,2] += (13.*level+13.*level**2)*front+inside*4.6
+        p[...,1] += 9.65*inside
+        return self.pinna(p)
+
     def tail(self):
         # Curved layers down to the nape with a tucked lower edge.
         # The lateral clearance accounts for the pinna, excluded by
@@ -679,8 +726,8 @@ class Locks(Groom):
         l = ramp((u-.25)/.52)
         p[...,0] += l*(hem[...,0]-p[...,0]-2*u**6*np.sin(theta))
         p[...,2] += l*(hem[...,2]-p[...,2]+3*u**6)
-        p[...,1] += (-74+6*np.sin(8*theta)+2*np.sin(42*theta)-p[...,1])*u**2
-        self.patch(self.pinna(p),d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
+        p[...,1] += (-79-16*ramp((np.cos(theta)+.76)/1.247)+2.8*np.sin(8*theta)+3.8*np.sin(42*theta)-p[...,1])*u**2
+        self.patch(self.wrap_chin(p,theta),d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
         for i in range(87):
             a=1.026+(TAU-2.052)*(i+.5+rng.uniform(-.46,.46))/87
             side = np.sin(a)
@@ -696,9 +743,9 @@ class Locks(Groom):
             roll = ramp((t-.541)/.459)
             p[:,0]+=(edge[0]-p[:,0]-side*11.2*roll+4*phase*roll)*flare
             p[:,2]+=(edge[2]-p[:,2]+8*roll+5*np.cos(4*a))*flare
-            p[:,1]+=(-93+rng.uniform(-13,9)+9.*np.cos(2.*a)-p[:,1])*t**3
+            p[:,1]+=(-94+rng.uniform(-3.8,4.8)-12.*ramp((np.cos(a)+.76)/1.247)-p[:,1])*t**3
             n = unit(d+np.array([0,1,0])*(np.maximum(-lat,0)*.79)[:,None])
-            self.lock(self.pinna(p),n,rng.uniform(4.5,9.52),rng.uniform(1.03,1.38),10,1.38,.79)
+            self.lock(self.wrap_chin(p,a),n,rng.uniform(5.4,9.75),rng.uniform(1.03,1.38),10,1.38,.79)
 
     def build(self, name):
         self.cap()
