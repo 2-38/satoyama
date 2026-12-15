@@ -457,8 +457,12 @@ struct LashBed {
                     let q=(lane+0.137*sin(lane*1.713))/Float(count)
                     // A denser centre and a shorter medial end.
                     let d=2*q-1
-                    let x=0.34+8.87*d*(0.919+0.081*d*d)
-                    let k=bottom ? gen.r(0.37,1.054):gen.r(-1.767,-0.637)
+                    let x=0.34+8.87*d*(0.856+0.144*d*d)
+                    // Alternate the follicle rows along the rolled edge.
+                    // Follow the change of normal instead of stepping in y.
+                    let row=bottom ? Float(j%2)-0.5:Float(j%3-1)
+                    let fuzz=gen.r(-0.113,0.113)
+                    let k=bottom ? 0.724+0.513*row+fuzz:-1.158+0.446*row+fuzz
                     let curve=female ? Eyelid.female:Eyelid.male
                     let u=x*0.5+6,i=Int(u)
                     let z=curve[i]+(curve[i+1]-curve[i])*(u-Float(i))
@@ -487,10 +491,10 @@ struct LashBed {
                     let nose=smooth(1,9,-x),tail=smooth(4,10,x)
                     let strength=gen.r()
                     let reach=length*(1.023-0.439*nose-0.236*tail)*(0.728+0.286*strength)
-                    let pitch=gen.r(-0.119,0.106)+(bottom ? (female ? 0.18:-0.028):(female ? -0.275:-0.512))
-                    let bend=bottom ? gen.r(-1.31,-0.54):gen.r(0.265,0.793)+(female ? 0.142:0)
-                    let fan=0.151+0.059*x+gen.r(-0.114,0.112)+0.121*sin(x*3.09)
-                    let radius:Float=(bottom ? 0.028:0.042)*gen.r(0.72,1.25)*(0.81+0.24*strength)
+                    let pitch=gen.r(-0.078,0.086)-row*0.071+(bottom ? (female ? 0.253:-0.014):(female ? -0.223:-0.507))
+                    let bend=bottom ? gen.r(-1.42,-0.643):gen.r(0.128,0.294)+0.051*row
+                    let fan=0.185+0.062*x+gen.r(-0.061,0.061)+0.129*sin(x*3.54)
+                    let radius:Float=(bottom ? 0.031:0.047)*gen.r(0.72,1.25)*(0.81+0.24*strength)
                     out.append(Root(a:a,b:b,c:c,weights:w,side:side,x:x,reach:reach,
                                     pitch:pitch,bend:bend,fan:fan,radius:radius,lower:bottom))
                 }
@@ -519,6 +523,7 @@ extension Mesh {
         let dark=V(0.151,0.108,0.084)+V(repeating:0.085*pigment+0.066*grey)
         let gauge=0.001*(1-0.127*youth-0.182*grey-0.137*pigment)
         let wave=6.28*(traits?[0] ?? 0.5)
+        let curl=1-smooth(female ? 0.031:-0.068,female ? 0.27:0.143,spring)
         for root in bed.roots {
             let a=v[first+root.a],b=v[first+root.b],c=v[first+root.c],w=root.weights
             let skin=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z
@@ -526,9 +531,9 @@ extension Mesh {
             let start=skin-n*0.000115
             let cluster=sin(4.39*root.x+root.side*wave)
             let angle=root.pitch+0.483*spring-closure*(root.lower ? 0.33:0.599)+0.062*cluster
-            let bend=root.bend+(root.lower ? -0.345:0.327)*spring+0.063*cluster
-            let length=root.reach*extent*(0.983+0.055*cluster)
-            let fan=root.fan+0.013*root.x*closure+0.067*cluster
+            let bend=root.bend+(root.lower ? -0.345*spring:0.564*curl)+0.031*cluster
+            let length=root.reach*extent*(0.936+0.047*cluster)
+            let fan=root.fan+0.013*root.x*closure+0.026*cluster
             let side=horizontal*root.side
             func direction(_ f:Float)->V {
                 let slope=angle+bend*f
@@ -536,7 +541,7 @@ extension Mesh {
                 let plane=axis*cos(spread)+side*sin(spread)
                 return plane*cos(slope)+vertical*sin(slope)
             }
-            let end=start+direction(0.5)*length
+            let end=start+direction(root.lower ? 0.503:0.408)*length
             let lead=start+direction(0)*(0.351*length)
             let tip=end-direction(1)*(0.349*length)
             let color=F(dark+V(repeating:root.lower ? 0.074:0.009),gauge*root.radius)

@@ -410,6 +410,16 @@ inline half4 strandLight(Out in,constant U& u,
     }
     float3 shade=pigment*(.108+.68*day*soft)*(.73+.31*in.c.w);
     shade+=float3(.095,.083,.062)*pow(saturate(1.-sheen*sheen),23.)*day*.093;
+    if(in.m>98.5) {
+        // A narrow cylinder presents a shorter path through its cuticle
+        // at the silhouette. Keep some reflected sky down the dark shaft.
+        float r=max(.73,q.y);
+        float body=sqrt(saturate(1.-q.x*q.x/(r*r)));
+        float broad=1.-abs(dot(n,eye));
+        float stripe=exp2(-36.*(sheen+.106)*(sheen+.106));
+        shade+=float3(.86,.91,1.)*(.0054+.018*stripe)*day*(.61+.39*broad);
+        coverage*=.708+.232*body;
+    }
     return half4(half3(shade),half(coverage));
 }
 fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
@@ -595,7 +605,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float extent=(i==0u ? -1.:1.)*(radius+.72);
         float4 p=center;
         p.xy+=axis*extent*(2.*p.w)/u.screen.xy;
-        Out q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),sheen< -1. ? 98.:144.,float2(extent,radius)};
+        Out q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),sheen< -1. ? (brow ? 98.:99.):144.,float2(extent,radius)};
         out.set_vertex(2u*tid+i,q);
     }
     if(tid==15u)return;

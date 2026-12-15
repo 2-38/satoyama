@@ -2578,6 +2578,16 @@ final class StageClock {
                         samples+=1
                     }
                     if write && (age==29 && (delta == -999 || id<2)) {
+                        // The exposed part of each curve depends on the posed
+                        // lid, not just the anchor. Export the two in one frame.
+                        let skin=URL(fileURLWithPath:"orbit-\(id)-\(delta).bin")
+                        var patchPoints=[F]()
+                        for j in face.vertices.indices {
+                            let point=mesh.v[first+j]
+                            patchPoints.append(F(axes*(point.p.xyz-origin)*1000,0))
+                            patchPoints.append(F(axes*point.n.xyz,0))
+                        }
+                        try patchPoints.withUnsafeBytes{try Data($0).write(to:skin,options:.withoutOverwriting)}
                         let path=URL(fileURLWithPath:"lashes-\(id)-\(delta).bin")
                         try points.withUnsafeBytes{try Data($0).write(to:path,options:.withoutOverwriting)}
                     }
