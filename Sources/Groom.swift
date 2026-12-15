@@ -39,6 +39,7 @@ final class Groom {
     let hands:MTLRenderPipelineState?
     let fabric:MTLRenderPipelineState?
     let brows:MTLRenderPipelineState?
+    private let strands:MTLRenderPipelineState?
     let peaches:MTLRenderPipelineState?
     let overSkin:MTLDepthStencilState
     let scratch:MTLBuffer
@@ -139,6 +140,26 @@ final class Groom {
             brows=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
             #endif
         } else {brows=nil}
+        // The far scene has no knowledge of fine hair. Near portraits
+        // keep a premultiplied layer for compositing after the lens.
+        // Preserve HDR values and linear-light alpha at subpixel widths.
+        desc.depthAttachmentPixelFormat = .invalid
+        desc.fragmentFunction=library.makeFunction(name:"fringeFS")
+        desc.colorAttachments[1].pixelFormat = .bgra8Unorm
+        desc.colorAttachments[1].writeMask = []
+        ink.writeMask = .all
+        ink.sourceAlphaBlendFactor = .one
+        ink.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        if brows != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            strands=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            strands=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+        } else {strands=nil}
+        desc.depthAttachmentPixelFormat = .depth32Float
+        desc.colorAttachments[1].pixelFormat = .invalid
+        ink.writeMask = [.red,.green,.blue]
         desc.meshFunction=library.makeFunction(name:"peachMS")
         desc.fragmentFunction=library.makeFunction(name:"peachFS")
         if desc.meshFunction != nil,desc.fragmentFunction != nil {
@@ -214,8 +235,11 @@ final class Groom {
     // Resolve subpixel fibres after the cornea, any opaque occluders,
     // and the water behind them. Do not let a nearly transparent fragment
     // block its neighbours or set the lens' circle of confusion.
-    func lashes(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone) {
-        guard u.cave.x != 1,portrait != nil,let brows else {return}
+    @discardableResult
+    func lashes(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone,
+                separate:Bool,foreground:Bool=false)->Bool {
+        guard u.cave.x != 1,portrait != nil,let brows=foreground ? strands:brows else {return false}
+        var deferred=false
         var bound=false
         for batch in batches where !batch.patches.isEmpty {
             for patch in batch.patches where patch.guideCount==8892*3 {
@@ -223,13 +247,13 @@ final class Groom {
                 let span=patch.width*view.scale/max(0.068,length(delta)-patch.width*0.27)
                 guard span>306,view.sees(delta,dot(delta,view.direction),patch.width) else {continue}
                 if !bound {
-                    e.setDepthStencilState(overSkin)
+                    if !foreground {e.setDepthStencilState(overSkin)}
                     e.setRenderPipelineState(brows)
                     e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
                     e.setMeshBuffer(scratch,offset:0,index:4)
                     bound=true
                 }
-                if span>584,let peaches,peaches.meshThreadExecutionWidth>=16 {
+                if !foreground,span>584,let peaches,peaches.meshThreadExecutionWidth>=16 {
                     e.setRenderPipelineState(peaches)
                     e.setMeshBuffer(batch.verts,offset:0,index:0)
                     e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
@@ -239,6 +263,14 @@ final class Groom {
                         threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                         threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
                     e.setRenderPipelineState(brows)
+                }
+                // Distant heads belong with the scenery. Split only
+                // focused fibres, leaving the peach fuzz on the skin.
+                let sharp=separate && u.lens.y>0 && u.dive.x<=0 && strands != nil &&
+                    dot(delta,view.direction)<u.lens.z+0.046
+                if sharp != foreground {
+                    if sharp {deferred=true}
+                    continue
                 }
                 e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
                 let relative=patch.roots.lowerBound-patch.guideStart
@@ -270,6 +302,7 @@ final class Groom {
                 }
             }
         }
+        return deferred
     }
     func encode(_ e:MTLRenderCommandEncoder,_ batches:[Batch],_ u:inout Uniforms,_ view:ViewCone) {
         var bound=false

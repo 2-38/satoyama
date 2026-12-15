@@ -377,7 +377,10 @@ extension Mesh {
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member,let headProfile {
             let genes=member.inherited
-            let grey=smooth(48,87,Float(age))
+            let ageSignal=Float(age)+13*(genes[2]-0.5)-9*(genes[4]-0.5)
+            let grey=smooth(39,94,ageSignal)*(0.69+0.29*genes[0])
+            let filament=fineRoots && detail && strands && age>=4
+            let temple:Float=female ? 0.48+0.44*genes[1]:0.76+0.21*genes[1]
             let maturity=smooth(32,83,Float(age))
             let facialGrowth=FacialGrowth(female,age)
             let ageBand=Float(min(age,110))*0.25
@@ -403,7 +406,7 @@ extension Mesh {
             let fringe=0.014*(genes[2]-0.5)+0.004*maturity
             let windX=0.0023*sin(2.43*t+identity)+0.00083*cos(4.36*t+identity)
             let windZ=0.0014*cos(1.86*t+identity)
-            let ageing=0.32*smooth(36,61,Float(age))*(1-grey)
+            let ageing=0.37*smooth(34,62,ageSignal)*(1-grey)
             let dye=V(1.28,1.137,1.062)+V(0.76,0.54,0.38)*(genes[3]-0.5)
             let right=self.right,forward=self.forward,base=self.base
             @inline(__always) @Sendable func smooth4(_ start:F,_ end:F,_ x:F)->F {
@@ -522,14 +525,24 @@ extension Mesh {
                     p.x+=(age<4 ? 0.32:1)*(crown*crest+windswept*release*side*fringe)+offset
                     p.y+=release*(windswept*swept-0.0016*sideburn)+0.31*offset
                     p.z+=0.47*offset+ends*windswept*release
-                    // Vary the chestnut tones with inherited pigment. Grey
-                    // begins at the temples in a mottled band and spreads.
-                    let silver=sat(grey+ageing*sideburn+ageing*0.22*smooth(0.054,0.081,a))
+                    // Different rates at the temples and above the forehead.
+                    // Use the position at rest so the pattern cannot move
+                    // independently when the head turns.
+                    let high=smooth(0.025,0.071,y)*smooth(-0.105,-0.016,dot(q,forward)-lens.z)
+                    let band=smooth(0.041,0.072,a)*smooth(0.044,-0.022,y)
+                    let field=temple*(0.16+0.83*band)+(1-temple)*high
+                    let silver=sat(grey+ageing*field)
                     vertex.c*=F(dye,1)
                     if age<4 {
                         vertex.c+=F(0.026,0.019,0.016,0)*firstCoat
                     }
-                    vertex.c+=F(0.34,0.337,0.32,0)*silver
+                    if filament && tip > -0.125 && tip < -0.075 {
+                        // Only guides, excluded from the indexed surface.
+                        // Preserve the sign island for the gathered locks.
+                        vertex.p.w=vertex.p.w < -0.287 ? -1-silver:1+silver
+                    } else {
+                        vertex.c+=F(0.291,0.343,0.369,0)*silver
+                    }
                 }
                 // A child's skull grows around the atlas. Do not enlarge
                 // the nape and the throat as if they were part of the jaw.

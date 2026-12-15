@@ -200,7 +200,9 @@ class Renderer {
     #endif
     var saver=F.zero, captureTransition=false
     var outgoing:MTLTexture?
-    private var farColor,farBlur:MTLTexture?
+    private var farColor,farBlur,silk:MTLTexture?
+    private let portraitPass:MTLRenderPipelineState?
+    private var resolvedSaver=false
     var depthOfField=true
     var camera=overview
     var caption=""
@@ -336,12 +338,14 @@ class Renderer {
                 }
                 p.colorAttachments[0].pixelFormat=format
             }
-            if frag=="planetFS" {
+            if frag=="portraitFS" {
+                p.colorAttachments[1].pixelFormat = .bgra8Unorm
+            } else if frag=="planetFS" {
                 p.colorAttachments[0].isBlendingEnabled=true
                 p.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
                 p.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
             }
-            if frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
+            if frag != "portraitFS" && frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
             return try d.makeRenderPipelineState(descriptor:p)
         }
         topsoil=try Topsoil(d,lib,url)
@@ -377,6 +381,11 @@ class Renderer {
         section=try pipeline("screenVS","caveFS")
         planet=try pipeline("screenVS","planetFS",.bgra8Unorm)
         post=try pipeline("screenVS","postFS",.bgra8Unorm)
+        #if DETAIL_STUDY
+        portraitPass=try pipeline("screenVS","portraitFS")
+        #else
+        portraitPass=try? pipeline("screenVS","portraitFS")
+        #endif
         separate=try pipeline("screenVS","separateFS")
         aperture=try pipeline("screenVS","apertureFS")
         let state=MTLDepthStencilDescriptor()
@@ -423,7 +432,7 @@ class Renderer {
         defer {if compareLineage != nil || portraitView != nil {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
-            outgoing=nil;captureTransition=false;farColor=nil;farBlur=nil
+            outgoing=nil;captureTransition=false;farColor=nil;farBlur=nil;silk=nil;resolvedSaver=false
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
@@ -690,6 +699,14 @@ class Renderer {
                 patches.draw(pass,&u,water.rapids);pass.endEncoding()
             } else {u.sunGrid = .zero}
         }
+        // A saver dissolve must start with the same light and hair as
+        // the previous frame. Exchange the finished linear frames instead
+        // of copying the opaque scene before lens and hair composition.
+        if captureTransition && resolvedSaver {
+            swap(&silk,&outgoing)
+            captureTransition=false
+        }
+        resolvedSaver=false
         if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
             if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}
             copy.copy(from:color,to:outgoing!)
@@ -698,11 +715,22 @@ class Renderer {
         }
         if outgoing==nil {u.saver.z=1}
         if saver.x==0 && world.season != nil && !world.hasBridge {u.saver.w=1}
+        var overlay=false
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?,resume:Bool=false)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
             if let target {
-                p.colorAttachments[0].texture=target
-                p.colorAttachments[0].loadAction = resume ? .load:.dontCare; p.colorAttachments[0].storeAction = .store
+                let veil=(overlay || resolvedSaver) && target === output
+                let screen=p.colorAttachments[veil ? 1:0]!
+                screen.texture=target
+                screen.loadAction = resume ? .load:.dontCare
+                screen.storeAction = .store
+                if veil {
+                    let layer=p.colorAttachments[0]!
+                    layer.texture=silk
+                    layer.loadAction = .clear
+                    layer.clearColor=MTLClearColor(red:0,green:0,blue:0,alpha:0)
+                    layer.storeAction = resolvedSaver ? .store:.dontCare
+                }
             }
             if let z {
                 p.depthAttachment.texture=z; p.depthAttachment.loadAction = resume ? .load:.clear; p.depthAttachment.storeAction = .store
@@ -1028,7 +1056,18 @@ class Renderer {
                     // attachment. Resolve wings and whiskers in one batch.
                     Batch(a,device,template:true).draw(e)
                 }
-                groom?.lashes(e,batches,&u,lensView)
+                let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
+                if saver.x>0 && portraitPass != nil && globe==nil {
+                    if silk?.storageMode != .private {silk=texture(w,h,.rgba16Float)}
+                    resolvedSaver=true
+                } else if layers && silk?.storageMode != .memoryless &&
+                    batches.contains(where:{$0.patches.contains(where:{$0.guideCount>0})}) {
+                    let spec=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:w,height:h,mipmapped:false)
+                    spec.storageMode = .memoryless
+                    spec.usage = .renderTarget
+                    silk=device.makeTexture(descriptor:spec)
+                }
+                overlay=groom?.lashes(e,batches,&u,lensView,separate:layers && silk != nil) ?? false
                 if u.dive.x>0 {
                     // Occlude particles with the scene. Preserve depth
                     // for the lens blur so a speck cannot punch a hole
@@ -1071,8 +1110,14 @@ class Renderer {
             blur.endEncoding()
         }
         let e=encoder(output,nil)
+        if overlay {
+            e.setFragmentTexture(shade,index:0)
+            e.setFragmentTexture(depth,index:1)
+            e.setFragmentTexture(solarDepth ?? shade,index:31)
+            groom?.lashes(e,batches,&u,lensView,separate:true,foreground:true)
+        }
         e.setFragmentTexture(power>0 ? farBlur:maps[0],index:4)
-        e.setRenderPipelineState(post)
+        e.setRenderPipelineState((overlay || resolvedSaver) ? portraitPass!:post)
         e.setFragmentTexture(outgoing ?? maps[0],index:3)
         e.setFragmentTexture(color,index:0); e.setFragmentTexture(depth,index:1)
         e.setFragmentTexture(reportHUD ?? ((underground.mode==1 && showScale || !caption.isEmpty) ? scaleOverlay(w,h,world):maps[0]),index:2)

@@ -5365,7 +5365,7 @@ float3 complexion(float4 hdr,int2 site,float d,constant U& u,texture2d<float> im
     float mask=smoothstep(.061,.273,tone.x)*smoothstep(.018,.069,tone.y);
     return max(0.,hdr.rgb+mask*amount*gain*delta);
 }
-fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]],texture2d<float> labels [[texture(2)]],texture2d<float> previous [[texture(3)]],texture2d<half> farBlur [[texture(4)]]){
+inline float4 resolveLens(Screen in,constant U& u,texture2d<float> img,depth2d<float> depth,texture2d<float> labels,texture2d<float> previous,texture2d<half> farBlur,half4 hairs,thread half4& saved){
     float2 uv=in.uv, size=u.screen.xy;
     float z=depth.read(uint2(in.p.xy));
     float d=1./max(.000001,1./13000.+(1.-z)*u.inv[3].w);
@@ -5438,6 +5438,8 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
         if(u.dive.x>0.)c=sunThrough(c,uv,d,u);
         c=mix(c,blurred,factor);
     }
+    c=c*(1.-float(hairs.a))+float3(hairs.rgb);
+    saved=half4(half3(c),1.h);
     if(u.saver.x>0. && u.saver.z<1.) {
         // Drift the outgoing plate during the dissolve, without a camera flight.
         float2 q=(uv-.5)*(1.-.018*u.saver.z)+.5;
@@ -5465,6 +5467,18 @@ fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],textur
     return float4(c,1.);
 }
 
+fragment float4 postFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]],texture2d<float> labels [[texture(2)]],texture2d<float> previous [[texture(3)]],texture2d<half> farBlur [[texture(4)]]){
+    half4 unused;
+    return resolveLens(in,u,img,depth,labels,previous,farBlur,half4(0.),unused);
+}
+// Read the tile-local premultiplied hair samples once. They do not
+// participate in the lens blur, surface tags or the depth buffer.
+struct PortraitFrame { half4 linear [[color(0)]]; float4 rgb [[color(1)]]; };
+fragment PortraitFrame portraitFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> img [[texture(0)]],depth2d<float> depth [[texture(1)]],texture2d<float> labels [[texture(2)]],texture2d<float> previous [[texture(3)]],texture2d<half> farBlur [[texture(4)]],half4 silk [[color(0)]]){
+    PortraitFrame frame;
+    frame.rgb=resolveLens(in,u,img,depth,labels,previous,farBlur,silk,frame.linear);
+    return frame;
+}
 fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> relief [[texture(0)]],texture2d<float> detail [[texture(1)]],texture2d<float> context [[texture(2)]],depth2d<float> terrainDepth [[texture(3)]],constant float2& bay [[buffer(2)]]){
     float a=u.globe.x*.01745329252,b=u.globe.y*.01745329252,zoom=u.globe.z;
     float2 d=(in.uv-.5)*float2(u.screen.x/u.screen.y,-1.)*2.44/zoom;

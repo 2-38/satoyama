@@ -1577,6 +1577,37 @@ final class StageClock {
     // Primary colour pass only. The ground, water, reflections, post effects,
     // both shadow maps and other actors do not count towards an animal.
     // Draw counts are not the number of fragments passing the depth test.
+    // The first sample of a dissolve must still show the outgoing
+    // view. Only the new camera moves, keeping gain and drift fixed.
+    static func handover(_ r:Renderer,_ out:MTLTexture,_ views:[String]){
+        let w=out.width,h=out.height
+        func frame(_ world:World,_ phase:Float)->[UInt8]{
+            r.saver=F(0.72,17.0,phase,0)
+            let cmd=r.draw(world,out)
+            cmd.commit();cmd.waitUntilCompleted()
+            Study.require(cmd.status == .completed)
+            var p=[UInt8](repeating:0,count:w*h*4)
+            out.getBytes(&p,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0)
+            return p
+        }
+        for key in views {
+            let world=setup(key,r)
+            let first=frame(world,1)
+            r.captureTransition=true
+            r.camera.yaw+=1.32
+            r.camera.radius*=1.69
+            let next=frame(world,0)
+            var delta=0,changed=0,total=0
+            for j in first.indices where first[j] != next[j] {
+                let d=abs(Int(first[j])-Int(next[j]))
+                delta=max(delta,d)
+                total+=d
+                if d>2 {changed+=1}
+            }
+            print("dissolve",key,"max",delta,"channels >2",changed,"sum",total)
+            Study.require(changed==0)
+        }
+    }
     static func ledger(_ renderer:Renderer,_ out:MTLTexture,_ selected:[String]) {
         let groom=Study.value(renderer.groom)
         groom.measure=true
@@ -5254,6 +5285,7 @@ final class StageClock {
         let out=Study.value(device.makeTexture(descriptor:d))
         print("detail",device.name,width,height)
         if receipts {ledger(renderer,out,args);return}
+        if CommandLine.arguments.contains("--dissolve") {handover(renderer,out,args);return}
         if !CommandLine.arguments.contains("--lens-only") {
             countModels()
             census()

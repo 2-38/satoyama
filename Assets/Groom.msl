@@ -374,8 +374,8 @@ float3 hairPoint(device const V *v,uint first,int row,float across){
 // Ribbons never write depth. Hand coverage to the blend unit without
 // fetching the previous fragment or tagging mixed surface alpha.
 // The mesh has already linearised the pigment, constant along a strand.
-fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
-                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]]) {
+inline half4 strandLight(Out in,constant U& u,
+                        depth2d<float> lightMap, depth2d<float> headMap) {
     float2 q=in.local;
     float edge=abs(q.x);
     float coverage=smoothstep(-.7,.7,q.y-edge)-smoothstep(-.7,.7,-q.y-edge);
@@ -406,6 +406,16 @@ fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float3 shade=pigment*(.108+.68*day*soft)*(.73+.31*in.c.w);
     shade+=float3(.095,.083,.062)*pow(saturate(1.-sheen*sheen),23.)*day*.093;
     return half4(half3(shade),half(coverage));
+}
+fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]]) {
+    return strandLight(in,u,lightMap,headMap);
+}
+fragment half4 fringeFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]],
+                        depth2d<float> solid [[texture(1)]]) {
+    if(in.position.z>=solid.read(uint2(in.position.xy))) return half4(0.);
+    return strandLight(in,u,lightMap,headMap);
 }
 using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
@@ -479,7 +489,17 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             width*=1.-.69*root;
         }
         color=v[first].c.xyz*(.81+.4*variation.x);
-        if(longLock) {
+        float silver=abs(v[first].p.w)-1.;
+        if(silver>=0.) {
+            // Keep the pigmentation of one fibre from root to tip.
+            // The first k members of a fan use the same pigment at every LOD.
+            float2 tint=strandPair(strandBits(id*79u+307u));
+            float2 patch=strandPair(strandBits((strand/count)*61u+493u));
+            float grey=smoothstep(-.032,.028,silver*(.823+.359*patch.x)-tint.x-.027);
+            float3 dark=color*mix(float3(.581,.704,.818),float3(1.,1.13,1.225),tint.y);
+            float3 pale=float3(.644,.643,.632)*(.713+.398*tint.y+.114*(variation.y-.5));
+            color=mix(dark,pale,grey);
+        } else if(longLock) {
             float grey=smoothstep(.36,.53,color.y);
             color*=mix(float3(.65,.745,.828)+.287*variant.y,float3(.84+.311*variant.y),grey);
             float pale=smoothstep(.215,.525,color.y);
