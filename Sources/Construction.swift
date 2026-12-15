@@ -28,7 +28,7 @@ extension Mesh {
         }
     }
 
-    private func stack(_ p:V,_ cut:Float,_ timber:V,_ rows:Int) {
+    func stack(_ p:V,_ cut:Float,_ timber:V,_ rows:Int) {
         for y in 0..<rows {
             for x in 0..<3 {
                 let o=p+V(cut*(0.05*Float((x+y)%3)-0.05),0.125*Float(y)+0.07,0.139*Float(x))
@@ -73,6 +73,10 @@ extension Mesh {
         let floors=storeys(kind,j,&final)
         let color=kind == .mill ? rgb(0x915c44):
             rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*final.r(0.84,1)
+        if instanced {
+            structuralFrame(kind,j,floors,progress,color)
+            return
+        }
         let steel=rgb(0x55616a), slab=rgb(0xa39986)
         let barrier=rgb(0xd39145)
         box(up*0.02,V(6.56,0.2,5.65),stone,24)

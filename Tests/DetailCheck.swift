@@ -118,7 +118,8 @@ final class StageClock {
     }
     static let grassScenes=["pasture","meadowLow","rye","tuft","hareGrass","foxGrass","levee","doorstep"]
     static let earScenes=["earEdge","earInside","panicle","panicleTip","panicleSide","wildGrass","inWind"]
-    static let scenes=earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let buildScenes=["jobsite","slabStep","skeletonStep","cladStep","finalStep","scaffold","joinPin","plank","treadTop","bracing","nettingEdge","plinths","castPier","slabEdge","capGuard","stubCore","underDeck","bars","screenClose","screenWide","screenSide","sheet"]
+    static let scenes=buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -600,6 +601,41 @@ final class StageClock {
                     renderer.camera=Camera(center:V(point.x,6.57,point.y),yaw:yaw,pitch:0.09,radius:6.82)
                 }
             default:renderer.camera=Camera(center:V(0,6,0),yaw:0.824,pitch:0.655,radius:89)
+            }
+            return world
+        }
+        if buildScenes.contains(name) {
+            world=buildingWorld(name)
+            let p=world.site(0), base=V(p.x,0.56,p.y)
+            let lot=world.lots[0]
+            var rng=RNG(seed:112)
+            let floors=Mesh().storeys(.tower,0,&rng)
+            let n=lot.work==0 ? floors:Int(world.constructed(lot,0)*Float(floors+1))
+            let top=Float(n)*2.85
+            func view(_ x:Float,_ y:Float,_ z:Float,_ yaw:Float,_ pitch:Float,_ r:Float) -> Camera {
+                Camera(center:base+V(x,y,z),yaw:yaw,pitch:pitch,radius:r)
+            }
+            print("building shot",name,floors,n,base,"work",lot.work)
+            switch name {
+            case "screenClose":renderer.camera=view(1.531,2.51,3.667,0.76,0.394,0.264)
+            case "screenWide":renderer.camera=view(0.043,3.331,3.665,-0.466,0.317,6.642)
+            case "screenSide":renderer.camera=view(1.026,2.502,3.688,1.179,-0.174,1.462)
+            case "sheet":renderer.camera=view(0.572,2.768,3.683,0.119,0.068,0.849)
+            case "scaffold":renderer.camera=view(-0.673,3.667,3.74,-0.911,0.336,3.44)
+            case "joinPin":renderer.camera=view(0,2.943,3.551,1.041,0.383,0.455)
+            case "plank":renderer.camera=view(-0.502,3.497,3.217,0.172,0.824,0.927)
+            case "treadTop":renderer.camera=view(-0.247,1.843,3.314,0.593,0.257,0.52)
+            case "bracing":renderer.camera=view(-0.762,2.69,3.615,-0.541,0.134,1.521)
+            case "nettingEdge":renderer.camera=view(1.526,2.642,3.706,0.137,-0.14,0.534)
+            case "plinths":renderer.camera=view(-1.523,0.147,3.49,0.522,0.294,0.583)
+            case "castPier":renderer.camera=view(2.97,top-1.716,2.53,1.096,-0.193,1.478)
+            case "slabEdge":renderer.camera=view(3.245,top-0.089,1.069,1.914,0.128,0.562)
+            case "capGuard":renderer.camera=view(2.964,top+0.94,-2.62,2.742,0.393,1.533)
+            case "stubCore":renderer.camera=view(-0.629,top+1,0.521,-1.256,0.71,7.847)
+            case "underDeck":renderer.camera=view(-0.562,1.693,3.358,0.231,-0.488,1.212)
+            case "bars":renderer.camera=view(-3.032,top+0.513,2.458,-1.802,0.237,0.698)
+            case "jobsite":renderer.camera=view(0,top*0.67,0,0.622,0.366,top*1.226+5.718)
+            default:renderer.camera=view(0,8.42,0,0.622,0.403,31.52)
             }
             return world
         }
@@ -1300,7 +1336,108 @@ final class StageClock {
             Study.require(clearance>0.075 && speed<0.110 && rotation<0.053)
         }
     }
-    static let subjects=["sika","dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch","yunomi","basin"]
+    static func constructionProof() {
+        var limits=[Piece:(V,V)]()
+        for shape in Scaffold.fixtures {
+            var lo=V(repeating:99),hi = -lo
+            var numbers=[Int]()
+            for level in 0...3 {
+                let m=shape.shape(level)
+                validate(m)
+                Study.require(m.i.count>0)
+                numbers.append(m.i.count/3)
+                for v in m.v {
+                    lo=min(lo,v.p.xyz);hi=max(hi,v.p.xyz)
+                    Study.require(abs(length(v.n.xyz)-1)<0.0001)
+                }
+                var bad=0
+                for i in stride(from:0,to:m.i.count,by:3) {
+                    let a=m.v[Int(m.i[i])].p.xyz, b=m.v[Int(m.i[i+1])].p.xyz, c=m.v[Int(m.i[i+2])].p.xyz
+                    if length_squared(cross(b-a,c-a))<1e-21 {bad+=1}
+                }
+                if bad>0 {print("zero faces",shape,level,bad)}
+                Study.require(bad==0)
+            }
+            print("fixture",shape,numbers,lo,hi)
+            limits[shape]=(lo,hi)
+        }
+        let w0=early()
+        var count=0,nodes=0
+        var largest=V.zero,margin:Float=10
+        let pairs:[(Use,Int)]=[Use.mill,.flat,.tower].flatMap{ use in (0..<36).map{ (use,$0) }}
+        for (target,j) in pairs {
+            var w=w0
+            let days=w.workDays(target,j,0)
+            let whereBuilt=w.site(j)
+            var rng=RNG(seed:UInt64(j+112))
+            let total=Mesh().storeys(target,j,&rng)
+            var history=[(vertices:Int,parts:Int)]()
+            for day in 0..<(days*2+1) {
+                let left=abs(days-day)
+                w.lots[j]=left==0 ? Lot(use:target):Lot(plan:target,work:left)
+                let m=Mesh(instanced:true)
+                m.build(j,w)
+                validate(m)
+                if day<=days {history.append((m.v.count,m.parts.count))}
+                else {
+                    let back=history[days-left]
+                    Study.require(back.vertices==m.v.count && back.parts==m.parts.count)
+                }
+                var totals=[Piece:Int]()
+                for b in m.parts {
+                    guard let (low,high)=limits[b.shape] else {continue}
+                    totals[b.shape,default:0]+=1
+                    let t=b.transform
+                    let center=t.anchor.xyz-V(whereBuilt.x,0.56,whereBuilt.y)
+                    var maxCorner=max(abs(low),abs(high))
+                    // Absolute envelope of the four sine terms under rain.
+                    if b.shape == .screenNet {maxCorner.z=0.124}
+                    let reach=length(maxCorner)
+                    margin=min(margin,b.radius-reach)
+                    if b.radius+0.0001<reach {print("outside",b.shape,b.radius,reach)}
+                    Study.require(reach<=b.radius+0.0001)
+                    let extent=abs(center)+maxCorner
+                    largest=max(largest,extent)
+                    Study.require(extent.x<=3.41 && extent.z<=3.907)
+                    nodes+=1
+                }
+                if left==0 {Study.require(totals.isEmpty);continue}
+                let progress=w.constructed(w.lots[j],j)
+                let built=Int(progress*Float(total+1))
+                let height=Float(built)*2.85
+                let decks=max(0,Int(ceil((height-Scaffold.base)/Scaffold.lift)))
+                Study.require(totals[.starter,default:0]==((progress>0.029 && built<total) ? 10:0))
+                Study.require(totals[.archFrame,default:0]==10*decks)
+                Study.require(totals[.screenNet,default:0]==7*decks)
+                Study.require(totals[.screenHem,default:0]==7*decks)
+                Study.require(totals[.bracePair,default:0]==8*decks)
+                Study.require(totals[.walkPlate,default:0]==8*decks)
+                Study.require(totals[.jack,default:0]==(built>0 ? 20:0))
+                Study.require(totals[.guardEnd,default:0]==(built>0 ? 10:0))
+                count+=1
+            }
+        }
+        print("building states",count,"placements",nodes,"limits",largest,"sphere margin",margin)
+    }
+
+    static func buildingWorld(_ name:String)->World {
+        var w=early()
+        w.era=4
+        w.tick=29412
+        let days=w.workDays(.tower,0,0)
+        let remaining:Int
+        switch name {
+        case "slabStep":remaining=days
+        case "skeletonStep":remaining=days*8/10
+        case "cladStep":remaining=1
+        case "finalStep":remaining=0
+        default:remaining=days*4/10
+        }
+        w.lots[0]=remaining==0 ? Lot(use:.tower):Lot(plan:.tower,work:remaining)
+        return w
+    }
+
+    static let subjects=["jobsite","sika","dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch","yunomi","basin"]
     static func sampleModel(_ name:String,_ fine:Bool=false)->Mesh {
         let m=Mesh(instanced:true,strands:true)
         m.fineRoots=fine
@@ -1323,6 +1460,7 @@ final class StageClock {
                 w.ferry.passengers=2
             }
             m.ferryBoat(w,8.8)
+        case "jobsite":m.build(0,buildingWorld(name))
         case "cabin":m.build(0,early())
         case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
         case "cedar":m.cedar(.zero,5.7,&rng,false)
@@ -4338,6 +4476,7 @@ final class StageClock {
         if args==["--first-fit"] {firstHairTest();return}
         if args==["--tie-fit"] {tieTest();return}
         if args==["--lip-fit"] {lipTest();return}
+        if args==["--building-fit"] {constructionProof();return}
         if args==["--ear-fit"] {earsTest();return}
         if args==["--iris-fit"] {irisTest();return}
         if args==["--head-fit"] {headScaleTest();return}

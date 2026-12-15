@@ -67,6 +67,9 @@ enum Piece:Int,CaseIterable {
     case darnerFront,darnerBack,damselFront,damselBack
     case darnerPane,darnerFan,damselPane,damselFan
     case hatCord
+    case jack,archFrame,bracePair,walkPlate,guardEnd,starter
+    case screenNet,screenHem
+    var thinFilm:Bool {wingFilm || self == .screenNet}
     var wingFilm:Bool {
         switch self {
         case .darnerPane,.darnerFan,.damselPane,.damselFan:return true
@@ -84,9 +87,17 @@ enum Piece:Int,CaseIterable {
     var bayHabitat:Bool {self == .intertidal || self == .eelgrass || self == .kombu}
     var finWeb:Bool {self == .finRays || self == .isoFins || self == .moridFins}
     var swimming:Bool {self == .dace || self == .murasoi || self == .chigodara || self == .eagleRay || finWeb}
-    var glazing:Bool { self == .pane || finWeb || transparentWater || wingFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var glazing:Bool { self == .pane || finWeb || transparentWater || thinFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
+        case .screenNet:return V(63,227,691)
+        case .screenHem:return V(94,247,716)
+        case .jack:return V(13,74,193)
+        case .archFrame:return V(42,181,395)
+        case .bracePair:return V(51,154,439)
+        case .walkPlate:return V(39,117,798)
+        case .guardEnd:return V(45,147,634)
+        case .starter:return V(73,163,654)
         case .pebble:return V(21,58,178)
         case .potted:return V(30,152,499)
         case .airing:return V(53,167,590)
@@ -251,6 +262,14 @@ enum Piece:Int,CaseIterable {
     func shape(_ level:Int)->Mesh {
         let m=Mesh()
         switch self {
+        case .screenNet:Scaffold(m,level).net()
+        case .screenHem:Scaffold(m,level).selvedge()
+        case .jack:Scaffold(m,level).baseJack()
+        case .archFrame:Scaffold(m,level).standard()
+        case .bracePair:Scaffold(m,level).braces()
+        case .walkPlate:Scaffold(m,level).walk()
+        case .guardEnd:Scaffold(m,level).endGuard()
+        case .starter:Scaffold(m,level).dowels()
         case .pebble:m.cobble(level)
         case .potted:m.potted(level)
         case .airing:m.airing(level)
@@ -899,7 +918,7 @@ final class DetailLibrary {
             for bin in parts.chunks {
                 if !all && !frame.sees(bin.center,bin.radius) {continue}
                 let item=parts.items[bin.start],kind=item.shape
-                if offshore(kind) || kind.transparentWater || kind.wingFilm || kind == .gravelBar || kind == .baySand {continue}
+                if offshore(kind) || kind.transparentWater || kind.thinFilm || kind == .gravelBar || kind == .baySand {continue}
                 let lod=kind.limits
                 // Clusters span several metres. For a shell in front of
                 // the lens even a one-texel offset in the shadow mesh
@@ -996,7 +1015,7 @@ final class DetailLibrary {
                         let side=lens.relation(bin)
                         if side<0 {continue}
                         let shape=p.items[bin.start].shape
-                        if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
+                        if shape.indoors || shape.transparentWater || shape.thinFilm || (hasShelf && offshore(shape)) {continue}
                         if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
                         if shape.bayHabitat && !dive {continue}
                         if lens.vessel && shape == .basinWater {continue}
@@ -1013,7 +1032,7 @@ final class DetailLibrary {
                     continue
                 }
                 for (first,n,shape) in p.spans {
-                    if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
+                    if shape.indoors || shape.transparentWater || shape.thinFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape.swimming
                     if shape.bayHabitat && !depth && !dive {continue}

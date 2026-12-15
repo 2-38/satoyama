@@ -378,6 +378,26 @@ float3 sandWaves(float2 q) {
     float2 gradient=-.0057*sin(wave)*(d+.69*cos(dot(q,e))*e)+.00136*cos(b)*f;
     return float3(h,gradient);
 }
+// Evaluate the two partial derivatives with the displacement. At a
+// grazing angle even a small discontinuity in the normal darkens a
+// whole triangle of the translucent sheet.
+inline float3 liftNet(float2 q,float phase,float t,float rain) {
+    float x=q.x,y=q.y;
+    float sx=saturate(1.-(x/.727)*(x/.727)),sy=max(0.,y*(1.70-y)*1.38408);
+    float weight=sx*sy;
+    float2 edge=float2(sx>0. ? -3.78416*x*sy:0.,(1.70-2.*y)*1.38408*sx);
+    float push=t*1.748+phase;
+    float a=8.03*x+1.38*y-push,b=2.1*x-2.73*y-push*.87;
+    float c=24.14*x+2.92*y+.634*sin(a)-push*.37;
+    float d=71.88*x-7.94*y-4.*sin(c)+.811*push;
+    float amount=.041+.022*sin(b)+.015*sin(a)+.0088*sin(c)+.0019*sin(d);
+    float2 A=cos(a)*float2(8.03,1.38);
+    float2 B=cos(b)*float2(2.1,-2.73);
+    float2 C=cos(c)*(float2(24.14,2.92)+.634*A);
+    float2 D=cos(d)*(float2(71.88,-7.94)-4.*C);
+    float2 slope=amount*edge+weight*(.022*B+.015*A+.0088*C+.0019*D);
+    return float3(weight*amount,slope)*(1.+.374*rain);
+}
 float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
     if(a.n.w>=175. && a.n.w<=180.) {
         float3 n=a.n.xyz;
@@ -465,6 +485,7 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         p+=b.y.xyz*((flank*.317-throat*1.511)*.001*b.x.w);
         p+=b.x.xyz*(mm.x*(flank+throat)*.000014*b.x.w);
     }
+
     // Bury each piece of gravel below the deepest local rut. The top
     // edge stays at the same height at every distance.
     if(a.n.w==161.) {
@@ -905,6 +926,13 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         if(b.z.w<0.)st*=float2(length(x),length(z));
         c=float4(b.z.w,b.anchor.w,a.p.y,1.);
     }
+    if(mat==299.)st=a.p.xz;
+    if(mat==301.)st=a.p.xy;
+    if(mat==300.) {
+        float3 profile=liftNet(a.p.xy,b.anchor.w,u.time.x,u.time.y);
+        p+=z*profile.x;
+        n=normalize(z-x*profile.y-y*profile.z);
+    }
     if(mat==50.)st=float2(b.z.w,b.anchor.w);
     return {surfacePosition(p,u),p,n,c,mat,st};
 }
@@ -1000,6 +1028,28 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
     float3 eye=normalize(u.eye.xyz-in.p);
     float3 n=normalize(in.n);
     float nv=dot(eye,n);
+    if(in.m==300.) {
+        // Filter both yarn directions independently. At a subpixel
+        // pitch the area average keeps the view through the mesh steady.
+        float3 face=n;
+        float2 weave=in.local*float2(500.,462.);
+        float2 w=max(float2(.004),fwidth(weave));
+        float2 d=abs(fract(weave)-.5);
+        float2 strand=1.-smoothstep(.139-w*.53,.139+w*.53,d);
+        strand=mix(strand,float2(.278),smoothstep(.22,.662,w));
+        float net=1.-(1.-strand.x)*(1.-strand.y);
+        float2 seams=min(float2(.757,1.7)-abs(in.local),float2(.757,in.local.y));
+        float hem=1.-smoothstep(0.,.003+max(w.x,w.y)*.002,min(seams.x-.024,seams.y-.016));
+        float area=mix(net,.95,hem);
+        float facing=abs(dot(eye,face));
+        float transmit=pow(max(.002,1.-area),1./max(.221,facing));
+        float fiber=noise(in.local*float2(147.,39.));
+        float ambient=.024+.333*u.sun.w;
+        float sun=abs(dot(face,u.sun.xyz))*(1.-.62*u.time.y);
+        float3 dyed=pow(in.c.rgb,2.2)*(ambient+u.sun.w*(.079+.696*sun));
+        dyed*=.967+.141*fiber-.105*hem;
+        return half4(half3(mix(dyed,float3(below.rgb),transmit)),below.a);
+    }
     if(in.m==231.) {
         // Both sides of one optically thin membrane. Preserve the
         // resolved water, stones, legs and far wings through the film.
