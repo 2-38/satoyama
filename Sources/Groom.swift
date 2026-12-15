@@ -29,6 +29,7 @@ struct Relief {
     var kind:Int=31
     var scale:Float=1
     var whiskers:Float=0
+    var cilia:Range<Int>=0..<0
 }
 final class Groom {
     static let counters=72 // Packing at 60, sika at 64, facial down at 68.
@@ -250,9 +251,12 @@ final class Groom {
                 // A close-up may need 86,340 groups. One wide draw
                 // lost the entire fan (including the lashes) on M4 Max.
                 // Split the draw without changing order, roots or seeds.
-                // Four fibres per eyebrow guide, then 231 upper/lower
-                // lashes and the 40 lower companions, followed by hair.
-                let total=4*263+231+40+bundles*hairs
+                // The lid row uses cubic guides with a distinct root
+                // on the animated skin for every eyelash.
+                let count=patch.cilia.count/4
+                var row=SIMD2<UInt32>(UInt32(patch.cilia.lowerBound),UInt32(count))
+                e.setMeshBytes(&row,length:MemoryLayout<SIMD2<UInt32>>.stride,index:6)
+                let total=4*263+count+bundles*hairs
                 #if DETAIL_STUDY
                 ribbonCount+=total
                 #endif

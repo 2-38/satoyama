@@ -410,14 +410,14 @@ fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
 using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
-                     constant uint &base [[buffer(5)]],uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+                     constant uint &base [[buffer(5)]],constant uint2 &row [[buffer(6)]],
+                     uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
     uint lane=base+group.x;
-    // Preserve the seeds and the 534-entry layout for lids and scalp.
-    // Only the first 3 x 263 groups are additional eyebrow fibres.
-    uint idInFan=lane<789u ? lane%263u:lane-789u;
+    const uint brows=4u*263u;
+    bool scalp=lane>=brows+row.y;
+    bool brow=lane<brows;
+    uint idInFan=brow ? lane%263u:(scalp ? 534u+lane-(brows+row.y):263u+lane-brows);
     if(settings.w>0. && tid==0u)atomic_fetch_add_explicit(meter+43u,1u,memory_order_relaxed);
-    bool scalp=idInFan>=534u;
-    bool brow=idInFan<263u;
     float2 variation=strandPair(strandBits((brow ? lane:idInFan)*13u));
     float t=float(tid)/15.,r=1.-t;
     float3 pos,tangent,color;
@@ -485,17 +485,20 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             float pale=smoothstep(.215,.525,color.y);
             color+=float3(.218,.214,.211)*pale*(variation.y-.37);
         }
+    } else if(!brow) {
+        uint g=row.x+4u*(lane-brows);
+        float3 a=v[g].p.xyz,b=v[g+1u].p.xyz,c=v[g+2u].p.xyz,d=v[g+3u].p.xyz;
+        pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
+        tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
+        width=v[g].c.w*(1.-.926*t*t);
+        color=v[g].c.xyz*(.837+.414*variation.x);
     } else {
-        bool pair=idInFan>=494u;
-        uint hair=brow ? idInFan:idInFan-(pair ? 494u:263u);
-        uint g=brow ? hair*12u:3156u+hair*9u;
-        float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
-        float3 b=rimCenter(v,brow ? g+3u:g);
-        float3 c=rimCenter(v,brow ? g+6u:g+3u);
-        float3 d=rimCenter(v,brow ? g+9u:g+6u);
+        uint g=idInFan*12u;
+        float3 a=rimCenter(v,g),b=rimCenter(v,g+3u);
+        float3 c=rimCenter(v,g+6u),d=rimCenter(v,g+9u);
         float caliber=settings.x*.000043;
-        bool rooted=brow && abs(v[g+9u].c.w)>7.;
-        if(brow && !rooted && lane<789u) {
+        bool rooted=abs(v[g+9u].c.w)>7.;
+        if(!rooted && lane<789u) {
             if(tid==0u)out.set_primitive_count(0u);
             return;
         }
@@ -533,36 +536,11 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             float diameter=mix(mix(.070,.040,head),.053,tail);
             caliber=scale*.5*diameter*v[g+10u].c.w*(.793+.436*variation.y);
         }
-        if(pair) {
-            // A finer neighbour from the same follicle on the lower rim.
-            // Fan it out beyond the root, in the moving eyelid frame.
-            float3 side=gentle(cross(float3(0,1,0),d-a),float3(1,0,0));
-            float3 bend=settings.x*(side*(.00048+.00029*variation.x)+float3(0.,-.00025*variation.y,0.));
-            b+=bend*.17;c+=bend*.39;
-            d=mix(a,d,.769+.14*variation.y)+bend;
-        }
-        if(!brow) {
-            // Keep the bend nearest the root. Limit the turn at
-            // the finer tip, especially on the very short lower row.
-            float3 chord=d-a;
-            float L=length(chord);
-            bool lower=hair<40u;
-            float3 rise=gentle(float3(0,1,0)-chord*(chord.y/max(1.e-9,dot(chord,chord))),float3(0,1,0));
-            float3 side=gentle(cross(rise,chord),float3(1,0,0));
-            float3 fan=side*(L*(variation.x-.5)*(lower ? .39:.216));
-            float roll=lower ? -.065-.127*variation.y:-.133+.146*variation.y;
-            d=mix(a,d,.793+.191*variation.y)+rise*(L*roll)+fan;
-            b=mix(b,mix(a,d,.307),lower ? .47:.415);
-            c=mix(c,mix(a,d,.642),lower ? .585:.53);
-            b-=rise*(L*(lower ? .019:.036));
-            c-=rise*(L*(lower ? -.015:.048));
-        }
         pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
         tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
         float sub=clamp(700./settings.y,.18,1.);
-        width=brow ? caliber*(1.-.927*t*t):
-            settings.x*(hair<40u ? (pair ? .000015:.000021):.000034)*(.83+.61*variation.y)*(1.-.92*t*t);
-        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .037:hair<40u ? .195:.078)+.026*sub;
+        width=caliber*(1.-.927*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+.037+.026*sub;
         if(rooted) {
             float2 variationB=strandPair(strandBits(1893u+lane*31u));
             color*=.87+.24*variationB.y;

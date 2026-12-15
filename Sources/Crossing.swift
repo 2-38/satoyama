@@ -98,7 +98,8 @@ extension Mesh {
         for j in face..<patches.count {
             let patch=patches[j]
             patches[j]=Relief(range:patch.range,center:position(patch.center),width:patch.width,
-                              guideStart:patch.guideStart,guideCount:patch.guideCount,roots:patch.roots)
+                              guideStart:patch.guideStart,guideCount:patch.guideCount,roots:patch.roots,
+                              kind:patch.kind,scale:patch.scale,whiskers:patch.whiskers,cilia:patch.cilia)
         }
     }
 }

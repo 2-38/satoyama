@@ -336,6 +336,139 @@ extension Mesh {
     }
 }
 
+// A contour of constant surface tilt follows the rolling edge of the
+// lid. Locate it on the neutral skin once, then retain the triangle and
+// three weights when the eye closes. These are individual follicles,
+// including the lower row. The coarse opaque cage is still the fallback.
+struct LashBed {
+    struct Root {
+        let a,b,c:Int,weights:V
+        let side,x,reach,pitch,bend,fan,radius:Float
+        let lower:Bool
+    }
+    static let man=LashBed(false),woman=LashBed(true)
+    let roots:[Root]
+    private init(_ female:Bool) {
+        let face=Surface.get(female ? "female":"male")
+        let skin=face.vertices
+        let mid:Float=female ? 31.5:31.7
+        let upper=female ? 145:123,lower=female ? 62:60
+        var out=[Root]()
+        var gen=RNG(seed:female ? 617362:837462)
+        // A local generator fixes the row through expression, age, LOD
+        // and replay. There is no draw from the simulation's RNG.
+        for side:Float in [-1,1] {
+            func local(_ i:Int)->V {
+                let p=skin[i].p.xyz*1000
+                return V(side*p.x-mid,p.y,p.z)
+            }
+            func include(_ v:V)->Bool {
+                abs(v.x)<14.8 && abs(v.y)<9.5 && v.z>3
+            }
+            var triangles=[(Int,Int,Int)]()
+            for i in stride(from:0,to:face.indices.count,by:3) {
+                let a=Int(face.indices[i])
+                if !include(local(a)) {continue}
+                let b=Int(face.indices[i+1]),c=Int(face.indices[i+2])
+                if include(local(b)) && include(local(c)) {triangles.append((a,b,c))}
+            }
+            for bottom in [false,true] {
+                let count=bottom ? lower:upper
+                for j in 0..<count {
+                    let lane=Float(j)+gen.r(0.08,0.92)
+                    let q=(lane+0.137*sin(lane*1.713))/Float(count)
+                    // A denser centre and a shorter medial end.
+                    let d=2*q-1
+                    let x=0.34+8.87*d*(0.919+0.081*d*d)
+                    let k=bottom ? gen.r(0.37,1.054):gen.r(-1.767,-0.637)
+                    let curve=female ? Eyelid.female:Eyelid.male
+                    let u=x*0.5+6,i=Int(u)
+                    let z=curve[i]+(curve[i+1]-curve[i])*(u-Float(i))
+                    let y=bottom ? z.x-0.74:z.y+0.46
+                    func constraint(_ i:Int)->Float {skin[i].n.y-k*skin[i].n.z}
+                    var best:(Int,Int,Int,V)?,minimum=Float.infinity
+                    for (a,b,c) in triangles {
+                        let v=local(a),l=local(b),r=local(c)
+                        if x<min(v.x,l.x,r.x) || x>max(v.x,l.x,r.x) {continue}
+                        let g=constraint(a),h=constraint(b)-g,m=constraint(c)-g
+                        let t=l.x-v.x,s=r.x-v.x
+                        let det=t*m-s*h
+                        if abs(det)<1e-7 {continue}
+                        let j=((x-v.x)*m+s*g)/det,o=(-t*g-h*(x-v.x))/det
+                        let w=V(1-j-o,j,o)
+                        if min(w.x,w.y,w.z)<0 {continue}
+                        if dot(w,V(skin[a].n.z,skin[b].n.z,skin[c].n.z))<0.11 {continue}
+                        let p=v*w.x+l*w.y+r*w.z
+                        let score=abs(p.y-y)+0.131*(17-p.z)
+                        if score<minimum {best=(a,b,c,w);minimum=score}
+                    }
+                    guard let (a,b,c,w)=best,minimum<4.3 else {continue}
+                    // The reference measures the longest exposed shaft in
+                    // the central 2 mm. Leave room for a subdermal root.
+                    let length:Float=bottom ? (female ? 5.68:5.19):(female ? 7.47:7.33)
+                    let nose=smooth(1,9,-x),tail=smooth(4,10,x)
+                    let strength=gen.r()
+                    let reach=length*(1.023-0.439*nose-0.236*tail)*(0.728+0.286*strength)
+                    let pitch=gen.r(-0.119,0.106)+(bottom ? (female ? 0.18:-0.028):(female ? -0.275:-0.512))
+                    let bend=bottom ? gen.r(-1.31,-0.54):gen.r(0.265,0.793)+(female ? 0.142:0)
+                    let fan=0.151+0.059*x+gen.r(-0.114,0.112)+0.121*sin(x*3.09)
+                    let radius:Float=(bottom ? 0.028:0.042)*gen.r(0.72,1.25)*(0.81+0.24*strength)
+                    out.append(Root(a:a,b:b,c:c,weights:w,side:side,x:x,reach:reach,
+                                    pitch:pitch,bend:bend,fan:fan,radius:radius,lower:bottom))
+                }
+            }
+        }
+        roots=out
+    }
+}
+
+extension Mesh {
+    // Rows in the final socket frame in metres. Four points per hair.
+    // The range is relative to the same vertex as the eyebrow guides.
+    func cilia(_ first:Int,_ reference:Int,_ eye:Int,_ female:Bool,_ closure:Float,
+               _ traits:Inheritance?,_ age:Int,_ youth:Float)->Range<Int> {
+        let bed=female ? LashBed.woman:LashBed.man
+        let begin=v.count
+        let axis=normalize(v[eye].c.xyz)
+        let line=v[eye+Eyelid.vertices].p.xyz-v[eye].p.xyz
+        let vertical=normalize(cross(axis,line))
+        let horizontal=cross(vertical,axis)
+        let pigment=(traits?[3] ?? 0.5)-0.5
+        let spring=(traits?[1] ?? 0.5)-0.5
+        let size=(traits?[2] ?? 0.5)-0.5
+        let grey=smooth(54,91,Float(age))
+        let extent=0.001*(1+0.219*size-0.112*youth-0.049*grey)
+        let dark=V(0.151,0.108,0.084)+V(repeating:0.085*pigment+0.066*grey)
+        let gauge=0.001*(1-0.127*youth-0.182*grey-0.137*pigment)
+        let wave=6.28*(traits?[0] ?? 0.5)
+        for root in bed.roots {
+            let a=v[first+root.a],b=v[first+root.b],c=v[first+root.c],w=root.weights
+            let skin=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z
+            let n=normalize(a.n.xyz*w.x+b.n.xyz*w.y+c.n.xyz*w.z)
+            let start=skin-n*0.000115
+            let cluster=sin(4.39*root.x+root.side*wave)
+            let angle=root.pitch+0.483*spring-closure*(root.lower ? 0.33:0.599)+0.062*cluster
+            let bend=root.bend+(root.lower ? -0.345:0.327)*spring+0.063*cluster
+            let length=root.reach*extent*(0.983+0.055*cluster)
+            let fan=root.fan+0.013*root.x*closure+0.067*cluster
+            let side=horizontal*root.side
+            func direction(_ f:Float)->V {
+                let slope=angle+bend*f
+                let spread=fan*(0.72+0.498*f)
+                let plane=axis*cos(spread)+side*sin(spread)
+                return plane*cos(slope)+vertical*sin(slope)
+            }
+            let end=start+direction(0.5)*length
+            let lead=start+direction(0)*(0.351*length)
+            let tip=end-direction(1)*(0.349*length)
+            let color=F(dark+V(repeating:root.lower ? 0.074:0.009),gauge*root.radius)
+            let normal=F(n,32)
+            for p in [start,lead,tip,end] {v.append(Vertex(p:F(p,0),n:normal,c:color))}
+        }
+        return (begin-reference)..<(v.count-reference)
+    }
+}
+
 private struct Expression {
     struct Delta {
         let index:Int, position:V, normal:V

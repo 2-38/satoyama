@@ -2476,6 +2476,73 @@ final class StageClock {
         print("grasp summary",count,"penetration mm",worst,"gap mm",shallow)
         Study.require(count==90 && worst<0.5 && shallow<1)
     }
+    static func ciliaTest(_ write:Bool)throws {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        var samples=0,poses=0
+        var drift:Float=0,caliber=P(1000,0)
+        for id in family.members.indices {
+            let actor=Person(species:0,p:.zero,goal:.zero,identity:id)
+            var member=family.members[id]
+            let female=member.female
+            let bed=female ? LashBed.woman:LashBed.man
+            let face=Surface.get(female ? "female":"male")
+            var pose=ConversationPose()
+            pose.engaged=true
+            let blink=Study.value((0...6600).first{EyeMotion(Float($0)*0.001,id,pose,nil).blink>=0.999})
+            Study.require(bed.roots.count==(female ? 414:366))
+            for age in [4,12,29,74] {
+                member.born=now-yearTicks*age
+                for delta in [-999,-71,-41,-30,0,40,85] {
+                    let t=delta == -999 ? 0:Float(blink+delta)*0.001
+                    pose.yaw=0.862*sin(t*1.37)
+                    pose.pitch=0.181*sin(t*5.234)
+                    pose.warmth=delta == 85 ? 0.95:0
+                    let mesh=Mesh(instanced:true,strands:true)
+                    mesh.human(actor,id,true,t,true,member,now,nil,pose)
+                    let patch=Study.value(mesh.patches.first{$0.guideCount>0})
+                    let first=patch.guideStart-face.vertices.count
+                    let eye=patch.roots.upperBound
+                    let left=mesh.v[eye],right=mesh.v[eye+Eyelid.vertices]
+                    let origin=(left.p.xyz+right.p.xyz)*0.5
+                    let u=normalize(right.p.xyz-left.p.xyz)
+                    let v=normalize(cross(left.c.xyz,u))
+                    let axes=simd_float3x3(columns:(u,v,cross(u,v))).transpose
+                    var points=[F]()
+                    Study.require(patch.cilia.count==bed.roots.count*4)
+                    let start=patch.guideStart+patch.cilia.lowerBound
+                    Study.require(start>eye && start+patch.cilia.count<=mesh.v.count)
+                    for (j,site) in bed.roots.enumerated() {
+                        let w=site.weights,k=start+j*4
+                        let a=mesh.v[first+site.a],b=mesh.v[first+site.b],c=mesh.v[first+site.c]
+                        let target=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z
+                        let n=normalize(a.n.xyz*w.x+b.n.xyz*w.y+c.n.xyz*w.z)
+                        let root=mesh.v[k],width=root.c.w*2000000
+                        let tip=mesh.v[k+3].p.xyz
+                        let reach=distance(tip,root.p.xyz)*1000
+                        Study.require(width.isFinite && reach>1 && reach<11)
+                        caliber=P(min(caliber.x,width),max(caliber.y,width))
+                        drift=max(drift,distance(target-n*0.000115,root.p.xyz)*1000)
+                        if write {
+                            for h in 0..<4 {
+                                let p=axes*(mesh.v[k+h].p.xyz-origin)*1000
+                                points.append(F(p,[width,site.side,site.lower ? Float(1):0,site.x][h]))
+                            }
+                        }
+                        samples+=1
+                    }
+                    if write && (age==29 && (delta == -999 || id<2)) {
+                        let path=URL(fileURLWithPath:"lashes-\(id)-\(delta).bin")
+                        try points.withUnsafeBytes{try Data($0).write(to:path,options:.withoutOverwriting)}
+                    }
+                    poses+=1
+                }
+            }
+        }
+        print("lid poses",poses,"fibres",samples,"root drift mm",drift,"diameter µm",caliber)
+        Study.require(poses==336 && drift<0.001 && caliber.x>12 && caliber.y<145)
+    }
     static func lashTest() {
         let w=World()
         var kin=Lineage(rng:RNG(seed:3522))
@@ -4945,6 +5012,7 @@ final class StageClock {
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
         if args==["--comb-fit"] {combTest();return}
+        if args.first=="--cilia-fit" {try ciliaTest(args.contains("--write"));return}
         if args==["--lashes"] {lashTest();return}
         if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}

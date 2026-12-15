@@ -85,7 +85,7 @@ private extension Mesh {
             let roots=p.guideStart==0 ? p.roots:(p.roots.lowerBound+vertex)..<(p.roots.upperBound+vertex)
             patches.append(Relief(range:range,center:p.center,width:p.width,
                     guideStart:p.guideStart==0 ? 0:p.guideStart+vertex,guideCount:p.guideCount,
-                    roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers))
+                    roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers,cilia:p.cilia))
         }
         if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean}
         #if DETAIL_STUDY
@@ -622,27 +622,28 @@ extension Mesh {
             let roots=fineRoots ? comb.hairGuides:0
             let eyeLine=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5
             // Follow the socket so cameras never pulse with a blink.
-            let eyes=eyeLine+normalize(v[eye].c.xyz)*(eyes.retraction*diameter/0.22)
+            let poles=eyeLine+normalize(v[eye].c.xyz)*(eyes.retraction*diameter/0.22)
             if measuringFace {
                 // Actual corneal poles after yaw, nod, inherited spacing,
                 // kneeling, and the nonuniform scaling of young children.
                 let axis=normalize(v[eye].c.xyz)
-                faceCenter=eyes-diameter*(axis*0.39+up*0.093)
+                faceCenter=poles-diameter*(axis*0.39+up*0.093)
                 faceLean=crouch
             }
-            let focus=eyes-forward*diameter*0.285
+            let focus=poles-forward*diameter*0.285
             if strands {
                 brows(facial,facial+head.vertices.count,female,age,member?.inherited[3] ?? 0.5)
+                let row=cilia(facial,facial+head.vertices.count,eye,female,eyes.lids,member?.inherited,age,youth)
                 let beard=female ? 0:smooth(16,27,Float(age))*(0.28+0.72*(member?.inherited[2] ?? 0))
                 patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                       guideStart:facial+head.vertices.count,
                                       guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
-                                      roots:(eye-14*roots)..<eye,whiskers:beard))
+                                      roots:(eye-14*roots)..<eye,whiskers:beard,cilia:row))
                 // Both eyes follow the brow and the face. Keep the pupil
                 // coordinates and signed clearances as independent fields.
                 let limbus=scalp+comb.indices.count-36*roots
                 let extent=Eyelid.rings*Eyelid.sectors*12
-                patches.append(Relief(range:limbus..<limbus+extent,center:eyes,width:diameter*0.54,
+                patches.append(Relief(range:limbus..<limbus+extent,center:poles,width:diameter*0.54,
                                       guideStart:0,guideCount:0,roots:0..<0,kind:30,scale:diameter/0.22))
                 // Matching focus and diameter keep the tessellation
                 // factor equal across the shared row below the jaw.
