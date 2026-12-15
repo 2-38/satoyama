@@ -290,6 +290,18 @@ inline float3 ranidLid(V a,float shutter) {
     float angle=a.n.w==240. ? -1.329+(.595+1.817*shutter)*w:-1.345+(.376+2.028*shutter)*w;
     return right*sin(a.p.w)+(sky*sin(angle)+axis*cos(angle))*cos(a.p.w);
 }
+// Continuous ripples running across all metre cells, with an analytic
+// gradient for shading. The change at any LOD boundary is under 15 mm.
+float3 sandWaves(float2 q) {
+    float2 d=float2(11.7,32.4);
+    float2 e=float2(17.,-5.);
+    float2 f=float2(104.,78.);
+    float wave=dot(q,d)+.69*sin(dot(q,e));
+    float b=dot(q,f);
+    float h=.0057*cos(wave)+.00136*sin(b);
+    float2 gradient=-.0057*sin(wave)*(d+.69*cos(dot(q,e))*e)+.00136*cos(b)*f;
+    return float3(h,gradient);
+}
 float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
     if(a.n.w>=175. && a.n.w<=180.) {
         float3 n=a.n.xyz;
@@ -317,6 +329,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==281.) {
+        p.y+=sandWaves(p.xz).x;
+        return p;
+    }
     if(a.n.w>=275. && a.n.w<276.) {
         float3 axis=a.n.xyz,q=ligule(a,b,axis);
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
@@ -474,8 +490,11 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         p+=gain*(b.x.xyz*drift+b.y.xyz*lift-b.z.xyz*lift*.45);
     }
     if(a.n.w==182.) {
-        float d=abs(p.x-1.2*sin(p.z*.26)-.32*sin(p.z*.55))+.13*sin(p.z*1.7);
-        p.y+=.026*sin(p.x*2.)*cos(p.z*1.1)+.98*smoothstep(1.38,2.48,d);
+        if(p.z < -36.) p.y+=sandWaves(p.xz).x;
+        else {
+            float d=abs(p.x-1.2*sin(p.z*.26)-.32*sin(p.z*.55))+.13*sin(p.z*1.7);
+            p.y+=.026*sin(p.x*2.)*cos(p.z*1.1)+.98*smoothstep(1.38,2.48,d);
+        }
         p.y-=.026*smoothstep(1.37,3.91,distance(p,u.eye.xyz));
     }
     if(a.n.w==73.) {
@@ -698,6 +717,10 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     }
     if(mat==264. || mat==266. || mat==268.) {
         st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
+    }
+    if(mat==281.) {
+        float2 r=sandWaves(p.xz).yz;
+        if(a.n.y>.5)n=normalize(float3(-r.x,1.,-r.y));
     }
     if(mat==276.) {st=a.p.xz*1000.;c.w=a.n.y;}
     if(mat==279.) {

@@ -617,11 +617,14 @@ class Renderer {
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
-        if camera.eye.y<0 && underground.mode==0 && !world.setting.volcano &&
-            abs(camera.eye.x-stream(camera.eye.z))<1.95 && abs(camera.eye.z)<34 {
+        let bayDive=coast != nil && camera.eye.z < -34 && camera.eye.z > -84 &&
+            abs(camera.eye.x)<36 && camera.eye.y<world.tide
+        let channelDive=camera.eye.y<0 && abs(camera.eye.x-stream(camera.eye.z))<1.95 && abs(camera.eye.z)<34
+        if (bayDive || channelDive) && underground.mode==0 && !world.setting.volcano {
             // Leave room for reflection rays deflected at the edge of
             // the frame. Expand the culling volume by the same factor.
-            u.dive=F(1,1.65,0,0)
+            u.dive=F(bayDive ? 2:1,1.65,0,0)
+            if bayDive {u.eye.y+=world.tide*2}
             let angle=1/u.dive.y
             u.vp=M(diagonal:F(angle,angle,1,1))*mirror
             u.mirror=u.vp;u.inv=u.vp.inverse
@@ -809,7 +812,8 @@ class Renderer {
         }
         let dryBanks=outdoor && near<=0.076 && camera.radius<30 && u.dive.w==0 &&
             batches.first?.groundGrid != nil
-        let window=WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,
+        let window=u.dive.x>0 ? MTLScissorRect(x:0,y:0,width:ref.width,height:ref.height):
+            WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,
                                             ref.width,ref.height,bankOcclusion:dryBanks)
         #if DETAIL_STUDY
         mirrorPercent=window.map{Float($0.width*$0.height)*100/Float(ref.width*ref.height)} ?? 0

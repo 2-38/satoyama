@@ -15,7 +15,7 @@ enum Piece:Int,CaseIterable {
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case valve
-    case ribbonWeed,gravelBar
+    case ribbonWeed,gravelBar,baySand
     case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
@@ -121,6 +121,7 @@ enum Piece:Int,CaseIterable {
         case .curtain:return V(16,59,226)
         case .valve:return V(25,102,357)
         case .ribbonWeed:return V(92,277,874)
+        case .baySand:return V(129,516,1981)
         case .gravelBar:return V(76,207,591)
         case .dace:return V(63,192,641)
         case .finRays:return V(63,192,641)
@@ -279,6 +280,7 @@ enum Piece:Int,CaseIterable {
         case .curtain:m.veil(level,true)
         case .valve:m.valve(level)
         case .ribbonWeed:m.ribbonWeed(level)
+        case .baySand:BayFloor.grain(m,level)
         case .gravelBar:m.gravelBar(level)
         case .dace:m.dace(level)
         case .finRays:m.finRays(level)
@@ -862,7 +864,7 @@ final class DetailLibrary {
             for bin in parts.chunks {
                 if !all && !frame.sees(bin.center,bin.radius) {continue}
                 let item=parts.items[bin.start],kind=item.shape
-                if offshore(kind) || kind.transparentWater || kind.wingFilm || kind == .gravelBar {continue}
+                if offshore(kind) || kind.transparentWater || kind.wingFilm || kind == .gravelBar || kind == .baySand {continue}
                 let lod=kind.limits
                 let pixels=item.size/frame.settings.x
                 let level:Int
@@ -941,7 +943,7 @@ final class DetailLibrary {
                         if side<0 {continue}
                         let shape=p.items[bin.start].shape
                         if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
-                        if shape == .gravelBar || (shape == .ribbonWeed && !dive) {continue}
+                        if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
                         if lens.vessel && shape == .basinWater {continue}
                         let fish=shape == .dace || shape == .finRays
                         let j=shape.rawValue*4+(dive && fish ? 1:0)
@@ -957,7 +959,7 @@ final class DetailLibrary {
                 }
                 for (first,n,shape) in p.spans {
                     if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
-                    if shape == .gravelBar || (shape == .ribbonWeed && !depth && !dive) {continue}
+                    if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape == .dace || shape == .finRays
                     let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)

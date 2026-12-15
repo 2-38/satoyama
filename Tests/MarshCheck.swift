@@ -1012,5 +1012,39 @@ extension DetailCheck {
             }
         }
     }
+
+    static let shoalScenes=["lagoon","lagoonBed","lagoonSurface","lagoonHigh","lagoonLow","lagoonWide"]
+    static func shoalCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let p=BayFloor.naruto
+        var cam=Camera(center:V(p.x,-0.313,p.y),yaw:0.43,pitch:0.116,radius:0.513)
+        switch key {
+        case "lagoonBed":cam.center.y = -0.643;cam.pitch=0.581;cam.radius=0.321
+        case "lagoonSurface":cam.pitch = -0.681;cam.radius=0.316
+        case "lagoonHigh","lagoonLow":cam.pitch = -0.32
+        case "lagoonWide":cam.radius=0.616;cam.pitch = -0.091
+        default:break
+        }
+        return cam
+    }
+    static func shoalScene(_ key:String,_ renderer:Renderer)->World {
+        var w=dragonWorld(false)
+        if key=="lagoonLow" {w.tick=980}
+        if key=="lagoonHigh" {w.tick=280}
+        renderer.region(Region.japan(false),81)
+        renderer.camera=shoalCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func shoalFit() {
+        for level in 0...3 {_=shellCheck(.baySand,level,0.72)}
+        var w=dragonWorld(false)
+        for i in 0...1302 {
+            w.tick=i
+            for key in shoalScenes {
+                let cam=shoalCamera(key,w,1)
+                Study.require(cam.eye.y<w.tide-0.041 && cam.eye.y>BayFloor.y+0.093)
+            }
+        }
+        print("wet orbits",1303*shoalScenes.count)
+    }
 }
 #endif

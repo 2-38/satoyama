@@ -342,7 +342,7 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
     float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));
     float2 shift=normal*mix(.164,.042,saturate(dist/17.));
-    if(abs(u.eye.y)<.28 && abs(u.eye.x-flowCenter(u.eye.z))<1.95) {
+    if(u.dive.x>1. || (abs(u.eye.y)<.28 && abs(u.eye.x-flowCenter(u.eye.z))<1.95)) {
         float3 bounce=reflect(-view,n);
         float3 probe=p+bounce*(u.dive.x>0. ? .255:1.63);
         float4 target=u.mirror*float4(probe,1.);

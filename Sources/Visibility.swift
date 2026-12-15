@@ -121,7 +121,7 @@ struct MirrorLens {
             clip=F(0,1,0,0.0005-u.wash.y)
             displacement=0;slack=0
         } else {
-            clip=u.dive.x>0 ? F(0,-1,0,0.002):F(0,1,0,0.012-0.5*tide)
+            clip=u.dive.x>0 ? F(0,-1,0,0.002+0.5*tide):F(0,1,0,0.012-0.5*tide)
             displacement=tide;slack=0.5*abs(tide)
         }
     }

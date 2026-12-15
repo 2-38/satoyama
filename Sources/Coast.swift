@@ -68,6 +68,7 @@ extension Mesh {
         box(V(0,-0.93,-84),V(72.85,0.24,0.84),timber,2)
         let surface=Shelf(region)
         surface.tile(self,seed)
+        BayFloor.draw(self,seed)
         return surface
     }
     func marine(_ w:World,_ t:Float) {
