@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case vineStock,raceme,pinnae
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case ribbonWeed,gravelBar
@@ -60,6 +61,9 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .vineStock:return V(117,403,1337)
+        case .raceme:return V(67,243,822)
+        case .pinnae:return V(47,148,512)
         case .promenade:return V(126,321,785)
         case .weatherDeck:return V(126,321,785)
         case .guardBay:return V(71,196,402)
@@ -176,6 +180,9 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .vineStock:m.vineStock(level)
+        case .raceme:m.raceme(level)
+        case .pinnae:m.wisteriaLeaves(level)
         case .promenade:m.roofSurface(level,true)
         case .weatherDeck:m.roofSurface(level,false)
         case .guardBay:m.guardBay(level)

@@ -131,6 +131,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             if terrain=="city" {
                 g.archive.world.era=4
                 g.archive.world.lots[4]=Lot(use:.tower)
+                g.archive.world.lots[1]=Lot(use:.flat)
             }
             let before=try enc.encode(g.archive)
             try capture(r,g.world,terrain+"-start.png",640,360)

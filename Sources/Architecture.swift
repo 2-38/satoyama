@@ -149,7 +149,7 @@ extension Mesh {
             }
         }
     }
-    func plot(_ j:Int,_ lot:Lot,_ parcel:P?=nil){
+    func plot(_ j:Int,_ lot:Lot,_ parcel:P?=nil,_ vine:Pergola = .absent){
         var rng=RNG(seed:UInt64(j+112))
         let p=parcel ?? lotCenter(j)
         pose(V(p.x,0.56,p.y),p.y>0 ? .pi:0)
@@ -222,7 +222,7 @@ extension Mesh {
                     for j in -4...4 { box(V(3.42*s,0.36,Float(j)*0.78),V(0.085,0.76,0.085),timber,2) }
                     for y:Float in [0.23,0.56] { box(V(3.42*s,y,0),V(0.075,0.072,6.62),bark,2) }
                 }
-            default: urban(lot.use,j,&rng)
+            default: urban(lot.use,j,&rng,vine)
             }
         }
         pose()
@@ -230,13 +230,13 @@ extension Mesh {
     func storeys(_ use:Use,_ j:Int,_ rng:inout RNG)->Int {
         use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
     }
-    func urban(_ use:Use,_ j:Int,_ rng:inout RNG){
+    func urban(_ use:Use,_ j:Int,_ rng:inout RNG,_ vine:Pergola = .absent){
         let floors=storeys(use,j,&rng)
         let h=Float(floors)*2.85
         let color=use == .mill ? rgb(0x915c44):rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*rng.r(0.84,1)
         if instanced {
             modernRooms(use,floors,color,j,&rng)
-            roof(RoofLayout.select(use,j),j,h,color)
+            roof(RoofLayout.select(use,j),j,h,color,vine)
             return
         }
         if j%4==0 {

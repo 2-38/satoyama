@@ -178,6 +178,22 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         float gust=.74*sin(1.85*t+phase)+.277*sin(5.33*t+a.p.y*4.);
         p.xz+=float2(gust,.32*cos(t*2.97+phase))*bend*(1.+.46*u.time.y);
     }
+    if(a.n.w>=200. && a.n.w<=204.) {
+        // The stem and every petal use the same displacement field. Wind
+        // starts at zero exactly at the attachment on the woody spur.
+        float phase=b.anchor.w;
+        float gust=u.time.x*2.19+phase+.37*sin(3.86*u.time.x+phase*.73);
+        float t=(a.n.w==202. || a.n.w==204.) ? max(a.p.z,0.):max(-a.p.y,0.);
+        float range=1.+u.time.y*.54;
+        if(a.n.w==202. || a.n.w==204.) {
+            p+=b.y.xyz*(sin(gust*1.43+4.*t)*.117*range*t*t);
+        } else {
+            float2 flow=float2(sin(gust),.31*cos(gust*1.442));
+            float2 shift=flow*t*(.039+.054*t)*range;
+            p.xz+=shift;
+            p.y+=dot(shift,shift)/max(.004,2.*t);
+        }
+    }
     if(a.n.w==147.)p.y=max(p.y,.59725);
     if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
     if(a.n.w==142.) p-=b.y.xyz*(.00387*(1.-smoothstep(.16,.91,b.anchor.w)));

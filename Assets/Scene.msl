@@ -1322,6 +1322,37 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.194+.058*seed;
         ao=1.-.43*edge;
     }
+    if(m==199) {
+        float2 uv=float2(p.x+p.z*.817,.184*p.y);
+        float bark=noise(uv*201.+.43*noise(uv*34.));
+        base*=.82+.38*bark;
+        rough=.85;
+    }
+    if(m==200 || m==201 || m==202) {
+        if(dot(view,n)<0.)n=-n;
+        float2 a=in.local;
+        float stripe=abs(a.x);
+        float fine=1.-smoothstep(.00051,.00194,grainPitch);
+        if(m==200) {
+            float2 eye=float2((stripe-.113)*8.,(a.y-.196)*9.);
+            float gold=1.-smoothstep(.38,1.41,length(eye));
+            float halo=1.-smoothstep(.46,2.2,length(eye));
+            float fil=saturate(.42+sin(34.*atan2(a.x,max(a.y,.01))+.66*noise(7.*a)));
+            base=mix(base,float3(1.,.976,.799),halo*.41);
+            base=mix(base,float3(1.,.728,.172),gold*.716);
+            base*=1.+.059*fine*(fil-.41);
+        }
+        if(m==202) {
+            float rib=1.-smoothstep(.009,.057,stripe);
+            float bend=a.y*8.42-.73*stripe-.22*stripe*stripe;
+            float vein=1.-smoothstep(.011,.071,abs(fract(bend)-.5));
+            float tint=.925+.116*noise(a*3.16)+.063*fine*noise(a*61.);
+            base*=tint*(1.-.081*stripe);
+            base+=float3(.139,.119,.054)*fine*(rib+.48*vein);
+        }
+        ao=.882+.108*a.y;
+        rough=.662-.15*rain;
+    }
     if(m==192 || m==198) {
         // Thin glazing above blue silicon. Filter the metallization to
         // its area average before its pitch drops below one pixel.
@@ -2589,6 +2620,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
     if(m==137)nl=.28+.72*abs(dot(n,l));
+    if(m>=200 && m<=202)nl=.224+.776*max(0.,dot(n,l));
     rough*=1.-rain*.34;
     float r2=pow(rough,4.), denom=nh*nh*(r2-1.)+1.;
     float nv=saturate(dot(n,view));
@@ -2755,6 +2787,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float sparkle=pow(saturate(dot(r,l)),700.);
         color+=(.048+.54*pow(1.-nv,4.3))*env*(.46+.54*sun)+
               sun*day*float3(1.2,1.18,1.13)*sparkle;
+    }
+    if(m>=200 && m<=202) {
+        float3 trans=m==202 ? float3(.471,.53,.228):float3(.724,.557,.83);
+        color+=day*albedo*(trans*sun*saturate(.046-dot(n,l))+.159);
     }
     if(m==196) {
         color+=sun*day*albedo*float3(.436,.581,.267)*saturate(-dot(n,l)+.133);

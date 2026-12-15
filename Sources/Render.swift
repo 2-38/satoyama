@@ -419,12 +419,13 @@ class Renderer {
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
+            let vine=Pergola.view(world,j)
             let key:Int
             if lot.key==0 {
                 key=tent ? -1:world.season != nil ? -2:0
             } else {
                 let days=world.season == nil ? 0:max(0,min(63,lot.work))
-                key=lot.key*64+days
+                key=(lot.key*64+days)*6+vine.rawValue
             }
             if tiles[j]?.0 != key {
                 let mesh=Mesh(instanced:true)
@@ -435,7 +436,7 @@ class Renderer {
                     parcelRoots[j]=mesh.woodland(j,world,footpaths,paving)
                 } else if world.season != nil {
                     mesh.build(j,world)
-                } else {mesh.plot(j,lot,world.site(j))}
+                } else {mesh.plot(j,lot,world.site(j),vine)}
                 tiles[j]=(key,Batch(mesh,device))
             }
             batches.append(tiles[j]!.1)

@@ -11,7 +11,7 @@ extension Mesh {
         let first=world.season?.camp==j
         let cottage=target == .home && (first || rng.r()<0.65)
         guard lot.damage==0 && (cottage || lot.work>0) else {
-            plot(j,lot,p)
+            plot(j,lot,p,Pergola.view(world,j))
             return
         }
         let progress=world.constructed(lot,j)

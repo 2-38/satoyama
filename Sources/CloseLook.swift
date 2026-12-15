@@ -5,7 +5,7 @@ import simd
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
-    case waterStone=130,aquatic
+    case waterStone=130,aquatic,pergola,wisteria
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -17,6 +17,8 @@ enum CloseLook:Int,CaseIterable {
         case .maple:return "川辺のモミジ"
         case .waterStone:return "橋の手水鉢"
         case .aquatic:return "川底の水草"
+        case .pergola:return "屋上の藤棚"
+        case .wisteria:return "藤の花"
         }
     }
     var shape:Piece? {
@@ -28,6 +30,8 @@ enum CloseLook:Int,CaseIterable {
         case .tiles:return .eaveTile
         case .window:return .pane
         case .maple:return .spray
+        case .pergola:return .roofArbor
+        case .wisteria:return .raceme
         }
     }
     func camera(_ pose:Placement)->Camera? {
@@ -55,6 +59,13 @@ enum CloseLook:Int,CaseIterable {
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
         case .pool,.waterStone,.aquatic:return nil
+        case .pergola:
+            let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
+            return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)
+        case .wisteria:
+            guard pose.y.w==1 else {return nil}
+            let out:Float=pose.z.w>0 ? 0:.pi
+            return Camera(center:start-pose.y.xyz*0.2335,yaw:out+0.286,pitch: -0.036,radius:0.736)
         case .maple:
             guard start.y>2.7,pose.y.y>0.316,abs(start.x)<5 else {return nil}
             let yaw:Float=start.x<0 ? 1.32:-1.29

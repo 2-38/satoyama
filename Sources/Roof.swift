@@ -17,7 +17,7 @@ enum RoofLayout:Int,CaseIterable {
 }
 
 extension Mesh {
-    func roof(_ layout:RoofLayout,_ plot:Int,_ height:Float,_ color:V) {
+    func roof(_ layout:RoofLayout,_ plot:Int,_ height:Float,_ color:V,_ season:Pergola = .absent) {
         let level=up*(height+RoofLayout.floor)
         let one=V(repeating:1),slate=rgb(0x5c6467)
         let flip:Float=plot/5%2==1 ? -1:1
@@ -60,7 +60,9 @@ extension Mesh {
         place(loft ? .teaLoft:.stairHead,-1.635,-1.329,1.639,3.52,0,0,one,
               V(repeating:0.761)+0.313*color)
         if layout == .garden {
-            place(.roofArbor,0.331,1.288,1.59,3.51)
+            let center=Pergola.center
+            place(.roofArbor,center.x,center.z,1.59,3.51)
+            vine(level+V(center.x*flip,0,center.z),flip,plot,season)
             place(.roofSeat,0.32,1.481,0.741,1.359,0,.pi)
             place(.roofBed,-2.53,1.44,0.62,1.24,0,.pi/2)
             place(.roofBed,2.514,1.23,0.62,1.24,0,-.pi/2)
