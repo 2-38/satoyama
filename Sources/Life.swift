@@ -546,7 +546,11 @@ extension Mesh {
                 }
                 // A child's skull grows around the atlas. Do not enlarge
                 // the nape and the throat as if they were part of the jaw.
-                let under=smooth(0.038,0.112,-y)*smooth(0.018,0.070,-p.z)
+                // The neck stays attached to the shoulders. The side
+                // locks hang from the temple, free of the neck. Delay
+                // their response slightly near the tip only.
+                let under=vertex.n.w==38 ? 0.21*smooth(0.052,0.114,-y):
+                    smooth(0.038,0.112,-y)*smooth(0.018,0.070,-p.z)
                 let guide=vertex.n.xyz
                 let axis=skin || vertex.n.w==38 || vertex.n.w==30 || vertex.n.w==21
                 if let corrected=headProfile.fit(&p,axis ? V(dot(guide,right),guide.y,dot(guide,forward)):nil) {

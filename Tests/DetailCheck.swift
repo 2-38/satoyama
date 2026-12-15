@@ -2710,6 +2710,102 @@ final class StageClock {
         print("first hair",poses,"guide pairs",roots,"max drift mm",1000*maxDrift,"lip excess mm",1000*worst)
         Study.require(maxDrift<0.000006 && worst<0.0002 && poses==144)
     }
+    // Cast parallel rays from both sides of the posed head through the
+    // bob. Measure the exposed rim, excluding the ear canal and the cheek.
+    // Both surfaces are solid triangles, so a handful of opaque fibres
+    // crossing a gap cannot make this check pass.
+    static func pinnaTest() {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        let raw=Surface.get("female")
+        let width=288
+        func depth(_ target:inout [Float],_ a:V,_ b:V,_ c:V) {
+            let p=P(a.y,a.z),u=P(b.y,b.z)-p,v=P(c.y,c.z)-p
+            let area=u.x*v.y-u.y*v.x
+            if abs(area)<0.0001 {return}
+            let lo=simd_max(P.zero,simd_min(p,simd_min(p+u,p+v)))
+            let hi=simd_min(P(repeating:Float(width-1)),simd_max(p,simd_max(p+u,p+v)))
+            let x0=Int(ceil(lo.x)),x1=Int(floor(hi.x))
+            let y0=Int(ceil(lo.y)),y1=Int(floor(hi.y))
+            if x1<x0 || y1<y0 {return}
+            for y in y0...y1 {
+                for x in x0...x1 {
+                    let s=P(Float(x),Float(y))-p
+                    let t=(s.x*v.y-s.y*v.x)/area,r=(s.y*u.x-s.x*u.y)/area
+                    if t < -0.00001 || r < -0.00001 || t+r>1.00001 {continue}
+                    let i=x+width*y
+                    target[i]=max(target[i],a.x+(b.x-a.x)*t+(c.x-a.x)*r)
+                }
+            }
+        }
+        var total=0,bad=0,worst:Float=999,frames=0
+        for id in [3,5,6,9] {
+            let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+            var person=family.members[id]
+            Study.require(person.female && ((id+(id>>2)) & 2) != 0)
+            let hair=Surface.get("femaleComb")
+            let count=hair.indices.count-36*hair.hairGuides
+            for age in [4,12,29,67,85] {
+                person.born=now-yearTicks*age
+                for k in 0..<6 {
+                    let time=Float(k)*0.719
+                    let m=Mesh(instanced:true,strands:true)
+                    m.fineRoots=true
+                    var turn=ConversationPose()
+                    turn.engaged=true
+                    turn.yaw=0.95*sin(time*1.7)
+                    turn.pitch=0.212*sin(time*3.1)
+                    m.human(p,id,true,time,true,person,now,nil,turn)
+                    let first=Study.value(m.v.firstIndex{$0.n.w==38})
+                    let eye=Study.value(m.v.firstIndex{$0.n.w==30})
+                    let pole=m.v[eye],right=m.v[eye+Eyelid.vertices]
+                    let pivot=(pole.p.xyz+right.p.xyz)*0.5
+                    let horizontal=normalize(right.p.xyz-pole.p.xyz)
+                    let upAxis=normalize(cross(pole.c.xyz,horizontal))
+                    let toLocal=simd_float3x3(columns:(horizontal,upAxis,cross(horizontal,upAxis))).transpose
+                    func local(_ i:Int)->V {
+                        let q=toLocal*(m.v[i].p.xyz-pivot)
+                        return V(q.x*1000,q.y*2000+164,q.z*2000+302)
+                    }
+                    let vertices=(first..<(first+hair.vertices.count-14*hair.hairGuides)).map(local)
+                    let base=Study.value(m.v.firstIndex{abs($0.n.w-31)<0.24})
+                    for sign:Float in [-1,1] {
+                        var ear=[Float](repeating:0,count:width*width)
+                        var cover=ear
+                        let mirror=V(sign,1,1)
+                        for i in stride(from:0,to:raw.indices.count,by:3) {
+                            let a=Int(raw.indices[i]),b=Int(raw.indices[i+1]),c=Int(raw.indices[i+2])
+                            if min(sign*raw.vertices[a].p.x,sign*raw.vertices[b].p.x,sign*raw.vertices[c].p.x)<=0.070 {continue}
+                            depth(&ear,mirror*local(base+a),mirror*local(base+b),mirror*local(base+c))
+                        }
+                        for i in stride(from:0,to:count,by:3) {
+                            let a=vertices[Int(hair.indices[i])]*mirror
+                            if a.x<41 {continue}
+                            let b=vertices[Int(hair.indices[i+1])]*mirror,c=vertices[Int(hair.indices[i+2])]*mirror
+                            depth(&cover,a,b,c)
+                        }
+                        var n=0,clear:Float=999
+                        for i in ear.indices where ear[i]>1 {
+                            let gap=cover[i]-ear[i]
+                            clear=min(clear,gap)
+                            n+=1
+                            if gap<=0 {
+                                bad+=1
+                                if bad<50 {print("exposed",id,age,k,sign,ear[i],Float(i%width-164)/2,Float(i/width-302)/2,cover[i])}
+                            }
+                        }
+                        if clear<=0 || n<100 {print("ear",id,sign,age,k,n,clear)}
+                        total+=n
+                        frames+=1
+                        worst=min(worst,clear)
+                    }
+                }
+            }
+        }
+        print("bob",frames,"ear projections at 0.5 mm",total,"rays",bad,"visible, clearance mm",worst)
+        Study.require(frames==240 && total>2200000 && bad==0 && worst>1)
+    }
     // All solid locks have the same centreline at both distances.
     // Sample their two boundary curves before and after posing. The
     // small loose strips are only emitted for a close observer.
@@ -5160,6 +5256,7 @@ final class StageClock {
         if args==["--curb-fit"] || args==["--curb-reference"] {passingSurvey(args[0]=="--curb-reference");return}
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
+        if args==["--pinna"] {pinnaTest();return}
         if args==["--comb-fit"] {combTest();return}
         if args.first=="--cilia-fit" {try ciliaTest(args.contains("--write"));return}
         if args==["--lashes"] {lashTest();return}

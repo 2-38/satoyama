@@ -368,7 +368,7 @@ class Locks(Groom):
             root = midpoint[h]+widthwise[h]*r[:,None]
             root += lift_profile[h]*(1.14-1.16*r*r+roll[h]*r)[:,None]
             if bound:
-                root += normal[h]*(.74+2.79*np.exp(-((u-.277)/.213)**2))[:,None]
+                root += normal[h]*(-.29+.13*np.exp(-((u-.277)/.213)**2))[:,None]
             extension = rng.uniform(.41,2.11)*width
             rattle = rng.uniform(-1.07,1.064)
             spread = side[h]*rattle - np.array([0.,droop,0.])
@@ -438,6 +438,28 @@ class Locks(Groom):
                 self.lock(p,d,rng.uniform(3.84,9.7),rng.uniform(.86,1.23),
                           6 if self.short else 5,rng.uniform(1.25,2.6))
 
+    def fan(self, edges):
+        # The same section of the hairline covers a much wider arc as
+        # it rises over the temples. Fill the spaces between bundles at
+        # each height, including the turns around the back of the ear.
+        spans = list(zip(edges[:-1],edges[1:]))
+        center = np.stack([np.mean([r[0] for r in self.strips[a:b]],axis=(0,2))
+                           for a,b in spans])
+        inward = np.stack([np.mean([r[1] for r in self.strips[a:b]],axis=0)
+                           for a,b in spans])
+        axis = np.arange(7)[:,None]/6
+        blend = .041+.928*ramp(axis*6)*ramp((1.-axis)*3.8)
+        for j,(start,end) in enumerate(spans):
+            for k in range(start,end):
+                s = 1.-(k-start+.5)/(end-start)
+                prev,nxt = .5*(1-s)**2,.5*s**2
+                lo,hi = (j-1)%len(spans),(j+1)%len(spans)
+                p,n,u,v,color = self.strips[k]
+                offset = (center[lo]-center[j])*prev+(center[hi]-center[j])*nxt
+                normal = (inward[lo]-inward[j])*prev+(inward[hi]-inward[j])*nxt
+                pos = p+(offset*blend)[:,None]
+                self.strips[k] = (pos,unit(n+normal*blend[:,None]),u,v,color)
+
     def gathered(self):
         # Run all the way from the hairline to the base of the knot.
         # The shortest arc travels above the crown in front, around
@@ -445,12 +467,13 @@ class Locks(Groom):
         skin,rng = self.skin,self.rnd
         t = np.linspace(0,1,19)
         wave = np.sin(PI*t)
+        edges = [len(self.strips)]
         for i in range(149):
             a = -PI+TAU*(i+rng.uniform(.18,.82))/149
-            root = direction(a,skin.line(a)+rng.uniform(-.037,.032))
-            end = direction(PI+.054+rng.uniform(-.047,.06),.285+rng.uniform(-.065,.075))
+            root = direction(a,skin.line(a)+rng.uniform(-.009,.012))
+            end = direction(PI+.054+rng.uniform(-.011,.015),.285+rng.uniform(-.016,.019))
             angle = np.arccos(np.clip(root@end,-1,1))
-            s = t + (.054*np.cos(31.*a)+.029*np.cos(8.*a))*wave
+            s = t + (.009*np.cos(31.*a)+.020*np.cos(8.*a))*wave
             # Spend more stations just above the face. They catch
             # the turn at the roots before the long arc starts.
             s = s**(1.+.36*ramp((angle-.9)*.929))
@@ -466,10 +489,13 @@ class Locks(Groom):
             # shorter one at the nape emerge at the same angle.
             rise = ramp(s*angle*4.73)
             r = (skin.volume(d)-1.51)*rise-2.24*(1.-rise)
-            r += np.sin(PI*s)*(rng.uniform(1.15,2.22)+.81*np.cos(13*a))+3.19*s*s
+            r += np.sin(PI*s)*(rng.uniform(.74,1.46)+.534*np.cos(13*a))+3.19*s*s
             p = skin.scalp(d,r)
             self.lock(p,d,rng.uniform(1.83,2.94),rng.uniform(.913,1.128),
                       9 if i < 12 or i >= 137 else 10,rng.uniform(.39,.86),.039,bound=True)
+
+            edges.append(len(self.strips))
+        self.fan(edges)
 
     def swept(self):
         skin,rng = self.skin,self.rnd
@@ -613,6 +639,20 @@ class Locks(Groom):
                 p = skin.scalp(d,h)
                 self.lock(p,d,rng.uniform(.257,.847),rng.uniform(.94,1.31),12,.316,.15,True,veil=.589)
 
+    @staticmethod
+    def pinna(p):
+        # A lock falling down the side of a bob passes around the
+        # ear. Its rim may stand farther out than the smooth scalp,
+        # especially where the lower helix curls away from the skull.
+        x,y,z = np.moveaxis(p,-1,0)
+        h = np.abs(x)
+        span = (ramp((y+69)/38)*ramp((54-y)/37)*
+                ramp((z+125)/35)*ramp((-z-33)/29))
+        limit = 90.05-.0018*(y+4)**2-.0054*(z+80)**2
+        shift = span*ramp((h-44)/23)*np.logaddexp(0,(limit-h)*.33)/.33
+        p[...,0] += np.sign(x)*shift
+        return p
+
     def tail(self):
         # Curved layers down to the nape with a tucked lower edge.
         # The lateral clearance accounts for the pinna, excluded by
@@ -621,7 +661,7 @@ class Locks(Groom):
         t = np.linspace(0,1,19)
         # Fill the shadow under the longer layers. This shorter, darker
         # veil runs continuously behind the ears, well inside the loose tips.
-        theta=np.linspace(1.202,TAU-1.202,109 if self.near else 51)[None,:]
+        theta=np.linspace(1.103,TAU-1.103,109 if self.near else 51)[None,:]
         u = t[:,None]
         low = -.69+.036*np.cos(12*theta)
         d = direction(theta,1.01+(low-1.01)*u)
@@ -632,7 +672,7 @@ class Locks(Groom):
         p[...,0] += l*(hem[...,0]-p[...,0]-2*u**6*np.sin(theta))
         p[...,2] += l*(hem[...,2]-p[...,2]+3*u**6)
         p[...,1] += (-74+6*np.sin(8*theta)+2*np.sin(42*theta)-p[...,1])*u**2
-        self.patch(p,d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
+        self.patch(self.pinna(p),d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
         for i in range(87):
             a=1.026+(TAU-2.052)*(i+.5+rng.uniform(-.46,.46))/87
             side = np.sin(a)
@@ -650,7 +690,7 @@ class Locks(Groom):
             p[:,2]+=(edge[2]-p[:,2]+8*roll+5*np.cos(4*a))*flare
             p[:,1]+=(-93+rng.uniform(-13,9)+9.*np.cos(2.*a)-p[:,1])*t**3
             n = unit(d+np.array([0,1,0])*(np.maximum(-lat,0)*.79)[:,None])
-            self.lock(p,n,rng.uniform(4.5,9.52),rng.uniform(1.03,1.38),10,1.38,.79)
+            self.lock(self.pinna(p),n,rng.uniform(4.5,9.52),rng.uniform(1.03,1.38),10,1.38,.79)
 
     def build(self, name):
         self.cap()
