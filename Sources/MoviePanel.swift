@@ -213,6 +213,7 @@ extension Game {
               world.tick > (archive.migration?.world.tick ?? 0) else { return }
         let snapshot = archive, endpoint = world
         let current = lastView ?? renderer.camera, full = defaultCamera, section = renderer.underground
+        let focal = renderer.lastMagnification
         let water = renderer.showWater
         let options = MovieOptions(earliest: archive.migration?.world.tick ?? 0, last: endpoint.tick,
                                    audio: !sound.muted, closeUp: follow != nil || watchTalk || watchBird || watchFerry || wildlifeID != nil,
@@ -222,10 +223,11 @@ extension Game {
             let angle = options.angle.selectedTag()
             // Reserve space above the oldest houses for the later skyline.
             let village = Camera(center: V(1, 10, 0), yaw: -0.23, pitch: 0.72, radius: 90)
-            let movie = MovieRequest(archive: snapshot, endpoint: endpoint, timeline: t,
+            var movie = MovieRequest(archive: snapshot, endpoint: endpoint, timeline: t,
                                      camera: angle == 2 ? village : angle == 1 ? full : current,
                                      underground: angle == 0 ? section : Subsurface(),
                                      showWater: angle == 0 && water, sound: options.sound.state == .on)
+            if angle == 0 && focal > 1 { movie.magnification = focal }
             do { self.moviePanel.start(movie, to: try MovieDestination(url)) }
             catch { self.say("動画を保存できません。保存先を確認してください") }
         }

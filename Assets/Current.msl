@@ -555,7 +555,7 @@ vertex Suspended planktonVS(uint i [[vertex_id]],uint id [[instance_id]],constan
     if(center.w<=.005)return {float4(2.,2.,0.,1.),0.,0.};
     float2 uv=float2(i&1u,i>>1u)*2.-1.;
     float size=.000347+.001353*r.x*r.x;
-    float pixels=u.screen.y*1.07*size/center.w;
+    float pixels=u.screen.y*1.07*u.optics.x*size/center.w;
     float blur=.0012*u.screen.y*u.lens.y*abs(1.-u.screen.z/center.w);
     float width=min(.0043*u.screen.y,sqrt(1.734+pixels*pixels+blur*blur));
     float angle=6.28*r.z+73.*t;

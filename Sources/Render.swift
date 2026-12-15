@@ -8,10 +8,12 @@ struct Camera: Codable {
     var center=V(2.9,1.45,-2.7)
     var yaw:Float = -0.32, pitch:Float=0.32, radius:Float=11.8
     var eye:V { center+(dir(yaw)*cos(pitch)+up*sin(pitch))*radius }
-    func vp(_ aspect:Float,clearance:Float=0)->M {
+    func vp(_ aspect:Float,clearance:Float=0,magnification:Float=1)->M {
         let river=radius<1.9 && abs(eye.y)<0.28 && abs(eye.x-stream(eye.z))<1.94
         let front:Float=river ? min(0.022,0.0018+abs(eye.y)*0.29):max(0.004,min(0.075,0.3125*radius))
-        let f:Float=2.14,near=max(clearance,front,radius*0.001),z:Float = -13000/(13000-near)
+        let shift=(magnification-1)*PortraitLens.plane(radius)
+        let near=max(clearance,front,radius*0.001)+shift
+        let f:Float=2.14*magnification,z:Float = -13000/(13000-near)
         return M(diagonal:F(f/aspect,f,z,0))+M(columns:(.zero,.zero,F(0,0,0,-1),F(0,0,z*near,0)))
     }
 }
@@ -23,6 +25,7 @@ struct Uniforms {
     var spot=matrix_identity_float4x4,penumbra=F.zero
     var cars=M(diagonal:.zero)
     var dive=F.zero,pane=F.zero,sunGrid=F.zero
+    var optics=F(1,0,0,0)
 }
 struct Batch {
     var verts:MTLBuffer
@@ -427,11 +430,22 @@ class Renderer {
     }
     let portraitLens=PortraitLens()
     private(set) var portraitView:Camera?
-    func clearPortrait() {portraitView=nil;portraitLens.manual()}
+    private(set) var opticalEye=V.zero
+    // Unproject on the near plane. With a long lens the part between
+    // the virtual eye and the player's orbit lies behind the photographer.
+    func portraitRay(_ p:P)->(V,V) {
+        let q=matrix.inverse*F(p.x,p.y,0,1)
+        let start=q.xyz/q.w
+        return (start,normalize(start-opticalEye))
+    }
+    private(set) var lastMagnification:Float=1
+    var fixedMagnification:Float=1
+    func clearPortrait() {portraitView=nil;portraitLens.end()}
     func draw(_ world:World,_ output:MTLTexture,portrait:Int?=nil)->MTLCommandBuffer {
         let savedView=camera
         portraitView=nil
-        defer {if compareLineage != nil || portraitView != nil {camera=savedView}}
+        var focal=fixedMagnification
+        defer {if compareLineage != nil || portraitView != nil || focal != 1 {camera=savedView}}
         let w=output.width,h=output.height
         if color?.width != w || color?.height != h {
             outgoing=nil;captureTransition=false;farColor=nil;farBlur=nil;silk=nil;resolvedSaver=false
@@ -561,8 +575,10 @@ class Renderer {
             // when the observed person crouches over a cup.
             let amount=smooth(1.88,0.74,camera.radius)
             camera.center+=amount*(center-camera.center)
-            camera=portraitLens.view(camera,world,index,dynamic,world.seconds+(fraction-1)*0.1)
+            let moment=world.seconds+(fraction-1)*0.1
+            camera=portraitLens.view(camera,world,index,dynamic,moment)
             portraitView=camera
+            focal=portraitLens.available(camera,world,index,dynamic,moment)
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         #if DETAIL_STUDY
@@ -584,6 +600,9 @@ class Renderer {
                 camera=Camera(center:V(0,1,0),yaw:0,pitch:1.55,radius:0.156)
             }
         }
+        let orbit=camera,apparentRadius=camera.radius
+        if focal>1 {camera.radius += (focal-1)*PortraitLens.plane(apparentRadius)}
+        lastMagnification=focal
         let a=((studySunHour ?? (steadyDaylight ? 13:world.hour))-6)*tau/24, altitude=sin(a)+((picture?.sunlight ?? world.daylight)-12)*0.068
         let sun=normalize(V(-cos(a),max(0.11,altitude),0.48))
         var focus=world.setting.volcano && length(camera.center)>40 ? floor(camera.center/8)*8:V.zero
@@ -603,13 +622,13 @@ class Renderer {
             light.columns.3.x=(light.columns.3.x*2048).rounded()/2048
             light.columns.3.y=(light.columns.3.y*2048).rounded()/2048
         }
-        let near=dynamic.inspectIndex.map{portraitLens.clearance(world.people[$0],camera.radius)} ?? 0
+        let clearance=dynamic.inspectIndex.map{portraitLens.clearance(world.people[$0],apparentRadius)} ?? 0
         #if DETAIL_STUDY
-        var proj=camera.vp(Float(w)/Float(h),clearance:near)
+        var proj=orbit.vp(Float(w)/Float(h),clearance:clearance,magnification:focal)
         proj.columns.2.x -= 2*rasterPhase.x/Float(w)
         proj.columns.2.y += 2*rasterPhase.y/Float(h)
         #else
-        let proj=camera.vp(Float(w)/Float(h),clearance:near)
+        let proj=orbit.vp(Float(w)/Float(h),clearance:clearance,magnification:focal)
         #endif
         var shake=V.zero
         if let quake=world.hazards.last(where:{$0.kind==6}) {
@@ -619,13 +638,14 @@ class Renderer {
         let vp=proj*look(camera.eye+shake,camera.center+shake)
         let mirror=vp*M(diagonal:F(1,-1,1,1))
         matrix=vp
+        opticalEye=camera.eye+shake
         let weather=world.atmosphere ?? Atmosphere()
         let closeup = depthOfField && underground.mode==0 && compareLineage==nil &&
-                      !showWater && globe==nil && transition==0 && camera.radius<4.8
-        let radius=camera.radius
+                      !showWater && globe==nil && transition==0 && apparentRadius<4.8
+        let radius=apparentRadius
         let lensSize:Float = closeup ? min(0.014,0.006/max(0.25,radius))*Float(h) : 0
         let power=smooth(4.8,1.95,radius)*smooth(1.1,3.3,lensSize)
-        let lens = F(lensSize,power,radius+min(0.24,0.065+0.061*radius),world.season==nil ? 0:footpathMask != nil ? 3:world.hasPaths ? 2:1)
+        let lens = F(lensSize,power,camera.radius+min(0.24,0.065+0.061*radius),world.season==nil ? 0:footpathMask != nil ? 3:world.hasPaths ? 2:1)
         var contacts=[F.zero]
         if compareLineage==nil && camera.radius<10 && !dynamic.footprints.isEmpty {
             let eye=camera.eye
@@ -637,10 +657,11 @@ class Renderer {
         }
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
                        sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
-                       screen:F(Float(w),Float(h),camera.radius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
+                       screen:F(Float(w),Float(h),apparentRadius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
+        u.optics.x=focal
         let bayDive=coast != nil && camera.eye.z < -34 && camera.eye.z > -84 &&
             abs(camera.eye.x)<36 && camera.eye.y<world.tide
         let channelDive=camera.eye.y<0 && abs(camera.eye.x-stream(camera.eye.z))<1.95 && abs(camera.eye.z)<34
@@ -758,8 +779,8 @@ class Renderer {
             e.setVertexTexture(maps[27],index:8)
             return e
         }
-        let lensView=ViewCone(camera,w,h,shake,refraction:u.dive.w)
-        let reflected=u.dive.x>0 ? ViewCone(camera,w,h,shake,extra:u.dive.y):lensView
+        let lensView=ViewCone(camera,w,h,shake,refraction:u.dive.w,magnification:focal)
+        let reflected=u.dive.x>0 ? ViewCone(camera,w,h,shake,extra:u.dive.y,magnification:focal):lensView
         // One extra plane only when the water actually occupies a significant
         // area, above its rim. A second bowl at another height uses the sky.
         if underground.mode==0 && compareLineage==nil {
@@ -867,7 +888,7 @@ class Renderer {
             stageClock?.lap("detail")
             #endif
         }
-        let dryBanks=outdoor && near<=0.076 && camera.radius<30 && u.dive.w==0 &&
+        let dryBanks=outdoor && clearance<=0.076 && camera.radius<30 && u.dive.w==0 &&
             batches.first?.groundGrid != nil
         let window=u.dive.x>0 ? MTLScissorRect(x:0,y:0,width:ref.width,height:ref.height):
             WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,

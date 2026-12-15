@@ -8,7 +8,7 @@ struct U {
     float4x4 spot;
     float4 penumbra;
     float4x4 cars;
-    float4 dive,pane,sunGrid;
+    float4 dive,pane,sunGrid,optics;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -1273,7 +1273,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // Thin, nearly face-on primitives at a common edge can lose helper
     // lanes before a texture sample. Keep a stable footprint in metres on
     // the bank. Reflection buffers are half the size in each direction.
-    float pixel=dist*(u.eye.w<0. ? 2.:1.)/(u.screen.y*1.07);
+    float pixel=dist*(u.eye.w<0. ? 2.:1.)/(u.screen.y*1.07*u.optics.x);
     float grainPitch=pixel*rsqrt(max(.21,abs(dot(view,n))));
     float3 emission=0;
     if(m>=183 && m<=191)return flatSurface(in,u,pixel,roomLight);
@@ -5284,7 +5284,7 @@ fragment half4 apertureFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],
 // neighbour across a depth discontinuity to protect thin silhouettes.
 float horizonSlice(depth2d<float> depth,constant U& u,int2 pixel,float z,float d) {
     int2 last=int2(u.screen.xy)-1;
-    float focus=1.07*u.screen.y;
+    float focus=1.07*u.screen.y*u.optics.x;
     float reach=clamp((.009/max(.001,d)+.063)*focus,6.,84.);
     reach=min(reach,1.36*focus/d);
     float amp=u.inv[3].w*d*focus;
@@ -5378,7 +5378,7 @@ inline float3 sunThrough(float3 seen,float2 uv,float distance,constant U& u) {
 // 14-13. Depth separates the far cheek from the tip of the nose.
 float3 complexion(float4 hdr,int2 site,float d,constant U& u,texture2d<float> img,
                   depth2d<float> depth) {
-    float px=min(20.,.00107*u.screen.y/d);
+    float px=min(20.,.00107*u.screen.y*u.optics.x/d);
     float amount=.87*smoothstep(.74,2.86,px)*u.sun.w*(1.-.9*u.time.y);
     if(amount<=.001)return hdr.rgb;
     float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));

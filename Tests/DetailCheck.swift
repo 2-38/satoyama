@@ -367,6 +367,7 @@ final class StageClock {
         world.tick=88
         renderer.fraction=1
         renderer.studySunHour=9.45
+        renderer.fixedMagnification=CommandLine.arguments.contains("--prime") ? 3.375:CommandLine.arguments.contains("--normal") ? 2.4:1
         renderer.showScale=false
         renderer.camera=overview
         if dragonScenes.contains(name) {return dragonScene(name,renderer)}
@@ -5469,8 +5470,125 @@ final class StageClock {
             }
         }
     }
+    // A 60 mm offset marks the eye plane of the framing guide. At
+    // each zoom the two lenses must agree there to subpixel precision.
+    static func portraitProjectionTest() {
+        let subject=Person(species:0,p:.zero,goal:.zero)
+        let dog=Person(species:1,p:.zero,goal:.zero)
+        let lens=PortraitLens()
+        let person=Mesh(instanced:true)
+        var world=World()
+        world.people=[subject,dog]
+        var count=0,err:Float=0,clip:Float=0
+        lens.begin()
+        for aspect:Float in [16/9,9/16,1] {
+            for i in 0...360 {
+                let d:Float=0.1+Float(i)*0.005
+                let power=lens.magnification(d,subject)
+                Study.require(lens.magnification(d,dog)==1 && power>=1 && power<=3.641)
+                let old=Camera(center:i%2==0 ? .zero:V(4,1.6,0),yaw:0,pitch:0,radius:d)
+                var new=old
+                let depth=PortraitLens.plane(d)
+                new.radius+=(power-1)*depth
+                let a=old.vp(aspect)
+                let b=old.vp(aspect,magnification:power)
+                let shift=a.columns.3.z/a.columns.2.z+new.radius-d
+                clip=max(clip,abs(b.columns.3.z/b.columns.2.z-shift))
+                let x=a*F(depth*0.09,depth*0.24,-depth,1)
+                let y=b*F(depth*0.09,depth*0.24,d-new.radius-depth,1)
+                err=max(err,length(P(x.x,x.y)/x.w-P(y.x,y.y)/y.w)*2160)
+                count+=1
+            }
+        }
+        Study.require(err<0.005 && clip<0.00001,"framing \(err) px, near plane \(clip) m")
+        let view=Camera(center:V(0,1.65,0),yaw:0,pitch:0,radius:0.64)
+        let initial=lens.available(view,world,0,person,1)
+        lens.manual()
+        Study.require(initial>2 && initial==lens.available(view,world,0,person,1))
+        person.occluders=[(index:1,span:0..<1)]
+        person.v=[Vertex(p:F(view.center+V(0,0,0.57),0),n:.zero,c:.zero)]
+        Study.require(lens.available(view,world,0,person,1.03)==1)
+        person.occluders=[]
+        let open=lens.available(view,world,0,person,1.06)
+        Study.require(open>1 && open<initial)
+        lens.end()
+        Study.require(lens.available(view,world,0,person,1.09)==1)
+        print("framing",count,"max px",err,"near plane drift mm",clip*1000)
+    }
+
+    // Intersect the original near plane with each passing figure. The
+    // rectangle can grow with focal length, the cutting plane cannot.
+    static func portraitTraffic() {
+        var start=World()
+        for _ in 0..<488 {start.step()}
+        for j in [0,1,2,3] {
+            var last=start,w=start
+            let lens=PortraitLens(),cache=PoseHistory()
+            let orbit=Camera.portrait(start,start.people[j])
+            lens.begin();lens.elapsed=1/30
+            var cuts=0,baseCuts=0,frames=0,step:Float=0,sum:Float=0,lastPower:Float=0
+            for i in 0..<132 {
+                if i%3==0 {last=w;w.step()}
+                let part=Float(i%3)/3
+                let frame=w.interpolated(from:last,part)
+                let m=Mesh(instanced:true,strands:true)
+                m.poseHistory=cache;m.inspectIndex=j;m.closePortrait=true;m.fineRoots=true
+                m.life(frame,part,orbit.eye)
+                var c=orbit
+                c.center=Study.value(m.faceCenter)
+                let t=frame.seconds+(part-1)*0.1
+                let cam=lens.view(c,frame,j,m,t)
+                let f=lens.available(cam,frame,j,m,t)
+                let d=cam.radius
+                if lastPower>0 {step=max(step,abs(log(f/lastPower)))}
+                lastPower=f;sum+=f
+                let toward=normalize(cam.eye-cam.center)
+                let right=normalize(cross(up,toward)),vertical=cross(toward,right)
+                let centre=cam.eye-toward*0.075
+                let extent=(0.075+(f-1)*PortraitLens.plane(d))/f
+                var cut:Float=100
+                func local(_ k:Int)->V {
+                    let p=m.v[Int(m.i[k])].p.xyz-centre
+                    return V(dot(p,right)*(2.14*9/16),dot(p,vertical)*2.14,dot(p,toward))
+                }
+                func crossing(_ a:V,_ b:V)->P {
+                    let q=a+(b-a)*(a.z/(a.z-b.z))
+                    return P(q.x,q.y)
+                }
+                func visit(_ a:V,_ b:V,_ c:V) {
+                    let p=crossing(a,b),q=crossing(a,c)
+                    func score(_ point:P)->Float {max(abs(point.x),abs(point.y))}
+                    cut=min(cut,score(p),score(q))
+                    for sign:Float in [-1,1] {
+                        let u=p.x+sign*p.y,v=q.x+sign*q.y
+                        if (u<0) != (v<0) {cut=min(cut,score(p+(q-p)*(u/(u-v))))}
+                    }
+                }
+                for (k,other) in m.occluders.enumerated() {
+                    let actor=frame.people[other.index],sitter=frame.people[j]
+                    if distance(sitter.p,actor.p)>3.4 {continue}
+                    let ids=m.passers[k]
+                    for n in stride(from:ids.lowerBound,to:ids.upperBound,by:3) {
+                        let a=local(n),b=local(n+1),c=local(n+2)
+                        let x=a.z<0,y=b.z<0,z=c.z<0
+                        if x != y && x != z {visit(a,b,c)}
+                        else if y != x && y != z {visit(b,a,c)}
+                        else if z != x && z != y {visit(c,a,b)}
+                    }
+                }
+                if cut<extent {cuts+=1}
+                if cut<0.075 {baseCuts+=1}
+                frames+=1
+            }
+            Study.require(cuts==0 && step<0.085 && sum>1.55*Float(frames))
+            print("street",j,"frames",frames,"cuts",baseCuts,cuts,"mean",sum/Float(frames),"step",step)
+        }
+    }
+
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args.first=="--portrait-traffic" {portraitTraffic();return}
+        if args.first=="--portrait-projection" {portraitProjectionTest();return}
         if args.first=="--album" {try albumTest(args.contains("--write"));return}
         if args.first=="--growth-chart" {try profileStudy(args.contains("--write"),true);return}
         if args.first=="--profile-family" {try profileStudy(args.contains("--write"),false,true);return}
@@ -5940,7 +6058,10 @@ final class StageClock {
                         let view=Study.value(renderer.portraitView)
                         Study.require(original.center==renderer.camera.center && original.eye==renderer.camera.eye)
                         Study.require(dot(view.eye,view.eye).isFinite)
-                        if j==0 || track != nil {print("portrait",key,j,view.center,view.eye,view.radius,view.yaw,view.pitch)}
+                        let power=renderer.lastMagnification
+                        Study.require((1...3.641).contains(power) && (w.people[member].species==0 || power==1))
+                        let eye=renderer.opticalEye
+                        if j==0 || track != nil {print("portrait",key,j,view.center,view.eye,view.radius,view.yaw,view.pitch,power,distance(eye,view.center))}
                     }
                     let encoded=ProcessInfo.processInfo.systemUptime
                     cmd.commit();cmd.waitUntilCompleted()

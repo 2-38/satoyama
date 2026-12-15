@@ -40,6 +40,7 @@ class Mesh {
     var measuringFace=false
     var faceCenter:V?
     var faceLean:Float=0
+    var faceBrim=false
     #if DETAIL_STUDY
     var contactMarks=[V]()
     var unscaledRims:[P]?

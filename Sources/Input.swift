@@ -127,7 +127,9 @@ extension Game {
     }
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)
-        let q=renderer.matrix.inverse*F(Float(2*p.x/bounds.width-1),Float(2*p.y/bounds.height-1),1,1)
+        let ndc=P(Float(2*p.x/bounds.width-1),Float(2*p.y/bounds.height-1))
+        if renderer.lastMagnification>1 {return renderer.portraitRay(ndc)}
+        let q=renderer.matrix.inverse*F(ndc.x,ndc.y,1,1)
         let origin=lastView?.eye ?? renderer.camera.eye
         return (origin,normalize(V(q.x,q.y,q.z)/q.w-origin))
     }

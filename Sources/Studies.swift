@@ -49,6 +49,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let key=Study.value(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.shift,timestamp:0,
                 windowNumber:0,context:nil,characters:"L",charactersIgnoringModifiers:"l",isARepeat:false,keyCode:37))
         let total=g.world.people.count
+        var telephotos=0
         Study.require(total>3 && g.validateMenuItem(item))
         g.command(42)
         let first=Study.value(g.follow)
@@ -68,11 +69,25 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let height=view.center.y-g.world.footing(a.p).y
             print("face",turn,i,a.species,"height",height,"radius",view.radius,"yaw",view.yaw,"pitch",view.pitch)
             Study.require(height>0 && height<2 && view.radius>0.18)
+            let focal=r.lastMagnification
+            if focal>1 {
+                telephotos+=1
+                Study.require(a.species==0 && focal<=3.641)
+                for p:P in [.zero,P(0.8,0.6),P(-0.8,-0.6)] {
+                    let (origin,direction)=r.portraitRay(p)
+                    let inFront=dot(origin-view.eye,normalize(view.center-view.eye))
+                    Study.require(abs(inFront-0.075)<0.0002)
+                    let q=r.matrix*F(origin+0.48*direction,1)
+                    Study.require(length(P(q.x,q.y)/q.w-p)<0.0002)
+                }
+            }
+            if a.species != 0 {Study.require(focal==1)}
             Study.require(r.portraitLens.isAutomatic)
             let drag=Study.value(NSEvent.mouseEvent(with:.leftMouseDragged,location:NSPoint(x:9,y:8),
                 modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:2,clickCount:1,pressure:1))
             g.mouseDragged(with:drag)
             Study.require(!r.portraitLens.isAutomatic && g.follow==i && r.camera.radius==view.radius)
+            Study.require(r.portraitLens.magnification(view.radius,a)+0.0001>=focal)
             Study.require(abs(r.camera.yaw-view.yaw)<0.001 && abs(r.camera.pitch-view.pitch)<0.001)
         }
         g.back()
@@ -85,7 +100,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let loaded=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(g.archive))
         let again=try enc.encode(loaded.past(loaded.world.tick).world)
         Study.require(saved==before && saved==again)
-        print("portrait menu, key, camera, escape, save and replay OK",total)
+        print("portrait menu, key, camera, escape, save and replay OK",total,"telephoto",telephotos)
         if CommandLine.arguments.contains("--film") {
             let origin=g.archive
             for turn in [2,4,-1] {

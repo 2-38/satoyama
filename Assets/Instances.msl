@@ -1083,7 +1083,7 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
         float ripple=noise(dirt*float2(18.,6.4)+in.c.w);
         float wear=smoothstep(.48,.96,ripple)*(.043+.14*rain);
         float4 drops=0.;
-        float pitch=distance(in.p,u.eye.xyz)/(1.07*u.screen.y*max(.23,nv));
+        float pitch=distance(in.p,u.eye.xyz)/(1.07*u.screen.y*u.optics.x*max(.23,nv));
         if(rain>0. && pitch<.006) {
             float2 q=float2(dot(in.p.xz,float2(n.z,-n.x)),in.p.y);
             drops=windowDrops(q+in.c.w*3.94,pitch,u.time.x)*(1.-smoothstep(.0019,.006,pitch));
@@ -1232,7 +1232,7 @@ fragment half4 membraneFS(Out in [[stage_in]],half4 under [[color(0)]],constant 
     float x=in.local.x,y=in.local.y;
     float fork=.225*smoothstep(.44,.98,y);
     float distanceToRay=abs(abs(fract(x+.5)-.5)-fork);
-    float footprint=distance(in.p,u.eye.xyz)/max(.001,u.screen.y*1.07*in.c.w);
+    float footprint=distance(in.p,u.eye.xyz)/max(.001,u.screen.y*1.07*u.optics.x*in.c.w);
     float filter=max(.002,footprint*113.*rsqrt(max(.045,abs(dot(n,view)))));
     float rib=1.-smoothstep(.004,.071+min(.42,filter),distanceToRay);
     rib=mix(rib,.27,smoothstep(.28,.77,filter));

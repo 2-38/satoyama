@@ -60,7 +60,7 @@ inline float pastureMargin(float2 q,constant float4 *sites) {
     float3 mid=mix(v[start].p.xyz,v[start+range.z+1u].p.xyz,.5);
     float4 clip=u.vp*float4(mid,1.);
     // Sphere including the steep bank, a lifted leaf and its full bend.
-    float2 unit=float2(u.screen.y/u.screen.x,1.)*2.14;
+    float2 unit=float2(u.screen.y/u.screen.x,1.)*2.14*u.optics.x;
     float2 guardSize=sites[0].w>0. ? float2(.53/(1024.*u.penumbra.x)):.53*sqrt(1.+unit*unit);
     if(length_squared(mid-u.eye.xyz)>45. || clip.w<-.53 || any(abs(clip.xy)>clip.ww+guardSize)) {
         if(lane==0u)grid.set_threadgroups_per_grid(uint3(0,1,1));

@@ -87,7 +87,7 @@ private extension Mesh {
                     guideStart:p.guideStart==0 ? 0:p.guideStart+vertex,guideCount:p.guideCount,
                     roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers,cilia:p.cilia,colour:p.colour))
         }
-        if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean}
+        if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean;faceBrim=m.faceBrim}
         #if DETAIL_STUDY
         contactMarks.append(contentsOf:m.contactMarks)
         #endif
@@ -716,7 +716,7 @@ extension Mesh {
                 // kneeling, and the nonuniform scaling of young children.
                 let axis=normalize(v[eye].c.xyz)
                 faceCenter=poles-diameter*(axis*0.39+up*0.093)
-                faceLean=crouch
+                faceLean=crouch;faceBrim=hatBase != nil
             }
             let focus=poles-forward*diameter*0.285
             if strands {
