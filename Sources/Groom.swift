@@ -40,6 +40,7 @@ final class Groom {
     let scratch:MTLBuffer
     #if DETAIL_STUDY
     var measure=false
+    var replaced=0
     #endif
     init(_ device:MTLDevice,_ library:MTLLibrary) throws {
         var desc=MTLMeshRenderPipelineDescriptor()
@@ -136,6 +137,7 @@ final class Groom {
     }
     func startFrame() {
         #if DETAIL_STUDY
+        replaced=0
         if measure {memset(scratch.contents(),0,256)}
         #endif
     }
@@ -170,6 +172,9 @@ final class Groom {
             // Both CC0 eyelid assets use 263 brow and 231 lash guides.
             // A future asset with another topology keeps its base mesh.
             if span>306,patch.guideCount==8892*3,brows != nil { index+=patch.guideCount }
+            #if DETAIL_STUDY
+            replaced+=(index-patch.range.lowerBound)/3
+            #endif
             e.setRenderPipelineState(usual)
         }
         batch.draw(e,index..<batch.count)

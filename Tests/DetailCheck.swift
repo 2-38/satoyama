@@ -1125,6 +1125,114 @@ final class StageClock {
             Study.require(clearance>0.075 && speed<0.110 && rotation<0.053)
         }
     }
+    static let subjects=["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch","yunomi","basin"]
+    static func sampleModel(_ name:String,_ fine:Bool=false)->Mesh {
+        let m=Mesh(instanced:true,strands:true)
+        m.fineRoots=fine
+        if fine && name=="human" {m.inspectIndex=0;m.closePortrait=true}
+        var rng=RNG()
+        switch name {
+        case "yunomi":m.teaCup(.zero,0,0.97)
+        case "basin":m.waterBasin(.zero,nil,482,1,true)
+        case "pier":m.pier(false)
+        case "passage","launch","hull","pilot":
+            var w=World()
+            let modern=name=="pilot" || name=="launch"
+            w.era=modern ? 3:2
+            if name=="passage" || name=="launch" {
+                w.ferry.cargo=modern ? 6:3
+                w.ferry.passengers=2
+            }
+            m.ferryBoat(w,8.8)
+        case "cabin":m.build(0,early())
+        case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
+        case "cedar":m.cedar(.zero,5.7,&rng,false)
+        case "maple":m.maple(.zero,1,rgb(0x829d42),&rng)
+        case "human":m.human(Person(species:0,p:.zero,goal:.zero),0,false,8.8,true)
+        case "fish","heron","sparrow","bat","firefly","butterfly":
+            var w=World()
+            let species:Species=Study.value(Species.allCases.first {String(describing:$0)==name})
+            w.ecology.animals=[Critter(id:3,species:species,female:true,p:.zero,goal:.zero,born: -species.maturity-800)]
+            let insect=species == .bat || species == .butterfly || species == .firefly
+            if insect {w.ecology.animals[0].pace=0.77}
+            m.fauna(w,insect ? w.ecology.animals[0].focus(8.8):.zero,8.8)
+        default:m.mammal(name,1,0,0,0,8.8,true)
+        }
+        validate(m)
+        return m
+    }
+
+    // Keep the articulated source model and pose constant. Calculate a
+    // repeatable framing distance from the level-one rest boxes. Include
+    // anchors of parts with no parent mesh (e.g. a complete maple tree).
+    static func extent(_ mesh:Mesh,_ boxes:inout [Piece:[V]])->(V,Float) {
+        var low=V(repeating:.infinity),high = -low
+        func add(_ p:V) {low=simd_min(low,p);high=simd_max(high,p)}
+        for v in mesh.v {add(v.p.xyz)}
+        for v in mesh.gauze?.v ?? [] {add(v.p.xyz)}
+        for f in mesh.parts {
+            let t=f.transform
+            if boxes[f.shape]==nil {
+                let part=f.shape.shape(1)
+                var a=V(repeating:.infinity),b = -a
+                for v in part.v {a=simd_min(a,v.p.xyz);b=simd_max(b,v.p.xyz)}
+                var corners=[V]()
+                if !part.v.isEmpty {
+                    for x in [a.x,b.x] {
+                        for y in [a.y,b.y] {
+                            for z in [a.z,b.z] {corners.append(V(x,y,z))}
+                        }
+                    }
+                }
+                boxes[f.shape]=corners
+            }
+            add(t.anchor.xyz)
+            for p in boxes[f.shape] ?? [] {
+                let q=t.x.xyz*p.x+t.y.xyz*p.y+t.z.xyz*p.z
+                add(t.anchor.xyz+q)
+            }
+        }
+        let diagonal=length(high-low)
+        Study.require(diagonal.isFinite && diagonal>0)
+        return ((high+low)*0.5,diagonal)
+    }
+
+    // Primary colour pass only. The ground, water, reflections, post effects,
+    // both shadow maps and other actors do not count towards an animal.
+    // Draw counts are not the number of fragments passing the depth test.
+    static func ledger(_ renderer:Renderer,_ out:MTLTexture,_ selected:[String]) {
+        let groom=Study.value(renderer.groom)
+        groom.measure=true
+        defer {renderer.isolate=nil}
+        var boxes=[Piece:[V]]()
+        let world=World()
+        for name in selected {
+            let m=sampleModel(name,true)
+            let (target,size)=extent(m,&boxes)
+            renderer.isolate=m
+            for (tag,scale) in zip(["close","whole","wide"],[Float(0.64),1.52,8]) {
+                renderer.camera=Camera(center:target,yaw:0.91,pitch:0.17,radius:size*scale)
+                let cmd=renderer.draw(world,out)
+                cmd.commit();cmd.waitUntilCompleted()
+                Study.require(cmd.status == .completed)
+                let meter=groom.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
+                var generated=0,strands:UInt32=0
+                for k in 0..<15 {
+                    generated+=Int(meter[k*4+1])+Int(meter[k*4+2])
+                    if [0,1,2,3,4,5,8,9].contains(k) {strands &+= meter[k*4]}
+                }
+                Study.require(strands==meter[60] && meter[61]==meter[62])
+                let indexed=m.i.count/3-groom.replaced
+                let gauze=(m.gauze?.i.count ?? 0)/3
+                let fittings=renderer.fittings.submitted.reduce(0,+)
+                let total=indexed+gauze+fittings+generated
+                Study.require(indexed>=0 && total>0)
+                print("ledger",name,tag,"diameter",size,"distance",size*scale,
+                      "base",indexed,"gauze",gauze,"instances",fittings,
+                      "generated",generated,"replaced",groom.replaced,"total",total)
+            }
+        }
+    }
     static func countModels() {
         var counts=[Piece:[Int]]()
         for shape in Piece.allCases {
@@ -1135,37 +1243,8 @@ final class StageClock {
             }
             print("assembly",shape,counts[shape] ?? [])
         }
-        for name in ["dog","cat","fox","hare","fish","heron","sparrow","bat","firefly","butterfly","human","cabin","home","tower","cedar","maple","hull","pilot","pier","passage","launch","yunomi","basin"] {
-            let m=Mesh(instanced:true,strands:true)
-            var rng=RNG()
-            switch name {
-            case "yunomi":m.teaCup(.zero,0,0.97)
-            case "basin":m.waterBasin(.zero,nil,482,1,true)
-            case "pier":m.pier(false)
-            case "passage","launch","hull","pilot":
-                var w=World()
-                let modern=name=="pilot" || name=="launch"
-                w.era=modern ? 3:2
-                if name=="passage" || name=="launch" {
-                    w.ferry.cargo=modern ? 6:3
-                    w.ferry.passengers=2
-                }
-                m.ferryBoat(w,8.8)
-            case "cabin":m.build(0,early())
-            case "home","tower":m.plot(0,Lot(use:name=="home" ? .home:.tower))
-            case "cedar":m.cedar(.zero,5.7,&rng,false)
-            case "maple":m.maple(.zero,1,rgb(0x829d42),&rng)
-            case "human":m.human(Person(species:0,p:.zero,goal:.zero),0,false,8.8,true)
-            case "fish","heron","sparrow","bat","firefly","butterfly":
-                var w=World()
-                let species:Species=Study.value(Species.allCases.first {String(describing:$0)==name})
-                w.ecology.animals=[Critter(id:3,species:species,female:true,p:.zero,goal:.zero,born: -species.maturity-800)]
-                let insect=species == .bat || species == .butterfly || species == .firefly
-                if insect {w.ecology.animals[0].pace=0.77}
-                m.fauna(w,insect ? w.ecology.animals[0].focus(8.8):.zero,8.8)
-            default:m.mammal(name,1,0,0,0,8.8,true)
-            }
-            validate(m)
+        for name in subjects {
+            let m=sampleModel(name)
             if let g=m.gauze {
                 validate(g)
                 print("diaphanous",name,"triangles",g.i.count/3)
@@ -3645,8 +3724,10 @@ final class StageClock {
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
         args.removeAll{$0.hasPrefix("--")}
-        if args.isEmpty {args=scenes}
-        Study.require(args.allSatisfy{scenes.contains($0)})
+        let receipts=CommandLine.arguments.contains("--ledger")
+        let catalog=receipts ? subjects:scenes
+        if args.isEmpty {args=catalog}
+        Study.require(args.allSatisfy{catalog.contains($0)})
         let device=Study.value(MTLCreateSystemDefaultDevice(),"Metal required")
         let renderer=try Renderer(device)
         if device.supportsFamily(.apple7) && device.supportsFamily(.metal3) && renderer.groom==nil {
@@ -3669,6 +3750,7 @@ final class StageClock {
         d.usage=[.renderTarget,.shaderRead];d.storageMode = .shared
         let out=Study.value(device.makeTexture(descriptor:d))
         print("detail",device.name,width,height)
+        if receipts {ledger(renderer,out,args);return}
         if !CommandLine.arguments.contains("--lens-only") {
             countModels()
             census()

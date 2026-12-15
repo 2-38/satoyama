@@ -80,6 +80,7 @@ struct Batch {
 class Renderer {
     #if DETAIL_STUDY
     var stageClock:StageClock?
+    var isolate:Mesh?
     var rasterPhase=P.zero
     var farShadowsOnly=false,allCasters=false
     var currentWindow:F?
@@ -505,8 +506,12 @@ class Renderer {
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         #if DETAIL_STUDY
         stageClock?.lap("pose")
+        if isolate != nil {batches.removeAll()}
+        let actorsMesh=isolate ?? dynamic
+        #else
+        let actorsMesh=dynamic
         #endif
-        if !dynamic.i.isEmpty || !dynamic.parts.isEmpty { batches.append(Batch(dynamic,device,dynamic:true)) }
+        if !actorsMesh.i.isEmpty || !actorsMesh.parts.isEmpty { batches.append(Batch(actorsMesh,device,dynamic:true)) }
         #if DETAIL_STUDY
         stageClock?.lap("upload")
         #endif
@@ -941,7 +946,7 @@ class Renderer {
                 e.setFragmentTexture(waterMirror ?? maps[0],index:30)
                 fittings.glaze(e,windshield)
                 fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
-                if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
+                if let a=actorsMesh.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR
                     // attachment. Resolve wings and whiskers in one batch.
