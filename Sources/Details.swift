@@ -9,6 +9,8 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case potted,airing
+    case landingBay,ceramicGuard,blueGuard,shadeColumn,crownBand,cedarScreen,shadeFin,lightShelf,stonePier
     case vineStock,raceme,pinnae
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
@@ -61,6 +63,17 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .potted:return V(30,152,499)
+        case .airing:return V(53,167,590)
+        case .landingBay:return V(42,153,491)
+        case .ceramicGuard:return V(33,83,357)
+        case .blueGuard:return V(34,105,346)
+        case .shadeColumn:return V(47,144,404)
+        case .crownBand:return V(34,154,410)
+        case .cedarScreen:return V(37,149,394)
+        case .shadeFin:return V(42,137,369)
+        case .lightShelf:return V(33,111,352)
+        case .stonePier:return V(41,138,407)
         case .vineStock:return V(117,403,1337)
         case .raceme:return V(67,243,822)
         case .pinnae:return V(47,148,512)
@@ -180,6 +193,17 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .potted:m.potted(level)
+        case .airing:m.airing(level)
+        case .landingBay:m.landingBay(level)
+        case .ceramicGuard:m.outerGuard(level,false)
+        case .blueGuard:m.outerGuard(level,true)
+        case .shadeColumn:m.shadeColumn(level)
+        case .crownBand:m.crownBand(level)
+        case .cedarScreen:m.cedarScreen(level)
+        case .shadeFin:m.shadeFin(level)
+        case .lightShelf:m.lightShelf(level)
+        case .stonePier:m.stonePier(level)
         case .vineStock:m.vineStock(level)
         case .raceme:m.raceme(level)
         case .pinnae:m.wisteriaLeaves(level)

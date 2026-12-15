@@ -171,6 +171,20 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         // streets and the sides of removable concrete shoulders.
         p.y+=smoothstep(0.,.057,margin)*clamp((h-.62)*.0063,-.0026,.0013);
     }
+    if(a.n.w==209. || a.n.w==210.) {
+        // Each household has a drying window. Match the shadow and
+        // reflection transforms even if it starts raining mid-frame.
+        if(u.time.y>.1 || u.time.z<.151+.282*b.z.w)return b.anchor.xyz;
+        if(a.n.w==209.) {
+            float sign=a.p.z>0. ? 1.:-1.;
+            float fall=max(-a.p.y-.139,0.);
+            float phase=b.anchor.w+u.time.x*(2.14+.133*sign)+sign*.61+2.389*fall;
+            float wave=sin(phase+2.47*a.p.w)+.424*cos(phase*1.72-5.61*a.p.w);
+            float slack=fall*fall;
+            p+=b.z.xyz*(sign*(.026+.032*wave)*slack);
+            p+=b.y.xyz*(.0047*slack*wave*wave);
+        }
+    }
     if(a.n.w==195. || a.n.w==196.) {
         float t=u.time.x,phase=b.anchor.w;
         float height=max(0.,a.p.y-.444);
@@ -288,6 +302,17 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat==210.)c=a.c;
+    if(mat==209.) {
+        float sign=a.p.z>0. ? 1.:-1.;
+        float fall=max(-a.p.y-.139,0.);
+        float phase=b.anchor.w+u.time.x*(2.14+.133*sign)+sign*.61+2.389*fall;
+        float s1=phase+2.47*st.x,s2=phase*1.72-5.61*st.x;
+        float wave=sin(s1)+.424*cos(s2);
+        float dx=.032*(2.47*cos(s1)+2.37864*sin(s2))*fall*fall/.436;
+        float dy=(.026+.032*wave)*2.*fall+.076448*(cos(s1)-.72928*sin(s2))*fall*fall;
+        n=normalize(n-dx*x+dy*y);
+    }
     if(mat>=175. && mat<=180.) {
         float3 d=a.n.xyz;
         swim(a.p.xyz,mat,st,b,u,d);

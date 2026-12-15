@@ -1376,8 +1376,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=.921+.093*noise(q*4.2)+dry*(.158*pebble+.116*powder)-damp*(.107+.211*rain);
         rough=.808-.36*rain+.12*pebble;
     }
-    if(m==194 || m==195) {
-        float2 q=m==195 ? float2(p.y,p.x+.89*p.z):in.local;
+    if(m==194 || m==195 || m==208) {
+        float2 q=m==194 ? in.local:float2(p.y,p.x+.89*p.z);
         float shift=noise(q*float2(2.417,9.5))-.5;
         q.y+=shift*.0124;
         float rays=noise(q*float2(4.321,135.31));
@@ -1393,6 +1393,60 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=.978+.119*vein;
         rough=.68-.321*rain;
         if(dot(n,view)<0.) n=-n;
+    }
+    if(m==209) {
+        if(dot(n,view)<0.) n=-n;
+        float hem=-in.local.y;
+        float2 uv=float2(in.local.x*.436,hem);
+        float selvedge=abs(uv.x);
+        float stripe=1.-smoothstep(.009,.016,abs(selvedge-.379));
+        float inner=1.-smoothstep(.002,.006,abs(selvedge-.351));
+        float edge=smoothstep(.409,.417,selvedge);
+        float cloth=1.-smoothstep(.001,.014,grainPitch);
+        float slub=noise(uv*float2(81.,616.));
+        float pile=noise(uv*float2(389.,119.));
+        base=mix(base,float3(.913,.896,.841),.59*stripe+.27*inner);
+        base*=.974-.091*edge+(.271*slub+.176*pile-.214)*cloth;
+        float tuft=1.-smoothstep(.00034,.0027,grainPitch);
+        float weft=sin(uv.x*3877.)*cos(uv.y*2453.);
+        base*=1.+tuft*.081*weft;
+        rough=.91;ao=.976-.08*edge;
+    }
+    if(m==210) {rough=.218;ao=1.;}
+    if(m==205) {
+        // Fired cladding with real 227 x 60 mm faces. Filter the mortar
+        // joint to its average area as the projected spacing falls away.
+        bool side=abs(n.x)>abs(n.z);
+        float2 chart=abs(n.y)>.72 ? p.xz:float2(side ? p.z:p.x,p.y-.56);
+        float2 cell=chart/float2(.235,.07);
+        cell.x+=.5*fmod(abs(floor(cell.y)),2.);
+        float2 edges=(.5-abs(fract(cell)-.5))*float2(.235,.07);
+        float2 gap=edges-float2(.004,.005);
+        float fade=1.-smoothstep(.008,.039,grainPitch);
+        float width=.00074+.67*min(grainPitch,.019);
+        float joint=mix(.17,1.-smoothstep(-width,width,min(gap.x,gap.y)),fade);
+        float kiln=hash(floor(cell));
+        float grit=(noise(chart*float2(75.,293.))-.5)*(1.-smoothstep(.0012,.008,grainPitch));
+        float3 clay=base*(1.+.211*(kiln-.5)*fade+.139*grit);
+        float3 cement=base*.45+float3(.087,.087,.084);
+        base=mix(clay,cement,joint)*(1.-.14*rain);
+        rough=.493+.286*joint-.21*rain;
+        ao*=1.-.11*joint;
+    }
+    if(m==206) {
+        float2 q=float2(p.x+p.z,p.y-.56);
+        float sand=noise(q*47.21);
+        float2 c=abs(fract(q/float2(.582,.7125))-.5);
+        float seam=1.-smoothstep(.486,.499,max(c.x,c.y));
+        float close=1.-smoothstep(.002,.021,grainPitch);
+        base*=.987+.115*(sand-.5)+close*(seam*.16-.16);
+        rough=.679-.244*rain;
+    }
+    if(m==207) {
+        float seam=saturate(1.-abs(dot(view,n)));
+        float trace=noise(p.xz*8.75+float2(.207,.002)*p.y);
+        base*=.571+.481*seam+.137*trace;
+        rough=.211-.107*rain;
     }
     if(m==197) {
         float row=in.c.w/.088;
@@ -2794,6 +2848,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==196) {
         color+=sun*day*albedo*float3(.436,.581,.267)*saturate(-dot(n,l)+.133);
+    }
+    if(m==207) {
+        float3 r=reflect(-view,n);
+        float rim=pow(1.-nv,3.23);
+        float3 scene=sky(r,u);
+        color+=day*mix(albedo*.137,scene,smoothstep(-.18,.117,r.y))*(.143+.427*rim)*(.638+.362*sun);
     }
     if(m==62 || m==63) {
         float fresnel=pow(1.-nv,3.9);

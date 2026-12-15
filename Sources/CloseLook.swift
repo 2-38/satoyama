@@ -5,7 +5,7 @@ import simd
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
-    case waterStone=130,aquatic,pergola,wisteria
+    case waterStone=130,aquatic,pergola,wisteria,balconyPlant
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -19,6 +19,7 @@ enum CloseLook:Int,CaseIterable {
         case .aquatic:return "川底の水草"
         case .pergola:return "屋上の藤棚"
         case .wisteria:return "藤の花"
+        case .balconyPlant:return "ベランダの鉢植え"
         }
     }
     var shape:Piece? {
@@ -32,6 +33,7 @@ enum CloseLook:Int,CaseIterable {
         case .maple:return .spray
         case .pergola:return .roofArbor
         case .wisteria:return .raceme
+        case .balconyPlant:return .potted
         }
     }
     func camera(_ pose:Placement)->Camera? {
@@ -55,13 +57,15 @@ enum CloseLook:Int,CaseIterable {
         case .window:
             // A side alley can be less than three metres across. Use
             // the street side, looking in above the balcony rail.
-            guard abs(z.z)>0.98,z.z*start.z<0 else {return nil}
+            guard abs(z.z)>0.98,z.z*start.z<0,pose.x.w==0 else {return nil}
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
         case .pool,.waterStone,.aquatic:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)
+        case .balconyPlant:
+            return Camera(center:start+pose.y.xyz*0.711,yaw:pose.z.w,pitch:0.211,radius:1.722*length(pose.y.xyz))
         case .wisteria:
             guard pose.y.w==1 else {return nil}
             let out:Float=pose.z.w>0 ? 0:.pi
