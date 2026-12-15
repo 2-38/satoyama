@@ -92,16 +92,16 @@ inline float4 surfacePosition(float3 p,constant U &u) {
 Out projectScene(V a,constant U& u){
     float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
     float2 st=float2(a.p.w,a.c.w);
-    if((a.n.w>=41. && a.n.w<42.5) || (a.n.w>=53. && a.n.w<54.5)) {
+    if((a.n.w>=41. && a.n.w<42.5) || (a.n.w>=53. && a.n.w<54.5) || (a.n.w>=220.5 && a.n.w<221.5)) {
         uint angles=uint(a.c.z);
         a.c.zw=(float2(angles&4095u,angles>>12)/2047.5-1.)*float2(3.14159265,1.57079633);
     }
-    if(a.n.w>=211.5 && a.n.w<215.5) {
+    if((a.n.w>=211.5 && a.n.w<215.5) || (a.n.w>=221.5 && a.n.w<222.5)) {
         // Carry the wet margin in c.w. Leave st and the fractional
         // material ID in the same space as the surrounding cheek.
         a.c.w=-1.-abs(length(a.n.xyz)-1.)*32.;
         a.n.xyz=normalize(a.n.xyz);
-        a.n.w-=a.n.w<213.5 ? 173.:163.;
+        a.n.w-=a.n.w>=221.5 ? 2.:a.n.w<213.5 ? 173.:163.;
     }
     if(a.n.w==30.) {
         // Decode the lid clearance at the vertex so that neither normal
@@ -451,6 +451,7 @@ float3 animalIris(float2 uv, float2 angles, float3 n, float3 view, float3 l,
     // In the sun a cat's pupil closes mainly in the horizontal direction.
     float pinch=saturate((.71-dilation)*1.82)*smoothstep(.123,.77,abs(uv.y));
     if(cat || fox)aperture.x*=1.-.458*pinch;
+    if(m==221)aperture=float2(.844,dilation);
     float hole=length(uv/aperture)+.017*spoke+.01*fineRay;
     float inner=r/max(.05,hole);
     float band=saturate((r-inner)/max(.14,1.-inner));
@@ -469,6 +470,7 @@ float3 animalIris(float2 uv, float2 angles, float3 n, float3 view, float3 l,
     olive+=rust*float3(.094,.033,-.041);
     olive+=float3(.033,.031,.009)*(channel-.5);
     float3 iris=cat ? olive:hazel*(fox ? 1.089:m==54 ? 1.015:.797);
+    if(m==221)iris*=float3(.794,.699,.616);
     float3 flare=cat ? float3(.094,.051,.021):float3(.102,.042,.011);
     float caustic=saturate(.48-.52*dot(radial,li));
     iris+=flare*(.64*caustic+.59*crypt+.229*speck)*sin(3.14159*band);
@@ -1954,6 +1956,23 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(m==16)base*=.65+.35*smoothstep(-.45,.15,cos(uv.x*24.+sin(n.y*4.)*2.));
         base+=.088*pow(1.-abs(dot(n,view)),3.);
     }
+    if(figures && m==220) {
+        float3 h=float3(in.local,(in.m-220.)*2.);
+        float2 st=float2(h.z+.71*h.x,h.y+.43*abs(h.x)+.29*h.z);
+        float fine=1.-smoothstep(.00034,.00123,grainPitch);
+        float crest=smoothstep(.53,.76,h.y);
+        float grain=noise(mix(st.yx,st.xy,crest)*float2(186.,1628.))-.5;
+        base*=1.+grain*fine*.171+.107*(noise(st*182.)-.5);
+        ao=.859+.141*smoothstep(.19,.846,h.y);
+        rough=.849;
+    }
+    if(figures && m==223) {
+        float2 st=in.local;
+        float bands=noise(st*float2(531.,10.));
+        base*=.948+.104*bands-.14*(1.-smoothstep(.0,.009,st.x));
+        rough=.4+.093*bands;
+        ao=.814;
+    }
     if(figures && (m==51 || m==52)) {
         float3 h=float3(in.local,(in.m-float(m))*2.);
         float2 side=float2(h.y+.43*abs(h.x)-.18*h.z,h.z);
@@ -2169,7 +2188,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base=coatColour(base,local,m==40,grainPitch*(m==40 ? 3.76:2.96));
         rough=.93; ao=.99;
     }
-    if(figures && (m==39 || m==40 || m==51 || m==52) && in.c.w<=-.999) {
+    if(figures && (m==39 || m==40 || m==51 || m==52 || m==220) && in.c.w<=-.999) {
         float margin=max(0.,-1.-in.c.w);
         float2 st=in.local;
         float fine=1.-smoothstep(.000065,.00049,grainPitch);
@@ -2181,9 +2200,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=mix(rough,.196,wet);
         ao=mix(.85,ao,nap);
     }
-    if(figures && (m==41 || m==42 || m==53 || m==54)){
+    if(figures && (m==41 || m==42 || m==53 || m==54 || m==221)){
         float dilation=clamp((in.m-float(m))/.31,.18,.83);
         float lightLevel=day*(.48+.52*smoothstep(.0,.74,u.time.z))*(1.-.42*rain);
+        if(m==221) dilation=.606-.34*lightLevel;
         if(m==42) dilation=max(.118,dilation-.198*lightLevel);
         if(m==53) dilation=max(.242,dilation-.142*lightLevel);
         float2 st=in.local;
@@ -3028,9 +3048,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float F=.04+.96*pow(1.-saturate(dot(view,normalize(view+l))),5.);
     float spec=min(1.45,.31831*r2*F*vis/(denom*denom+.00001));
     if(figures && (m==38 || m==32))spec*=.25;
-    if(figures && (m==39 || m==40))spec*=.10;
+    if(figures && (m==39 || m==40 || m==220))spec*=.10;
     if(figures && m==43)spec*=smoothstep(.036,.14,base.x);
-    if(figures && (m==41 || m==42 || m==53 || m==54))spec*=.49;
+    if(figures && (m==41 || m==42 || m==53 || m==54 || m==221))spec*=.49;
     float sunset=1.-smoothstep(.04,.52,abs(u.time.z));
     float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),sunset);
     float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
@@ -3106,13 +3126,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color+=sqrt(albedo)*(1.-day)*(.028+.08*edge)*float3(.93,.96,1.);
         color+=albedo*(.066*day+.043*(1.-day))*float3(1.,.93,.84);
     }
-    if(figures && (m==39 || m==40)) {
+    if(figures && (m==39 || m==40 || m==220)) {
         float edge=pow(1.-nv,3.1);
         float forwardLight=saturate(dot(view,-l));
         color+=day*sqrt(albedo)*(.016+edge*(.017+.081*forwardLight)*(.38+.62*sun));
         color+=albedo*day*(.12+.11*saturate(n.y))*(1.-nl)*sun;
     }
-    if(figures && (m==41 || m==42 || m==53 || m==54)){
+    if(figures && (m==41 || m==42 || m==53 || m==54 || m==221)){
         float3 ray=reflect(-view,n);
         float2 rays=ray.xy+float2(.17,.43)*ray.z;
         float eyelid=(1.-smoothstep(.762,1.,in.c.y))*smoothstep(.0,.15,in.c.y);
@@ -3538,14 +3558,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // Scattering through filaments, rain water, fog and direct
     // illumination limit the darkening of those surfaces.
     float response=1.-.48*sun*nl*day*(1.-rain);
-    if(figures && (m==39 || m==40 || m==35 || m==36 || m==38 || m==32 || m==53 || m==54))response*=.23;
+    if(figures && (m==39 || m==40 || m==35 || m==36 || m==38 || m==32 || m==53 || m==54 || m==220 || m==221))response*=.23;
     if(m==8 || m==45 || m==30 || m==120 || m==62)response*=.3;
     if(m==4 || m==17)response*=.6;
     response*=1.-.41*film;
     // A strand can be narrower than one output pixel. Only its own
     // undercoat participates in the same reconstruction at the end.
     bool undercoat=figures && (m==39 || m==40 || m==51 || m==52 || m==38 || m==32 ||
-                               m==35 || m==36 || m==99);
+                               m==35 || m==36 || m==99 || m==220);
     return float4(mix(color,air,fog),response*(1.-fog)+(undercoat ? 2.:0.));
 }
 // Finite depth-of-field at close range. The focus distance is the same

@@ -13,7 +13,7 @@ struct Pelt {
 extension Mesh {
     func pelt(_ first:Int,_ type:String,_ size:Float,_ tail:Bool=false) {
         guard strands,i.count>first else {return}
-        let kind=type=="dog" ? 0:type=="cat" ? 1:type=="fox" ? 2:type=="hare" ? 3:type=="bat" ? 8:type=="down" ? 9:4
+        let kind=type=="dog" ? 0:type=="cat" ? 1:type=="fox" ? 2:type=="hare" ? 3:type=="bat" ? 8:type=="down" ? 9:type=="sika" ? 10:4
         pelts.append(Pelt(start:first,faces:(i.count-first)/3,root:F(base,size),
                           direction:F(forward,tail ? 1:0),kind:kind))
     }
@@ -30,6 +30,7 @@ struct Relief {
     var scale:Float=1
 }
 final class Groom {
+    static let counters=68 // Includes the packing checksum at 60 and sika at 64.
     let pipeline,locksPipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
     let cornea:MTLRenderPipelineState?
@@ -54,7 +55,7 @@ final class Groom {
         desc.colorAttachments[0].pixelFormat = .rgba16Float
         desc.depthAttachmentPixelFormat = .depth32Float
         desc.maxTotalThreadsPerMeshThreadgroup=16
-        guard let b=device.makeBuffer(length:256,options:.storageModeShared) else {throw CocoaError(.coderValueNotFound)}
+        guard let b=device.makeBuffer(length:Self.counters*4,options:.storageModeShared) else {throw CocoaError(.coderValueNotFound)}
         scratch=b
         pipeline=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
         desc.meshFunction=library.makeFunction(name:"locksMS")
@@ -138,7 +139,7 @@ final class Groom {
     func startFrame() {
         #if DETAIL_STUDY
         replaced=0
-        if measure {memset(scratch.contents(),0,256)}
+        if measure {memset(scratch.contents(),0,Self.counters*4)}
         #endif
     }
     func faces(_ e:MTLRenderCommandEncoder,_ batch:Batch,_ u:inout Uniforms,_ view:ViewCone,_ usual:MTLRenderPipelineState) {

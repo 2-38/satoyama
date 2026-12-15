@@ -390,8 +390,10 @@ inline void writeFibers(FiberMesh out,device const V *v,constant U &u,device con
     if(tid==0) {
         out.set_primitive_count(total);
         if(patch[2].y>0.) {
-            atomic_fetch_add_explicit(meter+kind*4,min(16u,count-group.x*16u),memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+kind*4+(tail ? 2:1),total,memory_order_relaxed);
+            // Slots 10...14 are skin details, 15 is packing telemetry.
+            uint counter=kind==10u ? 64u:kind*4u;
+            atomic_fetch_add_explicit(meter+counter,min(16u,count-group.x*16u),memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+counter+(tail ? 2:1),total,memory_order_relaxed);
         }
     }
     if(slot>=count)return;
@@ -463,6 +465,38 @@ inline void writeFibers(FiberMesh out,device const V *v,constant U &u,device con
         stretch=(.74+.39*breast-.21*crown)*(.71+.48*tuft)*(1.-.957*mask);
         puff=.61-.25*crown;
         base*=.968+.136*tuft;
+    } else if(kind==10u) {
+        // Recover the local fibre direction from the deformed triangle
+        // rather than combing everything down in world space as it grazes.
+        float3 A=float3(a.p.w,a.c.w,2.*(a.n.w-220.));
+        float3 B=float3(b.p.w,b.c.w,2.*(b.n.w-220.));
+        float3 C=float3(c.p.w,c.c.w,2.*(c.n.w-220.));
+        float3 h=A*w.x+B*w.y+C*w.z;
+        float neck=smoothstep(.69,.96,h.y)*smoothstep(.179,.43,h.z);
+        float legs=1.-smoothstep(.465,.689,h.y);
+        float skull=smoothstep(1.033,1.108,h.y+.45*(h.z-.546));
+        float shell=smoothstep(1.169,1.243,h.y)*smoothstep(.047,.098,abs(h.x));
+        float2 uv=float2(h.y-1.128,h.z-.568);
+        float hf=dot(uv,float2(.900447,.434966)),sf=dot(uv,float2(-.434966,.900447));
+        float snout=smoothstep(.097,.173,sf);
+        float orbit=length(float2((sf-.036)/.035,(hf-.009)/.022));
+        float lid=1.-smoothstep(.75,1.22,orbit);
+        float3 stream=mix(float3(0.,-.34,-1.),float3(0.,-.83,-.52),neck);
+        stream=mix(stream,float3(0.,-1.,.044),legs);
+        stream=mix(stream,float3(4.9*h.x,.52+3.*hf,-.76),skull);
+        stream=mix(stream,float3(7.*h.x,.72,-.55),shell);
+        float d1=dot(B-A,stream),d2=dot(C-A,stream);
+        float3 dx=cross(edge,n),dy=cross(n,axis);
+        comb=gentle((d1*dx+d2*dy)*sign(dot(dx,axis)),-forward);
+        float tuft=noise(float2(h.z+abs(h.x),h.y)*82.);
+        comb+=right*(tuft-.5)*.36;
+        stretch=mix(tail ? 1.77:.931,.385,legs);
+        stretch=mix(stretch,.282+.221*shell,skull);
+        stretch*=1.-skull*max(.932*snout,lid);
+        stretch*=smoothstep(.024,.061,h.y);
+        puff=.551+.36*neck-.21*skull+.17*shell;
+        stretch=max(.016,stretch*(.811+.341*tuft));
+        agouti=.49+.21*neck;
     } else if(kind==8u) {
         float z=dot(root-patch[0].xyz,forward)/size;
         float head=smoothstep(.088,.23,z);

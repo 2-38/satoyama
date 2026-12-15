@@ -702,7 +702,7 @@ extension Mesh {
         #if DETAIL_STUDY
         lifeClock?.actor("wildlife")
         #endif
-        regional(world,time)
+        regional(world,time,fraction)
         #if DETAIL_STUDY
         lifeClock?.actor("regional")
         #endif

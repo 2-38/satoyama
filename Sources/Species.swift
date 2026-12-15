@@ -3,7 +3,7 @@ import simd
 
 extension Mesh {
     // Select regional representatives and vary their abundance by habitat.
-    func regional(_ w:World,_ t:Float) {
+    func regional(_ w:World,_ t:Float,_ fraction:Float=1) {
         let community=w.community
         if community.values.isEmpty {return}
         localBirds(w,t)
@@ -21,32 +21,9 @@ extension Mesh {
             switch taxon.name {
             case "Sitta europaea","Alcedo atthis":bird(w,t,v)
             case "Cervus nippon":
-                let p=P(-9+3*sin(t*0.29),31.23)
-                pose(pos(p),cos(t*0.29)>0 ? .pi/2:-Float.pi/2)
-                let chest=rgb(0x986037)
-                oval(up*0.89,V(0.21,0.29,0.66),chest,15,16)
-                let head=V(0,1.42+0.076*sin(t),0.69)
-                rod(V(0,0.87,0.34),head,0.141,0.098,chest,15)
-                oval(head,V(0.127,0.139,0.211),chest,15,14)
-                oval(head+V(0,-0.043,0.196),V(0.072,0.062,0.059),bark,15)
-                for s:Float in [-1,1] {
-                    oval(head+V(s*0.113,0.027,0.081),V(repeating:0.019),rgb(0x0b0a0a),22)
-                    let a=head+V(s*0.076,0.097,-0.032)
-                    rod(a,a+V(s*0.181,0.19,-0.091),0.058,0.012,chest,15)
-                    for f:Float in [-1,1] {
-                        let leg=V(0.12*s,0.82,0.407*f)
-                        let knee=leg+V(0,-0.43,-0.06*f)
-                        let hoof=V(s*0.12,0.034+max(0,sin(t*4)*s*f)*0.068,0.407*f+cos(t*4)*0.157*s*f)
-                        rod(leg,knee,0.091,0.044,chest,15)
-                        rod(knee,hoof,0.038,0.026,chest,15)
-                        oval(hoof,V(0.036,0.032,0.057),bark)
-                    }
-                    for _ in 0..<22 {
-                        let z=rng.r(-0.47,0.47), y=rng.r(0.015,0.211)
-                        let x=sqrt(max(0,1-z*z/0.4356-y*y/0.084))*0.21
-                        oval(V(s*x,0.89+y,z),V(repeating:0.017),rgb(0xe7d4ac),15,6)
-                    }
-                }
+                sika(w,Sika.time(w,fraction))
+                // Keep the old draw stream stable for later taxa.
+                for _ in 0..<88 {_=rng.r()}
             case "Glandirana rugosa","Pelophylax nigromaculatus":
                 let z=3.4+Float(j%5)*0.26
                 let p=P(stream(z)+2.14,z)

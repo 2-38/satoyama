@@ -22,17 +22,19 @@ private struct Orbit {
     }
     init(_ kind:String,_ shell:Surface,_ s:Float) {
         let cat=kind=="cat",fox=kind=="fox",hare=kind=="hare"
-        let head=V(0,cat ? 0.490:hare ? 0.524:0.599,hare ? 0.306:0.352)
-        let origin=hare ? V(0.084*s,0.011,0.056):fox ? V(0.052*s,0.001,0.09):V((cat ? 0.043:0.046)*s,0,0.096)
-        let z=normalize(V(s*(hare ? 1.68:fox ? 0.69:cat ? 0.26:0.37),0,1))
+        let doe=kind=="sika"
+        let head=doe ? V(0,1.128,0.568):V(0,cat ? 0.490:hare ? 0.524:0.599,hare ? 0.306:0.352)
+        let origin=doe ? V(0.059*s,0.009,0.035):hare ? V(0.084*s,0.011,0.056):fox ? V(0.052*s,0.001,0.09):V((cat ? 0.043:0.046)*s,0,0.096)
+        let z=normalize(V(s*(doe ? 2.39:hare ? 1.68:fox ? 0.69:cat ? 0.26:0.37),0,1))
         let x=V(s*z.z,0,-s*z.x)
         center=origin;lateral=x;axis=z
         let count=Self.span
         var map=[Float](repeating:-0.055,count:count*count)
         var dyes=[V](repeating:V(repeating:0.52),count:map.count)
         var directions=[V](repeating:z,count:map.count)
+        let neutral=QuadSolver.rotX(-0.45)
         let q=shell.vertices.map { a -> V in
-            let d=a.p.xyz-head-origin
+            let d=(doe ? neutral*(a.p.xyz-head):a.p.xyz-head)-origin
             return V(dot(d,x)*1000+40,d.y*1000+40,dot(d,z))
         }
         for i in stride(from:0,to:shell.indices.count,by:3) {
@@ -58,7 +60,8 @@ private struct Orbit {
                         let C=shell.vertices[Int(shell.indices[i+2])]
                         map[j]=near
                         dyes[j]=A.c.xyz*(1-u-v)+B.c.xyz*u+C.c.xyz*v
-                        directions[j]=A.n.xyz*(1-u-v)+B.n.xyz*u+C.n.xyz*v
+                        let direction=A.n.xyz*(1-u-v)+B.n.xyz*u+C.n.xyz*v
+                        directions[j]=doe ? neutral*direction:direction
                     }
                 }
             }
@@ -100,11 +103,12 @@ extension Mesh {
     func cornea(_ kind:String,_ skull:CompanionSkull,_ head:V,_ tilt:simd_float3x3,
                 _ size:Float,_ t:Float,_ light:Float,_ feeding:Float,_ close:Bool,
                 coat:CompanionCoat?=nil,mantle:WoodlandCoat?=nil) {
-        let cat=kind=="cat",hare=kind=="hare",fox=kind=="fox",pet = !hare && !fox
+        let cat=kind=="cat",hare=kind=="hare",fox=kind=="fox",doe=kind=="sika"
+        let pet = !hare && !fox && !doe
         let fur=coat ?? CompanionCoat(cat:cat,genes:nil)
         let wild=mantle ?? WoodlandCoat(fox:fox,genes:nil)
-        let eyelid:Float=cat ? 213:fox ? 214:hare ? 215:212
-        let clock=t/(cat ? 5.76:hare ? 6.11:4.38)
+        let eyelid:Float=doe ? 222:cat ? 213:fox ? 214:hare ? 215:212
+        let clock=doe ? t/(Float(Sika.loop)*0.1/426):t/(cat ? 5.76:hare ? 6.11:4.38)
         let beat = (clock-floor(clock))-0.439
         let blink=smooth(cat ? -0.061:-0.029,0,beat)*(1-smooth(0.008,cat ? 0.088:0.046,beat))
         let sun=pet ? light*smooth(-0.36,0.98,sin(t*0.89+2.4))*(cat ? 0.185:0.064):0
@@ -112,13 +116,14 @@ extension Mesh {
         let pant=kind=="dog" ? smooth(0.22,0.83,sin(t*0.723-0.47)+0.19*sin(t*1.57))*light*(1-feeding):0
         let lid=max(blink,max(sun+resting+pant*0.18,feeding*0.32))
         let gaze=sin(t*1.46+2.4)*0.49+sin(t*0.79)*0.23
-        let aim=P(0.00172*gaze,0.00091*sin(2.04*t)-0.0018*feeding)
+        let aim=doe ? P(0.0013*sin(Sika.angle(t,1.33)),0.0009*sin(Sika.angle(t,2.03))-0.0018*feeding)
+                    :P(0.00172*gaze,0.00091*sin(2.04*t)-0.0018*feeding)
         let radius:Float=cat ? 0.0208:hare ? 0.0158:fox ? 0.0174:0.0177
         let globe:Float=cat ? 0.0267:hare ? 0.0215:fox ? 0.0221:0.0246
         let iris:Float=cat ? 0.0179:hare ? 0.0142:fox ? 0.0131:0.0144
         let columns=close ? 76:14, rows=close ? 26:6, folds=close ? 19:5
         let dilate:Float=(cat ? 0.78-0.361*light:fox ? 0.793-0.216*light:hare ? 0.765:0.754-0.126*light)
-        let material:Float=(cat ? 42:fox ? 53:hare ? 54:41)+(dilate+0.046*skull.young)*0.31
+        let material:Float=doe ? 221.112:(cat ? 42:fox ? 53:hare ? 54:41)+(dilate+0.046*skull.young)*0.31
         let height:Float=cat ? 0.01181:hare ? 0.0116:fox ? 0.0092:0.0093
         for side:Float in [-1,1] {
             let orbit=Orbit.sample(kind,close,side)
@@ -137,7 +142,7 @@ extension Mesh {
                 let c=base+rotate(point(0,0,pole)-tilt*south*(cat ? 0.061:0.068)*size)
                 faceCenter=side<0 ? c:((faceCenter ?? c)+c)*0.5
             }
-            let width:Float=hare ? 0.0153:fox ? 0.0113:cat ? 0.0097:0.0084
+            let width:Float=doe ? 0.0111:hare ? 0.0153:fox ? 0.0113:cat ? 0.0097:0.0084
             func edge(_ u:Float,_ arch:Float,_ x:Float,_ base:Float,_ sign:Float) -> V {
                 let xx=x+u*width
                 let dy:Float=kind=="dog" ? 0.01195:0.01324
@@ -200,7 +205,7 @@ extension Mesh {
                         let sn=length_squared(shape)<0.00001 ? n:normalize(shape)
                         let rest=orbit.center+lateral*xx+up*yy+axis*skin
                         let tone=orbit.sample(xx,yy,orbit.pigments)
-                        let pigment=pet ? fur.color(tone,rest):wild.color(tone,rest)
+                        let pigment=doe ? tone:pet ? fur.color(tone,rest):wild.color(tone,rest)
                         let band=length(P(xx-x,yy-y))*188
                         // Carry distance from the lashes in the unused
                         // length of the normal, as with the human eyelids.
