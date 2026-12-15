@@ -11,6 +11,11 @@ extension Mesh {
         var rng=RNG(seed:w.setting.seed)
         for (j,taxon) in community.taxa.enumerated(){
             let v=community.values[j]
+            if taxon.name=="Glandirana rugosa" || taxon.name=="Pelophylax nigromaculatus" {
+                let frog:FrogBank=taxon.name=="Glandirana rugosa" ? .wrinkled:.pond
+                frog.place(self,w,fraction,v>=0.072)
+                continue
+            }
             if v<0.072 {continue}
             let index=Float(j)
             let x=5+index.truncatingRemainder(dividingBy:5)*1.04
@@ -24,17 +29,6 @@ extension Mesh {
                 sika(w,Sika.time(w,fraction))
                 // Keep the old draw stream stable for later taxa.
                 for _ in 0..<88 {_=rng.r()}
-            case "Glandirana rugosa","Pelophylax nigromaculatus":
-                let z=3.4+Float(j%5)*0.26
-                let p=P(stream(z)+2.14,z)
-                let hop=max(0,sin(phase))*0.12
-                pose(pos(p)+up*hop,phase*0.1)
-                let c=taxon.name.hasPrefix("G") ? rgb(0x716148):rgb(0x63863d)
-                oval(up*0.036,V(0.046,0.034,0.076),c,15)
-                for s:Float in [-1,1] {
-                    oval(V(s*0.029,0.064,0.043),V(repeating:0.011),bark,22)
-                    rod(V(0,0.028,-0.031),V(s*0.069,0.01,-0.061-hop*0.45),0.019,0.009,c)
-                }
             case "Plestiodon japonicus","Takydromus tachydromoides","Elaphe quadrivirgata":
                 let snake=taxon.name.hasPrefix("Elaphe")
                 let q=P(5.4+1.4*sin(t*0.29),1.39+0.13*cos(index))
@@ -105,7 +99,6 @@ extension Mesh {
             }
             let factor:Float
             switch taxon.name {
-                case "Glandirana rugosa","Pelophylax nigromaculatus":factor=0.41
                 case "Chiromantes haematocheir":factor=0.31
                 case "Scopimera globosa","Austruca lactea":factor=0.14
                 case "Batillaria multiformis","Karaftohelix gainesi":factor=0.36

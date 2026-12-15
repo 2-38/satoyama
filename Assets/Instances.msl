@@ -133,6 +133,19 @@ float3 swim(float3 point,float m,float2 st,Placement b,constant U &u,thread floa
     normal.xz=side*float2(normal.x-normal.z*slope,normal.z+normal.x*slope);
     return point;
 }
+// Use the same local optical frame in the shadow and surface passes.
+// Its X sign is stable because the two eyes do not cross the midline.
+inline float3 ranidAxis(V a) {
+    return normalize(float3(copysign(.804,a.p.x),.12,.591));
+}
+inline float3 ranidLid(V a,float shutter) {
+    float3 axis=ranidAxis(a);
+    float3 right=normalize(cross(float3(0.,1.,0.),axis));
+    float3 sky=cross(axis,right);
+    float w=a.c.w;
+    float angle=-1.345+(.376+2.028*shutter)*w;
+    return right*sin(a.p.w)+(sky*sin(angle)+axis*cos(angle))*cos(a.p.w);
+}
 float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
     if(a.n.w>=175. && a.n.w<=180.) {
         float3 n=a.n.xyz;
@@ -160,6 +173,19 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==226.) {
+        float3 local=a.p.xyz+(ranidLid(a,b.anchor.w)-a.n.xyz)*.003659;
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
+    if(a.n.w>=224. && a.n.w<224.5) {
+        float3 mm=a.p.xyz*1000.;
+        float throat=smoothstep(4.,15.,mm.z)*(1.-smoothstep(20.,29.,mm.z));
+        throat*=(1.-smoothstep(11.,19.,mm.y))*(1.-smoothstep(3.5,10.8,abs(mm.x)));
+        float flank=smoothstep(-29.,-13.,mm.z)*(1.-smoothstep(-10.,6.,mm.z));
+        flank*=smoothstep(5.,20.,mm.y)*(1.-smoothstep(12.,19.,abs(mm.x)));
+        p+=b.y.xyz*((flank*.317-throat*1.511)*.001*b.x.w);
+        p+=b.x.xyz*(mm.x*(flank+throat)*.000014*b.x.w);
+    }
     // Bury each piece of gravel below the deepest local rut. The top
     // edge stays at the same height at every distance.
     if(a.n.w==161.) {
@@ -471,6 +497,23 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(mat==197.) {
         st=a.p.xz;
         c.w=a.p.y;
+    }
+    if(mat>=224. && mat<224.5) {
+        st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat==225.) {
+        float3 axis=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),axis));
+        st=float2(dot(a.n.xyz,right),dot(a.n.xyz,cross(axis,right)));
+    }
+    if(mat==226.) {
+        float3 d=ranidLid(a,b.anchor.w);
+        n=normalize(x*(d.x/dot(x,x))+y*(d.y/dot(y,y))+z*(d.z/dot(z,z)));
+        c.w=1.;
+    }
+    if(mat==227.) {
+        st=a.p.xz*(1000./b.z.w);
+        c=float4(b.z.w,b.anchor.w,a.p.y,1.);
     }
     if(mat==50.)st=float2(b.z.w,b.anchor.w);
     return {surfacePosition(p,u),p,n,c,mat,st};

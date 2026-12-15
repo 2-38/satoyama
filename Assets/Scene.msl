@@ -2933,6 +2933,86 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=mix(rough,.29,damp);
         base*=1.-damp*.32;
     }
+    if(m==224 || m==226) {
+        // Sample in material space. A single planar projection stretched
+        // along the cheek looked like fur on the almost vertical flanks.
+        float3 mm=m==224 ? float3(in.local,in.c.w):float3(in.local*3.6,.74);
+        float pores=1.-smoothstep(.000052,.00035,grainPitch);
+        float bumps=1.-smoothstep(.000185,.0011,grainPitch);
+        float pattern=m==226 ? .22:in.m>224.05 ? .932:.683;
+        float a=noise(mm.xy*.892+mm.z*float2(.55,-.738));
+        float b=noise(mm.zx*1.323+mm.y*float2(.303,.974)+a*.465);
+        float c=noise(mm.yz*2.649+mm.x*float2(-.865,1.91)+b*.313);
+        float d=noise(mm.xy*5.284+mm.z*float2(-3.17,4.76));
+        float filigree=smoothstep(.596,.89,b+.26*(d-.5));
+        float freckle=1.-smoothstep(.082,.337,(a+c)*.5);
+        float speck=.18*(a-.5)+.22*(b-.5)+pattern*.45*(c-.5)+.21*(d-.5);
+        base*=.972+(speck*pores+.316*pattern*(a-.52)*bumps);
+        base=mix(base,float3(.94,.817,.641),pores*filigree*c*.317);
+        base*=1.-pores*pattern*freckle*.392;
+        rough=.29+.167*pattern*b+.068*(a-.5);
+        float3 grad=float3(a+d,b+c,b+d)-1.;
+        n=normalize(n+(grad-n*dot(grad,n))*(.237*pattern*pores+.021*bumps));
+        ao=.785+.215*n.y;
+    }
+    if(m==225) {
+        float2 uv=in.local;
+        float r=length(uv),ellipse=length(uv*float2(.796,1.254));
+        float2 ray=uv/max(.01,r);
+        float spokes=noise(ray*28.+r*1.51)*.64+noise(ray*73.)*.36;
+        float grains=noise(uv*42.5);
+        float3 iris=mix(float3(.401,.262,.112),float3(.99,.836,.492),
+                         clamp(.61*spokes+.41*grains+.273*uv.y+.19,0.,1.));
+        iris*=.84+.19*sin(36.*r+6.*spokes)+.211*grains;
+        iris=mix(iris,float3(.077,.052,.031),smoothstep(.672,.779,r));
+        iris+=float3(.274,.215,.110)*(1.-smoothstep(.002,.052,abs(ellipse-.433)));
+        base=mix(float3(.061,.037,.024),iris,smoothstep(.394,.417,ellipse+.012*(grains-.5)));
+        rough=.226;
+        ao=.77;
+    }
+    if(m==227) {
+        float2 q=(p.xz+p.y*float2(.37,.128))*4.71+in.c.x;
+        float l=max(0.,log2(4.71*grainPitch*float(maps[15].get_width())));
+        float3 stone=maps[15].sample(repeatS,q,level(l)).rgb;
+        float2 relief=maps[16].sample(repeatS,q,level(l)).xy*2.-1.;
+        float wet=max(.42*rain,1.-smoothstep(.017,.057,p.y));
+        float g=noise(q*42.41);
+        float fleck=noise(411.*q);
+        float quartz=smoothstep(.56,.866,noise(q*118.3+.55*g));
+        float shade=dot(stone,float3(.311,.565,.124));
+        base=mix(shade*float3(.81,.756,.683),stone,.31);
+        base*=.796+.266*g+.147*(fleck-.5);
+        base=mix(base,float3(.69,.634,.52),.54*quartz*fleck);
+        float moss=smoothstep(.533,.817,noise(12.74*q)+.173*(g-.5));
+        base=mix(base,base*float3(.693,.819,.448),moss);
+        base*=1.-.345*wet;
+        if(in.c.y>.5 && in.c.z>-.002) {
+            // Sub-millimetre toes fit inside one sun texel. Add the soft
+            // contact they cast on this particular flat, occupied stone.
+            float2 q=abs(in.local.x)*float2(1.,0.)+float2(0.,in.local.y);
+            float2 v=(q-float2(0.,-9.))*float2(.055,.042);
+            float body=1.-smoothstep(.41,1.43,length(v));
+            float heel=1.-smoothstep(.26,1.36,length((q-float2(18.,-19.))*float2(.167,.062)));
+            float fingers=length(q-float2(18.4,15.8))-1.46;
+            float toes=length(q-float2(18.68,-9.3))-1.88;
+            constexpr float2 ends[9]={float2(-4.489,6.09),float2(.96,9.55),float2(6.639,8.56),float2(6.74,3.861),
+                         float2(-5.52,6.78),float2(-1.83,9.69),float2(2.617,12.661),float2(9.27,14.572),float2(10.95,7.33)};
+            for(int i=0;i<9;i++) {
+                bool rear=i>=4;
+                float shift=.958*(float(i)-(rear ? 6.:1.5));
+                float2 tip=ends[i]-float2(shift,.61);
+                float2 u=q-(rear ? float2(18.68,-9.3):float2(18.4,15.84))-float2(shift,.61);
+                float d=length(u-tip*saturate(dot(u,tip)/dot(tip,tip)));
+                if(rear)toes=min(toes,d);else fingers=min(fingers,d);
+            }
+            float pad=1.-smoothstep(.37,1.98,min(fingers,toes));
+            base*=1.-.397*max(body,heel);
+            base*=1.-.465*pad;
+            ao=1.-.31*max(max(body,heel),pad);
+        }
+        rough=mix(.709,.285,wet)+.094*(g-.5);
+        n=normalize(n+float3(relief.x,0.,relief.y)*.229);
+    }
     if(m==219) {
         float wet=max(rain,1.-smoothstep(.048,.207,p.y-meanLevel(p.z,u)));
         float4 valve=valveFinish(in.local,in.c.w,in.c.z,grainPitch,wet);
@@ -3116,6 +3196,21 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         color*=day*damp;
         ao=.97;
+    }
+    if(m==224 || m==225 || m==226) {
+        float3 ray=reflect(-view,n);
+        float top=smoothstep(.18,.78,ray.y+noise(ray.xz*6.2)*.41);
+        float canopy=.38+.62*noise(ray.xy*14.41+ray.z);
+        float3 image=float3(.634,.778,.944)*canopy*top;
+        float edge=pow(1.-nv,3.);
+        float lens=m==225 ? 1.:.183;
+        color+=image*lens*day*(.169+.317*edge);
+        if(m==225) {
+            float3 beam=normalize(view*.901+float3(-.24,.46,.119)+.117*l);
+            float peak=pow(saturate(dot(beam,ray)),234.);
+            float spark=pow(saturate(dot(normalize(beam+float3(.136,-.077,.005)),ray)),1004.);
+            color+=float3(.79,.913,1.071)*(1.174*peak+.76*spark)*day;
+        }
     }
     if(m==143)color=day*albedo*.201;
     if(m==137)color+=day*albedo*(.16+.09*sun)*(1.-nv*.67);

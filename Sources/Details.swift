@@ -52,6 +52,7 @@ enum Piece:Int,CaseIterable {
     case reedBundle,reedEaves
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
+    case pondFrog,wrinkledFrog,graniteShelf
     // Three breakpoints in projected pixels for the representative feature.
     var transparentWater:Bool {self == .springWater || self == .streamlet}
     var indoors:Bool {
@@ -189,6 +190,8 @@ enum Piece:Int,CaseIterable {
         case .pantile:return V(18,55,141)
         case .eaveTile:return V(19,47,133)
         case .crownTile:return V(17,43,132)
+        case .pondFrog,.wrinkledFrog:return V(45,153,453)
+        case .graniteShelf:return V(82,245,612)
         }
     }
     func shape(_ level:Int)->Mesh {
@@ -320,6 +323,8 @@ enum Piece:Int,CaseIterable {
         case .pantile:m.kawara(level,false)
         case .eaveTile:m.kawara(level,true)
         case .crownTile:m.ridgeCap(level)
+        case .pondFrog,.wrinkledFrog:Anura(m,level,self == .wrinkledFrog).build()
+        case .graniteShelf:FrogBank.rock(m,level)
         }
         return m
     }
@@ -771,7 +776,7 @@ final class DetailLibrary {
                 let pixels=item.size/frame.settings.x
                 let level:Int
                 switch kind {
-                case .eaveTile,.pantile,.crownTile:
+                case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve
                     // that difference as a triangle on the glaze.
