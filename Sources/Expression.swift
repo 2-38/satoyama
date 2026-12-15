@@ -124,9 +124,16 @@ enum Eyelid {
         let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
         return V((pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle,hood*gate,(drape+0.17*cover)*gate)
     }
+    // Both margins follow vertical gaze. Carry the displacement
+    // through the pupil and let it die off at the two attachments.
+    static func travel(_ x:Float)->Float {
+        let h=min(1,abs(x)/15.47)
+        let taper=1-h*h
+        return taper*taper*(1+1.106*h*h)
+    }
     struct Offset {
         let index:Int
-        let spread,lifted,travel,side,open:Float
+        let spread,lifted,travel,side,open,slide:Float
         let ridge,turn,drape:V
     }
     fileprivate static func shape(_ name:String,_ blink:[Expression.Delta],_ vertices:[Vertex])->[Offset] {
@@ -177,7 +184,8 @@ enum Eyelid {
                 let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
                 offsets.append(Offset(index:i,spread:dx*0.001,lifted:open*0.001,
                     travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),
-                    open:socket*blend*(1-smooth(3,10,abs(x))),ridge:base,turn:fold,
+                    open:socket*blend*(1-smooth(3,10,abs(x))),
+                    slide:travel(x)*smooth(5.2,10.47,z)*(1-smooth(5.87,17.63,abs(y))),ridge:base,turn:fold,
                     drape:V(a.z,b.z,m.z*0.001)))
             }
         }
@@ -247,8 +255,13 @@ struct LacrimalRim {
         }
         for j in 0..<count {
             let x=Float(j)*0.5-12
-            let g=Eyelid.gap(P(x,0),woman,eyes.lids)
-            let fallback=P(-g.y,g.x)
+            let motion=eyes.glide*1000*Eyelid.travel(x)
+            let g=Eyelid.gap(P(x,-motion),woman,eyes.lids)
+            // Include the inherited height when picking a fallback.
+            // A high crease on a child's face can otherwise put the
+            // visible edge beyond the band's expected location.
+            let lift=eyes.lift*1000*(1-smooth(3,10,abs(x)))
+            let fallback=P(-g.y,g.x+lift)
             for i in 0...1 {
                 let diff=abs(bounds[j][i]-fallback[i])
                 // At the outer corner a lifted cheek raises the visible
@@ -856,6 +869,17 @@ struct EyeMotion {
     // orbit following lid closure (PMID 8591916). The amplitude is a
     // modelling choice. Translate the whole globe, not its highlights.
     var retraction:Float {0.00046*blink}
+    var lift:Float {
+        (shape.x+0.000143*smooth(0.0001,0.00238,gaze.y))*(1-lids)
+    }
+    // Match the direction and approximate size of the changes in
+    // margin distance in Arq Bras Oftalmol 72 (2009), 771–5, Fig. 1.
+    // The transfer to this 14 mm rig and blink easing are artistic.
+    var glide:Float {
+        let displacement=fixation(1).y
+        let move=displacement*(displacement<0 ? 0.718:0.634)
+        return min(0.00243,max(-0.00386,move))*(1-0.87*smooth(0.046,1,blink))
+    }
     init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?,_ shape:P = .zero) {
         self.shape=shape
         func sample(_ i:Int)->Float {
@@ -903,7 +927,8 @@ struct EyeMotion {
         let idle:Float=turn.looking || turn.engaged ? 0:1
         let breath=0.012*sin(0.91*t+3.89*sample(-4))
         let ease:Float=0.027+0.073*smooth(-0.00067,0.00091,shape.x)
-        let rest:Float=0.034+max(0,-gaze.y)*48+0.076*turn.warmth+idle*(ease+breath)
+        let descent=max(0,-gaze.y)*39.7-0.024*smooth(0.0003,0.00238,gaze.y)
+        let rest:Float=0.034+descent+0.076*turn.warmth+idle*(ease+breath)
         lids=rest+(1-rest)*blink
     }
 }
@@ -943,15 +968,24 @@ extension Mesh {
         let crease=smooth(-0.508,0.346,eyes.shape.y)
         let fold=liftFold*crease*(1.048+0.636*eyes.shape.y)
         let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)
-        let height=eyes.shape.x*(1-eyes.lids)
+        let height=eyes.lift
+        let slide=eyes.glide
+        // In the moving frame, advance along the meridian of the
+        // globe. Evaluate the change in its parabolic sag and the
+        // matching normal tilt in metres. Lash roots share this field.
+        let center=base+rotate(origin)+axes.columns.1*0.00015
+        let curvature:Float=1/0.0142
         for d in pose.eyelid {
             let k=Int(first)+d.index
             let delta=d.ridge+d.turn*fold+d.drape*hood
             let y=d.lifted+d.travel*eyes.lids+height*d.open
-            v[k].p+=F(axes*V(d.spread,y,delta.z),0)
+            let dy=d.slide*slide
+            let r=dot(v[k].p.xyz-center,axes.columns.1)+y
+            let depth=dy*(r+0.5*dy)*curvature
+            v[k].p+=F(axes*V(d.spread,y+dy,delta.z-depth),0)
             if d.index<head.vertices.count {
                 let n=axes.transpose*v[k].n.xyz
-                let normal=V((n.x-n.z*delta.x)/d.side,n.y-n.z*delta.y,n.z)
+                let normal=V((n.x-n.z*delta.x)/d.side,n.y-n.z*(delta.y-dy*curvature),n.z)
                 v[k].n=F(axes*normalize(normal),v[k].n.w)
             }
         }

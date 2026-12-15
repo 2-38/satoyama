@@ -3712,7 +3712,74 @@ final class StageClock {
     }
     // Orthographic exposure of the frontal eyeball, in mm. Rasterize
     // skin and globes together after expression, family and age changes.
-    static func orbitTest(_ warmth:Float=0,_ people:Int=8,_ chart:Bool=false) {
+    static func direction(_ degrees:Float,_ id:Int,_ t:Float)->ConversationPose {
+        var action=ConversationPose()
+        action.engaged=true
+        // Compensate the free look once so every pair gets the same
+        // displacement on the 14 mm sphere. No service or partner.
+        let motion=EyeMotion(t,id,action,nil)
+        action.gaze.y=0.014*sin(degrees*tau/360)-motion.fixation(1).y
+        return action
+    }
+    static func trackingTest(_ full:Bool) {
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<(full ? 32:8) {_=family.register(0,0,"来訪")}
+        let width=1620,height=408
+        var checked=0
+        for id in family.members.indices {
+            let person=Person(species:0,p:.zero,goal:.zero,identity:id)
+            for age in (full ? [5,29,74]:[29]) {
+                var member=family.members[id]
+                member.born = -yearTicks*age
+                var primary=[P](repeating:.zero,count:2)
+                for degree in [0,-10,-20,10] {
+                    let m=Mesh(instanced:true,strands:true)
+                    let action=direction(Float(degree),id,0)
+                    m.human(person,id,true,0,true,member,0,nil,action)
+                    let i=Study.value(m.v.firstIndex{$0.n.w==30})
+                    let l=m.v[i],r=m.v[i+Eyelid.vertices]
+                    let center=(l.p.xyz+r.p.xyz)*0.5
+                    let side=normalize(r.p.xyz-l.p.xyz),axis=normalize(l.c.xyz)
+                    let vertical=normalize(cross(axis,side))
+                    let vertices=m.v.map {v -> V in
+                        let p=v.p.xyz-center
+                        return V(dot(p,side)*16000+Float(width/2),dot(p,vertical)*16000+Float(height/2),dot(p,axis))
+                    }
+                    var image=FaceProjection(width,height)
+                    image.draw(m,vertices,[20,30,31],lids:true)
+                    for root in [i,i+Eyelid.vertices] {
+                        let pole=vertices[root]
+                        let x=Int(pole.x)
+                        let samples=stride(from:x,to:image.layer.count,by:width).filter{image.layer[$0]==30}
+                        let hi=Float((samples.last ?? 0)/width)+1-pole.y
+                        let low=Float((samples.first ?? 0)/width)-pole.y
+                        let offset=m.v[root].c.w-Float(age)*16
+                        let centerY = -offset*Eyelid.pigmentRadius(Float(age))*1000
+                        let top=(hi/16-centerY),base=centerY-low/16
+                        let e=samples.first.map{image.rim[$0].x} ?? 5
+                        let g=samples.last.map{image.rim[$0].y} ?? 5
+                        let eye=root==i ? 0:1
+                        let edges=P(low,hi)/16
+                        let travel=edges-primary[eye]
+                        print("follow",id,member.female,age,degree,eye,edges.x,edges.y,centerY,top,base,top+base,e,g)
+                        Study.require(samples.count>50 && top>1.2 && base>2 && abs(e)<0.15 && abs(g)<0.15)
+                        // Both edges follow the pupil, while the opening
+                        // narrows on the way down. Allow for growth.
+                        switch degree {
+                        case 0:primary[eye]=edges
+                        case -10:Study.require(travel.x < -1 && travel.y < travel.x-0.4)
+                        case -20:Study.require(travel.x < -2 && travel.y < travel.x-1.2)
+                        default:Study.require(travel.x>0.75 && travel.y>1)
+                        }
+                        checked+=1
+                    }
+                }
+            }
+        }
+        Study.require(checked==family.members.count*(full ? 3:1)*8)
+        print("tracked",checked,"eye poses")
+    }
+    static func orbitTest(_ warmth:Float=0,_ people:Int=8,_ chart:Bool=false,_ degrees:Float?=nil) {
         // At this near-edge sample on the left cheek, Float barycentric
         // tests rejected both faces. Moving the sample slightly across
         // the edge must move it onto the other face with no gap.
@@ -3741,6 +3808,7 @@ final class StageClock {
                     action.engaged=true
                     action.warmth=warmth
                     let time=Float(start+ms)*0.001
+                    if let degrees {action.gaze=direction(degrees,id,time).gaze}
                     m.human(a,id,true,time,true,member,0,nil,action)
                     let i=Study.value(m.v.firstIndex{$0.n.w==30})
                     let l=m.v[i],r=m.v[i+Eyelid.vertices]
@@ -5685,6 +5753,9 @@ final class StageClock {
             orbitTest(0,32);orbitTest(0.84,32);return
         }
         if args==["--lid-chart"] {orbitTest(0,32,true);return}
+        if args.first=="--read-fit" {orbitTest(0,args.contains("--full") ? 32:8,false,-20);return}
+        if args.first=="--lift-fit" {orbitTest(0,args.contains("--full") ? 32:8,false,10);return}
+        if args.first=="--follow-fit" {trackingTest(args.contains("--full"));return}
         if args==["--orbit-fit"] {orbitTest();return}
         if args==["--smiling-fit"] {
             for w:Float in [0.34,0.51,0.693,0.84] {print("warmth",w);orbitTest(w)}
@@ -5726,6 +5797,8 @@ final class StageClock {
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
+        let tracking=args.contains("--follow")
+        let elevation:Float=args.contains("--below") ? -18:args.contains("--above") ? 8:0
         let fixedPortrait=args.contains("--fixed-portrait")
         let portrait=fixedPortrait || args.contains("--faces") || track != nil
         let angles=args.contains("--lid-sweep")
@@ -5838,7 +5911,15 @@ final class StageClock {
             for j in (measure ? -12:0)..<frames {
                 try autoreleasepool {
                     var w=base
-                    portraitPose=speech(key,movie ? j:nil)
+                    if tracking {
+                        let t=Float(max(0,j))/30
+                        let down=smooth(0.73,1.12,t)*(1-smooth(2.14,2.61,t))
+                        let high=smooth(2.87,3.27,t)*(1-smooth(3.96,4.24,t))
+                        let angle=movie ? 8*high-18*down:elevation
+                        portraitPose=direction(angle,Study.value(w.people.first?.identity),w.seconds+t)
+                    } else {
+                        portraitPose=speech(key,movie ? j:nil)
+                    }
                     if lapSheet && !movie && !measure {
                         Study.require(w.people.count==1 && w.people[0].atCup != nil)
                         w.people[0].atCup?.hold=8
