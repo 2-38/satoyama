@@ -22,7 +22,11 @@ enum Eyelid {
         let rise:Float = -0.33+0.88*smooth(0,10,-x)+1.27*smooth(0.5,11,x)
         let roof:Float=(woman ? 0.79:1.45)+0.19*smooth(0,8,-x)-0.52*smooth(2,10,x)
         let tilt:Float=0.86*smooth(1,11,x)-0.38*smooth(2,10,-x)
-        return P(rise+tilt,roof+tilt)
+        // Redrape the inferior edge across the inner ligament.
+        // A rounded trough just medial to centre replaces an
+        // angular notch tangent to the visible tear lake.
+        let valley:Float=0.39*smooth(5,10,-x)*(1-smooth(10.5,13.9,-x))
+        return P(rise+tilt-valley,roof+tilt)
     }
     static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
         let curve=woman ? female:male
@@ -59,7 +63,7 @@ enum Eyelid {
     }
     struct Offset {
         let index:Int
-        let spread,lifted,travel,side:Float
+        let spread,lifted,travel,side,open:Float
         let ridge,turn:V
     }
     fileprivate static func shape(_ name:String,_ blink:[Expression.Delta])->[Offset] {
@@ -104,7 +108,8 @@ enum Eyelid {
                 // lid keeps its shape through the upper lid's travel.
                 let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
                 offsets.append(Offset(index:i,spread:dx*0.001,lifted:open*0.001,
-                    travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),ridge:base+fold,turn:fold*(-0.765)))
+                    travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),
+                    open:socket*blend*(1-smooth(3,10,abs(x))),ridge:base,turn:fold))
             }
         }
         return offsets
@@ -619,12 +624,13 @@ private struct Expression {
 // Time and identity drive these movements. Revisiting an exchange, or
 // looking at a saved scene, does not draw from the simulation's RNG.
 struct EyeMotion {
-    let gaze:P,blink:Float,lids:Float
+    let gaze:P,blink:Float,lids:Float,shape:P
     // Profile photography shows a small, reversible motion into the
     // orbit following lid closure (PMID 8591916). The amplitude is a
     // modelling choice. Translate the whole globe, not its highlights.
     var retraction:Float {0.00046*blink}
-    init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?) {
+    init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?,_ shape:P = .zero) {
+        self.shape=shape
         func sample(_ i:Int)->Float {
             var k=UInt32(truncatingIfNeeded:id) &* 0x9e3779b1 &+ UInt32(truncatingIfNeeded:i)
             k = (k ^ (k>>16)) &* 0x7feb352d
@@ -711,10 +717,15 @@ extension Mesh {
                 v[k].p+=F(axes.columns.2*max(0,rim-local.z),0)
             }
         }
+        // Keep the crease attached to the moving lid. The opening
+        // relaxes fully into the same closed seam in every family.
+        let fold=(1-0.765*eyes.lids)*(0.932+0.854*eyes.shape.y)
+        let height=eyes.shape.x*(1-eyes.lids)
         for d in pose.eyelid {
             let k=Int(first)+d.index
-            let delta=d.ridge+d.turn*eyes.lids
-            v[k].p+=F(axes*V(d.spread,d.lifted+d.travel*eyes.lids,delta.z),0)
+            let delta=d.ridge+d.turn*fold
+            let y=d.lifted+d.travel*eyes.lids+height*d.open
+            v[k].p+=F(axes*V(d.spread,y,delta.z),0)
             if d.index<head.vertices.count {
                 let n=axes.transpose*v[k].n.xyz
                 let normal=V((n.x-n.z*delta.x)/d.side,n.y-n.z*delta.y,n.z)

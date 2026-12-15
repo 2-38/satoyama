@@ -367,7 +367,7 @@ extension Mesh {
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
         let articulation=turn.articulated(age)
-        let eyes=EyeMotion(t,j,turn,service)
+        let eyes=EyeMotion(t,j,turn,service,headProfile?.upperLid ?? .zero)
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"

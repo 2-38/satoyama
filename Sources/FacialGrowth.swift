@@ -98,6 +98,7 @@ struct HeadProfile:Sendable {
     private struct Features:Sendable {
         let height,angle,pad,point,bridge,alar,span,lip:Float
         let skew,edge,arc:Float
+        let cant,width,raise,fold:Float
         init(_ genes:Inheritance) {
             func traits(_ index:Int)->V {
                 let a=genes.genes[index*2]*2-1,b=genes.genes[index*2+1]*2-1
@@ -119,9 +120,15 @@ struct HeadProfile:Sendable {
             skew=limit(0.74*c.y-0.44*b.y+0.26*e.z)
             edge=limit(0.67*j.y+0.68*e.y-0.39*c.x)
             arc=limit(0.74*e.x-0.58*c.z+0.31*b.y)
+            cant=limit(0.73*e.y-0.61*b.x+0.34*c.z)
+            width=limit(0.76*b.y+0.49*j.x-0.4*n.y)
+            raise=limit(0.59*e.z-0.35*c.y+0.45*b.x)
+            fold=limit(0.82*e.x+0.57*j.y-0.32*n.z)
         }
     }
     private let style:Features
+    private let tail:V
+    let upperLid:P
     private let woman:Bool
     private let force:Float
     init(_ member:Resident,_ tick:Int,_ youth:Float,_ size:Float) {
@@ -132,6 +139,11 @@ struct HeadProfile:Sendable {
         style=traits
         force=0.35+0.65*smooth(0.5,15,age)
         early=1-smooth(0.35,8.7,age)
+        let mature=smooth(35,78,age)
+        let cant:Float=(f ? 0.00026:-0.00017)+0.00129*traits.cant-0.00037*mature
+        let spanWidth:Float=(f ? 0.00037:0.00048)+0.00157*traits.width-0.00027*mature
+        tail=V(spanWidth,cant,0.000163*traits.pad)*force
+        upperLid=P((0.00123*traits.raise-0.00043*mature)*force,traits.fold*force)
         // Artist's guides in mm. Breadth excluding ears, back to nose,
         // brow line to vertex, and eye centres to chin. Vary the vault
         // with the family independently of jaw and cheek expression.
@@ -283,6 +295,23 @@ struct HeadProfile:Sendable {
             x=x+gain*Weight(s)*(width+lower+fullness*Weight(0.78*roll))
             y=y+gain*(angle*Weight(-0.00185*style.angle)+tip*Weight(-0.0029*style.point))
             z=z+gain*(malar*Weight(roll)+tip*Weight(0.0043*style.point))
+        }
+        if p.z > -0.012 && abs(p.y)<0.026 && abs(p.x)>0.006 && abs(p.x)<0.058 {
+            // Roll the opening in its socket. Rotate the iris rigidly
+            // about the pole with the lids. Vary the width at the two
+            // corners, tapering away into the bridge and the temple.
+            let u=abs(p.x)-0.032
+            let h=abs(u),away=east*(u<0 ? -s:s)
+            let reach=Weight(0.0028,0.015,h,away)*Weight(u<0 ? -1:1)
+            let fall=Weight(0.026,0.015,h,away)
+            let depth=Weight(-0.012,0.006,p.z,south)
+            let fade=Weight(0.026,0.007,abs(p.y),p.y<0 ? -up:up)
+            let gain=fall*fade*depth
+            let angle=(tail.y+s*tail.z)/0.0125
+            let sn=Weight(angle*(1-angle*angle/6)),cs=Weight(-0.5*angle*angle)
+            let px=Weight(u,east*s),py=Weight(p.y-0.00015,up)
+            x=x+gain*Weight(s)*(reach*Weight(tail.x)+px*cs+py*sn*Weight(-1))
+            y=y+gain*(px*sn+py*cs)
         }
         if p.z>0.002 && abs(p.x)<0.036 && p.y < 0.013 && p.y > -0.071 {
             // Keep the bridge between the sockets and let the alar

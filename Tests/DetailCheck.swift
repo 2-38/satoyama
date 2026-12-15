@@ -3423,9 +3423,9 @@ final class StageClock {
     }
     // Orthographic exposure of the frontal eyeball, in mm. Rasterize
     // skin and globes together after expression, family and age changes.
-    static func orbitTest(_ warmth:Float=0) {
+    static func orbitTest(_ warmth:Float=0,_ people:Int=8) {
         var family=Lineage(rng:RNG(seed:3522))
-        for _ in 0..<8 {_=family.register(0,0,"来訪")}
+        for _ in 0..<people {_=family.register(0,0,"来訪")}
         let width=1740,height=352
         var open=0,shut=0
         var rims=[P](),dries=0
@@ -3487,6 +3487,29 @@ final class StageClock {
                             smallest=simd_min(smallest,extent);largest=simd_max(largest,extent)
                             open+=1
                         }
+                        if phase==0 {
+                            // Midpoint of the first few exposed columns at
+                            // either end of the opening, in the eye plane.
+                            // This is a visible angle, not a prediction
+                            // of the hidden insertion of either tendon.
+                            for eye in 0...1 {
+                                func center(_ t:Int)->Float {
+                                    var row:Float=0,count:Float=0
+                                    for j in t..<(t+4) {
+                                        for k in stride(from:j,to:image.layer.count,by:width) where image.layer[k]==30 {
+                                            row+=Float(k/width);count+=1
+                                        }
+                                    }
+                                    Study.require(count>0)
+                                    return row/count
+                                }
+                                let x=Int(low[eye].x),stop=Int(high[eye].x)-3
+                                let slope=(center(stop)-center(x))*(eye==1 ? 1:-1)/Float(stop-x)
+                                let angle=atan(slope)*360/tau
+                                let p=pair[eye]
+                                print("opening",id,member.female,age,eye,p.x,p.y,angle)
+                            }
+                        }
                         if phase==0 && age==29 {print("orbit",id,pair[0],pair[1],"area",area)}
                     }
                     if phase==3 {leak=max(leak,area);shut+=1}
@@ -3497,13 +3520,13 @@ final class StageClock {
         }
         let lower=rims.map{$0.x}.sorted(),upper=rims.map{$0.y}.sorted()
         let n=lower.count
-        Study.require(n>1250)
+        Study.require(n>156*people)
         for i in [n/2,n*95/100,n-1] {
             print("margin",i,n,"error mm",lower[i],upper[i],"off edge",dries)
         }
         print("orbit",open,"eyes mm",smallest,largest,"closed pairs",shut,"leak mm2",leak,"reversal mm2",drift)
         Study.require(lower[n*95/100]<0.15 && upper[n*95/100]<0.09 && dries==0)
-        Study.require(open==96 && shut==24 && leak==0 && drift<1)
+        Study.require(open==12*people && shut==3*people && leak==0 && drift<1)
         Study.require(smallest.x>15 && smallest.y>3 && largest.x<36 && largest.y<12.5)
     }
     static func shutterTest() {
@@ -5041,6 +5064,9 @@ final class StageClock {
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}
+        if args==["--orbit-family"] {
+            orbitTest(0,32);orbitTest(0.84,32);return
+        }
         if args==["--orbit-fit"] {orbitTest();return}
         if args==["--smiling-fit"] {
             for w:Float in [0.34,0.51,0.693,0.84] {print("warmth",w);orbitTest(w)}
