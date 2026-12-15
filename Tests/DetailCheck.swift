@@ -3065,11 +3065,12 @@ final class StageClock {
     static func lipTest() {
         let now=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
-        for _ in 0..<6 {_=family.register(now,0,"来訪")}
+        let people=32,ages=[12,16,24,41,60,74,86]
+        for _ in 0..<people {_=family.register(now,0,"来訪")}
         let ring=[P(50.83,43.32),P(51,44),P(50.89,44.51),P(50.51,44.89),
                   P(49.9,45.09),P(47.32,45.25),P(46.58,45.19),P(46,45)]
         var count=0,worst:Float=0,deepest:Float=0
-        for id in 0..<6 {for age in [12,16,24,74,86] {
+        for id in 0..<people {for age in ages {
             var member=family.members[id]
             member.born=now-yearTicks*age
             var person=Person(species:0,p:.zero,goal:.zero,identity:id)
@@ -3111,7 +3112,7 @@ final class StageClock {
             worst=max(worst,span);deepest=max(deepest,crossing)
             print("lip-mm",id,member.female ? "F":"M",age,span,crossing)
         }}
-        Study.require(count==300 && worst<0.85 && deepest<0.25)
+        Study.require(count==people*ages.count*10 && worst<0.85 && deepest<0.25)
         print("lower lip",count,"largest closest gap mm",worst,"wall overlap mm",deepest)
     }
     static func albumTest(_ write:Bool)throws {

@@ -192,7 +192,9 @@ struct HeadProfile:Sendable {
         if let a=FacialGrowth(female,age)?.sample(p,false) {p+=a.offset}
         p.z-=0.0039*youth*smooth(0.05,0.1,-p.y)
         _=fit(&p,nil)
-        return p+V(0,0.72,0.087)
+        // Allow room at the rim when the free edge has rolled in.
+        let bevel:Float=0.000124+(female ? 0.00015*perioral:0)
+        return p+V(0,0.72,0.087+bevel)
     }
 
     // Differentiable weights. Along with a scalar value carry its
@@ -497,17 +499,35 @@ struct HeadProfile:Sendable {
                 // below the columella belongs to the cutaneous lip.
                 // Translate the seam before narrowing the visible bands.
                 // A gentle convexity develops in the upper third.
-                let full=Weight((woman ? 0.15:0.062)-perioral*(woman ? 0.213:0.106))
-                let relax=Weight((woman ? -0.00157:0)-perioral*(woman ? 0.00182:0.00126))
+                let full=Weight((woman ? -0.027:0.03)-perioral*(woman ? 0.105:0.106))
+                let relax=Weight((woman ? -0.00021:0.00051)-perioral*(woman ? 0.00182:0.00126))
                 let crown=Weight(0.022,0.012,rise,up)*Weight(0.002,0.012,rise,up)
                 let pout=Weight(0.002,0.007,rise,up)*Weight(0.017,0.006,rise,up)
                 let height=roll*Weight(rise,up)*full
                 let turn=Weight(perioral*(woman ? 0.00106:0.00043))*crown
-                let edge=pout*Weight((woman ? 0.00064:0.00014)-perioral*0.00088)
+                let edge=pout*Weight((woman ? 0.00216:-0.00053)-perioral*0.00073)
                 let shape=gain*Weight(adult)
-                x=x+shape*corners*Weight(p.x,east)*Weight(woman ? -0.066:-0.023)
+                let span=Weight((woman ? 0.044:0.062)-0.022*style.span)
+                x=x+shape*corners*Weight(p.x,east)*span
                 y=y+shape*(corners*relax+centre*height)
-                z=z+shape*centre*(turn+edge)
+                let seam=Weight(-0.005,-0.001,rise,up)*Weight(0.008,0,rise,up)
+                let arc=seam*Weight(0.008,0.019,u,lateral)*Weight(0.54)+seam*Weight(0.46)
+                let tuck=Weight(0.005,0.012,rise,up)*Weight(0.021,0.013,rise,up)*Weight(woman ? -0.00038:0.00011)
+                let seat=Weight(0.00098)*arc
+                // Let the central roll project in front of the fold below
+                // the lip. The two peaks of the upper lip slope out
+                // toward the hollow at the corner of the mouth.
+                let row=Weight(0.006,0,u,lateral)
+                let cushion=Weight(0.006,-0.002,rise,up)*Weight(-0.024,-0.008,rise,up)
+                let chin=Weight(0.032,0.013,u,lateral)*cushion
+                let drift=(0.00029*style.pad+0.00044*style.point)-0.00015*style.arc
+                let forward=Weight((woman ? 0.00098:0.00045)+drift)
+                let philtrum=Weight(0.017,0.009,rise,up)*Weight(-0.003,0.009,rise,up)
+                let top=Weight(woman ? 0.00043:0)*philtrum
+                let swing=Weight(p.x,east)*Weight(0.034*style.skew)
+                let lobe=Weight(0.01,0.002,rise,up)*Weight(-0.012,-0.004,rise,up)
+                y=y+shape*(strip*row*Weight(0.00058)+corners*swing*lobe)
+                z=z+shape*(centre*(turn+edge+seat+tuck+top)+chin*forward)
             }
         }
         return orient(&p,surface,x,y,z)

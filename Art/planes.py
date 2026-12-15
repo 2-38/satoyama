@@ -115,6 +115,25 @@ def shape(p, f):
     width += nose*((.46 if f else .77)*wing+.35*tip-.63*cavity)
     lift += nose*((.98 if f else 1.)*tip+.77*ala+.61*cavity)
 
+    # Turn the mobile rim about the long axis of the alar opening.
+    # Round the floor into the sill before the lip starts. Both sides
+    # of the recess follow the same section; avoid a hard cut in albedo.
+    outward = x-(9.01 if f else 9.87)
+    wall = (y+(42.55 if f else 46.95))-.13*outward
+    rim = hill(outward,5.8)*hill(wall,5.21)
+    arch = z-(25.52 if f else 27.56)+.128*outward
+    turn = (ramp(-3.81,2.79,arch)-.327)*ramp(-8.,-4.,arch)
+    lift += (-.88 if f else 1.35)*rim*turn
+    track = hill(arch-2.34,4.15)*rim
+    depth += (.32 if f else -.18)*track
+
+    # Roll the central strip into the rounded foot of the nose.
+    collar = y+(45.31 if f else 49.86)
+    neck = hill(collar,4.31)*hill(z-(27.69 if f else 29.76),4.57)
+    lift += neck*(.32 if f else .66)*hill(x,3.37)
+    width += neck*hill(x-2.83,2.22)*(.28 if f else .42)
+    depth -= neck*.31*hill(x,4.41)
+
     # Curve of the nasolabial fold. Two different falloffs on the cheek
     # and the mouth side. Soften it before it reaches the corner of the lips.
     t = np.clip((down-43.)/35., 0., 1.)
