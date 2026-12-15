@@ -84,6 +84,7 @@ class Renderer {
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume,flatVolume:MTLTexture
+    let soil,soilClip:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch:Batch
@@ -306,7 +307,7 @@ class Renderer {
         #endif
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
-                                   pipeline("instanceVS","sceneFS",kind:-2))
+                                   pipeline("instanceVS","sceneFS",kind:-2),pipeline("instanceVS","sceneFS",kind:-4))
         currents=try pipeline("streamVS","streamFS")
         pool=try RainPool(d)
         film=try pipeline("poolVS","poolFS")
@@ -317,6 +318,8 @@ class Renderer {
         dewdrop=try pipeline("instanceVS","dropFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
+        soil=try pipeline("sceneVS","sceneFS",kind:1)
+        soilClip=try pipeline("sceneVS","sceneFS",kind:-3)
         opaque=try pipeline("sceneVS","sceneFS",kind:-1)
         actors=try pipeline("sceneVS","sceneFS",characters:true,kind:-1)
         shadow=try pipeline("depthVS","depthFS",.invalid)
@@ -732,7 +735,10 @@ class Renderer {
             stageClock?.lap("detail")
             #endif
         }
-        let window=WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,ref.width,ref.height)
+        let dryBanks=outdoor && near<=0.076 && camera.radius<30 && u.dive.w==0 &&
+            batches.first?.groundGrid != nil
+        let window=WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,
+                                            ref.width,ref.height,bankOcclusion:dryBanks)
         #if DETAIL_STUDY
         mirrorPercent=window.map{Float($0.width*$0.height)*100/Float(ref.width*ref.height)} ?? 0
         #endif
@@ -783,13 +789,13 @@ class Renderer {
             let full=false
             #endif
             var current=scene
-            func setShader(_ people:Bool,_ clip:Bool) {
+            func setShader(_ people:Bool,_ clip:Bool,_ land:Bool=false) {
                 #if DETAIL_STUDY
                 let masked=clip || u.cave.x==1 || alwaysClip
                 #else
                 let masked=clip || u.cave.x==1
                 #endif
-                let state=people ? (masked ? figures:actors):(masked ? scene:opaque)
+                let state=land ? (masked ? soilClip:soil):people ? (masked ? figures:actors):(masked ? scene:opaque)
                 if current !== state {e.setRenderPipelineState(state);current=state}
             }
             for batch in batches where batch.count>0 {
@@ -814,10 +820,10 @@ class Renderer {
                     } else if window != nil {ordinary(0..<batch.count)} else {batch.draw(e)}
                     continue
                 }
-                var first=0,last=0,masked=false
+                var first=0,last=0,masked=false,land=false
                 func issue() {
                     if last>first {
-                        setShader(batch.figures,masked)
+                        setShader(batch.figures,masked,land)
                         ordinary(first..<last)
                     }
                 }
@@ -846,8 +852,8 @@ class Renderer {
                         clip=part.masked || (!main && (u.dive.x>0 || basin && part.basin ||
                             part.low.y<(plane ?? 0)+max(tide,0)+0.002))
                     }
-                    if part.start != last || masked != clip {
-                        issue();first=part.start;masked=clip
+                    if part.start != last || masked != clip || land != part.soil {
+                        issue();first=part.start;masked=clip;land=part.soil
                     }
                     last=part.end
                 }

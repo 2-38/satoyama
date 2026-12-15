@@ -57,7 +57,7 @@ struct Grading {
             if group.end<=grid.index || group.start>=end {return group}
             var a=group.low,b=group.high
             a.y=min(0.526,a.y);b.y=max(0.544,b.y)
-            return DrawRange(start:group.start,end:group.end,low:a,high:b,masked:group.masked,basin:group.basin)
+            return DrawRange(start:group.start,end:group.end,low:a,high:b,masked:group.masked,basin:group.basin,soil:group.soil)
         }
     }
 }

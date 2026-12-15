@@ -434,10 +434,11 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw,leaf:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth:MTLRenderPipelineState
     #if DETAIL_STUDY
     var rawLeaves=false
     #endif
+    private var growthDraws=Set<Int>()
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
@@ -524,9 +525,10 @@ final class DetailLibrary {
     }
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
-         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState) {
+         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
+         _ growth:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw;self.leaf=leaf
+        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
@@ -535,6 +537,11 @@ final class DetailLibrary {
         if !model.v.contains(where:{DrawRange.masked($0.n.w)}) {solidDraws.insert(index)}
         if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==14 || m==18}) {
             leafDraws.insert(index)
+        }
+        // The near maple and cedar templates need just four materials.
+        // Check the actual mesh: lower levels can contain cut-out cards.
+        if !model.v.isEmpty && model.v.allSatisfy({$0.n.w>=65 && $0.n.w<=68}) {
+            growthDraws.insert(index)
         }
         let b=Batch(model,device,template:true)
         template[index]=b
@@ -669,7 +676,7 @@ final class DetailLibrary {
             var current=surface
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
-                          (index/4==Piece.kasa.rawValue ? straw:solid)
+                          growthDraws.contains(index) ? growth:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)

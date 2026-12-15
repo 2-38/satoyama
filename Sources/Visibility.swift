@@ -9,6 +9,7 @@ struct DrawRange {
     let low,high:V
     let masked:Bool
     let basin:Bool
+    let soil:Bool
     func visible(_ view:ViewCone,_ plane:Float?,_ tide:Float)->Bool {
         var delta=(low+high)*0.5
         var extents=(high-low)*0.5
@@ -33,7 +34,7 @@ struct DrawRange {
         for k in stride(from:0,to:m.i.count,by:1536) {
             let end=min(m.i.count,k+1536)
             var low=V(repeating:.infinity),high = -low
-            var mask=false,ground=false,basin=false
+            var mask=false,ground=false,basin=false,soil=true
             for i in k..<end {
                 let a=m.v[Int(m.i[i])]
                 let motion=a.n.w>=29.5 ? 0:2*abs(a.p.w)
@@ -41,6 +42,7 @@ struct DrawRange {
                 low=min(low,a.p.xyz-pad)
                 high=max(high,a.p.xyz+pad)
                 let kind=Int(a.n.w+0.5)
+                if kind != 1 {soil=false}
                 switch kind {
                 case 1:ground=true
                 case 14,17,18:mask=true
@@ -49,7 +51,7 @@ struct DrawRange {
                 }
             }
             if ground && high.x>29.72 && low.x<32.28 && high.z>5.72 && low.z<8.28 {mask=true}
-            result.append(DrawRange(start:k,end:end,low:low,high:high,masked:mask,basin:basin))
+            result.append(DrawRange(start:k,end:end,low:low,high:high,masked:mask,basin:basin,soil:soil))
         }
         return result
     }

@@ -74,7 +74,7 @@ struct WaterSheet {
     // Clip tests use the wave crest. The sampling rectangle uses the
     // corresponding mean water level with the full normal-dependent shift.
     static func mirrorWindow(_ vp:M,_ view:ViewCone,_ volcano:Bool,_ bay:Bool,
-                             _ tide:Float,_ width:Int,_ height:Int)->MTLScissorRect? {
+                             _ tide:Float,_ width:Int,_ height:Int,bankOcclusion:Bool=false)->MTLScissorRect? {
         let full=MTLScissorRect(x:0,y:0,width:width,height:height)
         #if DETAIL_STUDY
         if wholeSheet || fullMirror {return full}
@@ -83,6 +83,14 @@ struct WaterSheet {
         if volcano || (abs(view.eye.y)<0.281 && abs(view.eye.x-stream(view.eye.z))<1.96) {return full}
         let (cx,cy,cz,_)=vp.columns
         let gain=length(P(cx.x,cz.x))
+        // Between the two pond mouths only the freshwater wave packet
+        // contributes. Its largest possible height is bounded by 23 mm
+        // of current, eight fish (50 mm), four foot rings and the duck
+        // (16 mm), and capillary waves (3 mm), even in a downpour.
+        let top:Float=0.108
+        let bankLine=bankOcclusion && view.eye.y>0.89 &&
+            max(abs(view.eye.x),abs(view.eye.z))<25.1
+        let fraction=bankLine ? (view.eye.y-0.462)/(view.eye.y-top):0
         let unit=P(repeating:1)
         var left=P(repeating:2),right=P(repeating:-1)
         func band(_ nx:Int,_ nz:Int,_ stepX:Float,_ stepZ:Float,_ z:Float) {
@@ -98,20 +106,31 @@ struct WaterSheet {
                 let room=fringe ? abs(tide)*0.5:0
                 let bound=wide+abs(cy)*room
                 // .48 m already covers waves, tide, wakes and the duck.
-                let crest=wide+rise
+                let local=abs(localZ)+extent.y<25.6
+                let crest=wide+(local ? abs(cy)*top:rise)
+                // An entire ray bundle which is already under the turf
+                // on dry land cannot reach the reflection. At y=462 mm
+                // the lowest flat ground still covers the ray. Allow for
+                // both endpoints of the 20 cm ground triangles, a 13 cm
+                // bank oscillation and the maximum stream slope .488.
+                let shield=bankLine && local
+                let clipZ=view.eye.z+(localZ-view.eye.z)*fraction
+                let bankX=shield ? stream(clipZ):0
+                let limit:Float=2.93+(extent.x+0.489*extent.y)*fraction
                 let first=stepX*(0.5-Float(nx)*0.5)
                 let origin=vp*F(first,0,localZ,1)
                 for i in 0..<nx {
                     let q=origin+forward*Float(i)
                     let furthest=q.w+crest.w+0.002
                     if furthest<=0 || abs(q.x)>furthest+crest.x || abs(q.y)>furthest+crest.y {continue}
+                    let localX=first+Float(i)*stepX
+                    if shield && abs(view.eye.x+(localX-view.eye.x)*fraction-bankX)>limit {continue}
                     let ray=q+cy*stage
                     let nearest=ray.w-bound.w
                     if nearest<0.004 {left = .zero;right=unit;return}
                     let hi=P(ray.x+bound.x,-ray.y+bound.y)
                     let lo=P(ray.x-bound.x,-ray.y-bound.y)
                     let far=ray.w+bound.w
-                    let localX=first+Float(i)*stepX
                     let offset=abs(P(localX-view.eye.x,localZ-view.eye.z))
                     let depth=max(length(max(offset-extent,P.zero)),q.w-crest.w)
                     let shift=gain*(0.164-0.122*min(1,depth/17))+0.002
@@ -125,8 +144,10 @@ struct WaterSheet {
                 }
             }
         }
-        band(4,34,2,2,34)
-        if bay && (left != .zero || right != unit) {band(18,14,4,4,-31)}
+        if abs(view.eye.y)<=9 && abs(view.eye.x)<19 {
+            band(16,136,0.5,0.5,34)
+        } else {band(8,68,1,1,34)}
+        if bay && (left != .zero || right != unit) {band(36,28,2,2,-31)}
         if left.x>right.x || left.y>right.y {return nil}
         // Include one full 8x8 boundary group around every bilinear tap.
         let x=max(0,(Int(left.x*Float(width)) & ~7)-8)
