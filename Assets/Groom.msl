@@ -124,7 +124,7 @@ float cutaneous(float2 st,float age,float front) {
             // tangent planes so the tear does not skate on the cornea.
             float gap=dot(w,float3(length(v0.n.xyz),length(v1.n.xyz),length(v2.n.xyz)));
             float lower=(gap-1.)*32.,upper=(length(q.c.xyz)-1.)*32.;
-            float2 st=float2(u0,q.c.w);
+            float2 st=float2(u0-16.*round(u0/16.),q.c.w);
             float rim=.27+.031*noise(float2(st.x*7.,.37));
             float xi=saturate(1.-lower/rim);
             float mask=smoothstep(-.22,.02,lower)*smoothstep(.09,.54,upper);
@@ -297,11 +297,24 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             b+=bend*.17;c+=bend*.39;
             d=mix(a,d,.769+.14*variation.y)+bend;
         }
+        if(!brow) {
+            // Keep the bend nearest the root. Limit the turn at
+            // the finer tip, especially on the very short lower row.
+            float3 chord=d-a;
+            float L=length(chord);
+            bool lower=hair<40u;
+            float3 rise=gentle(float3(0,1,0)-chord*(chord.y/max(1.e-9,dot(chord,chord))),float3(0,1,0));
+            float roll=lower ? -.083-.138*variation.y:.049+.105*variation.y;
+            d+=rise*(L*roll);
+            b=mix(b,mix(a,d,.307),lower ? .47:.25);
+            c=mix(c,mix(a,d,.642),lower ? .585:.379);
+            c-=rise*(L*roll*.14);
+        }
         pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
         tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
         float sub=clamp(700./settings.y,.18,1.);
-        width=settings.x*(brow ? .000057:pair ? .000029:.000041)*(.83+.61*variation.y)*(1.-.92*t*t);
-        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:.025)+.026*sub;
+        width=settings.x*(brow ? .000057:hair<40u ? (pair ? .000019:.00003):.000038)*(.83+.61*variation.y)*(1.-.92*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:hair<40u ? .094:.043)+.026*sub;
     }
     color=pow(max(color,float3(.01)),float3(2.2));
     float4 center=u.vp*float4(pos,1.);

@@ -83,7 +83,7 @@ extension Mesh {
         }
         faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String)->Kasa.Mount? {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?)->Kasa.Mount? {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
@@ -114,6 +114,12 @@ extension Mesh {
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,(female ? 0.00119:0.00219)-eyes.retraction)
             let gaze=eyes.gaze
+            // Use the family's existing pigment and facial traits. Both
+            // eyes retain the same brown, with individual crypt patterns.
+            // One UV chart is 16 units; the iris reaches less than four.
+            let tint=Int((31*sat(traits?[3] ?? 0.5)).rounded())
+            let pattern=Int((3*sat(traits?[1] ?? 0.5)).rounded())
+            let band=16*Float(tint*8+pattern+(s>0 ? 4:0))
             let rings=close ? Eyelid.rings:6,segments=close ? Eyelid.sectors:16
             let start=v.count
             for ring in 0...rings {
@@ -129,7 +135,7 @@ extension Mesh {
                     // Store the two lid clearances in the lengths of the
                     // normal and gaze axis. Both undergo rigid rotations.
                     let axis=rotate(nod*south)*(1+gap.x/32)
-                    add(p+nod*coord,nod*normal*(1+gap.y/32),axis,30,iris.x,iris.y)
+                    add(p+nod*coord,nod*normal*(1+gap.y/32),axis,30,iris.x+band,iris.y)
                     if ring>0 {
                         let a=UInt32(start+(ring-1)*segments+sector),b=UInt32(start+(ring-1)*segments+(sector+1)%segments)
                         face(a,a+UInt32(segments),b+UInt32(segments),b)

@@ -2562,6 +2562,57 @@ final class StageClock {
         Study.require(count==300 && worst<0.85 && deepest<0.25)
         print("lower lip",count,"largest closest gap mm",worst,"wall overlap mm",deepest)
     }
+    // The eye has to match on both sides of the detail threshold,
+    // throughout saccades and after a new generation inherits its pigment.
+    static func irisTest() {
+        let w=World()
+        var kin=Lineage(rng:RNG(seed:3522))
+        var r=RNG(seed:912)
+        for _ in 0..<6 {_=kin.register(w.familyTime,0,"来訪")}
+        var groups=Set<Int>(),poses=0,pairs=0
+        var worst:Float=0
+        for id in 0..<6 {
+            var member=kin.members[id]
+            if id>=4 {
+                member.inherited=Inheritance(&r,kin.members[0].inherited,kin.members[1].inherited)
+            }
+            let family=member.inherited
+            let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+            let pigment=Int((31*family[3]).rounded())
+            groups.insert(pigment)
+            for age in [0,3,5,17,29,72] {
+                member.born=w.familyTime-yearTicks*age
+                for t:Float in [0,1.353,5.716] {
+                    let motion=EyeMotion(t,id,ConversationPose(),nil)
+                    for near in [false,true] {
+                        let m=Mesh(instanced:true,strands:true)
+                        m.fineRoots=true
+                        m.human(p,id,true,t,near,member,w.familyTime,nil,ConversationPose())
+                        let limbus=Study.value(m.v.firstIndex{$0.n.w==30})
+                        let rings=near ? Eyelid.rings:6,sectors=near ? Eyelid.sectors:16
+                        for eye in 0...1 {
+                            let first=limbus+eye*(rings+1)*sectors
+                            let code=Int((m.v[first].p.w/16).rounded())
+                            Study.require(code/8==pigment && ((code >> 2)&1)==eye)
+                            for j in 0..<sectors*(rings+1) {
+                                let v=m.v[first+j]
+                                let angle=tau*Float(j%sectors)/Float(sectors)
+                                let radius=sin(1.49*Float(j/sectors)/Float(rings))
+                                let expected=(cos(angle)*radius*0.014-motion.gaze.x)/0.00555
+                                let local=v.p.w-16*Float(code)
+                                Study.require(v.n.w==30 && abs(local)<4 && local.isFinite)
+                                worst=max(worst,abs(local-expected))
+                                pairs+=1
+                            }
+                        }
+                        poses+=1
+                    }
+                }
+            }
+        }
+        print("iris",poses,"poses",pairs,"vertices",groups.count,"pigments, max UV error",worst)
+        Study.require(poses==216 && groups.count>=3 && worst<0.00014)
+    }
     // Measure the finished close surface in metres, after all family,
     // age and stature transforms. Use the same unturned rest landmarks
     // for every age, excluding loose hair, neck, ear tips and clothing.
@@ -4201,6 +4252,7 @@ final class StageClock {
         if args==["--first-fit"] {firstHairTest();return}
         if args==["--tie-fit"] {tieTest();return}
         if args==["--lip-fit"] {lipTest();return}
+        if args==["--iris-fit"] {irisTest();return}
         if args==["--head-fit"] {headScaleTest();return}
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}

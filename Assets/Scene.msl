@@ -201,6 +201,9 @@ Out projectScene(V a,constant U& u){
         // interpolation nor the moving iris can shift the waterline.
         a.c.w=(length(a.n.xyz)-1.)*32.;
         a.n.xyz=normalize(a.n.xyz);
+        float chart=round(st.x/16.);
+        st.x-=16.*chart;
+        a.n.w+=chart/1024.;
     }
     if(a.n.w>30.5 && a.n.w<31.5){
         // Keep the skin's two neutral coordinates in st. Age can now
@@ -2579,12 +2582,28 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 axis=normalize(in.c.xyz);
         float3 lateral=normalize(cross(float3(0.,1.,0.),axis));
         float3 vertical=cross(axis,lateral);
-        float3 through=refract(-view,n,1./1.376);
-        // Trace the corneal ray back to the pigment layer. Fade the offset
-        // at the limbus so the iris cannot slide across the sclera.
+        // Reproject the deforming eyeball onto a cornea in gaze space,
+        // keeping the thin tear ridge and the lid contacts on the mesh.
+        // Elliptic centre and conical shoulder, dimensions in mm after
+        // Chiang & Burley (SIGGRAPH 2018), for the shader only.
         float2 uv=in.local;
-        float reach=.33*(1.-smoothstep(.52,1.38,length(uv)));
-        uv+=reach*float2(dot(through,lateral),dot(through,vertical))/max(.51,-dot(through,axis));
+        float rho=length(uv);
+        float mm=min(rho*5.55,7.54);
+        float r=min(mm,5.01);
+        float k=sqrt(7.8*7.8-.75*r*r);
+        float sag=r*r/(7.8+k)+.781286*(mm-r);
+        float active=1.-smoothstep(.92,1.36,rho);
+        float wetRim=smoothstep(.125,.51,in.c.w);
+        float meshSlope=.395+.09*(1.-smoothstep(.2,1.16,rho));
+        float2 axisXY=uv*(r/k/max(rho,.001)-meshSlope);
+        n=normalize(n+active*wetRim*(lateral*axisXY.x+vertical*axisXY.y));
+        float3 through=refract(-view,n,1./1.376);
+        // The anterior chamber narrows toward the edge. Intersect at
+        // the iris plane, then return smoothly to the sclera.
+        float reach=max(0.,3.735-sag)/5.55;
+        float2 offset=float2(dot(through,lateral),dot(through,vertical));
+        float2 projected=uv+reach*offset/max(.51,-dot(through,axis));
+        uv=mix(uv,projected,1.-smoothstep(1.16,1.36,rho));
         float irisR=length(uv);
         // A shallow pigment layer under the curved surface: the
         // collarette moves with the pupil and the limbal ring stays put.
@@ -2594,22 +2613,38 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float footprintR=clamp(length(fwidth(uv)),.002,.15);
         float2 radial=uv/max(.125,irisR);
         float band=saturate((irisR-aperture)/(1.-aperture));
-        float crypt=noise(radial*12.+2.4*band);
-        float cloud=noise(radial*5.1+.77*band);
+        float code=round((in.m-30.)*1024.);
+        float brown=floor(code/8.)/31.;
+        float2 shift=fract(code*float2(.753853,.41833))*13.92;
+        float crypt=noise(radial*12.+2.4*band+shift);
+        float cloud=noise(radial*5.1+.77*band+shift.yx);
         float fine=1.-smoothstep(.009,.046,footprintR);
         float medial=1.-smoothstep(.037,.137,footprintR);
-        float2 hairs=radial*float2(41.,47.)+2.7*band+.84*crypt;
+        float2 hairs=radial*float2(41.,47.)+2.7*band+1.52*crypt+.88*noise(radial*34.1+1.83*uv);
         float threads=mix(.5,noise(hairs),medial);
         float layer=mix(.5,noise(hairs*2.81+uv*5.1),fine);
-        float rim=.316+(crypt-.5)*.086+(threads-.5)*.066;
-        float seam=exp(-dotSelf(float2((band-rim)*21.,0.)));
-        float irisV=clamp(.17+.34*threads+.25*layer+.39*(cloud-.46)+.1*seam,.0,1.);
-        float3 iris=mix(float3(.153,.072,.042),float3(.507,.342,.216),irisV);
+        // The collarette curls back on itself around small crypts.
+        // Anchor these to the contracting iris band, not a screen UV.
+        float2 join=radial*24.+noise(radial*8.31);
+        float buds=noise(join+shift);
+        float rim=.327+(crypt-.5)*.128+(buds-.5)*.116+(threads-.5)*.054;
+        float seam=exp(-dotSelf(float2((band-rim)*22.,0.)));
+        float2 cells=radial*(16.1+band*2.65)+float2(2.5,-7.);
+        float hole=noise(cells+.61*crypt+shift.yx);
+        float slot=saturate(.78-abs(band-rim+.056)*3.72);
+        float pit=medial*slot*smoothstep(.61,.834,hole)*1.28;
+        float curve=.018*noise(radial*12.)+.015*buds;
+        float confine=smoothstep(.46,.72,band)*(1.-smoothstep(.81,1.06,band));
+        float rings=confine*(.42+.58*cloud)*fine*sin((band+curve)*118.);
+        float irisV=clamp(.232+.349*threads+.168*layer+.414*(cloud-.46)
+                          +.147*seam-.266*pit+.097*rings-.1*confine,.0,1.);
+        float3 iris=mix(float3(.135,.068,.04),float3(.472,.295,.143),irisV);
+        iris*=mix(float3(.747,.706,.721),float3(1.159,1.254,1.133),brown);
         float2 source=normalize(float2(dot(l,lateral)+.001,.493+dot(l,vertical)));
         // Light entering from above is gathered along the opposite arc.
         float crescent=saturate(.5-.5*dot(radial,source));
-        iris*=.745+.316*band+.18*crypt+.16*seam+.27*crescent;
-        iris+=float3(.073,.041,.016)*pow(crescent,2.)*sin(3.14159*band);
+        iris*=.794+.269*band+.175*crypt+.118*seam+.268*crescent;
+        iris+=float3(.078,.041,.016)*pow(crescent,2.)*sin(3.14159*band);
         float ring=1.-smoothstep(.788,1.008,irisR);
         float w=.013+min(.1,footprintR*.58);
         float pupil=1.-smoothstep(aperture-w,aperture+w,irisR);
@@ -2624,6 +2659,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float capillary=abs(sin(uv.y*23.+sin(uv.x*12.+uv.y*9.)+noise(uv*11.)));
         float vein=white*pink*(1.-smoothstep(.035,.164+min(.092,fwidth(uv.y)*7.),capillary));
         base*=1.-vein*float3(.012,.068,.049);
+        float innerArc=exp(-powr(abs(irisR-1.122)*6.,2.))*pow(crescent,2.);
+        // A warm arc on the white just opposite the light, falling
+        // off behind rain clouds and under the shadow of the lids.
+        float reflected=day*(1.-.82*rain)*innerArc*edge;
+        base+=float3(.157,.132,.092)*reflected;
+        float fold=smoothstep(1.23,1.9,irisR);
+        float2 capillaries=float2(abs(uv.x),uv.y);
+        float tonic=noise(capillaries*float2(2.9,9.4));
+        float phase=uv.y*26.7+2.06*tonic+noise(capillaries*float2(5.1,23.))+2.17*sin(5.7*uv.x+4.32*uv.y);
+        float pulse=pow(saturate(.5+.5*sin(phase)),16.);
+        base*=1.+fold*float3(.07,-.24,-.19)*((tonic-.26)*.27+medial*.28*pulse);
         float film=1.-smoothstep(-.09,.34,lower);
         base*=.756+.231*edge-.071*pink;
         base=mix(base,float3(.805,.523,.481),film*.69);
@@ -4490,10 +4536,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float env=smoothstep(.08,.46,refl.y);
         float catchLight=pow(saturate(dot(refl,l)),155.);
         float3 windowDir=normalize(view*.86+float3(-.29,.28,.14)+l*.19);
-        float glint=pow(saturate(dot(refl,windowDir)),462.);
+        float glint=pow(saturate(dot(refl,windowDir)),344.);
         // A break in the reflected treeline, fading toward the sides of the cornea.
         float grove=noise(float2(refl.x*15.+refl.z*11.,refl.y*7.));
-        env*=.24+.76*smoothstep(.05,.26,refl.y-.41*grove);
+        env*=.27+.73*smoothstep(.065,.217,refl.y-.325*grove);
+        float breaks=noise(refl.xz*float2(24.,18.)+2.16*grove);
+        float reflectedSky=(.45+.55*breaks)*(.5+.5*grove);
+        env*=1.+.66*reflectedSky*(1.-rain*.47);
         float glint2=pow(saturate(dot(refl,normalize(view+float3(.35,.18,.31)))),744.);
         float upper=(length(in.c.xyz)-1.)*32.,lower=in.c.w;
         float skyClear=smoothstep(-.04,.57,upper)*(.45+.55*smoothstep(.4,2.83,upper));
@@ -4503,7 +4552,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float band=max(.063,fwidth(lower)*.76);
         float tear=exp(-powr(abs((lower-.168-jitter)/band),2.))*.052/band;
         color*=.703+.297*skyClear;
-        color+=day*float3(.69,.78,.88)*skyClear*((.22+.56*ao)*(glint+.17*glint2)+.48*wet*tear);
+        float point=.65+.35*smoothstep(.26,.88,breaks);
+        color+=day*float3(.69,.78,.88)*skyClear*((.27+.91*ao)*(glint*point+.19*glint2)+.58*wet*tear);
         color+=day*skyClear*(env*float3(.052,.071,.098)*ao+light*catchLight*(.2+sun*1.16));
     }
     if(figures && (m==32)){
