@@ -59,7 +59,7 @@ extension Mesh {
                 for t in 0..<crossCount {
                     let theta=tau*Float(t)/Float(crossCount)
                     let n=d*cos(theta)+up*sin(theta)
-                    add(center+n*0.00247,n,side>0 ? cane:reed,86,cos(theta),a*0.275)
+                    add(center+n*0.00247,n,side>0 ? cane:reed,86+0.00247*20,cos(theta),a*0.275)
                     if j>0 {
                         let b=k+UInt32(j*crossCount)
                         let p=b+UInt32(t),q=b+UInt32((t+1)%crossCount)
@@ -82,7 +82,7 @@ extension Mesh {
                 let crest=0.00043*t*dark
                 let loc=Kasa.point(angle,r,y+crest)
                 let n=normalize(up+dir(angle)*t-cross(up,dir(angle))*(0.34*sin(38*angle+1.1*t)))
-                add(loc,n,cane*(1.04+0.09*dark),86,sin(angle*38),r)
+                add(loc,n,cane*(1.04+0.09*dark),86+r*(20/38),sin(angle*38),r)
                 if j>0 && k>0 {
                     let s=UInt32(button+1),a=first+UInt32(j)*s+UInt32(k)
                     face(a-s-1,a-s,a,a-1)
@@ -101,7 +101,7 @@ extension Mesh {
                 let h:Float=0.00052*(1-t*t)-0.00016*pow(t,8)
                 let q=p+lateral*(t*radius)+n*h
                 let outward=normalize(n+lateral*(t*(0.29+0.65*pow(t,6))))
-                add(q,outward,col*(1-0.116*t*t),86,t,span)
+                add(q,outward,col*(1-0.116*t*t),86+20*radius,t,span)
                 if join && k>0 {
                     let j=start-1
                     face(j-stride-1,j-stride,j,j-1)

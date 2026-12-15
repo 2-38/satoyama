@@ -220,6 +220,7 @@ class Renderer {
     }
     #if DETAIL_STUDY
     private(set) var mirrorPercent:Float=100
+    private(set) var closeMirror=F.zero
     #endif
     private(set) var waterPatches=(river:0,sea:0)
     private var seafloor:MTLTexture?
@@ -742,6 +743,17 @@ class Renderer {
         #if DETAIL_STUDY
         mirrorPercent=window.map{Float($0.width*$0.height)*100/Float(ref.width*ref.height)} ?? 0
         #endif
+        var washArea:MTLScissorRect?
+        if let image=waterMirror {
+            washArea=fittings.closeMirrorWindow(vp,u,image.width,image.height)
+        }
+        #if DETAIL_STUDY
+        if WaterSheet.fullMirror {washArea=nil}
+        closeMirror=F(u.wash.y,u.wash.w,u.pane.y,0)
+        if let a=washArea,let image=waterMirror {
+            closeMirror.w=Float(a.width*a.height)*100/Float(image.width*image.height)
+        }
+        #endif
         for pass in 0...2 {
             if pass==0 && window==nil {continue}
             let main=pass==2,basin=pass==1
@@ -762,7 +774,8 @@ class Renderer {
             if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye+shake,1)}
             let cone=pass==0 ? reflected:lensView
             var e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
-            if pass==0,let window {e.setScissorRect(window)}
+            let crop=pass==0 ? window:basin ? washArea:nil
+            if let crop {e.setScissorRect(crop)}
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
             e.setFragmentTexture(flatVolume,index:36)
@@ -859,7 +872,14 @@ class Renderer {
                 }
                 issue()
             }
-            fittings.encode(e,primary:main,cut:u.cave.x==1,dive:!main && u.dive.x>0)
+            #if DETAIL_STUDY
+            let trimInstances = !main && !wholeScene && !WaterSheet.fullMirror && !alwaysClip
+            #else
+            let trimInstances = !main
+            #endif
+            let lens=trimInstances ? MirrorLens(u,tide,crop,
+                                                basin ? max(1,w/3):ref.width,basin ? max(1,h/3):ref.height):nil
+            fittings.encode(e,primary:main,cut:u.cave.x==1,dive:!main && u.dive.x>0,reflection:lens)
             if main {
                 fittings.glaze(e,fin,fins:true)
                 if !pools.isEmpty {

@@ -511,6 +511,64 @@ final class DetailLibrary {
         best.y*=smooth(0,0.36,(lead-runnerUp)/max(lead,0.0001))
         return best
     }
+    // The reflection is only sampled through actual panes or open bowls.
+    // Bound every consumer on this plane, not just the one which won it.
+    // The tide, roads and shallow puddles use different distortion ranges.
+    func closeMirrorWindow(_ vp:M,_ u:Uniforms,_ width:Int,_ height:Int)->MTLScissorRect {
+        let full=MTLScissorRect(x:0,y:0,width:width,height:height)
+        var low=P(repeating:1),high=P.zero
+        let windows=u.pane.y>0
+        if !windows && u.wash.y<0.64 {return full}
+        let pad:Float=windows && u.time.y>0 ? 0.42:0
+        let blurred=P(repeating:pad)
+        let axis=V(u.pane.x,0,u.pane.z)
+        func cover(_ o:V,_ x:V,_ y:V,_ z:V) {
+            // Four homogeneous interval bounds, including points close
+            // enough to the eye that division could change sign.
+            let m=vp*F(o,1)
+            let r=abs(vp*F(x,0))+abs(vp*F(y,0))+abs(vp*F(z,0))
+            if m.w+r.w<0.0001 {return}
+            let a=P(m.x,-m.y)
+            let b=P(r.x,r.y)
+            let edge=b+(m.w+r.w+0.0001)
+            if any(abs(a) .> edge) {return}
+            if m.w-r.w<0.002 {low = .zero;high=P(repeating:1);return}
+            let near=m.w-r.w,far=m.w+r.w
+            let p=a-b,q=a+b
+            low=min(low,0.5+0.5*min(p/near,p/far)-blurred)
+            high=max(high,0.5+0.5*max(q/near,q/far)+blurred)
+        }
+        for level in 0...3 {
+            if windows {
+                for item in close[Piece.pane.rawValue*4+level] {
+                    let z=item.z.xyz
+                    let o=item.anchor.xyz-z*0.128
+                    if dot(z,axis)<0.992 || abs(dot(o,axis)-u.pane.w)>0.025 {continue}
+                    cover(o,item.x.xyz*0.537,item.y.xyz*0.757,z*0.001)
+                }
+            } else {
+                // |reflect(a,n)-reflect(a,up)| <= 2. The fragment programs
+                // project this difference by up to 116 mm into the mirror.
+                for shape in [Piece.basinWater,.springWater] {
+                    for item in close[shape.rawValue*4+level] {
+                        var o=item.anchor.xyz
+                        if abs(o.y-u.wash.y)>0.032 {continue}
+                        o.y=u.wash.y
+                        let r:Float=shape == .springWater ? 0.477:0.398
+                        cover(o,east*r,up*0.234,south*r)
+                    }
+                }
+            }
+            if all(low .<= P.zero) && all(high .>= P(repeating:1)) {return full}
+        }
+        if any(low .> high) {return full}
+        let x=max(0,(Int(max(0,low.x)*Float(width)) & ~7)-8)
+        let y=max(0,(Int(max(0,low.y)*Float(height)) & ~7)-8)
+        let x1=min(width,(Int(min(1,high.x)*Float(width)) & ~7)+16)
+        let y1=min(height,(Int(min(1,high.y)*Float(height)) & ~7)+16)
+        guard x1>x,y1>y else {return full}
+        return MTLScissorRect(x:x,y:y,width:x1-x,height:y1-y)
+    }
     func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,fins:Bool=false) {
         var ready=false
         for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && (j/4==Piece.finRays.rawValue)==fins {
@@ -688,7 +746,7 @@ final class DetailLibrary {
             issue()
         }
     }
-    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false) {
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false,reflection:MirrorLens?=nil) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
         #if DETAIL_STUDY
@@ -716,6 +774,37 @@ final class DetailLibrary {
             var current=surface
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
+                if let lens=reflection,!depth {
+                    // Keep the original instance ordering, including coplanar
+                    // features. Join consecutive bins with the same coverage.
+                    var first=0,last=0,index = -1,masked=false
+                    func emit() {
+                        guard last>first else {return}
+                        let b=model(index)
+                        let state=leafDraws.contains(index) ? foliage:
+                            (masked || !solidDraws.contains(index) ? surface:solid)
+                        if state !== current {current=state;e.setRenderPipelineState(state)}
+                        issue(b,last-first,first)
+                    }
+                    for bin in p.chunks {
+                        let side=lens.relation(bin)
+                        if side<0 {continue}
+                        let shape=p.items[bin.start].shape
+                        if shape.indoors || shape.transparentWater || (hasShelf && offshore(shape)) {continue}
+                        if shape == .gravelBar || (shape == .ribbonWeed && !dive) {continue}
+                        if lens.vessel && shape == .basinWater {continue}
+                        let fish=shape == .dace || shape == .finRays
+                        let j=shape.rawValue*4+(dive && fish ? 1:0)
+                        // A wet road has an additional per-pixel material test.
+                        let test=cut || side==0 || (lens.vessel && bin.center.y-bin.radius<0.71)
+                        if index != j || last != bin.start || test != masked {
+                            emit();first=bin.start;index=j;masked=test
+                        }
+                        last=bin.end
+                    }
+                    emit()
+                    continue
+                }
                 for (first,n,shape) in p.spans {
                     if shape.indoors || shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .ribbonWeed && !depth && !dive) {continue}

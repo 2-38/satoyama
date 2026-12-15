@@ -3320,6 +3320,7 @@ final class StageClock {
                         let areas=renderer.water.patches(volcano:w.setting.volcano,bay:renderer.coast != nil)
                         let faces=renderer.water.count/3
                         print("reflection-percent",key,renderer.mirrorPercent)
+                        print("local-reflection",key,renderer.closeMirror)
                         let crest=renderer.water.ripples.stats
                         print("ripple",key,"tiles",crest.tiles,"patches",crest.patches,"edge",crest.peak,
                               "base",crest.tiles*faces,"estimate",crest.estimate)

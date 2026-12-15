@@ -128,7 +128,7 @@ extension Mesh {
         }
     }
     func roofBed(_ level:Int) {
-        let n=[0,1,2,4][level],tub=rgb(0x7d7266),soil=rgb(0x5a4027)
+        let tub=rgb(0x7d7266),soil=rgb(0x5a4027)
         let kit=PanelShop(self,level)
         kit.stamp(up*0.201,east,south,V(1.221,0.581,0.402),0.038,tub,193)
         kit.stamp(up*0.414,east,south,V(1.261,0.612,0.061),0.026,tub*1.224,193)
@@ -145,7 +145,7 @@ extension Mesh {
         }
     }
     func roofBirch(_ level:Int) {
-        let kit=PanelShop(self,level),n=[0,1,2,4][level]
+        let kit=PanelShop(self,level)
         let bark=rgb(0x9c937b)
         kit.stamp(up*0.314,east,south,V(1.285,1.344,0.632),0.053,rgb(0x665749),194)
         kit.stamp(up*0.622,east,south,V(1.313,1.371,0.065),0.026,rgb(0xa48762),194)

@@ -1496,7 +1496,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==86) {
         float2 st=in.local;
         float u=st.x+.024*sin(179.*st.y+.36*st.x);
-        float gain=1.-smoothstep(.08,.57,fwidth(u));
+        // The weave shares a silhouette with the brim. Derivatives from
+        // a helper lane at a crossing need not belong to this reed. Use
+        // the actual half-width supplied by the loom in world metres.
+        float span=grainPitch/max(.000021,in.c.w);
+        float gain=1.-smoothstep(.08,.57,span);
         float strands=noise(float2(u*15.,st.y*67.));
         float stain=noise(float2(3.2*u,st.y*37.));
         base*=.966+.095*(stain-.46)+.147*gain*(strands-.51);

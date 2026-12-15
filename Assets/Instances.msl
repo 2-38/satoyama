@@ -336,6 +336,7 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     }
     if(mat>=159. && mat<159.5)c.w=b.anchor.w;
     if(mat==149.)c.w=b.x.w;
+    if(mat>=86. && mat<86.5)c.w=(mat-86.)*.05*length(x);
     if(mat==156.)c.w=b.y.w;
     if(mat==141. || mat==142.)c.w=b.anchor.w;
     if(mat==140.) {
