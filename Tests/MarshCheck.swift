@@ -479,5 +479,91 @@ extension DetailCheck {
         print("nose range mm",lowest*1000,highest*1000,"flick",arrival,"length error mm",error*1000)
         Study.require(error<0.000031 && arrival>0.991)
     }
+
+    static let flatsScenes=["redCrab","redCrabFace","redCrabSand","redCrabTop","redCrabSide","whiteCrab","whiteCrabFace","whiteCrabSand","whiteCrabTop","whiteCrabSide","sandCrab","sandCrabFace","sandCrabSand","sandCrabTop","sandCrabSide"]
+    static func flatsCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let k:Crab=key.hasPrefix("red") ? .red:(key.hasPrefix("white") ? .fiddler:.bubbler)
+        let views=k.views(w,f)
+        if key.hasSuffix("Face") {return views[1]}
+        if key.hasSuffix("Sand") {return views[2]}
+        if key.hasSuffix("Top") {return Camera(center:views[0].center,yaw:k.yaw,pitch:1.471,radius:0.081*k.size)}
+        if key.hasSuffix("Side") {return Camera(center:views[0].center,yaw:k.yaw+1.06,pitch:0.117,radius:0.066*k.size)}
+        return views[0]
+    }
+    static func flatsScene(_ key:String,_ renderer:Renderer)->World {
+        let w=dragonWorld(false)
+        renderer.region(Region.japan(false),81)
+        renderer.camera=flatsCamera(key,w,renderer.fraction)
+        return w
+    }
+    // Intersect the actual sand triangles at the eight dactyl tips. A
+    // radial envelope includes the burrow, so a lowest-vertex comparison
+    // alone cannot prove that a foot is still on sand.
+    static func substrate(_ bed:Mesh,_ m:Float,_ tips:[V])->[Float] {
+        var heights=[Float](repeating:-1,count:tips.count)
+        for j in stride(from:0,to:bed.i.count,by:3) {
+            let corner=bed.v[Int(bed.i[j])]
+            if corner.n.w != m {continue}
+            let a=corner.p.xyz,b=bed.v[Int(bed.i[j+1])].p.xyz-a
+            let c=bed.v[Int(bed.i[j+2])].p.xyz-a
+            let det=b.x*c.z-b.z*c.x
+            if abs(det)<1e-13 {continue}
+            for (k,p) in tips.enumerated() {
+                let d=p-a
+                let u=(d.x*c.z-d.z*c.x)/det
+                let v=(d.z*b.x-d.x*b.z)/det
+                if min(u,v)>=(-0.0001) && u+v<=1.0001 {
+                    heights[k]=max(heights[k],a.y+u*b.y+v*c.y)
+                }
+            }
+        }
+        return zip(tips,heights).map{$0.0.y-$0.1}
+    }
+    static func flatsFit() {
+        var w=dragonWorld(false)
+        var hidden=w
+        hidden.community.values=hidden.community.values.map{_ in 0}
+        let full=Mesh(instanced:true),clear=Mesh(instanced:true)
+        full.regional(w,0)
+        clear.regional(hidden,0)
+        for k in Crab.allCases {
+            let (a,x,y,z)=k.frame
+            print("flats",k,"station",a,"incline",y,"present",k.visible(w),k.visible(dragonWorld(true)))
+            Study.require(k.visible(w) && !k.visible(hidden) && !k.visible(dragonWorld(true)))
+            Study.require(full.parts.filter{$0.shape==k.plate}.count==1)
+            Study.require(!clear.parts.contains{$0.shape==k.plate})
+            Study.require(clear.parts.contains{$0.shape==k.bed})
+            Study.require(abs(dot(x,y))+abs(dot(y,z))+abs(dot(x,z))<0.0001)
+            for n in 0...3 {
+                let soil=shellCheck(k.bed,n,0.281)
+                let body=shellCheck(k.plate,n,0.059)
+                var tips=[V](repeating:up,count:8)
+                var tall:Float=0
+                for v in body.v {
+                    if v.n.w==249 && v.p.y<0.001 {
+                        let row=v.p.z>0.01 ? 0:(v.p.z>0 ? 1:(v.p.z > -0.021 ? 2:3))
+                        let slot=row+(v.p.x>0 ? 4:0)
+                        if tips[slot].y>v.p.y {tips[slot]=v.p.xyz}
+                    }
+                    if v.n.w==248 {tall=max(tall,abs(v.p.x))}
+                }
+                let gaps=substrate(soil,252,tips)
+                let width=tall*2000*k.size
+                print("toes",k,n,gaps.map{$0*1000*k.size},"width mm",width)
+                Study.require(gaps.allSatisfy{$0<0 && $0 > -0.00041})
+                Study.require(abs(width/k.size-30)<0.151)
+            }
+            var peak:Float=0
+            for j in 0..<1080 {
+                w.tick=j/3
+                let f=Float(j%3)/3
+                let b=k.pose(w,f)
+                peak=max(peak,b.y)
+                Study.require(k.views(w,f).allSatisfy{length($0.center).isFinite && $0.radius>0.011})
+            }
+            print("major lift",k,peak)
+            Study.require((peak>0.79)==(k == .fiddler))
+        }
+    }
 }
 #endif

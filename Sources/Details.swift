@@ -56,6 +56,7 @@ enum Piece:Int,CaseIterable {
     case pondTurtle,sliderTurtle,pondSnout,sliderSnout
     case skink,grassLizard,driftwood
     case stripe,snakeBank
+    case redClaw,fiddle,bubbler,redSlope,tidalHood,pellets
     case darner,damsel,dragonReed
     case darnerFront,darnerBack,damselFront,damselBack
     case darnerPane,darnerFan,damselPane,damselFan
@@ -210,6 +211,8 @@ enum Piece:Int,CaseIterable {
         case .pondSnout,.sliderSnout:return V(28,104,338)
         case .skink,.grassLizard:return V(66,234,708)
         case .driftwood:return V(108,377,894)
+        case .redClaw,.fiddle,.bubbler:return V(47,163,531)
+        case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
         case .stripe:return V(57,197,615)
         case .snakeBank:return V(115,469,1274)
         case .dragonReed:return V(33,151,431)
@@ -349,6 +352,12 @@ enum Piece:Int,CaseIterable {
         case .graniteShelf:FrogBank.rock(m,level)
         case .skink,.grassLizard:Lacertid(m,level,self == .skink).build()
         case .driftwood:Driftwood.log(m,level)
+        case .redClaw:Decapod(m,level,.red).build()
+        case .fiddle:Decapod(m,level,.fiddler).build()
+        case .bubbler:Decapod(m,level,.bubbler).build()
+        case .redSlope:Decapod(m,level,.red).dune()
+        case .tidalHood:Decapod(m,level,.fiddler).dune()
+        case .pellets:Decapod(m,level,.bubbler).dune()
         case .stripe:StripedSnake(m,level).build()
         case .snakeBank:StripedSnake(m,level).bank()
         case .pondTurtle,.sliderTurtle:Terrapin(m,level,self == .sliderTurtle).body()
@@ -815,6 +824,7 @@ final class DetailLibrary {
                 case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf,
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,
+                     .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
                      .darner,.damsel,.dragonReed:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve

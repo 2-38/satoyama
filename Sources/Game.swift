@@ -63,6 +63,7 @@ final class Game:MTKView,MTKViewDelegate {
         if look.kind.turtle != nil {return look.site==1 ? 0.056:0.159}
         if look.kind.lizard != nil {return (look.site==1 ? 0.0135:0.051)*(look.kind.lizard?.size ?? 1)}
         if look.kind.snake != nil {return look.site==1 ? 0.045:0.127}
+        if look.kind.crab != nil {return (look.site==1 ? 0.029:0.046)*(look.kind.crab?.size ?? 1)}
         if let bug=look.kind.insect {
             return bug == .darner ? (look.site==1 ? 0.024:0.063):(look.site==1 ? 0.011:0.019)
         }

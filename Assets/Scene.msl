@@ -3159,6 +3159,55 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.337+.151*b;
         ao=.735+.265*n.y;
     }
+    if((m>=248 && m<=251) || m==253) {
+        float2 q=in.local;
+        float grain=noise(q*5.63);
+        float scale=1.-smoothstep(.000097,.000363,grainPitch);
+        float fine=grain*scale+.527*(1.-scale);
+        float dots=noise(q*1.46);
+        float3 stroke=normalize(float3(.83,.416,-.759));
+        float relief=0.;
+        if(m==251) {
+            float facets=noise(q*16.1);
+            base=float3(.032,.031,.028)*(1.+.437*(facets-.5));
+            rough=.193+.08*facets;
+            ao=.884;
+            relief=.063*(facets-.5);
+        } else if(m>=252) {
+            float ridge=noise(q*.133);
+            float salt=noise(q*2.71);
+            float chip=smoothstep(.731,.916,salt);
+            float tiny=scale*(noise(q*17.341)-.5);
+            float coal=1.-smoothstep(.017,.226,dots+.342*(grain-.5));
+            float tone=.702+.149*ridge+.247*fine+.197*salt+.281*chip-.44*coal;
+            base*=tone+.41*tiny;
+            ao=.733+.23*n.y;
+            rough=.47+.32*fine;
+            relief=.519*(fine-.61)+.461*(dots-.5)+.276*tiny;
+        } else {
+            bool red=in.c.w<.5;
+            bool hand=m==250;
+            float flakes=noise(q*.496);
+            float rim=smoothstep(.687,.91,dots+.161*(flakes-.5));
+            float mark=1.-smoothstep(.141,.369,dots-.113*(grain-.5));
+            float speck=.84*rim-.68*mark+.21*(flakes-.5)+.27*(fine-.5);
+            float shell=m==248 ? 1.:.342;
+            float speckles=(red ? .302:.349)*shell*speck;
+            base*=.831+.185*flakes+speckles+.114*fine;
+            if(m==248) {
+                float hull=noise(in.local*.897+grain*.158);
+                float marks=smoothstep(.737,.891,hull+.127*(flakes-.45));
+                float albedo=red ? .035:.151;
+                base+=albedo*marks*float3(.898,.935,.718);
+                relief+=.137*(fine-.5)+.081*marks;
+            }
+            if(m==249)base+=.048*rim;
+            relief=.18*speck*shell+.117*(fine-.5);
+            rough=(hand ? .22:.316)+.099*fine-.052*dots;
+            ao=.797+.123*n.y;
+        }
+        n=normalize(n+stroke*(relief*.883));
+    }
     if(m==244) {
         float phi=in.local.x,s=in.local.y;
         float skull=smoothstep(117.,132.,s);
@@ -3402,8 +3451,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         ao=mix(.91,.79,in.c.z)+.061*n.y;
     }
     float washFilm=0.;
-    if(m==1 && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {
+    if((m==1 || m==252) && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {
         float2 q=p.xz;
+        // Turn the grain field down the sandy burrow wall.
+        if(m==252)q+=p.y*float2(.746,.517)*(1.-smoothstep(.16,.61,n.y));
         float clump=noise(q*.846), wash=noise(q*4.133);
         float feather=.572*(clump-.5)+.295*(wash-.5)+.14*(noise(q*15.81)-.5);
         float sand=smoothstep(30.22,31.14,-q.y+feather+.111*sin(q.x*2.47));
@@ -3478,9 +3529,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float dz=.26+.043*slope;
             float2 slopeFine=float2(dx,dz)+ripples.xz*reliefGain+crust*(.296-.201*glazed);
             float3 face=normalize(float3(-slopeFine.x,1.,-slopeFine.y));
+            if(m==252)face=normalize(n+float3(-crust.x,0.,-crust.y)*.303);
             n=normalize(mix(n,face,sand*(.44+.56*d.y)));
             ao=mix(ao,.917+.051*g+.031*band+6.71*reliefGain*ripples.y,sand);
             rough=mix(rough,mix(.81-.194*wet,.225+.14*g,glazed)-.13*spark,sand);
+            if(m==252)ao*=1.-.782*in.c.w;
         }
     }
     float sun=sunlight(p,n,.018,shadow,fineShade,u);
@@ -3607,6 +3660,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float spark=pow(saturate(dot(normalize(beam+float3(.136,-.077,.005)),ray)),1004.);
             color+=float3(.79,.913,1.071)*(1.174*peak+.76*spark)*day;
         }
+    }
+    if(m==251) {
+        float3 ray=reflect(-view,n);
+        float3 beam=normalize(view*.62+float3(-.41,.643,.129)+.13*l);
+        float glint=pow(saturate(dot(beam,ray)),91.);
+        float spot=pow(saturate(dot(beam,ray)),273.);
+        float sky=smoothstep(.12,.83,ray.y+noise(ray.xz*7.)*.31);
+        color+=day*float3(.689,.822,.938)*(.107*sky+.49*glint+.99*spot);
     }
     if(m==143)color=day*albedo*.201;
     if(m==137)color+=day*albedo*(.16+.09*sun)*(1.-nv*.67);

@@ -176,6 +176,27 @@ inline float3 snakePoint(V a,Placement b,thread float3& normal) {
     normal=right*normal.x+vertical*normal.y+forward*normal.z;
     return center+right*p.x+vertical*(p.y-.008483);
 }
+inline float3 cheliped(V a,Placement b,thread float3 &n) {
+    float3 q=a.p.xyz*1000.;
+    float d=sign(a.p.w);
+    bool right=d>0.,major=right && a.c.w==1.;
+    if(abs(a.p.w)>1.5) {
+        float3 axis=a.c.w==0. ? float3(d*9.319,12.511,19.671):
+            (major ? float3(13.571,10.736,24.919):float3(d*6.734,6.119,18.672));
+        float open=right ? b.z.w:b.y.w;
+        float c=cos(open),s=-d*sin(open);
+        float2 v=q.xy-axis.xy;
+        q.xy=axis.xy+float2(c*v.x-s*v.y,s*v.x+c*v.y);
+        n.xy=float2(c*n.x-s*n.y,s*n.x+c*n.y);
+    }
+    float angle=right ? b.x.w:b.anchor.w;
+    float c=cos(angle),s=sin(angle);
+    float2 center=float2(7.981,6.14);
+    float2 delta=q.yz-center;
+    q.yz=center+float2(c*delta.x+s*delta.y,c*delta.y-s*delta.x);
+    n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
+    return q*.001;
+}
 inline float3 ranidAxis(V a) {
     if(a.n.w==245.)return normalize(float3(copysign(.936,a.p.x),.256,.247));
     if(a.n.w>=239.)return normalize(float3(copysign(.913,a.p.x),.317,.327));
@@ -217,6 +238,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==250.) {
+        float3 normal=a.n.xyz,local=cheliped(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
     if(a.n.w>=244. && a.n.w<=246.) {
         float3 normal=a.n.xyz,local=snakePoint(a,b,normal);
         return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
@@ -566,6 +591,15 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         float3 d=ranidLid(a,b.anchor.w);
         n=normalize(x*(d.x/dot(x,x))+y*(d.y/dot(y,y))+z*(d.z/dot(z,z)));
         c.w=1.;
+    }
+    if(mat>=248. && mat<=253.) {
+        st=float2(a.p.x+a.p.z*.427+a.p.y*.433,a.p.y+a.p.z*.817-a.p.x*.385)*1000.;
+        if(mat==250.) {
+            float3 axis=a.n.xyz;
+            cheliped(a,b,axis);
+            n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        }
+        if(mat==252.)c.w=max(1.-a.c.w,b.anchor.w*a.p.w);
     }
     if(mat>=244. && mat<=246.) {
         float3 axis=a.n.xyz;
