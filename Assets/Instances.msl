@@ -135,7 +135,16 @@ float3 swim(float3 point,float m,float2 st,Placement b,constant U &u,thread floa
 }
 // Use the same local optical frame in the shadow and surface passes.
 // Its X sign is stable because the two eyes do not cross the midline.
+inline float3 lizardPose(float3 v,float z,Placement b) {
+    float head=smoothstep(.038,.049,z),tail=1.-smoothstep(-.082,-.005,z);
+    float yaw=b.anchor.w*head+b.y.w*tail;
+    float pitch=b.x.w*head;
+    float y=v.y*cos(pitch)+v.z*sin(pitch);
+    float f=v.z*cos(pitch)-v.y*sin(pitch);
+    return float3(v.x*cos(yaw)+f*sin(yaw),y,f*cos(yaw)-v.x*sin(yaw));
+}
 inline float3 ranidAxis(V a) {
+    if(a.n.w>=239.)return normalize(float3(copysign(.913,a.p.x),.317,.327));
     if(a.n.w>=235.)return normalize(float3(copysign(.893,a.p.x),.167,.461));
     return normalize(float3(copysign(.804,a.p.x),.12,.591));
 }
@@ -144,7 +153,7 @@ inline float3 ranidLid(V a,float shutter) {
     float3 right=normalize(cross(float3(0.,1.,0.),axis));
     float3 sky=cross(axis,right);
     float w=a.c.w;
-    float angle=-1.345+(.376+2.028*shutter)*w;
+    float angle=a.n.w==240. ? -1.329+(.595+1.817*shutter)*w:-1.345+(.376+2.028*shutter)*w;
     return right*sin(a.p.w)+(sky*sin(angle)+axis*cos(angle))*cos(a.p.w);
 }
 float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
@@ -174,6 +183,13 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=237. && a.n.w<=240.) {
+        float3 local=a.p.xyz;
+        float3 pivot=a.p.z<0. ? float3(0.,0.,-.005):float3(0.,.008,.043);
+        if(a.n.w==240.)local+=(ranidLid(a,b.z.w)-a.n.xyz)*.001701;
+        local=pivot+lizardPose(local-pivot,a.p.z,b);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
     if(a.n.w==226. || a.n.w==236.) {
         float3 local=a.p.xyz+(ranidLid(a,b.anchor.w)-a.n.xyz)*(a.n.w==236. ? .004021:.003659);
         return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
@@ -512,6 +528,20 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         float3 d=ranidLid(a,b.anchor.w);
         n=normalize(x*(d.x/dot(x,x))+y*(d.y/dot(y,y))+z*(d.z/dot(z,z)));
         c.w=1.;
+    }
+    if(mat>=237. && mat<=240.) {
+        float3 axis=mat==240. ? ranidLid(a,b.z.w):a.n.xyz;
+        float3 d=lizardPose(axis,a.p.z,b);
+        n=normalize(x*d.x+y*d.y+z*d.z);
+        if(mat==239.) {
+            float3 face=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),face));
+            st=float2(dot(axis,right),dot(axis,cross(face,right)));
+        } else if(mat>=238.)st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat==241. || mat==242.) {
+        st=a.p.xz*1000.;
+        c.w=mat==241. ? b.anchor.w:a.p.y*1000.;
     }
     if(mat==227.) {
         st=a.p.xz*(1000./abs(b.z.w));

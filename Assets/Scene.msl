@@ -23,6 +23,60 @@ constexpr sampler linearS(filter::linear,address::clamp_to_edge);
 constexpr sampler shadowS(filter::linear,compare_func::less_equal,address::clamp_to_edge);
 float dotSelf(float2 p){return dot(p,p);}
 float hash(float2 p) { float3 q=fract(p.xyx*float3(.1031,.103,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// Lizard toe rays are narrower than one texel in the distant sun map.
+// Keep this part of the contact response in the log's tangent plane,
+// matching the five digits on each planted foot, in construction mm.
+float lizardPrint(float2 q,bool blue) {
+    bool rear=q.y<17.;
+    float centre=rear ? 5.13:36.826;
+    float w=blue ? -1.:1.;
+    float offset=w*3.28*pow(sin(3.141593*centre/45.),2.);
+    float side=sign(q.x-offset);
+    float scale=blue ? (rear ? .846:.911):1.;
+    float flex=side*w*(rear ? 2.126:2.931);
+    float2 palm=float2(offset,centre+flex);
+    palm+=scale*float2(side*(rear ? 21.371:16.621),rear ? -7.903:4.172);
+    float2 r=q-palm;
+    float d=length(r);
+    if(d>13.)return 0.;
+    float2 heel=scale*float2(side*(rear ? -3.999:-1.698),rear ? 1.847:-2.085);
+    float pad=length(r-heel*clamp(dot(r,heel)/dot(heel,heel),0.,1.));
+    float toe=10.;
+    constexpr float front[5]={2.537,3.821,4.171,4.014,2.861};
+    constexpr float back[5]={3.126,4.926,6.217,9.017,6.322};
+    float edge=rear ? -1.:1.;
+    float axis=rear ? 1.294:.716;
+    for(int j=0;j<5;j++) {
+        float digit=float(j-2);
+        float turn=axis+digit*(rear ? .584:.521);
+        float2 v=float2(side*sin(turn),edge*cos(turn));
+        float2 spread=float2(side*cos(axis),-edge*sin(axis))*digit*.441;
+        float2 a=spread+v*.392;
+        float2 t=v*(scale*(rear ? back[j]:front[j])+.761)+float2(v.y,-v.x)*side*.233;
+        toe=min(toe,length(r-a-t*clamp(dot(r-a,t)/dot(t,t),0.,1.)));
+    }
+    return .237*(1.-smoothstep(.176,1.24,toe))+.15*(1.-smoothstep(.244,2.655,toe))
+          +.42*(1.-smoothstep(.439,2.917,pad))+.119*(1.-smoothstep(.811,6.04,pad));
+}
+// A distorted staggered mosaic for the enlarged plates on a reptile's
+// head. Return the inter-plate groove and a seed for slight colour drift.
+float2 cranialPlates(float2 uv) {
+    float2 cell=floor(uv);
+    float d=8.,next=8.,tint=0.;
+    for(int x=-1;x<=1;x++) {
+        for(int y=-1;y<=1;y++) {
+            float2 q=cell+float2(x,y);
+            float a=hash(q+17.),b=hash(q+3.83);
+            float2 pit=q+.326+.369*float2(a,b);
+            pit.x+=.157*cos(3.1415926*q.y);
+            float2 r=pit-uv;
+            float score=dot(r,r);
+            if(score<d) {next=d;d=score;tint=a;}
+            else next=min(next,score);
+        }
+    }
+    return float2(1.-smoothstep(.007,.073,next-d),tint);
+}
 float noise(float2 p) {
     float2 a=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(hash(a),hash(a+float2(1,0)),f.x),mix(hash(a+float2(0,1)),hash(a+1.),f.x),f.y);
@@ -3105,10 +3159,120 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.337+.151*b;
         ao=.735+.265*n.y;
     }
-    if(m==225 || m==235) {
+    if(m==237) {
+        bool blue=in.m<237.05;
+        float z=in.local.x,phi=in.local.y;
+        float head=smoothstep(41.,53.,z);
+        float narrow=1.-smoothstep(-83.,-9.,z);
+        float2 cell=float2(1.61*z+narrow*.824*z,phi*(blue ? 4.771:5.093));
+        cell.x*=blue ? .973:1.048;
+        float2 drift=cell*float2(.178,.851);
+        float change=noise(drift+float2(.43,.652));
+        float mottling=noise(cell*float2(.741,.872));
+        cell+=float2(.167*change,.177*mottling);
+        cell.x+=.5*fmod(floor(cell.y),2.);
+        float2 uv=fract(cell)-.5;
+        float scale=length(uv*float2(.891,1.044));
+        float hem=smoothstep(.324,.561,scale+.16*uv.x);
+        float ridge=1.-smoothstep(.012,.202,abs(uv.y-.017));
+        float seen=1.-smoothstep(.000061,.00033,grainPitch);
+        float raised=(blue ? .11:.472)*(1.-head);
+        float line=noise(float2(13.732*z,17.3*phi));
+        float spot=smoothstep(.67,.936,mottling+.271*(change-.5));
+        float incidence=smoothstep(.18,.71,cos(phi))*(1.-head);
+        float body=1.-smoothstep(.962,1.221,phi);
+        float fine=seen*(1.-.784*head)*(1.-.513*narrow);
+        float salt=.149*(change-.53)+.189*(mottling-.5)+.208*seen*(line-.5);
+        base*=1.047+salt+fine*(.137*ridge-.207*hem-.227*uv.x);
+        float3 shine=blue ? float3(.532,.619,.791):float3(.914,.713,.362);
+        base=mix(base,shine,body*spot*.237*seen);
+        if(!blue) {
+            float dark=smoothstep(.581,.81,noise(float2(z*.963,phi*3.19)));
+            base*=1.-dark*.321*(1.-head);
+        }
+        float3 grad=float3(uv.x+hem-.5,ridge-.42,uv.y+line-.5);
+        n=normalize(n+(grad-n*dot(grad,n))*fine*(.09+raised*.274));
+        rough=(blue ? .251:.338)+.12*hem*fine+.107*line+.092*change-.063*incidence;
+        if(head>.001) {
+            float2 face=float2(z*.532,phi*3.144+z*.039);
+            face.x+=.219*sin(face.y*2.422)+.223*noise(2.13*face);
+            face.y+=.174*noise(3.667*face)+.246*smoothstep(50.,61.,z);
+            float2 plate=cranialPlates(face);
+            float near=1.-smoothstep(.000062,.000282,grainPitch);
+            float stain=1.-smoothstep(.094,.439,mottling+.23*(change-.5));
+            float fill=(1.-smoothstep(.07,.87,abs(phi-1.44)))*stain;
+            base*=1.+head*near*(.166*(plate.y-.516)-.266*plate.x);
+            base=mix(base,float3(.656,.436,.273),.289*fill*head);
+            rough-=.039*head;
+            rough+=.087*head*plate.x;
+            n=normalize(n+float3(.082,-.026,.099)*plate.x*near*head);
+        }
+        ao=.751+.231*n.y;
+    }
+    if(m==238 || m==240 || m==242) {
+        float2 local=in.local+in.c.w*float2(.718,.461);
+        float pore=noise(local*8.168);
+        float scute=noise(local*2.353);
+        float scar=noise(in.local*float2(.732,.617)+in.c.w);
+        float fine=1.-smoothstep(.000028,.00026,grainPitch);
+        base*=.958+(.228*(pore-.5)+.194*(scute-.5)+.124*scar)*fine;
+        rough=.413+.137*scute;
+        ao=.734+.257*n.y;
+    }
+    if(m==241) {
+        // Weathered surface of a split branch. Use tangent-space detail
+        // from the tree bark at the worn transition, pale exposed fibres
+        // where the upper layer has split off.
+        float2 mm=in.local;
+        float2 q=mm*.001;
+        float y=1.-smoothstep(.54,.76,n.y);
+        q.x+=.031*y;
+        float gritLod=max(0.,log2(grainPitch*float(maps[12].get_width())*1.26));
+        float3 arm=maps[14].sample(repeatS,q*1.26,level(gritLod)).rgb;
+        float3 bark=maps[12].sample(repeatS,q*1.26,level(gritLod)).rgb;
+        float2 relief=maps[13].sample(repeatS,q*1.26,level(gritLod)).xy*2.-1.;
+        float wave=noise(q*float2(27.,8.));
+        float2 uv=mm*float2(1.,.08)+wave*float2(1.412,.291);
+        float dry=noise(uv*.414);
+        float splint=noise(uv*2.486);
+        float fibre=noise(uv*4.491);
+        float coarse=noise(mm*1.278);
+        float pores=noise(mm*13.631+float2(7.,1.)*coarse);
+        float flake=noise(mm*28.92);
+        float fibreEnds=1.-smoothstep(.000023,.000116,grainPitch);
+        float grain=coarse+fibreEnds*((pores-.5)*.633+(flake-.5)*.502);
+        float fines=1.-smoothstep(.000132,.000649,grainPitch);
+        float weather=1.-smoothstep(.231,.761,noise(mm*.034)+.247*grain);
+        float lichen=smoothstep(.58,.872,noise(mm*.113)+.639*(dry-.506))*weather;
+        float crack=smoothstep(.667,.949,dry+.334*(wave-.551)+.21*(splint-.649));
+        float factor=smoothstep(.091,.494,base.r-.217)*(.814+.186*n.y);
+        float3 wood=mix(float3(.263,.184,.133),float3(.84,.729,.542),.736*dry+.278*wave);
+        base=mix(bark,wood,factor*.73);
+        base*=1.109+.143*noise(uv*.071);
+        base=mix(base,base*float3(.729,.845,.481),lichen);
+        base*=.921+.289*(grain-.391)+fines*(.181*(fibre-.5)+.228*(splint-.521));
+        float split=noise(float2(13.176*uv.x,2.279*uv.y)+dry*1.512);
+        base*=1.-.491*crack;
+        base*=1.+fibreEnds*(.348*(split-.463)+.185*(pores-.487));
+        if(in.c.w>0. && n.y>.58) {
+            float2 local=mm/in.c.w;
+            float radius=3.28*pow(sin(3.14159*clamp(local.y/45.,0.,1.)),2.);
+            radius*=in.c.w<.9 ? -1.:1.;
+            float under=1.-smoothstep(1.,10.,abs(local.x-radius));
+            float flank=smoothstep(-13.,-1.,local.y)*(1.-smoothstep(34.,48.,local.y));
+            float heel=(abs(local.x)<39. && local.y<54. && local.y>-17.) ? lizardPrint(local,in.c.w<.9):0.;
+            base*=1.-.445*under*flank;
+            base*=max(.265,1.-heel);
+        }
+        float3 grad=float3(relief.x+splint-.5,grain-.5,relief.y+fibre-.5);
+        n=normalize(n+(grad-n*dot(grad,n))*(.137+.227*fines));
+        rough=.561+.227*arm.g;
+        ao=.919*arm.r+.076;
+    }
+    if(m==225 || m==235 || m==239) {
         float2 uv=in.local;
         float r=length(uv),ellipse=length(uv*float2(.877,1.137));
-        if(m==235)ellipse=r;
+        if(m==235 || m==239)ellipse=m==239 ? .821*r:r;
         float2 ray=uv/max(.01,r);
         float spokes=noise(ray*28.+r*1.51)*.64+noise(ray*73.)*.36;
         float grains=noise(uv*42.5);
@@ -3120,6 +3284,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             iris*=float3(.981,1.099,.792);
             iris*=.319+.681*smoothstep(.081,.168,abs(uv.y+.089*uv.x));
         }
+        if(m==239)iris*=float3(.967,.93,.727);
         iris=mix(iris,float3(.077,.052,.031),smoothstep(.618,.764,r));
         iris+=float3(.274,.215,.110)*(1.-smoothstep(.002,.052,abs(ellipse-.433)));
         base=mix(float3(.036,.023,.014),iris,smoothstep(.393,.416,ellipse+.012*(grains-.5)));
@@ -3374,15 +3539,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=day*float3(.781,.892,.988)*peak*1.059;
         }
     }
-    if(m==224 || m==225 || m==226 || (m>=233 && m<=236)) {
+    if(m==224 || m==225 || m==226 || (m>=233 && m<=240)) {
         float3 ray=reflect(-view,n);
         float top=smoothstep(.18,.78,ray.y+noise(ray.xz*6.2)*.41);
         float canopy=.38+.62*noise(ray.xy*14.41+ray.z);
         float3 image=float3(.634,.778,.944)*canopy*top;
         float edge=pow(1.-nv,3.);
-        float lens=(m==225 || m==235) ? 1.:.183;
-        color+=image*lens*day*(.169+.317*edge);
-        if(m==225 || m==235) {
+        float lens=(m==225 || m==235 || m==239) ? 1.:.183;
+        color+=image*lens*day*(m==239 ? .068+.227*edge:.169+.317*edge);
+        if(m==225 || m==235 || m==239) {
             float3 beam=normalize(view*.901+float3(-.24,.46,.119)+.117*l);
             float peak=pow(saturate(dot(beam,ray)),234.);
             float spark=pow(saturate(dot(normalize(beam+float3(.136,-.077,.005)),ray)),1004.);

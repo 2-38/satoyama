@@ -343,5 +343,79 @@ extension DetailCheck {
             Study.require(shut>0 && blinks>1200 && furthest<0.002 && clearance>0)
         }
     }
+
+    static let sunningScenes=["skink","skinkFace","skinkSide","skinkPost","skinkTop","grassLizard","grassFace","grassSide","grassPost","grassTop"]
+    static func sunningCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let kind:SunLizard=key.hasPrefix("skink") ? .skink:.grass
+        let views=kind.views(w,f)
+        if key.hasSuffix("Face") {return views[1]}
+        if key.hasSuffix("Side") {return views[2]}
+        if key.hasSuffix("Post") {return Camera(center:kind.at-up*0.102,yaw:-1.161,pitch:0.291,radius:1.133)}
+        if key.hasSuffix("Top") {
+            return Camera(center:views[0].center,yaw:kind.yaw+1.571,pitch:1.462,radius:0.201*kind.size)
+        }
+        return views[0]
+    }
+    static func sunningScene(_ key:String,_ renderer:Renderer)->World {
+        let north=key.hasPrefix("grass")
+        let w=dragonWorld(north)
+        renderer.region(Region.japan(north),81)
+        renderer.camera=sunningCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func sunningFit() {
+        for n in 0...3 {
+            let log=shellCheck(.driftwood,n,0.707)
+            let top=log.v.filter{abs($0.p.x)<0.039 && abs($0.p.z)<0.135 && $0.p.y > -0.084}
+            let depth=top.map{abs($0.p.y)}.max() ?? 0
+            print("branch",n,"near pads",top.count,"deviation mm",depth*1000)
+            Study.require(depth<0.00021)
+        }
+        for k in SunLizard.allCases {
+            var w=dragonWorld(k == .grass)
+            var hidden=w
+            hidden.community.values=hidden.community.values.map{_ in 0}
+            let clear=Mesh(instanced:true),full=Mesh(instanced:true)
+            clear.regional(hidden,0)
+            full.regional(w,0)
+            print("lizard",k,k.at,"visible",k.visible(w))
+            Study.require(k.visible(w) && !k.visible(hidden) && !k.visible(dragonWorld(k == .skink)))
+            Study.require(full.parts.filter{$0.shape==k.piece}.count==1)
+            Study.require(!clear.parts.contains{$0.shape==k.piece})
+            var snout=V.zero
+            for n in 0...3 {
+                let form=shellCheck(k.piece,n,0.136)
+                var pads=[Float](repeating:1,count:4)
+                for v in form.v where v.n.w==242 {
+                    let j=(v.p.x>0 ? 1:0)+(v.p.z>0.018 ? 2:0)
+                    pads[j]=min(pads[j],v.p.y)
+                }
+                print("toes",k,n,pads.map{$0*1000*k.size})
+                Study.require(pads.allSatisfy{abs($0)<0.000067})
+                if n==3 {
+                    let axes=form.v.filter{$0.n.w<238}.map{$0.p.xyz}
+                    snout=Study.value(axes.max{$0.z<$1.z})
+                    print("extent mm",k,snout*1000*k.size)
+                }
+            }
+            var last:V?,noseStep:Float=0,shut=0,open=0
+            var furthest:Float=0
+            for j in 0...2160 {
+                w.tick=j/12
+                let motion=k.pose(w,1+Float(j%12)/12)
+                let p=k.point(motion,snout)
+                let eye=V(0.003921,0.011937,0.058586)
+                let q=k.point(motion,eye)
+                if motion.w>0.97 {shut+=1}
+                if motion.w==0 {open+=1}
+                if let v=last {noseStep=max(noseStep,distance(v,p))}
+                last=p
+                furthest=max(furthest,length(p))
+                Study.require(abs(distance(p,q)-distance(snout,eye))<0.000001)
+            }
+            print("sunning",k,"step mm",noseStep*1000*k.size,"shut",shut,"open",open)
+            Study.require(shut>0 && open>1980 && noseStep<0.00044 && furthest<0.08)
+        }
+    }
 }
 #endif
