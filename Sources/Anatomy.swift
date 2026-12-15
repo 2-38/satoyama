@@ -341,9 +341,9 @@ extension Mesh {
         func mark(_ v:V)->V { (newHead+tilt*v)*size }
         if pet {
             companionFace(cat:cat, skull:skull, head:newHead, tilt:tilt, size:size, t:t+phase,
-                          light:sat(daylight), feeding:feeding, detail:detail)
+                          light:sat(daylight), feeding:feeding, detail:detail,coat:coat)
         } else {
-            cornea(type,skull,newHead,tilt,size,t+phase,daylight,feeding,detail)
+            cornea(type,skull,newHead,tilt,size,t+phase,daylight,feeding,detail,mantle:mantle)
             wildMuzzle(hare,newHead,tilt,skull,size,t+phase,detail)
         }
         if pet {
@@ -557,7 +557,7 @@ extension Mesh {
 
         if isPet {
             companionFace(cat: isCat, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
-                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail)
+                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail,coat:coat)
             if jaw.angle>0 {panting(jaw,skull,pose.headPos,pose.headRot,size)}
             let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
@@ -577,7 +577,7 @@ extension Mesh {
         } else {
             let isHare = !isFox
             // Orbit-sampled cornea eyes, eyelids, nostrils and curved whiskers locked to the posed head bone
-            cornea(type, skull, pose.headPos, pose.headRot, size, t + phase, daylight, feeding, detail)
+            cornea(type, skull, pose.headPos, pose.headRot, size, t + phase, daylight, feeding, detail,mantle:mantle)
             wildMuzzle(isHare,pose.headPos,pose.headRot,skull,size,t+phase,detail)
 
             // Pelvis-locked 4-bone tail chain (tail0..tail3) with Groom guard-hair pelt support

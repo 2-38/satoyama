@@ -117,9 +117,9 @@ extension Mesh {
     // Model space in metres, before bone motion or inherited size. The two
     // eyelids, cornea, whisker roots and nose follow the same head transform.
     func companionFace(cat: Bool, skull:CompanionSkull, head: V, tilt: simd_float3x3, size: Float,
-                       t: Float, light: Float, feeding: Float, detail: Bool) {
+                       t: Float, light: Float, feeding: Float, detail: Bool,coat:CompanionCoat) {
         func mark(_ p: V) -> V { (head + tilt*skull.local(p))*size }
-        cornea(cat ? "cat":"dog",skull,head,tilt,size,t,light,feeding,detail)
+        cornea(cat ? "cat":"dog",skull,head,tilt,size,t,light,feeding,detail,coat:coat)
         // A broad base tapers into the philtrum. The two alar folds
         // recess the leather around the nostrils instead of painting dots.
         let center = skull.nose

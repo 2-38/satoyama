@@ -2012,6 +2012,76 @@ final class StageClock {
         print("hair poses",poses,"paired points",n,"max mm",delta,"fallback mm",bend)
         Study.require(poses==48 && delta<0.04 && bend<0.005)
     }
+    static func lensTest() {
+        var cases=0,closed=0,uncovered=0,filaments=0
+        var residual:Float=0,drift:Float=0
+        var worst:Float=0
+        // Sample rotations independently of the eyelids, including a
+        // downward glance over a water trough and the azimuth seam.
+        for i in -180...180 {
+            for j in -89...89 {
+                let pitch=Float(j)*Float.pi/180
+                let z=dir(Float(i)*Float.pi/180)*cos(pitch)+up*sin(pitch)
+                let code=AnimalLens.angles(z)
+                Study.require(code>=0 && code<16777216 && code==floor(code))
+                let a=Int(code)
+                let az=(Float(a&4095)/2047.5-1)*Float.pi
+                let el=(Float(a>>12)/2047.5-1)*(Float.pi/2)
+                worst=max(worst,length(z-(dir(az)*cos(el)+up*sin(el))))
+            }
+        }
+        Study.require(worst<0.00088)
+        for kind in ["dog","cat","fox","hare"] {
+            let pet=kind=="cat" || kind=="dog"
+            let period:Float=kind=="cat" ? 5.76:kind=="hare" ? 6.11:4.38
+            for radius:Float in pet ? [0.3,0.78]:[0.94] {
+                let skull=CompanionSkull(kind=="cat",radius)
+                for near in [true,false] {
+                    for eat:Float in [0,1] {
+                        let turn=simd_quatf(angle:eat*0.83,axis:east)
+                        let nod=simd_float3x3(turn)
+                        for beat:Float in [-0.11,-0.05,-0.022,-0.004,0.003,0.019,0.043,0.091] {
+                            let q=Mesh(instanced:true,strands:true)
+                            q.cornea(kind,skull,.zero,nod,radius,(0.439+beat)*period,1,eat,near)
+                            validate(q)
+                            var area:Float=0
+                            for j in stride(from:0,to:q.i.count,by:3) {
+                                let a=q.v[Int(q.i[j])],b=q.v[Int(q.i[j+1])],c=q.v[Int(q.i[j+2])]
+                                let lens=a.c.x<0
+                                Study.require((b.c.x<0)==lens && (c.c.x<0)==lens)
+                                if lens {Study.require(a.c.z==b.c.z && b.c.z==c.c.z)}
+                                if lens {area+=length(cross(b.p.xyz-a.p.xyz,c.p.xyz-a.p.xyz))*0.5}
+                            }
+                            // At every column each edge is exactly shared.
+                            let width=near ? 77:15
+                            let pitch=q.v.count/width/2
+                            let count=near ? 19:5
+                            for i in 0..<(width*2) {
+                                let a=i*pitch+count,b=(i+1)*pitch-1-count
+                                Study.require(q.v[a].p.xyz==q.v[a+1].p.xyz && q.v[b].p.xyz==q.v[b-1].p.xyz)
+                                if beat==0.003 {drift=max(drift,length(q.v[a].p.xyz-q.v[b].p.xyz))}
+                            }
+                            if beat==0.003 {residual=max(residual,area);closed+=1}
+                            if beat<=(-0.09) {Study.require(area>0.00002);uncovered+=1}
+                            if near {
+                                let hair=Study.value(q.gauze)
+                                validate(hair)
+                                Study.require(hair.i.count%12==0 && !hair.v.isEmpty)
+                                for p in hair.v {
+                                    Study.require(p.n.w==211 && abs(p.p.w)<0.00011 && abs(length(p.n.xyz)-1)<0.00001)
+                                }
+                                filaments+=hair.i.count/12
+                            } else {Study.require(q.gauze==nil)}
+                            cases+=1
+                        }
+                    }
+                }
+            }
+        }
+        print("lens fit",cases,"closed",closed,"open",uncovered,"max angular chord",worst,
+              "margin gap mm",drift*1000,"exposed mm2",residual*1e6,"fibres",filaments)
+        Study.require(drift==0 && residual==0)
+    }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
@@ -3260,6 +3330,7 @@ final class StageClock {
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
+        if args==["--lens-fit"] {lensTest();return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
@@ -3280,7 +3351,8 @@ final class StageClock {
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let portrait=args.contains("--faces") || track != nil
         let angles=args.contains("--lid-sweep")
-        let blinkTest=args.contains("--blink") || angles,crawl=args.contains("--crawl")
+        let animalBlink=args.contains("--pet-blink")
+        let blinkTest=args.contains("--blink") || angles || animalBlink,crawl=args.contains("--crawl")
         let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
@@ -3370,7 +3442,17 @@ final class StageClock {
                 try autoreleasepool {
                     var w=base
                     portraitPose=speech(key,movie ? j:nil)
-                    if blinkTest && !movie && !measure {
+                    if animalBlink && !movie && !measure {
+                        Study.require(key.hasPrefix("cat") || key.hasPrefix("dog"))
+                        let cat=key.hasPrefix("cat")
+                        let phase=Float((w.people[0].pet?.id ?? 0)&127)*0.9314
+                        let period:Float=cat ? 5.76:4.38
+                        let cycle=ceil((w.seconds+phase)/period-0.439)
+                        let samples:[Float]=[-0.125,-0.053,-0.024,0.003,0.027,0.049,0.106]
+                        let time=period*(cycle+0.439+samples[j]*(cat ? 1:0.55))-phase
+                        w.tick=Int(time*10)
+                        renderer.fraction=1+(time-w.seconds)*10
+                    } else if blinkTest && !movie && !measure {
                         let id=Study.value(w.people.first?.identity)
                         let time=(0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999}
                         let k=Study.value(time)+(angles ? 12:[-110,-68,-41,12,82,140,195][j])
