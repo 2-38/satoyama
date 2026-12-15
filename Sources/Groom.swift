@@ -250,7 +250,9 @@ final class Groom {
                 // A close-up may need 86,340 groups. One wide draw
                 // lost the entire fan (including the lashes) on M4 Max.
                 // Split the draw without changing order, roots or seeds.
-                let total=534+bundles*hairs
+                // Four fibres per eyebrow guide, then 231 upper/lower
+                // lashes and the 40 lower companions, followed by hair.
+                let total=4*263+231+40+bundles*hairs
                 #if DETAIL_STUDY
                 ribbonCount+=total
                 #endif

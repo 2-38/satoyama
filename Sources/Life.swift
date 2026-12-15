@@ -631,6 +631,7 @@ extension Mesh {
             }
             let focus=eyes-forward*diameter*0.285
             if strands {
+                brows(facial,facial+head.vertices.count,female,age,member?.inherited[3] ?? 0.5)
                 let beard=female ? 0:smooth(16,27,Float(age))*(0.28+0.72*(member?.inherited[2] ?? 0))
                 patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                       guideStart:facial+head.vertices.count,

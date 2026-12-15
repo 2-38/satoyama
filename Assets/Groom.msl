@@ -409,11 +409,14 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
                      constant uint &base [[buffer(5)]],uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
-    uint idInFan=base+group.x;
+    uint lane=base+group.x;
+    // Preserve the seeds and the 534-entry layout for lids and scalp.
+    // Only the first 3 x 263 groups are additional eyebrow fibres.
+    uint idInFan=lane<789u ? lane%263u:lane-789u;
     if(settings.w>0. && tid==0u)atomic_fetch_add_explicit(meter+43u,1u,memory_order_relaxed);
     bool scalp=idInFan>=534u;
     bool brow=idInFan<263u;
-    float2 variation=strandPair(strandBits(idInFan*13u));
+    float2 variation=strandPair(strandBits((brow ? lane:idInFan)*13u));
     float t=float(tid)/15.,r=1.-t;
     float3 pos,tangent,color;
     float width;
@@ -488,6 +491,46 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float3 b=rimCenter(v,brow ? g+3u:g);
         float3 c=rimCenter(v,brow ? g+6u:g+3u);
         float3 d=rimCenter(v,brow ? g+9u:g+6u);
+        float caliber=settings.x*.000043;
+        bool rooted=brow && abs(v[g+9u].c.w)>7.;
+        if(brow && !rooted && lane<789u) {
+            if(tid==0u)out.set_primitive_count(0u);
+            return;
+        }
+        if(rooted){
+            // Direction fields are evaluated on the moving forehead.
+            // Short upright hairs at the head give way to an overlapping
+            // upper and lower row, then a slender, downward-pointing tail.
+            float3 root=float3(v[g].c.w,v[g+1u].c.w,v[g+2u].c.w);
+            float3 normal=float3(v[g+3u].c.w,v[g+4u].c.w,v[g+5u].c.w);
+            float3 horizontal=float3(v[g+6u].c.w,v[g+7u].c.w,v[g+8u].c.w);
+            float3 up=cross(normal,horizontal);
+            float abscissa=v[g+9u].c.w;
+            float3 away=horizontal*sign(abscissa);
+            float head=1.-smoothstep(14.,27.,abs(abscissa));
+            float tail=smoothstep(33.,47.,abs(abscissa));
+            float young=v[g+11u].c.w, scale=settings.x*.001;
+            float2 tilt=strandPair(strandBits(727u+lane*131u));
+            float2 drift=strandPair(strandBits(153u+lane*227u));
+            float3 original=d-a;
+            float along=clamp(dot(original,away)/scale,1.42,7.21);
+            float rise=clamp(dot(original,up)/scale,-2.8,3.2);
+            float high=smoothstep(.5,2.9,dot(original,up)/scale);
+            float slope=(.559-tilt.x)*2.07;
+            float shift=(drift.x-.5)*1.67;
+            float edge=(drift.y-.51)*(2.69-.76*tail)+(.267-.34*high);
+            float3 foot=root+scale*(away*shift+up*edge);
+            float length=(.66+.45*variation.x)*(1.-.183*young);
+            float reach=length*(along*(.96-.316*head)+.96*tail+.418);
+            float lift=length*(rise*.58+1.72*head-.75*tail+slope-.494*edge+.482*(high-.5));
+            float relief=.54+.465*tilt.y;
+            a=foot-.113*scale*normal;
+            b=foot+scale*(away*(reach*.136)+up*(lift*.423)+normal*relief*.62);
+            c=foot+scale*(away*(reach*.59)+up*(lift*.815+.32)+normal*relief*1.11);
+            d=foot+scale*(away*reach+up*(lift-.163)+normal*relief*.56);
+            float diameter=mix(mix(.070,.040,head),.053,tail);
+            caliber=scale*.5*diameter*v[g+10u].c.w*(.793+.436*variation.y);
+        }
         if(pair) {
             // A finer neighbour from the same follicle on the lower rim.
             // Fan it out beyond the root, in the moving eyelid frame.
@@ -515,8 +558,15 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
         tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
         float sub=clamp(700./settings.y,.18,1.);
-        width=settings.x*(brow ? .000057:hair<40u ? (pair ? .000015:.000021):.000034)*(.83+.61*variation.y)*(1.-.92*t*t);
-        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:hair<40u ? .195:.078)+.026*sub;
+        width=brow ? caliber*(1.-.927*t*t):
+            settings.x*(hair<40u ? (pair ? .000015:.000021):.000034)*(.83+.61*variation.y)*(1.-.92*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .037:hair<40u ? .195:.078)+.026*sub;
+        if(rooted) {
+            float2 variationB=strandPair(strandBits(1893u+lane*31u));
+            color*=.87+.24*variationB.y;
+            float silver=smoothstep(.181,.221,v[g].c.y)*(1.-v[g+11u].c.w);
+            color+=float3(.393,.428,.431)*silver*smoothstep(.76,.88,variationB.x);
+        }
     }
     color=pow(max(color,float3(.01)),float3(2.2));
     float4 center=u.vp*float4(pos,1.);

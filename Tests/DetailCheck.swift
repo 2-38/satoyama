@@ -2442,6 +2442,21 @@ final class StageClock {
                     func center(_ index:Int)->V {
                         (mesh.v[index].p.xyz+mesh.v[index+1].p.xyz+mesh.v[index+2].p.xyz)/3
                     }
+                    let eyebrows=person.female ? BrowLine.woman:BrowLine.man
+                    Study.require(eyebrows.anchors.count==263)
+                    for (i,b) in eyebrows.anchors.enumerated() {
+                        let j=firstLid+12*i,w=b.weights
+                        let u=mesh.v[skin+b.a].p.xyz,l=mesh.v[skin+b.b].p.xyz,r=mesh.v[skin+b.c].p.xyz
+                        func triplet(_ k:Int)->V {
+                            V(mesh.v[k].c.w,mesh.v[k+1].c.w,mesh.v[k+2].c.w)
+                        }
+                        let point=triplet(j),n=triplet(j+3),axis=triplet(j+6)
+                        let target=u*w.x+l*w.y+r*w.z
+                        Study.require(distance(point,target)<0.000006)
+                        Study.require(abs(dot(n,axis))<0.0001 && abs(length(n)-1)+abs(length(axis)-1)<0.0001)
+                        Study.require(abs(mesh.v[j+9].c.w)>7 && abs(mesh.v[j+9].c.w)<56)
+                        Study.require(mesh.v[j+10].c.w>0.40 && mesh.v[j+10].c.w<1.28)
+                    }
                     for (i,anchor) in line.anchors.enumerated() {
                         let a=mesh.v[skin+anchor.a],b=mesh.v[skin+anchor.b],u=anchor.u
                         let root=center(firstLid+5235+3*i),tip=center(firstLid+3156+9*i+6)
@@ -2458,6 +2473,7 @@ final class StageClock {
                 }
             }
         }
+        print("eyebrows",263*views,"roots on forehead")
         print("eyelashes",views,samples,"root inset mm",low,high,"chord mm",shortest,longest)
         Study.require(views==192 && low>0 && high<0.22 && shortest>0.58 && longest<15)
     }

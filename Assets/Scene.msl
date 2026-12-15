@@ -227,6 +227,7 @@ Out projectScene(V a,constant U& u){
         a.n.xyz=normalize(a.n.xyz);
         a.n.w-=a.n.w>=221.5 ? 2.:a.n.w<213.5 ? 173.:163.;
     }
+    if(a.n.w==21.)a.c.w=1.;
     if(a.n.w==30.) {
         // Decode the lid clearance at the vertex so that neither normal
         // interpolation nor the moving iris can shift the waterline.
@@ -2825,7 +2826,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float thickness=.00113+.0016*saturate((.77-bx)*.65);
         float core=1.-smoothstep(.06,1.12,abs(by)/thickness);
         float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,in.c.w));
-        base*=1.-browInk;
+        float pitchBrow=max(length(dfdx(p)),length(dfdy(p)));
+        float detailBrow=1.-smoothstep(.000241,.000829,pitchBrow);
+        base*=1.-browInk*(1.-.665*detailBrow);
         // The lashes emerge from a pigmented edge. Let the inner
         // corner and the lower lid catch the moisture of the tear film.
         float eyeOpening=1.-smoothstep(.011,.0145,abs(cheek.x-.0316));

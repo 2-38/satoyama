@@ -112,6 +112,76 @@ enum Eyelid {
 }
 
 
+// Locate each of the 263 eyebrow guides on the neutral forehead once.
+// The two derivatives refer to the same triangles as the root, including
+// during eye closure, inherited head growth and the last lean of the body.
+struct BrowLine {
+    struct Binding {
+        let a,b,c:Int, weights:V, along:P, x:Float
+    }
+    static let man=BrowLine("male"),woman=BrowLine("female")
+    let anchors:[Binding]
+    private init(_ name:String) {
+        let face=Surface.get(name),lids=Surface.get(name+"Lids")
+        guard lids.vertices.count==5928 else {anchors=[];return}
+        var candidates=[(Int,Int,Int)]()
+        for k in stride(from:0,to:face.indices.count,by:3) {
+            let i=Int(face.indices[k])
+            let p=face.vertices[i].p.xyz
+            if p.z > -0.003 && abs(p.y-0.013)<0.022 && abs(p.x)<0.063 {
+                candidates.append((i,Int(face.indices[k+1]),Int(face.indices[k+2])))
+            }
+        }
+        var roots=[Binding]()
+        for j in 0..<263 {
+            let k=j*12, v=lids.vertices
+            let p=(v[k].p.xyz+v[k+1].p.xyz+v[k+2].p.xyz)/3
+            var front:Float = -.infinity, hit:Binding?
+            for (a,b,c) in candidates {
+                let origin=face.vertices[a].p.xyz
+                let u=face.vertices[b].p.xyz-origin,w=face.vertices[c].p.xyz-origin,d=p-origin
+                let det=u.x*w.y-u.y*w.x
+                if abs(det)<1e-11 {continue}
+                let s=(d.x*w.y-d.y*w.x)/det,t=(u.x*d.y-u.y*d.x)/det
+                if min(s,t,1-s-t)<0 {continue}
+                let z=origin.z+s*u.z+t*w.z
+                if z>front {
+                    hit=Binding(a:a,b:b,c:c,weights:V(1-s-t,s,t),along:P(w.y,-u.y)/det,x:p.x*1000)
+                    front=z
+                }
+            }
+            guard let hit else {anchors=[];return}
+            roots.append(hit)
+        }
+        anchors=roots
+    }
+}
+
+extension Mesh {
+    // c.w is free on the triangular fallback fibres. Store the moving
+    // root, two directions and the signed position along the brow in
+    // these twelve scalars. The opaque pass restores unit occlusion.
+    func brows(_ first:Int,_ start:Int,_ female:Bool,_ age:Int,_ strength:Float) {
+        let line=female ? BrowLine.woman:BrowLine.man
+        let youth=1-smooth(1,17,Float(age))
+        let gauge:Float=(female ? 0.91:1.04)*(1-0.35*youth)*(0.81+0.38*strength)
+        for (i,b) in line.anchors.enumerated() {
+            let j=start+i*12,a=v[first+b.a],l=v[first+b.b],r=v[first+b.c],w=b.weights
+            let u=l.p.xyz-a.p.xyz,t=r.p.xyz-a.p.xyz
+            let root=a.p.xyz+w.y*u+w.z*t
+            let normal=w.x*a.n.xyz+w.y*l.n.xyz+w.z*r.n.xyz
+            let tangent=u*b.along.x+t*b.along.y
+            let n=length_squared(normal)>1e-10 ? normalize(normal):forward
+            let axis=tangent-n*dot(tangent,n)
+            let x=length_squared(axis)>1e-10 ? normalize(axis):right
+            v[j].c.w=root.x;v[j+1].c.w=root.y;v[j+2].c.w=root.z
+            v[j+3].c.w=n.x;v[j+4].c.w=n.y;v[j+5].c.w=n.z
+            v[j+6].c.w=x.x;v[j+7].c.w=x.y;v[j+8].c.w=x.z
+            v[j+9].c.w=b.x;v[j+10].c.w=gauge;v[j+11].c.w=youth
+        }
+    }
+}
+
 // Bind the lash roots to edges of the two eyelid rims. Identify an
 // edge once on the neutral surface, then use the *moving* endpoints.
 // This also follows inherited proportions, smiles and the closing lid.
