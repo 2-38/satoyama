@@ -426,14 +426,35 @@ struct HeadProfile:Sendable {
             let cart=Weight(-0.015,-0.038,p.y,up)*Weight(end,-0.047,p.y,up)
             let wing=cart*Weight(0.036,0.019,u,lateral)
             let dome=cart*Weight(0.021,0.009,u,lateral)*Weight(0.016,0.030,p.z,south)
-            let sideways=Weight(p.x,east)*Weight(0.108*style.alar-(woman ? 0.028:0))
+            let spread=adult*(woman ? 0.058:0.029)
+            let sideways=Weight(p.x,east)*Weight(0.128*style.alar+spread-(woman ? 0.028:0))
             let drift=Weight(0.0019*style.skew)
             x=x+gain*(wing*(sideways+drift)+bridge*Weight(0.00066*style.skew))
-            let arch=Weight(0.0024*style.arc+0.0007*style.alar)
+            let arch=Weight(0.0032*style.arc+0.00071*style.alar-adult*(woman ? 0.00133:0.00082))
             y=y+gain*(dome*arch+wing*Weight(0.0011*style.arc))
-            let ridge=Weight(0.00242*style.bridge)
+            let ridge=Weight(0.00291*style.bridge)
             z=z+gain*(bridge*ridge+keel*Weight(0.00082*style.bridge)
                + dome*Weight(0.0011*style.edge)+wing*Weight(0.00129*style.alar))
+        }
+        if adult>0 && p.z>0 && abs(p.x)<0.023 && p.y<0.029 && p.y > -0.055 {
+            // The nasion and the lower cartilage do not lie on one
+            // straight ridge. Bring the root forward below the brow
+            // and blend the two slopes through the rhinion.
+            let h=abs(p.x),axis=east*s
+            let level=Weight(0.029,-0.009,p.y,up)
+            let breadth=Weight(0.023,0.004,h,axis)
+            let root=level*Weight(-0.035,-0.008,p.y,up)*breadth
+            let arc=Weight(0.011,-0.026,p.y,up)*Weight(-0.051,-0.011,p.y,up)
+            let saddle=arc*Weight(0.015,0.004,h,axis)
+            let rise=(woman ? 0.00378:0.00244)+style.bridge*0.00086
+            let arch=(woman ? 0.00302:0.00216)+style.span*0.00202-0.00119*style.arc
+            let broad=Weight(0.019,0.008,h,axis)*Weight(0,0.014,h,axis)
+            let top=Weight(-0.016,-0.037,p.y,up)*Weight(-0.055,-0.044,p.y,up)
+            let tip=Weight(0.015,0.004,h,axis)*Weight(0.016,0.031,p.z,south)
+            let cover=Weight(0,0.016,p.z,south)*Weight(adult)
+            let lower=Weight((woman ? -0.00096:-0.00051)+0.00153*style.height)
+            let flank=Weight(0.00084*style.alar+0.00067*style.skew*s)
+            z=z+cover*(root*Weight(rise)+saddle*Weight(arch)+top*(tip*lower+broad*flank))
         }
         if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.122 {
             // Vary the breadth and eversion separately. Warp the entire

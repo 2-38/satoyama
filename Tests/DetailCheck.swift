@@ -122,7 +122,9 @@ final class StageClock {
     static let buildScenes=["jobsite","slabStep","skeletonStep","cladStep","finalStep","scaffold","joinPin","plank","treadTop","bracing","nettingEdge","plinths","castPier","slabEdge","capGuard","stubCore","underDeck","bars","screenClose","screenWide","screenSide","sheet"]
     static let curbScenes=["carPass","vanPass","lorryPass","sideMirror","laneLook"]
     static let sitterScenes=["frameM","angleM","sideM","frameF","angleF","sideF","matronF","patronM","vellumM","vellumF","lightRimM","lightRimF","nearM","nearF"]
-    static let kinScenes=(0..<12).map{"kin"+String($0)}
+    static let kinScenes=["kin","kinAngle","kinSide"].flatMap { prefix in
+        (0..<12).map{prefix+String($0)}
+    }
     static let growing=[0,1,3,4,5,6,8,10,12,15,18,29,45,67,85]
     static let outlines=growing.flatMap {["traceM"+String($0),"traceF"+String($0)]}
     static let straight=growing.flatMap {["ageM"+String($0),"ageF"+String($0)]}
@@ -824,7 +826,7 @@ final class StageClock {
         case _ where kinScenes.contains(name) || straight.contains(name) || outlines.contains(name):fallthrough
         case "frameM","angleM","sideM","frameF","angleF","sideF","matronF","patronM","vellumM","vellumF","lightRimM","lightRimF","nearM","nearF","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF":
             var family=Lineage(rng:RNG(seed:3522))
-            let sitter=kinScenes.firstIndex(of:name)
+            let sitter=kinScenes.contains(name) ? Int(name.filter{$0.isNumber}):nil
             let id=sitter ?? (name.hasPrefix("ageF") || name.hasPrefix("traceF") || name.hasPrefix("plum") || name.hasPrefix("willow") || name.hasSuffix("F") ? 1:0)
             for _ in 0..<max(id+1,2) {_=family.register(world.familyTime,0,"来訪")}
             let plate=sitterScenes.contains(name) || sitter != nil
@@ -861,7 +863,10 @@ final class StageClock {
                 let offset=V(0,-0.012,-0.060)
                 renderer.camera=Camera(center:target+offset,yaw:angle,pitch:0,radius:0.94)
                 if name.hasPrefix("near") || sitter != nil {
-                    renderer.camera=Camera(center:target+offset,yaw:0,pitch:0,radius:0.392)
+                    let profile=name.hasPrefix("kinSide")
+                    let yaw:Float=profile ? 1.541:name.hasPrefix("kinAngle") ? 0.759:0
+                    let center=profile ? target-V(0,0.028,0.024):target+offset
+                    renderer.camera=Camera(center:center,yaw:yaw,pitch:0,radius:0.392)
                 }
                 if name.hasPrefix("vellum") || name.hasPrefix("lightRim") {
                     let rim=name.hasPrefix("lightRim")
