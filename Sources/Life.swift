@@ -435,11 +435,16 @@ extension Mesh {
                         vertex.c.w+=(female ? -0.00396:0.00427)*stamp
                     }
                     vertex.n.w=31+max(-0.23,min(0.12,rest.z))
-                    if early>0 && rest.z>0 {
-                        let thin=early*smooth(0.004,0.012,rest.y)*(1-smooth(0.021,0.029,rest.y))
-                        let brow=thin*smooth(0.006,0.017,abs(rest.x))*(1-smooth(0.048,0.060,abs(rest.x)))
-                        let fill=V(0.824,0.596,0.462)-vertex.c.xyz
-                        vertex.c+=F(fill*(0.63*brow),0)
+                    if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
+                        // Replace the low painted shadow on the original model. All
+                        // new fibres and pigment travel on the same brow.
+                        let u=abs(rest.x)
+                        let reach=smooth(0.003,0.012,u)*(1-smooth(0.046,0.059,u))
+                        let crest=smooth(0.004,0.009,rest.y)*(1-smooth(0.021,0.030,rest.y))
+                        let intensity=1-smooth(0.642,0.825,vertex.c.x)
+                        let fill=V(0.799,0.581,0.461)-vertex.c.xyz
+                        let dye=reach*crest*smooth(-0.008,0.006,rest.z)*intensity
+                        vertex.c+=F(fill*dye*(0.846+0.112*early),0)
                     }
                     // The fine crest has no opaque cap. Leave a soft
                     // pigment under the guides, also at subpixel sizes.
@@ -660,6 +665,10 @@ extension Mesh {
         }
         rescale(first,V(repeating:renderedSize))
         locateIrises(corneas,detail,eyes,age)
+        if detail {
+            let count=Surface.get(female ? "female":"male").vertices.count
+            brows(facial,facial+count,female,age,member?.inherited[3] ?? 0.5)
+        }
         dressFittings(firstPart,torsoParts,old+rotate(body),lean,youth,renderedSize)
         for (finger,range) in hands {
             let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
@@ -696,7 +705,6 @@ extension Mesh {
             }
             let focus=poles-forward*diameter*0.285
             if strands {
-                brows(facial,facial+head.vertices.count,female,age,member?.inherited[3] ?? 0.5)
                 let row=cilia(facial,facial+head.vertices.count,eye,female,eyes.lids,member?.inherited,age,youth)
                 let beard=female ? 0:smooth(16,27,Float(age))*(0.28+0.72*(member?.inherited[2] ?? 0))
                 patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,

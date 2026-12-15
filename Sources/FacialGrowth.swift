@@ -415,6 +415,26 @@ struct HeadProfile:Sendable {
             x=x+gain*Weight(s)*(reach*Weight(tail.x)+px*cs+py*sn*Weight(-1))
             y=y+gain*(px*sn+py*cs)
         }
+        if p.y > 0.005 && p.y < 0.052 && p.z > -0.024 && abs(p.x)>0.004 && abs(p.x)<0.068 {
+            // Resting brow height is independent of eyelid closure.
+            // Taper back into the forehead, away from the temples.
+            let u=abs(p.x),away=east*s
+            let head=Weight(0.032,0.015,u,away)
+            let end=Weight(0.032,0.05,u,away)
+            let mask=Weight(-0.024,0.006,p.z,south)*Weight(0.004,0.015,u,away)
+            let area=mask*Weight(0.068,0.052,u,away)*Weight(0.052,0.021,p.y,up)
+            let brow=area*Weight(0.0067,0.0163,p.y,up)
+            let late=perioral*(woman ? 0.00482:0.00211)
+            let middle=(woman ? 0.00164:-0.00191)+late+0.00204*style.lip
+            let base=Weight(max(-0.00377,middle))
+            // Limit the end heights before interpolation. Even a very low
+            // brow must leave a positive slope above the lid.
+            let inner=middle+0.00121*style.point-0.0008-0.00029*style.skew*s
+            let outer=middle+0.0019*style.cant+0.00088*style.bridge+0.00045
+            let from=head.mix(base,Weight(max(-0.00377,inner)))
+            let arch=end.mix(from,Weight(max(-0.00377,outer)))
+            y=y+brow*arch*Weight(0.35+0.65*force)
+        }
         if p.z>0.002 && abs(p.x)<0.036 && p.y < 0.013 && p.y > -0.071 {
             // Keep the bridge between the sockets and let the alar
             // cartilage grow away from it. A slight sideways deviation
@@ -443,8 +463,8 @@ struct HeadProfile:Sendable {
             // straight ridge. Bring the root forward below the brow
             // and blend the two slopes through the rhinion.
             let h=abs(p.x),axis=east*s
-            let level=Weight(0.029,-0.009,p.y,up)
-            let breadth=Weight(0.023,0.004,h,axis)
+            let level=Weight(0.029,-0.014,p.y,up)
+            let breadth=Weight(0.023,0.0008,h,axis)
             let root=level*Weight(-0.035,-0.008,p.y,up)*breadth
             let arc=Weight(0.011,-0.026,p.y,up)*Weight(-0.051,-0.011,p.y,up)
             let saddle=arc*Weight(0.015,0.004,h,axis)
@@ -457,6 +477,12 @@ struct HeadProfile:Sendable {
             let lower=Weight((woman ? -0.00096:-0.00051)+0.00153*style.height)
             let flank=Weight(0.00084*style.alar+0.00067*style.skew*s)
             z=z+cover*(root*Weight(rise)+saddle*Weight(arch)+top*(tip*lower+broad*flank))
+            // Round the transition from the root of the nose to the
+            // inner orbit. Leave room for the punctum and lid movement.
+            let hollow=Weight(-0.023,-0.005,p.y,up)*Weight(0.016,0.002,p.y,up)
+            let tissue=Weight(0.001,0.017,h,axis)*Weight(0.023,0.013,h,axis)
+            let shelf=Weight((woman ? 0.00247:0.00178)+0.00034*style.alar+0.00065*style.bridge)
+            z=z+cover*hollow*tissue*shelf
         }
         if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.122 {
             // Vary the breadth and eversion separately. Warp the entire

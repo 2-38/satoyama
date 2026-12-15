@@ -152,8 +152,8 @@ enum FamilyPortrait {
                         let x=q0.p.w*a+q1.p.w*b+q2.p.w*c
                         let d=abs(x-(x*4).rounded()*0.25)
                         let y=q0.c.w*a+q1.c.w*b+q2.c.w*c
-                        let brow=(d-0.033)*52
-                        let y0:Float=0.014-0.00415*brow*brow+0.00042*brow
+                        let brow=(d-0.034)*49
+                        let y0=BrowLine.height(d)
                         let density=(1-smooth(0.0,0.0034,abs(y-y0)))*(1-smooth(0.66,1.1,abs(brow)))
                         value*=1-0.49*density
                     } else if q0.n.w==38 {

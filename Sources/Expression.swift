@@ -238,6 +238,12 @@ struct BrowLine {
     }
     static let man=BrowLine("male"),woman=BrowLine("female")
     let anchors:[Binding]
+    // Falloff of the resting arch before expression, inherited variation
+    // and growth. Keep the arch soft at the head, highest just outside
+    // the centre, then turn down towards the fine end of the brow.
+    static func height(_ u:Float)->Float {
+        0.01575+0.00219*smooth(0.015,0.039,u)-0.00245*smooth(0.041,0.054,u)
+    }
     private init(_ name:String) {
         let face=Surface.get(name),lids=Surface.get(name+"Lids")
         guard lids.vertices.count==5928 else {anchors=[];return}
@@ -245,14 +251,24 @@ struct BrowLine {
         for k in stride(from:0,to:face.indices.count,by:3) {
             let i=Int(face.indices[k])
             let p=face.vertices[i].p.xyz
-            if p.z > -0.003 && abs(p.y-0.013)<0.022 && abs(p.x)<0.063 {
+            if p.z > -0.025 && abs(p.y-0.016)<0.021 && abs(p.x)<0.063 {
                 candidates.append((i,Int(face.indices[k+1]),Int(face.indices[k+2])))
             }
         }
         var roots=[Binding]()
         for j in 0..<263 {
             let k=j*12, v=lids.vertices
-            let p=(v[k].p.xyz+v[k+1].p.xyz+v[k+2].p.xyz)/3
+            let rest=(v[k].p.xyz+v[k+1].p.xyz+v[k+2].p.xyz)/3
+            let side:Float=rest.x<0 ? -1:1
+            let u=abs(rest.x)
+            let reach=smooth(0.013,0.047,u)
+            let shift:Float=name=="female" ? 0.00204+0.00214*reach:0.00027+0.00206*reach
+            let arch=Self.height(u+shift)
+            let old=(name=="female" ? 0.01381:0.0145)-0.00464*(1-smooth(0.014,0.031,u))
+                - 0.00212*smooth(0.034,0.048,u)
+            let width:Float=name=="female" ? 1.08:1.286
+            let spread=1+(width-1)*(1-0.57*reach)
+            let p=V(rest.x+side*shift,arch+spread*(rest.y-old),rest.z)
             var front:Float = -.infinity, hit:Binding?
             for (a,b,c) in candidates {
                 let origin=face.vertices[a].p.xyz
@@ -281,7 +297,7 @@ extension Mesh {
     func brows(_ first:Int,_ start:Int,_ female:Bool,_ age:Int,_ strength:Float) {
         let line=female ? BrowLine.woman:BrowLine.man
         let youth=1-smooth(1,17,Float(age))
-        let gauge:Float=(female ? 0.91:1.04)*(1-0.35*youth)*(0.81+0.38*strength)
+        let gauge:Float=(female ? 0.962:1.234)*(1-0.39*youth)*(0.753+0.494*strength)
         for (i,b) in line.anchors.enumerated() {
             let j=start+i*12,a=v[first+b.a],l=v[first+b.b],r=v[first+b.c],w=b.weights
             let u=l.p.xyz-a.p.xyz,t=r.p.xyz-a.p.xyz
@@ -291,6 +307,12 @@ extension Mesh {
             let n=length_squared(normal)>1e-10 ? normalize(normal):forward
             let axis=tangent-n*dot(tangent,n)
             let x=length_squared(axis)>1e-10 ? normalize(axis):right
+            // The album and distant views still draw the old triangular
+            // strands. Seat them after the final scale and nod as well.
+            let before=(v[j].p.xyz+v[j+1].p.xyz+v[j+2].p.xyz)/3
+            let offset=F(root-before-n*0.000096,0)
+            for k in j..<j+12 {v[k].p+=offset}
+            if !strands {continue}
             v[j].c.w=root.x;v[j+1].c.w=root.y;v[j+2].c.w=root.z
             v[j+3].c.w=n.x;v[j+4].c.w=n.y;v[j+5].c.w=n.z
             v[j+6].c.w=x.x;v[j+7].c.w=x.y;v[j+8].c.w=x.z

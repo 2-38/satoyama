@@ -2870,17 +2870,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=1.+localFace*(dome*.01-margin*.113-fold*.027);
         // Keep a soft base under the individual brow hairs. At distance,
         // sub-pixel eyebrow strands would otherwise look like isolated dots.
-        float bx=(cheek.x-.033)*52.;
-        float by=h.y-(.014-.00415*bx*bx+.00042*bx);
+        float bx=(cheek.x-.034)*49.;
+        float by=h.y-(.01575+.00219*smoothstep(.015,.039,cheek.x)-.00245*smoothstep(.041,.054,cheek.x));
         float hairRow=by*2210.+noise(float2(h.x*711.,2.))*1.3;
         float density=noise(float2(hairRow,cheek.x*186.));
         float tail=1.-smoothstep(.69,1.055,abs(bx));
-        float thickness=.00113+.0016*saturate((.77-bx)*.65);
+        float thickness=.00166+.00181*saturate((.77-bx)*.65);
         float core=1.-smoothstep(.06,1.12,abs(by)/thickness);
         float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,in.c.w));
         float pitchBrow=max(length(dfdx(p)),length(dfdy(p)));
         float detailBrow=1.-smoothstep(.000241,.000829,pitchBrow);
-        base*=1.-browInk*(1.-.665*detailBrow);
+        base*=1.-browInk*(1.-.441*detailBrow);
         // The lashes emerge from a pigmented edge. Let the inner
         // corner and the lower lid catch the moisture of the tear film.
         float eyeOpening=1.-smoothstep(.011,.0145,abs(cheek.x-.0316));

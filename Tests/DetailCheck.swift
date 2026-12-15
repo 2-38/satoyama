@@ -3343,7 +3343,10 @@ final class StageClock {
                     _=f.fit(&b,nil)
                     return b
                 }
-                for y in stride(from:-117,through:23,by:7) {
+                // Sample both slopes on either side of the new eyebrow
+                // bindings as well as the older, coarser grid.
+                let extra=[6,7,8,9,10,11,12,14,15,17,18,21,28,33,36,39,45,51]
+                for y in Array(stride(from:-117,through:23,by:7))+extra {
                     for x in stride(from:-67,through:67,by:6) {
                         for z in stride(from:-17,through:35,by:7) {
                             let p=V(Float(x),Float(y),Float(z))*0.001
@@ -3373,7 +3376,7 @@ final class StageClock {
         }
         let spread=span.reduce(span[0],simd_max)-span.reduce(span[0],simd_min)
         print("inheritance",poses,points,"min/max Jacobian",low,high,"order drift",swaps,"extent mm",spread)
-        Study.require(poses==240 && points>800000 && swaps==0 && low>0.08 && high<4.5)
+        Study.require(poses==240 && points>1600000 && swaps==0 && low>0.08 && high<4.5)
         Study.require(spread.x>1 && spread.y>2 && spread.z>3 && spread.w>5)
     }
     static func growthTest() {
