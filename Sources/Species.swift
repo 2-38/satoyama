@@ -71,12 +71,13 @@ extension Mesh {
                 if taxon.name=="Bellis perennis" {BankDaisy().place(self,w,fraction,v)}
                 else {BankDaisy.clover(self,w,v)}
                 for _ in 0..<(Int(v*42)*3) {_=rng.r()}
-            case "Sebastes nudus","Physiculus japonicus","Aetobatus narutobiei":
+            case BayRay.taxon:
+                if w.setting.coastline {BayRay().place(self,w,fraction)}
+            case "Sebastes nudus","Physiculus japonicus":
                 if !w.setting.coastline {continue}
                 pose(V(sin(phase*0.28)*13,w.tide+0.006,-43+sin(phase)*0.8),1.57)
-                let ray=taxon.group=="Elasmobranchii"
-                oval(.zero,V(ray ? 0.47:0.052,0.035,ray ? 0.39:0.18),rgb(0x335854))
-                rod(-south*0.1,-south*(ray ? 0.83:0.26),0.031,0.009,shell)
+                oval(.zero,V(0.052,0.035,0.18),rgb(0x335854))
+                rod(-south*0.1,-south*0.26,0.031,0.009,shell)
             default:continue
             }
         }

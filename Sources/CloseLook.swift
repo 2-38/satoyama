@@ -60,6 +60,10 @@ extension Ringless:FieldSubject {
     func minimumFocus(_ site:Int)->Float {site==1 ? 0.038:0.052}
 }
 
+extension BayRay:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {site==1 ? 0.026:0.249}
+}
+
 // Read only the placements already used for the current frame. Choosing
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
@@ -70,6 +74,7 @@ enum CloseLook:Int,CaseIterable {
     case iris,tigerLily
     case bellis
     case ringless
+    case naruto
 
     var field:(any FieldSubject)? {
         switch self {
@@ -92,6 +97,7 @@ enum CloseLook:Int,CaseIterable {
         case .xuthus:return Papilio.xuthus
         case .bellis:return BankDaisy()
         case .ringless:return Ringless()
+        case .naruto:return BayRay()
         case .iris:return BankFlower.iris
         case .tigerLily:return BankFlower.tigerLily
         case .bloom,.clover,.pool,.wood,.tiles,.window,.maple,.waterStone,
@@ -104,6 +110,7 @@ enum CloseLook:Int,CaseIterable {
         switch self {
         case .bellis:return "ヒナギク"
         case .ringless:return "ナラタケモドキ"
+        case .naruto:return "ナルトビエイ"
         case .iris:return "シャガ"
         case .tigerLily:return "オニユリ"
         case .reeves:return "クサガメ"
@@ -147,7 +154,8 @@ enum CloseLook:Int,CaseIterable {
         case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
              .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily,
              .bellis,
-             .ringless:return nil
+             .ringless,
+             .naruto:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .thatch:return .reedEaves
@@ -191,7 +199,8 @@ enum CloseLook:Int,CaseIterable {
         case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
              .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily,
              .bellis,
-             .ringless:return nil
+             .ringless,
+             .naruto:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)

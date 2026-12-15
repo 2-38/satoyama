@@ -1046,5 +1046,94 @@ extension DetailCheck {
         }
         print("wet orbits",1303*shoalScenes.count)
     }
+
+    static let batoidScenes=["manta","eagleFace","eagleTop","eagleBank","eagleSide","eagleJaw","eagleTail","rayBack","raySwing"]
+    static func batoidCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let a=BayRay.Cruise(w,f)
+        let c=a.eyes()
+        switch key {
+        case "eagleFace":return c[1]
+        case "eagleBank":return c[2]
+        case "eagleTop":return Camera(center:a.center,yaw:a.angle+1.62,pitch:1.428,radius:0.263)
+        case "eagleSide":return Camera(center:a.center,yaw:a.angle+1.482,pitch:0.104,radius:0.373)
+        case "eagleJaw":return Camera(center:a.world(V(0,-0.019,0.084)),yaw:a.angle+0.414,pitch:-1.232,radius:0.166)
+        case "eagleTail":return Camera(center:a.world(V(0,0,-0.147)),yaw:a.angle-1.951,pitch:0.278,radius:0.256)
+        case "rayBack":return Camera(center:a.center,yaw:a.angle+3.177,pitch:0.036,radius:0.853)
+        case "raySwing":return Camera(center:a.center,yaw:a.angle+0.082,pitch:-0.137,radius:0.517)
+        default:return c[0]
+        }
+    }
+    static func batoidScene(_ key:String,_ renderer:Renderer)->World {
+        var w=dragonWorld(false)
+        if key=="eagleBank" || key=="eagleTop" {w.tick=81}
+        if key=="rayBack" || key=="raySwing" {w.tick=54}
+        renderer.region(Region.japan(false),81)
+        renderer.camera=batoidCamera(key,w,renderer.fraction)
+        return w
+    }
+    // Mirror the five-point sweep to measure the moving distal arc as
+    // well as the bent tail. Both are evaluated in millimetres in the log.
+    static func wavePoint(_ q:V,_ a:BayRay.Cruise)->V {
+        var p=q
+        let l=max(0,abs(p.x)-0.042)
+        if l>0 {
+            let k=l/0.216
+            let t=a.phase+6.1*p.z
+            let u=a.sweep*k,base:Float=0.015+0.112*k
+            let angles=[base*0.14+u*sin(t-0.305*k)*0.473,base*0.46+u*sin(t-0.610*k)*0.797,
+                        base*0.76+u*sin(t-0.915*k)*0.958,base+u*sin(t-1.22*k)*1.143]
+            let weights:[Float]=[4,2,4,1]
+            var c:Float=1,s:Float=0
+            for j in 0..<4 {
+                c+=weights[j]*cos(angles[j])
+                s+=weights[j]*sin(angles[j])
+            }
+            p.x=(p.x<0 ? -1:1)*(0.042+l*c/12-p.y*sin(angles[3]))
+            p.y=l*s/12+p.y*cos(angles[3])
+        }
+        if p.z < -0.16 {
+            let l:Float = -0.16-p.z
+            let k=l/1.45
+            let x=p.x
+            p.x=1.45*(1-cos(k))+cos(k)*x
+            p.z = -0.16-sin(k)*(1.45-x)
+            p.y+=0.021*l*l*sin(a.phase-0.72-4.54*l)
+        }
+        return a.world(p)
+    }
+    static func batoidFit() {
+        var w=dragonWorld(false)
+        let ray=BayRay()
+        Study.require(ray.visible(w) && !ray.visible(dragonWorld(true)))
+        for level in 0...3 {
+            let shape=shellCheck(.eagleRay,level,1.08)
+            var low=V(repeating:1.2),high = -low
+            for v in shape.v {
+                low=simd_min(low,v.p.xyz)
+                high=simd_max(high,v.p.xyz)
+            }
+            let span=(high-low)*1000
+            print("eagle-ray",level,span)
+            Study.require(abs(span.x-516)<0.02 && abs(span.z-1223)<0.02)
+        }
+        let tips:[V]=[V(0.258,0.002,-0.025),V(-0.258,0.002,-0.025),V(0,0,-1.05),
+                      V(0,0.036,0.017),V(0,-0.034,0.016)]
+        var dry:Float=1,bed:Float=1,minEye:Float=1
+        for j in 0...9000 {
+            w.tick=j
+            let a=BayRay.Cruise(w,1)
+            for q in tips {
+                let t=wavePoint(q,a)
+                dry=min(dry,w.tide-t.y)
+                bed=min(bed,t.y-BayFloor.y)
+                Study.require(distance(t,a.center)<1.08)
+            }
+            for cam in a.eyes() {
+                minEye=min(minEye,w.tide-cam.eye.y,cam.eye.y-BayFloor.y)
+            }
+        }
+        print("eagle orbit",9001,"air bed lens mm",dry*1000,bed*1000,minEye*1000)
+        Study.require(min(dry,bed,minEye)>0.057)
+    }
 }
 #endif

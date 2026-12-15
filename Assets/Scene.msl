@@ -385,6 +385,12 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture
     }
     bg*=shadow*(1.15-.56*length(in.uv-.5));
     if(weight>0.)bg=mix(bg,daylightSky(lut,d,u),weight);
+    if(u.dive.x>1.) {
+        // Haze closes the low angle left outside the model's water mesh.
+        float reach=(meanLevel(u.eye.z,u)-u.eye.y)/max(.0001,d.y);
+        float3 extinction=exp(-max(0.,reach-1.2)*float3(1.79,.897,.81));
+        bg=mix(float3(.059,.188,.162)*(.076+u.sun.w),bg,extinction);
+    }
     return float4(bg,u.dive.x>0. ? 1.94:1.);
 }
 // Bind-space grooming keeps the coat attached to the skin. The two
@@ -3356,6 +3362,27 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             ao=.797+.123*n.y;
         }
         n=normalize(n+stroke*(relief*.883));
+    }
+    if(m>=282 && m<286) {
+        float2 q=in.local;
+        if(m==282 || m==283) {
+            float pigment=noise(q*.094);
+            float fine=mix(noise(q*1.817),.5,smoothstep(.000061,.000491,grainPitch));
+            float ridge=noise(q*float2(.91,.161));
+            float spot=smoothstep(.21,.43,noise(q*.044));
+            base*=.774+.16*pigment+.127*fine+.116*spot;
+            float roughness=(fine-.5)*.157+(ridge-.5)*.074;
+            n=normalize(n+float3(.47,.11,-.593)*roughness);
+            rough=.368+roughness;
+            ao=m==282 ? .95:.87;
+        } else if(m==284) {
+            rough=.209;
+            float glimmer=smoothstep(.936,.998,dot(reflect(-view,n),normalize(float3(.475,1.,-.1))));
+            emission=day*(glimmer*float3(.119,.183,.213)+base*base*.085);
+        } else {
+            rough=.468;
+            ao=.543;
+        }
     }
     if(m==281) {
         float2 q=p.xz;

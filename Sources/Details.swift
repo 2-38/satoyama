@@ -15,7 +15,7 @@ enum Piece:Int,CaseIterable {
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case valve
-    case ribbonWeed,gravelBar,baySand
+    case ribbonWeed,gravelBar,baySand,eagleRay
     case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
@@ -121,6 +121,7 @@ enum Piece:Int,CaseIterable {
         case .curtain:return V(16,59,226)
         case .valve:return V(25,102,357)
         case .ribbonWeed:return V(92,277,874)
+        case .eagleRay:return V(52,187,581)
         case .baySand:return V(129,516,1981)
         case .gravelBar:return V(76,207,591)
         case .dace:return V(63,192,641)
@@ -280,6 +281,7 @@ enum Piece:Int,CaseIterable {
         case .curtain:m.veil(level,true)
         case .valve:m.valve(level)
         case .ribbonWeed:m.ribbonWeed(level)
+        case .eagleRay:EagleRay(m,level).build()
         case .baySand:BayFloor.grain(m,level)
         case .gravelBar:m.gravelBar(level)
         case .dace:m.dace(level)
@@ -873,7 +875,7 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
-                     .stipes,.honeyCap,.honeyButton,.leafMould,
+                     .eagleRay,.stipes,.honeyCap,.honeyButton,.leafMould,
                      .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
@@ -945,7 +947,7 @@ final class DetailLibrary {
                         if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
                         if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
                         if lens.vessel && shape == .basinWater {continue}
-                        let fish=shape == .dace || shape == .finRays
+                        let fish=shape == .dace || shape == .finRays || shape == .eagleRay
                         let j=shape.rawValue*4+(dive && fish ? 1:0)
                         // A wet road has an additional per-pixel material test.
                         let test=cut || side==0 || (lens.vessel && bin.center.y-bin.radius<0.71)
@@ -960,7 +962,7 @@ final class DetailLibrary {
                 for (first,n,shape) in p.spans {
                     if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
-                    let fish=shape == .dace || shape == .finRays
+                    let fish=shape == .dace || shape == .finRays || shape == .eagleRay
                     let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)
                     if !depth {

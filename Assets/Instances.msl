@@ -290,6 +290,43 @@ inline float3 ranidLid(V a,float shutter) {
     float angle=a.n.w==240. ? -1.329+(.595+1.817*shutter)*w:-1.345+(.376+2.028*shutter)*w;
     return right*sin(a.p.w)+(sky*sin(angle)+axis*cos(angle))*cos(a.p.w);
 }
+// Integrate the tangent, rather than lifting the tip off a rigid
+// planform. The stroke lags towards the trailing edge and distal rays.
+inline float3 batoid(float3 p,Placement b,thread float3 &n) {
+    float arclength=max(0.,abs(p.x)-.042);
+    if(arclength>0.) {
+        float k=arclength/.216;
+        float time=b.anchor.w+6.1*p.z;
+        float stroke=b.x.w;
+        float yaw=.015+.112*k;
+        float a0=yaw*.14+stroke*sin(time-.305*k)*k*.473;
+        float am=yaw*.46+stroke*sin(time-.610*k)*k*.797;
+        float a2=yaw*.76+stroke*sin(time-.915*k)*k*.958;
+        float end=yaw+stroke*sin(time-1.22*k)*k*1.143;
+        float4 angles=float4(a0,am,a2,end),c;
+        float4 s=sincos(angles,c);
+        float4 rule=float4(4.,2.,4.,1.)/12.;
+        float signX=sign(p.x);
+        float h=p.y;
+        p.x=signX*(.042+arclength*(1./12.+dot(c,rule))-h*s.w);
+        p.y=arclength*dot(s,rule)+h*c.w;
+        float slope=6.1*arclength*stroke*k*dot(c*float4(.473,.797,.958,1.143),rule);
+        n.z-=slope*n.y;
+        n.xy=float2(c.w*n.x-s.w*signX*n.y,signX*s.w*n.x+c.w*n.y);
+    }
+    if(p.z < -.16) {
+        float l=-.16-p.z;
+        float k=.68965517*l;
+        float c;float s= sincos(k,c);
+        float sway=sin(b.anchor.w-.72-4.54*l);
+        float x=p.x;
+        p.x=1.45*(1.-c)+c*x;
+        p.z=-.16-s*(1.45-x);
+        p.y+=.021*l*l*sway;
+        n.xz=float2(c*n.x-s*n.z,s*n.x+c*n.z);
+    }
+    return p;
+}
 // Continuous ripples running across all metre cells, with an analytic
 // gradient for shading. The change at any LOD boundary is under 15 mm.
 float3 sandWaves(float2 q) {
@@ -329,6 +366,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=282. && a.n.w<286.) {
+        float3 axis=a.n.xyz,q=batoid(a.p.xyz,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w==281.) {
         p.y+=sandWaves(p.xz).x;
         return p;
@@ -717,6 +758,13 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     }
     if(mat==264. || mat==266. || mat==268.) {
         st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
+    }
+    if(mat>=282. && mat<286.) {
+        float3 axis=a.n.xyz;
+        batoid(a.p.xyz,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        st=(a.p.xz+a.p.y*float2(.47,.851))*1000.;
+        c.w=a.p.y*1000.;
     }
     if(mat==281.) {
         float2 r=sandWaves(p.xz).yz;
