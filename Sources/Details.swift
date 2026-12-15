@@ -597,11 +597,12 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw,leaf,growth,roof:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth,roof,submerged:MTLRenderPipelineState
     #if DETAIL_STUDY
     var rawLeaves=false
     #endif
     private var growthDraws=Set<Int>()
+    private var submergedDraws=Set<Int>()
     private var roofDraws=Set<Int>()
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
@@ -748,9 +749,9 @@ final class DetailLibrary {
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
-         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState) {
+         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState,_ submerged:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof
+        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof;self.submerged=submerged
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
@@ -768,6 +769,9 @@ final class DetailLibrary {
         if !model.v.isEmpty && model.v.allSatisfy({v in
             v.n.w==7 || v.n.w==56 || v.n.w==61
         }) {roofDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({v in
+            v.n.w==182 || (v.n.w>=281 && v.n.w<=285)
+        }) {submergedDraws.insert(index)}
         let b=Batch(model,device,template:true)
         template[index]=b
         return b
@@ -917,7 +921,7 @@ final class DetailLibrary {
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
                           growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
-                          (index/4==Piece.kasa.rawValue ? straw:solid)
+                          submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
@@ -936,7 +940,7 @@ final class DetailLibrary {
                         guard last>first else {return}
                         let b=model(index)
                         let state=leafDraws.contains(index) ? foliage:
-                            (masked || !solidDraws.contains(index) ? surface:solid)
+                            (masked || !solidDraws.contains(index) ? surface:submergedDraws.contains(index) ? submerged:solid)
                         if state !== current {current=state;e.setRenderPipelineState(state)}
                         issue(b,last-first,first)
                     }

@@ -1161,10 +1161,24 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // Specialize folded maple leaves, petioles, needles and their twigs.
     // Clay and reed fittings can cover the lens with millions of
     // triangles. Fold out all unrelated room, skin and plant work.
+    // On a submerged lens, sand and gravel together fill most of the
+    // primary and reflected views. Keep their exact models and response.
+    if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,285);
     if(fixedKind == -5)m=m==7 ? 7:(m==56 ? 56:61);
     if(fixedKind == -4)m=m<=66 ? (m==65 ? 65:66):(m==67 ? 67:68);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
     float dist=distance(p,u.eye.xyz);
+    // Below the bay, a return path over 14 metres retains less than
+    // 0.0012% of the blue irradiance. Keep the aerial perspective used
+    // along the remote shore. The mirror only consumes RGB. Alpha tests,
+    // cave cuts and emissive indicators still follow the original path.
+    if(u.eye.w<0. && u.dive.x>1. && u.stage.y==0. && dist>14. &&
+       m!=1 && m!=12 && m!=14 && m!=17 && m!=18 && (m<183 || m>191)) {
+        float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
+        if(m>=114 && m<=117)fog=1.-(1.-fog)*exp(-max(0.,dist-8.)*(.00055+.0021*rain));
+        float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
+        return float4(mix(float3(.059,.188,.162)*(.076+day),air,fog),1.);
+    }
     // Thin, nearly face-on primitives at a common edge can lose helper
     // lanes before a texture sample. Keep a stable footprint in metres on
     // the bank. Reflection buffers are half the size in each direction.

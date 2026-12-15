@@ -350,7 +350,7 @@ class Renderer {
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
                                    pipeline("instanceVS","sceneFS",kind:-2),pipeline("instanceVS","sceneFS",kind:-4),
-                                   pipeline("instanceVS","sceneFS",kind:-5))
+                                   pipeline("instanceVS","sceneFS",kind:-5),pipeline("instanceVS","sceneFS",kind:-6))
         currents=try pipeline("streamVS","streamFS")
         pool=try RainPool(d)
         film=try pipeline("poolVS","poolFS")
