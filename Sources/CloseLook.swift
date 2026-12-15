@@ -5,7 +5,7 @@ import simd
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
-    case waterStone=130,aquatic,pergola,wisteria,balconyPlant
+    case waterStone=130,aquatic,pergola,wisteria,balconyPlant,tidal
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -17,6 +17,7 @@ enum CloseLook:Int,CaseIterable {
         case .maple:return "川辺のモミジ"
         case .waterStone:return "橋の手水鉢"
         case .aquatic:return "川底の水草"
+        case .tidal:return "波打ち際の貝殻"
         case .pergola:return "屋上の藤棚"
         case .wisteria:return "藤の花"
         case .balconyPlant:return "ベランダの鉢植え"
@@ -26,7 +27,7 @@ enum CloseLook:Int,CaseIterable {
         switch self {
         case .bloom:return .bloom
         case .clover:return .clover
-        case .pool,.waterStone,.aquatic:return nil
+        case .pool,.waterStone,.aquatic,.tidal:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .window:return .pane
@@ -60,7 +61,7 @@ enum CloseLook:Int,CaseIterable {
             guard abs(z.z)>0.98,z.z*start.z<0,pose.x.w==0 else {return nil}
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
-        case .pool,.waterStone,.aquatic:return nil
+        case .pool,.waterStone,.aquatic,.tidal:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)
@@ -92,6 +93,10 @@ extension Renderer {
     func closeLooks(_ w:World,_ entry:CloseLook) -> [Camera] {
         guard !w.setting.volcano else {return []}
         var results=[Camera]()
+        if entry == .tidal {
+            guard w.setting.coastline && coast != nil else {return []}
+            return Strand.look.indices.map{Strand.at(Strand.look[$0],$0)}
+        }
         if entry == .aquatic {return RiverMeadow.pools.indices.map(RiverMeadow.view)}
         if entry == .waterStone {
             if w.hasBridge {

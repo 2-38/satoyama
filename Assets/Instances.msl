@@ -275,6 +275,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         float r=.025*sin(b.anchor.w+dot(a.p.xyz,float3(2,4,4.6)))+.015*sin(b.anchor.w*1.7+a.p.y*17.+a.p.z*5.);
         p+=(p-b.anchor.xyz)*r;
     }
+    if(a.n.w==219.) {
+        float settle=shoreDetail(b.anchor.xz,u.eye.xyz);
+        p.y+=b.y.w*(1.-settle);
+    }
     if(a.n.w==103.) {
         float taper=mix(1.,b.z.w,a.p.y);
         p=b.anchor.xyz+b.y.xyz*a.p.y+(b.x.xyz*a.p.x+b.z.xyz*a.p.z)*taper;
@@ -302,6 +306,7 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
     float mat=a.n.w;
+    if(mat==219.)c=float4(b.tint.xy,a.c.z,b.anchor.w);
     if(mat==210.)c=a.c;
     if(mat==209.) {
         float sign=a.p.z>0. ? 1.:-1.;

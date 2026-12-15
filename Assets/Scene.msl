@@ -862,6 +862,71 @@ inline float4 flatSurface(Out v,constant U &u,float pixels,texture3d<float> prob
     return float4(color,m==186 ? .0:.96);
 }
 
+// Pigment follows shell growth from the umbo. Adjacent angular
+// sectors can stop depositing colour at different growth rings.
+// st is normalized distance along the valve's two horizontal axes.
+float4 valveFinish(float2 st,float seed,float inside,float pixel,float wet) {
+    float2 q=st+float2(.218,.965);
+    q.y=max(.0004,q.y);
+    float r=length(q),a=atan2(q.x,q.y);
+    float fan=111.7*a+1.13*r;
+    float rings=156.*r+1.2*cos(33.*r)+1.53*a;
+    float wear=smoothstep(.017,.34,r);
+    float nearRib=(1.-smoothstep(.000112,.000459,pixel))*wear;
+    float line=(1.-smoothstep(.000057,.00025,pixel))*wear;
+    float h=noise(7.9*st+seed*52.);
+    float speckle=noise(st*84.)-.5;
+    float age=noise(st*2.04+seed*153.);
+    float life=mix(58.,116.,seed);
+    float u=1.51*seed+3.41*a+.18*r+.27*sin(r*13.8+seed*89.);
+    float x=sin(8.42*a+seed*172.+.383*cos(19.*r+.5*a));
+    float dark=smoothstep(.13,.91,x+.41*h);
+    float period=.17*life*r+3.66*a+1.41*seed;
+    float broken=noise(float2(u*4.97,r*8.11+seed*79.));
+    float spots=noise(float2(a*4.11,r*2.89)+seed*97.);
+    float chevron=sin(period-.34*cos(21.*a)-1.86*sin(u*.96));
+    float band=smoothstep(.23,.93,chevron+1.41*broken-.71);
+    float density=1.-smoothstep(.000259,.00149,pixel);
+    float pigment=mix(.32+.26*spots,.25*dark+.62*band+.6*smoothstep(.44,.68,spots),density);
+    float stain=smoothstep(.29,.72,age+.14*h);
+    float trace=sin(54.*r+1.7*sin(32.*r)+.79*sin(7.*a));
+    float chevrons=sin(63.*r+1.3*sin(r*15.3)+4.*abs(sin(a*18.16))+.8*h);
+    float plate=smoothstep(.16,.89,.78*chevrons-.49*x+.28+1.13*(h-.5));
+    plate=mix(.301,plate,1.-smoothstep(.000181,.000691,pixel));
+    float tier=.17*(smoothstep(.23,.64,trace)-.72);
+    float shell=smoothstep(.0,.993,.42+.29*x+.35*sin(a*18.7+7.5*seed));
+    float mixRays=smoothstep(.28,.78,seed);
+    pigment=mix(pigment,.66*shell+.51*plate+.17*dark,mixRays*.84);
+    pigment+=.098*(h-.5)+.134*(age-.5)+density*tier;
+    float amber=smoothstep(.40,.54,seed)*(1.-smoothstep(.72,.87,seed));
+    float3 light=mix(float3(.714,.681,.597),float3(.729,.559,.301),amber);
+    float3 shadow=mix(float3(.083,.081,.077),float3(.196,.069,.024),amber);
+    float ink=mix(.086,.948,smoothstep(.016,.352,seed));
+    float olive=smoothstep(.679,.846,seed);
+    float black=1.-smoothstep(.004,.137,abs(seed-.359));
+    light=mix(light,float3(.478,.446,.367),olive);
+    light=mix(light,float3(.209,.201,.194),black);
+    shadow=mix(shadow,float3(.051,.064,.043),olive);
+    shadow=mix(shadow,float3(.031,.023,.021),black);
+    float layer=smoothstep(.084,.892,pigment*ink+.131*dark);
+    float3 base=mix(light,shadow,layer);
+    base*=mix(.881,1.15,stain);
+    float fleck=smoothstep(.184,.681,1.-1.52*h+.29*speckle);
+    base=mix(base,float3(.422,.383,.338),(.025+.27*black+.09*olive)*fleck);
+    // Dark eroded patches around the oldest part. Two separate filters
+    // prevent radial striae from beating with the shell's growth lines.
+    float ribs=(.103*sin(fan)+.037*cos(2.*fan+.63))*(1.-smoothstep(.000043,.00039,pixel/max(.034,r)));
+    float corrugation=.061*sin(rings)-.076*pow(saturate(-cos(rings)),5.);
+    base*=.826+.265*h+.229*speckle*line+line*corrugation+ribs*nearRib*(.47+.39*h);
+    base=mix(base,float3(.71,.612,.489)*(.72+.439*h),1.-wear);
+    float3 lining=mix(float3(.718,.676,.61),float3(.343,.222,.316),
+                       1.-smoothstep(.029,.129,abs(st.y+.436)+.31*abs(abs(st.x)-.77)));
+    lining+=float3(.06,.03,.022)*sin(17.*r+1.99*h)*density;
+    float hinge=(1.-smoothstep(-.86,-.53,st.y))*.273;
+    lining*=.763+.277*h+.034*line*cos(rings)-hinge;
+    base=mix(base,lining,inside);
+    return float4(base*(1.-wet*.187),mix(.58,.238,inside)*(.98-.39*wet));
+}
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
@@ -2817,6 +2882,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float damp=1.-smoothstep(-.03,.48,p.y);
         rough=mix(rough,.29,damp);
         base*=1.-damp*.32;
+    }
+    if(m==219) {
+        float wet=max(rain,1.-smoothstep(.048,.207,p.y-meanLevel(p.z,u)));
+        float4 valve=valveFinish(in.local,in.c.w,in.c.z,grainPitch,wet);
+        base=valve.rgb;
+        rough=valve.a;
+        ao=mix(.91,.79,in.c.z)+.061*n.y;
     }
     float washFilm=0.;
     if(m==1 && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {

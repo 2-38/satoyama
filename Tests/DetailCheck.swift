@@ -249,7 +249,7 @@ final class StageClock {
             print("observed",name,"triangles",m.i.count/3)
         }
     }
-    static let coastViews=["strand","backwash","inshore","dunes","tideline","lappingSea","beachLow","terraceBeach","saltEdge","upbeach","cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static let coastViews=["littoral","valveInside","beachline","valveWash","valveFan","strand","backwash","inshore","dunes","tideline","lappingSea","beachLow","terraceBeach","saltEdge","upbeach","cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
     static func moor(_ key:String,_ r:Renderer)->World {
         let north=["cliff","islandNorth","northHarbor"].contains(key)
         let bay=Region.japan(north)
@@ -287,6 +287,9 @@ final class StageClock {
         case "cliff":r.camera=Camera(center:V(7,2.15,-58),yaw:-1.61,pitch:0.143,radius:12.1)
         case "island","islandNorth":r.camera=Camera(center:V(1,1.72,-63),yaw:0.27,pitch:0.391,radius:27)
         case "strait":r.camera=Camera(center:V(-2,2.64,-53),yaw:-0.263,pitch:0.057,radius:13)
+        case "littoral","valveInside","beachline","valveWash","valveFan":
+            let id=Study.value(["littoral","valveInside","beachline","valveWash","valveFan"].firstIndex(of:key))
+            r.camera=Strand.at(Strand.look[id],id)
         case "strand":r.camera=Camera(center:V(-6,0.14,-33.43),yaw:2.54,pitch:0.214,radius:1.6)
         case "backwash":r.camera=Camera(center:V(-13.68,0.13,-34.025),yaw:-1.987,pitch:0.514,radius:0.768)
         case "inshore":r.camera=Camera(center:V(-17.52,0.14,-32.52),yaw:0.45,pitch:0.608,radius:2.657)
@@ -2052,6 +2055,85 @@ final class StageClock {
         print("hair poses",poses,"paired points",n,"max mm",delta,"fallback mm",bend)
         Study.require(poses==48 && delta<0.04 && bend<0.005)
     }
+    static func littoralTest() {
+        var shapes=[Mesh]()
+        for level in 0...3 {
+            let m=Piece.valve.shape(level)
+            validate(m)
+            var lo=V(repeating:Float.infinity),hi = -lo
+            for p in m.v {
+                lo=min(lo,p.p.xyz);hi=max(hi,p.p.xyz)
+                Study.require(abs(length(p.n.xyz)-1)<0.0001 && p.n.w==219)
+            }
+            var alignment:Float=1
+            var edges=[UInt64:Int]()
+            func edge(_ a:UInt32,_ b:UInt32) {
+                let key=UInt64(min(a,b))<<32 | UInt64(max(a,b))
+                edges[key,default:0]+=a<b ? 1:-1
+            }
+            for j in stride(from:0,to:m.i.count,by:3) {
+                let a=m.i[j],b=m.i[j+1],c=m.i[j+2]
+                edge(a,b);edge(b,c);edge(c,a)
+                let p=m.v[Int(a)].p.xyz
+                let f=normalize(cross(m.v[Int(b)].p.xyz-p,m.v[Int(c)].p.xyz-p))
+                for k in [a,b,c] {
+                    let q=dot(f,m.v[Int(k)].n.xyz)
+                    Study.require(q.isFinite)
+                    alignment=min(alignment,q)
+                }
+            }
+            print("valve",level,"vertices",m.v.count,"triangles",m.i.count/3,
+                  "mm",(hi-lo)*1000,"winding",alignment)
+            Study.require(alignment>0.12 && edges.values.allSatisfy{$0==0})
+            Study.require(m.v.count+m.i.count/3==edges.count+2)
+            Study.require(hi.x-lo.x>0.025 && hi.x-lo.x<0.0262)
+            shapes.append(m)
+        }
+        var low:Float = -.infinity,high:Float = .infinity,edge:Float=0
+        var clearance:Float=1,wet=0,empty=0,count=0
+        var floor:Float = .infinity
+        for seed:UInt64 in [81,111,4237,1822] {
+            let m=Mesh(instanced:true)
+            m.wrack(seed)
+            validate(m)
+            Study.require(m.parts.count>400)
+            for (k,part) in m.parts.enumerated() {
+                let pose=part.transform
+                let point=pose.anchor.xyz
+                let face=pose.y.y>0
+                if point.y<0 {wet+=1}
+                if !face {empty+=1}
+                if k<Strand.look.count {
+                    let loc=Strand.look[k]
+                    let look=Strand.at(loc,k)
+                    Study.require(distance(look.center,V(point.x,look.center.y,point.z))<0.0007)
+                    let view=look.center+(dir(look.yaw)*cos(look.pitch)+up*sin(look.pitch))*look.radius
+                    clearance=min(clearance,view.y)
+                }
+                var above:Float = -.infinity,below:Float = .infinity
+                let shape=shapes[k<5 ? 3:face ? 0:2]
+                for item in shape.v {
+                    let a=item.p.xyz
+                    let d=pose.x.xyz*a.x+pose.y.xyz*a.y+pose.z.xyz*a.z
+                    let tip=point+d
+                    let step=tip.y-Strand.height(P(tip.x,tip.z))
+                    below=min(below,step);above=max(above,step)
+                    if !face && item.c.z>0.9 {floor=min(floor,step)}
+                    edge=max(edge,length(d)+abs(pose.y.w)-part.radius)
+                }
+                if k<5 {Study.require(below<0 && above>0.0006)}
+                low=max(low,below)
+                high=min(high,above)
+                count+=1
+            }
+        }
+        print("strands",count,"immersed",wet,"inverted",empty,"bound excess mm",edge*1000,
+              "highest foot mm",1000*low,"lowest crown mm",1000*high,"lens above datum",clearance,
+              "floor mm",1000*floor)
+        Study.require(floor>0)
+        Study.require(edge<0.0001 && wet>140 && empty>570 && clearance>0.272)
+        Study.require(low<0 && high>0)
+    }
     static func growthTest() {
         var checks=0,triangles=0,border:Float=0,anchor:Float=0
         var least:Float=1,offset:Float=0,personal:Float=0
@@ -3522,6 +3604,7 @@ final class StageClock {
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
+        if args==["--littoral-fit"] {littoralTest();return}
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}

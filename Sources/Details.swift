@@ -14,6 +14,7 @@ enum Piece:Int,CaseIterable {
     case vineStock,raceme,pinnae
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
+    case valve
     case ribbonWeed,gravelBar
     case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
@@ -98,6 +99,7 @@ enum Piece:Int,CaseIterable {
         case .workroom:return V(29,92,207)
         case .drape:return V(16,59,226)
         case .curtain:return V(16,59,226)
+        case .valve:return V(25,102,357)
         case .ribbonWeed:return V(92,277,874)
         case .gravelBar:return V(76,207,591)
         case .dace:return V(63,192,641)
@@ -228,6 +230,7 @@ enum Piece:Int,CaseIterable {
         case .workroom:m.flatInterior(level,.workroom)
         case .drape:m.veil(level,false)
         case .curtain:m.veil(level,true)
+        case .valve:m.valve(level)
         case .ribbonWeed:m.ribbonWeed(level)
         case .gravelBar:m.gravelBar(level)
         case .dace:m.dace(level)

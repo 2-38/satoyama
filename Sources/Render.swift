@@ -240,6 +240,7 @@ class Renderer {
         baySpan=relief.span;bayCenter=relief.centerZ
         let land=Mesh(instanced:true)
         let profile=land.coastline(relief,seed)
+        land.wrack(seed)
         seafloor=profile.bed(device)
         coast=Batch(land,device)
     }

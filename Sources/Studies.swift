@@ -124,9 +124,15 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let menu=NSMenu(title:"小さな景色")
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         var inspected=Set<Int>()
-        for terrain in ["wild","path","city"] {
+        for terrain in ["wild","path","city","shore"] {
             g.command(9)
             g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
+            if terrain=="shore" {
+                let bay=Region.japan(false)
+                let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:1)
+                g.archive=Archive.natural(seed:81,setting:place,region:bay)
+                r.region(bay,81)
+            }
             if terrain=="path" {g.archive.world.rain=true}
             if terrain=="city" {
                 g.archive.world.era=4
@@ -138,13 +144,14 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             g.menuNeedsUpdate(menu)
             let choices=menu.items.filter{CloseLook(rawValue:$0.tag) != nil}
             print("choices",terrain,choices.map{$0.tag})
+            Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == (terrain=="shore"))
             for i in choices {
                 let id=i.tag
                 Study.require(g.validateMenuItem(i))
                 let subject=Study.value(CloseLook(rawValue:id))
                 let sites=r.closeLooks(g.world,subject)
                 g.command(9)
-                for k in 0..<min(3,sites.count) {
+                for k in 0..<min(subject == .tidal ? 5:3,sites.count) {
                     g.menuCommand(i)
                     Study.require(g.inspectingSite && r.camera.center==sites[k].center)
                     if !inspected.contains(id) || (subject == .maple && terrain=="path") {
