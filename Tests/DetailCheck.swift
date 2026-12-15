@@ -3599,7 +3599,7 @@ final class StageClock {
     }
     // Orthographic exposure of the frontal eyeball, in mm. Rasterize
     // skin and globes together after expression, family and age changes.
-    static func orbitTest(_ warmth:Float=0,_ people:Int=8) {
+    static func orbitTest(_ warmth:Float=0,_ people:Int=8,_ chart:Bool=false) {
         // At this near-edge sample on the left cheek, Float barycentric
         // tests rejected both faces. Moving the sample slightly across
         // the edge must move it onto the other face with no gap.
@@ -3692,6 +3692,32 @@ final class StageClock {
                                 let angle=atan(slope)*360/tau
                                 let p=pair[eye]
                                 print("opening",id,member.female,age,eye,p.x,p.y,angle)
+                                if chart {
+                                    // Orthographic samples in the projected eye plane.
+                                    // Track the anatomy independently of refractive
+                                    // shading and the saccade of the other eye.
+                                    let root=i+eye*Eyelid.vertices,pole=m.v[root]
+                                    let u=pole.p.w-16*(pole.p.w/16).rounded()
+                                    let v=pole.c.w-16*(pole.c.w/16).rounded()
+                                    let radius=Eyelid.pigmentRadius(Float(age))*16000
+                                    let pupil=P(vertices[root].x,vertices[root].y)-radius*P(u,v)
+                                    var lines=[Float]()
+                                    // Step toward the temple in quarter-millimetres.
+                                    // Interpolate no data across a sealed commissure.
+                                    for j in -68...68 {
+                                        let step=Int((pupil.x+Float(j*(eye==1 ? 4:-4))).rounded())
+                                        let rows=stride(from:step,to:image.layer.count,by:width)
+                                        let visible=rows.filter{image.layer[$0]==30}
+                                        if let first=visible.first,let last=visible.last {
+                                            lines.append((Float(first/width)-pupil.y)/16)
+                                            lines.append((Float(last/width+1)-pupil.y)/16)
+                                        } else {
+                                            lines.append(-99)
+                                            lines.append(-99)
+                                        }
+                                    }
+                                    print("contour",id,member.female,age,eye,lines.map{String($0)}.joined(separator:" "))
+                                }
                             }
                         }
                         if phase==0 && age==29 {print("orbit",id,pair[0],pair[1],"area",area)}
@@ -5391,6 +5417,7 @@ final class StageClock {
         if args==["--orbit-family"] {
             orbitTest(0,32);orbitTest(0.84,32);return
         }
+        if args==["--lid-chart"] {orbitTest(0,32,true);return}
         if args==["--orbit-fit"] {orbitTest();return}
         if args==["--smiling-fit"] {
             for w:Float in [0.34,0.51,0.693,0.84] {print("warmth",w);orbitTest(w)}
