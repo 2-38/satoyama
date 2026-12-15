@@ -491,6 +491,18 @@ struct HeadProfile:Sendable {
             let tissueDepth=Weight(adult)*Weight(0,0.012,p.z,south)
             z=z+cover*hollow*tissue*shelf+crown*head*mass*tissueDepth
         }
+        if adult>0 && p.z > -0.019 && abs(p.x)<0.055 && p.y < -0.049 && p.y > -0.132 {
+            // Length of the cutaneous upper lip is independent of
+            // vermilion thickness. Translate the socket, dental anchors
+            // and labial seal together, easing out into the chin.
+            let height=Weight(woman ? -0.050:-0.054,woman ? -0.062:-0.069,p.y,up)
+            let returnToChin=Weight(-0.132,-0.091,p.y,up)
+            let width=Weight(0.055,0.023,abs(p.x),east*s)
+            let depth=Weight(-0.019,0.008,p.z,south)
+            let descent:Float=(woman ? -0.00379:-0.00249)-(woman ? 0.00148:0.00207)*perioral
+            let dip=Weight(descent*adult)
+            y=y+height*returnToChin*width*depth*dip
+        }
         if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.122 {
             // Vary the breadth and eversion separately. Warp the entire
             // seam, including its underside, so the two lips still meet.
@@ -532,7 +544,7 @@ struct HeadProfile:Sendable {
                 // below the columella belongs to the cutaneous lip.
                 // Translate the seam before narrowing the visible bands.
                 // A gentle convexity develops in the upper third.
-                let full=Weight((woman ? -0.027:0.03)-perioral*(woman ? 0.105:0.106))
+                let full=Weight((woman ? 0.054:0.084)-perioral*(woman ? 0.113:0.107))
                 let relax=Weight((woman ? -0.00021:0.00051)-perioral*(woman ? 0.00182:0.00126))
                 let crown=Weight(0.022,0.012,rise,up)*Weight(0.002,0.012,rise,up)
                 let pout=Weight(0.002,0.007,rise,up)*Weight(0.017,0.006,rise,up)
@@ -561,6 +573,19 @@ struct HeadProfile:Sendable {
                 let lobe=Weight(0.01,0.002,rise,up)*Weight(-0.012,-0.004,rise,up)
                 y=y+shape*(strip*row*Weight(0.00058)+corners*swing*lobe)
                 z=z+shape*(centre*(turn+edge+seat+tuck+top)+chin*forward)
+                // The paired philtral columns continue into the peaks
+                // of the bow. Ease them towards the midline at the
+                // columella, keeping a softer valley through the centre.
+                let start=Weight(0.004,0.009,rise,up)
+                let end=Weight(0.021,0.014,rise,up)
+                let cleft=Weight(0.0056,0,u,lateral)
+                let inward=Weight(0.003,0.0058,u,lateral)*Weight(0.011,0.0056,u,lateral)
+                let pillar=inward*Weight(0.00032+0.00014*style.lip)
+                let hollow=cleft*Weight((woman ? -0.00094:-0.00051)-0.00016*style.arc)
+                let inlay=(pillar+hollow)*start*end
+                let node=Weight(0.006,0,u,lateral)*Weight(0.010,0.004,rise,up)
+                let knot=node*Weight(0.00029)*Weight(-0.001,0.004,rise,up)
+                z=z+shape*(inlay+knot)
             }
         }
         return orient(&p,surface,x,y,z)

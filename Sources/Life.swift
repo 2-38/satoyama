@@ -434,6 +434,19 @@ extension Mesh {
                     if rest.z>0 && rest.y < -0.049 {
                         let stamp=(1-smooth(0.019,0.037,abs(rest.x)))*(1-smooth(0.009,0.023,abs(rest.y+0.0725)))
                         vertex.c.w+=(female ? -0.00396:0.00427)*stamp
+                        // Remove the old diffuse stripe on both sides of
+                        // the mouth. Keep the artist's cavity occlusion
+                        // and any shadow introduced by articulation.
+                        if k-facial<neutral.count && abs(rest.x)<0.033 {
+                            let dye=neutral[k-facial].c.xyz
+                            let bottom=abs(vertex.c.w+0.0725)
+                            let field=(1-smooth(0.012,0.018,bottom))*(1-smooth(0.022,0.032,abs(rest.x)))
+                            let exposed=smooth(0.373,0.655,dye.x)*smooth(0.003,0.016,rest.z)
+                            let clean=V(0.816,0.592,0.467)
+                            let ratio=clean/simd_max(dye,V(repeating:0.17))
+                            let clear=1+0.552*field*exposed*(ratio-1)
+                            vertex.c *= F(clear,1)
+                        }
                     }
                     vertex.n.w=31+max(-0.23,min(0.12,rest.z))
                     if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
