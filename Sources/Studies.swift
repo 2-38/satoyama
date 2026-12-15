@@ -161,6 +161,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 let kind=Study.value(CloseLook(rawValue:choice.tag))
                 Study.require(wildlife.contains(choice.tag)==kind.visitor)
             }
+            Study.require(choices.contains{$0.tag==CloseLook.bellis.rawValue} == (terrain=="north"))
             Study.require(choices.contains{$0.tag==CloseLook.iris.rawValue} == (terrain=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.tigerLily.rawValue} == (terrain=="north"))
             Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))

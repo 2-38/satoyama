@@ -3357,6 +3357,22 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m==275) {
+        float2 q=in.local;
+        float side=abs(2.*q.x-1.);
+        float tip=pow(saturate(q.y),3.);
+        float under=smoothstep(-.41,.33,-dot(n,view));
+        if(dot(n,view)<0.) n=-n;
+        float vein=noise(float2(q.x*16.34,q.y*7.34));
+        float grain=noise(q*float2(50.,76.));
+        float stripe=pow(.5+.5*cos(20.73*q.x+.576*vein),4.);
+        float tint=tip*(.16+.62*under+.084*side)*(.16+.84*hash(float2(93.,in.m*127.921)));
+        base=mix(base,float3(.98,.176,.333),tint);
+        base*=.805+.169*vein+.113*grain+.116*stripe;
+        rough=.471+.09*grain;
+        ao=.553+.396*smoothstep(.138,.738,q.y);
+        emission+=base*day*(.061+.168*saturate(-dot(n,l)));
+    }
     if(m>=271 && m<=274) {
         float2 st=in.local;
         float v=st.y,h=st.x*2.-1.;

@@ -58,6 +58,7 @@ enum Piece:Int,CaseIterable {
     case stripe,snakeBank
     case ezo,winkle
     case peacock,tiger,peacockFront,peacockBack,tigerFront,tigerBack
+    case bellisStem,bellisHead,bellisLeaves
     case shaga,oni,shagaStem,irisFan,oniStem
     case azaleaWood,azaleaFan,azaleaFlower,hawkTuft,hawkLeaf,hawkHead,hawkBud
     case redClaw,fiddle,bubbler,redSlope,tidalHood,pellets
@@ -218,6 +219,8 @@ enum Piece:Int,CaseIterable {
         case .redClaw,.fiddle,.bubbler:return V(47,163,531)
         case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
         case .ezo,.winkle:return V(54,194,527)
+        case .bellisStem,.bellisLeaves:return V(52,236,931)
+        case .bellisHead:return V(21,84,314)
         case .shaga,.oni:return V(37,136,481)
         case .shagaStem,.irisFan,.oniStem:return V(71,241,812)
         case .azaleaWood,.hawkTuft:return V(74,291,1521)
@@ -371,6 +374,9 @@ enum Piece:Int,CaseIterable {
         case .tidalHood:Decapod(m,level,.fiddler).dune()
         case .pellets:Decapod(m,level,.bubbler).dune()
         case .ezo:Gastropod(m,level,.ezo).build()
+        case .bellisHead:Bellis(m,level).head()
+        case .bellisStem:Bellis(m,level).rosette(true)
+        case .bellisLeaves:Bellis(m,level).rosette(false)
         case .shaga:Tepal(m,level).flag()
         case .oni:Tepal(m,level).lily()
         case .shagaStem:Tepal(m,level).branch(.iris)
@@ -857,7 +863,7 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
-                     .shaga,.oni,.shagaStem,.irisFan,.oniStem,
+                     .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
                      .darner,.damsel,.dragonReed:

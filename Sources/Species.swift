@@ -45,10 +45,8 @@ extension Mesh {
             }
             if v<0.072 {continue}
             let index=Float(j)
-            let x=5+index.truncatingRemainder(dividingBy:5)*1.04
             let phase=t*1.8+index
-            let p=P(x,1.71+0.18*sin(index))
-            let shell=rgb(0x78684f),stem=rgb(0x49712e)
+            let shell=rgb(0x78684f)
             switch taxon.name {
             case "Sitta europaea","Alcedo atthis":bird(w,t,v)
             case "Cervus nippon":
@@ -74,18 +72,9 @@ extension Mesh {
                 flowers.place(self,w,fraction,v)
                 for _ in 0..<(Int(v*42)*3) {_=rng.r()}
             case "Trifolium repens","Bellis perennis":
-                let c=rgb(0xf3eddb)
-                for _ in 0..<Int(v*42) {
-                    let q=p+P(rng.r(-0.5,0.5),rng.r(-0.16,0.16))
-                    pose(pos(q));let high:Float=0.32
-                    let top=up*high*rng.r(0.67,1.14)
-                    rod(.zero,top,0.005,0.003,stem,4,4)
-                    for k in 0..<6 {
-                        let d=dir(Float(k)*1.047)
-                        blade(top,top+(d+up*0.32)*0.077,cross(up,d)*0.021,c,0.006)
-                        blade(.zero,d*0.13+top*0.66,cross(up,d)*0.03,stem,0.007)
-                    }
-                }
+                if taxon.name=="Bellis perennis" {BankDaisy().place(self,w,fraction,v)}
+                else {BankDaisy.clover(self,w,v)}
+                for _ in 0..<(Int(v*42)*3) {_=rng.r()}
             case "Sebastes nudus","Physiculus japonicus","Aetobatus narutobiei":
                 if !w.setting.coastline {continue}
                 pose(V(sin(phase*0.28)*13,w.tide+0.006,-43+sin(phase)*0.8),1.57)

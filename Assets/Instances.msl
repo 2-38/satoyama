@@ -197,6 +197,30 @@ inline float3 cheliped(V a,Placement b,thread float3 &n) {
     n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
     return q*.001;
 }
+// Resolve a turn at the nail and a second fold 2.45mm further out.
+// Rotation around the ray's own tangent retains its breadth. Store the
+// ordinal in exact 1/128 increments, leaving both UVs for pigment.
+inline float3 ligule(V a,Placement b,thread float3& n) {
+    float phi=(a.n.w-275.)*128.*(6.2831853/36.);
+    float3 d=float3(sin(phi),0.,cos(phi));
+    float3 q=a.p.xyz;
+    float2 radial=float2(dot(q,d)-.003226,q.y);
+    float2 axis=float2(dot(n,d),n.y);
+    float2 uv=radial;
+    float lower=1.475-.16*step(0.5,fract((a.n.w-275.)*64.));
+    float upper=lower+.968;
+    float t=b.anchor.w;
+    float arm=lower*t;
+    float angle=(uv.x>.00245 ? upper:lower)*t;
+    float2 offset=float2(min(uv.x,.00245),0.);
+    float2 r=uv-offset;
+    float2 cs=float2(cos(angle),sin(angle));
+    float2 v=offset.x*float2(cos(arm),sin(arm))+cs*r.x+cs.yx*float2(-r.y,r.y);
+    float2 nn=cs*axis.x+cs.yx*float2(-axis.y,axis.y);
+    n+=d*(nn.x-axis.x);n.y=nn.y;
+    q+=d*(v.x-radial.x);q.y=v.y;
+    return q;
+}
 inline float3 papilioLeg(V a,Placement b,thread float3& n) {
     // Rotate the whole leg about its coxa, keeping the joints together
     // during take-off. Tuck the leading pair furthest back in the air.
@@ -293,6 +317,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=275. && a.n.w<276.) {
+        float3 axis=a.n.xyz,q=ligule(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w==270.) {
         float3 axis=a.n.xyz,q=papilioLeg(a,b,axis);
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
@@ -670,6 +698,11 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     }
     if(mat==264. || mat==266. || mat==268.) {
         st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
+    }
+    if(mat>=275. && mat<276.) {
+        float3 axis=a.n.xyz;
+        ligule(a,b,axis);
+        n=normalize(axis.x*x+axis.y*y+axis.z*z);
     }
     if(mat==270.) {
         float3 axis=a.n.xyz;

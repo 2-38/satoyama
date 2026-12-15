@@ -181,6 +181,10 @@ extension Mesh {
     func nature(_ coastal:Bool=false,_ basin:Bool=false,unbuilt:Bool=false){
         var rng=RNG()
         diorama(coastal,basin)
+        if coastal && instanced {
+            BankDaisy.turf(self,BankDaisy.site,0.623)
+            BankDaisy.turf(self,BankDaisy.clump,0.631)
+        }
         var stones=RNG(seed:881)
         shore(&stones,unbuilt:unbuilt)
         swales()
@@ -221,11 +225,12 @@ extension Mesh {
             let clearing=distance(p,CoilBank.shelf)
             let edges=max(0.024,0.926*min(logGap-0.208,clearing-0.437))
             let flowerGap=coastal ? min(distance(p,Papilio.xuthus.patch),distance(p,BankFlower.site)):2
-            let verge=max(0.044,(flowerGap-0.129)*1.148)
+            let lawn=coastal ? min(distance(p,BankDaisy.site),distance(p,BankDaisy.clump)):2
+            let verge=min(max(0.044,(flowerGap-0.129)*1.148),max(0.019,lawn-0.387))
             grasses(p,min(cut,bladeHeight,edges,verge),&rng)
             if rng.r()<0.025 {
                 let bed=clip ? min(1,max(0.035,(gap-0.326)*1.24)):1
-                let span=min(bed,max(0.035,min(logGap-0.243,clearing-0.413,flowerGap-0.279)*1.293))
+                let span=min(bed,max(0.035,min(logGap-0.243,clearing-0.413,flowerGap-0.279,lawn-0.483)*1.293))
                 foliage(pos(p)+up*(0.34*span),V(0.65,0.44,0.65)*span,rgb(0x648631),26,&rng)
             }
         }

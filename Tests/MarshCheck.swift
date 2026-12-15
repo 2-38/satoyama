@@ -881,5 +881,71 @@ extension DetailCheck {
             Study.require(gap<0.000005)
         }
     }
+
+    static let daisyScenes=["bellis","bellisSide","bellisWide","bellisNoon","bellisEvening","bellisRain","bellisNight","bellisClose","clump"]
+    static func daisyCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let cameras=BankDaisy().views(w,f)
+        if key=="clump" {return Camera(center:pos(BankDaisy.clump)+Trefoil.head,yaw:1.891,pitch:0.221,radius:0.083)}
+        if key=="bellisWide" {return cameras[2]}
+        if key=="bellisSide" || key=="bellisEvening" {return cameras[1]}
+        if key=="bellisClose" {
+            var c=cameras[0]
+            c.pitch=0.391
+            return c
+        }
+        if key=="bellisNoon" {
+            var c=cameras[0]
+            c.pitch=1.388
+            return c
+        }
+        return cameras[0]
+    }
+    static func daisyScene(_ key:String,_ renderer:Renderer)->World {
+        var w=dragonWorld(true)
+        if key=="bellisRain" {w.rain=true}
+        if key=="bellisEvening" {w.season?.elapsed=9*Season.hour}
+        if key=="bellisNight" {w.season?.elapsed=13*Season.hour}
+        renderer.region(Region.japan(true),81)
+        renderer.camera=daisyCamera(key,w,renderer.fraction)
+        if key=="bellisNoon" {w.season?.elapsed=150*Season.hour/60}
+        renderer.studySunHour=nil
+        return w
+    }
+    static func daisyFit() {
+        let plant=BankDaisy()
+        var w=dragonWorld(true)
+        Study.require(plant.visible(w) && !plant.visible(dragonWorld(false)))
+        for n in 0...3 {
+            let petals=shellCheck(.bellisHead,n,0.013)
+            _=shellCheck(.bellisStem,n,0.117)
+            _=shellCheck(.bellisLeaves,n,0.071)
+            let rays=Set(petals.v.filter{Int($0.n.w)==275}.map{$0.n.w})
+            Study.require(rays.count==(n==0 ? 18:36))
+        }
+        var low:Float=1,high:Float=0,diff:Float=0,prev:Float?
+        for i in 0...1440 {
+            w.season?.elapsed=Season.hour*i/60
+            let fold=plant.closure(w)
+            if let p=prev {diff=max(diff,abs(fold-p))}
+            prev=fold
+            low=min(low,fold);high=max(high,fold)
+            let m=Mesh(instanced:true)
+            w.tick=i
+            let f=Float(i%4)/4
+            plant.place(m,w,f,0.361)
+            let placed=Study.value(m.parts.first{$0.shape == .bellisHead}).transform
+            let q=plant.views(w,f)[0].center-up*0.002
+            Study.require(placed.anchor.w==fold && distance(q,placed.anchor.xyz)<0.000005)
+        }
+        print("bellis",low,high,"max step per minute",diff)
+        Study.require(low==0 && high==1 && diff<0.018)
+        for month in 0..<12 {
+            w.season?.month=month
+            let all=Mesh(instanced:true)
+            all.regional(w,0)
+            Study.require(all.parts.contains{$0.shape == .bellisHead} == plant.visible(w))
+            Study.require(all.parts.contains{$0.shape == .clover} == (4...9).contains(month))
+        }
+    }
 }
 #endif
