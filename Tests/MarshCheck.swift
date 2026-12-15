@@ -253,5 +253,95 @@ extension DetailCheck {
             Study.require(maxTravel<0.007)
         }
     }
+
+    static let baskScenes=["slider","sliderFace","sliderBack","sliderSide","reeves","reevesFace","reevesBack","reevesSide","shelf"]
+    static func baskCamera(_ key:String,_ world:World,_ f:Float)->Camera {
+        let turtle:RiverTurtle=key.hasPrefix("slider") ? .slider:.pond
+        let views=turtle.views(world,f)
+        if key.hasSuffix("Back") {return views[2]}
+        if key.hasSuffix("Face") {return views[1]}
+        if key.hasSuffix("Side") {
+            return Camera(center:turtle.at+up*0.034,yaw:turtle.yaw+1.513,pitch:0.083,radius:0.297)
+        }
+        if key=="shelf" {
+            return Camera(center:(RiverTurtle.pond.at+RiverTurtle.slider.at)*0.5,
+                          yaw:-1.456,pitch:0.428,radius:3.171)
+        }
+        return views[0]
+    }
+    static func baskScene(_ key:String,_ renderer:Renderer)->World {
+        let w=dragonWorld(true)
+        renderer.region(Region.japan(true),81)
+        renderer.camera=baskCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func baskFit() {
+        var w=dragonWorld(true)
+        let objects=Mesh(instanced:true)
+        objects.regional(w,0)
+        var hidden=w
+        hidden.community.values=hidden.community.values.map{_ in 0}
+        let vacant=Mesh(instanced:true)
+        vacant.regional(hidden,0)
+        for turtle in RiverTurtle.allCases {
+            print("present",turtle,turtle.visible(w),"at",turtle.at)
+            Study.require(turtle.visible(w) && !turtle.visible(hidden))
+            let ledge=Study.value(objects.parts.first{$0.shape == .graniteShelf && $0.transform.anchor.xyz==turtle.at})
+            for part in [turtle.head,turtle.body] {
+                Study.require(objects.parts.filter{$0.shape==part}.count==1)
+                Study.require(!vacant.parts.contains{$0.shape==part})
+            }
+            let level=ground(P(turtle.at.x,turtle.at.z))
+            print("secure",turtle,level)
+            Study.require(level>turtle.at.y-0.661 && level<turtle.at.y)
+            var nearest:Float=1.99
+            for n in 0...3 {
+                let ledgeMesh=Piece.graniteShelf.shape(n)
+                let tr=ledge.transform
+                for v in ledgeMesh.v {
+                    let p=tr.anchor.xyz+v.p.x*tr.x.xyz+v.p.z*tr.z.xyz
+                    nearest=min(nearest,p.x-stream(p.z))
+                }
+                let shell=shellCheck(turtle.body,n,0.159)
+                let head=shellCheck(turtle.head,n,0.102)
+                var pads=[Float](repeating:1,count:4)
+                for v in shell.v where abs(v.p.x)>0.059 {
+                    let k=(v.p.x>0 ? 1:0)+(v.p.z>0 ? 2:0)
+                    pads[k]=min(pads[k],v.p.y)
+                }
+                print("pads",turtle,n,pads.map{$0*turtle.size*1000},"channel",nearest,
+                      "triangles",(shell.i.count+head.i.count)/3)
+                Study.require(pads.allSatisfy{abs($0)<0.00062})
+                Study.require(nearest>1.28)
+            }
+            let shape=turtle.head.shape(3)
+            let throat=shape.v.filter{$0.p.z>0.010 && $0.p.z<0.062}.map{$0.p.xyz}
+            var shut=0,blinks=0,furthest:Float=0,clearance:Float=1
+            var last:V?
+            for j in 0...1440 {
+                w.tick=j/12
+                let phase=turtle.phase(w,1+Float(j%12)/12)
+                let (p,x,y,z,blink)=turtle.gaze(phase)
+                if blink>0.97 {shut+=1}
+                if blink==0 {blinks+=1}
+                Study.require(abs(dot(x,cross(y,z))-1)<0.00001)
+                let nose=p+z*0.0947+y*0.021
+                if let prev=last {furthest=max(furthest,length(nose-prev))}
+                last=nose
+                if j%12==0 {
+                    for v in throat {
+                        let q=p+x*v.x+y*v.y+z*v.z
+                        if q.z>0.083 && q.z<0.101 {
+                            let edge=q.z<0.093 ? Float(0.0301):0.0315
+                            clearance=min(clearance,edge-q.y)
+                        }
+                    }
+                }
+            }
+            print("bask",turtle,"peak step mm",furthest*1000,"lower lip margin mm",clearance*1000,
+                  "open",blinks,"shut",shut)
+            Study.require(shut>0 && blinks>1200 && furthest<0.002 && clearance>0)
+        }
+    }
 }
 #endif

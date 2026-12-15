@@ -21,6 +21,11 @@ extension Mesh {
                 insect.place(self,w,fraction,v>=0.072)
                 continue
             }
+            if taxon.name=="Mauremys reevesii" || taxon.name=="Trachemys scripta" {
+                let turtle:RiverTurtle=taxon.name=="Mauremys reevesii" ? .pond:.slider
+                turtle.place(self,w,fraction,v>=0.072)
+                continue
+            }
             if v<0.072 {continue}
             let index=Float(j)
             let x=5+index.truncatingRemainder(dividingBy:5)*1.04
@@ -94,11 +99,6 @@ extension Mesh {
                 let ray=taxon.group=="Elasmobranchii"
                 oval(.zero,V(ray ? 0.47:0.052,0.035,ray ? 0.39:0.18),rgb(0x335854))
                 rod(-south*0.1,-south*(ray ? 0.83:0.26),0.031,0.009,shell)
-            case "Mauremys reevesii","Trachemys scripta":
-                let z=2.45+Float(j%4)*0.29
-                pose(pos(P(stream(z)+2.08,z))+up*0.045)
-                oval(.zero,V(0.104,0.074,0.147),shell,3)
-                oval(south*0.16,V(0.033,0.029,0.056),stem)
             default:continue
             }
             let factor:Float

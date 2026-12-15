@@ -211,7 +211,11 @@ extension Mesh {
             let gap=distance(abs(p),Shimizu.bank)
             let clip=instanced && !unbuilt
             let cut=clip ? min(h,max(0.026,(gap-0.303)*1.1)):h
-            grasses(p,cut,&rng)
+            // Do not let tall blades emerge through the two granite
+            // perches. Consume the same draws even on the short edge.
+            let nearest=min(RiverTurtle.pond.clearance(p),RiverTurtle.slider.clearance(p))
+            let bladeHeight=max(0.017,1.014*(nearest-0.209))
+            grasses(p,min(cut,bladeHeight),&rng)
             if rng.r()<0.025 {
                 let span:Float=clip ? min(1,max(0.035,(gap-0.326)*1.24)):1
                 foliage(pos(p)+up*(0.34*span),V(0.65,0.44,0.65)*span,rgb(0x648631),26,&rng)
