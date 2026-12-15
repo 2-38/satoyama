@@ -2930,8 +2930,36 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             ao*=1.-(.226+.26*(1.-anchor))*neck;
             rough=mix(rough,.567+.103*edge+.073*hair*sand,neck);
         }
-        float edgeEar=smoothstep(.064,.075,cheek.x)*(1.-smoothstep(.028,.036,abs(h.y+.012)));
-        base*=1.+float3(.035,-.074,-.045)*edgeEar;
+        float lobe=smoothstep(-.049,-.034,h.y)*(1.-smoothstep(.004,.02,h.y));
+        float ear=smoothstep(-.131,-.113,in.m-31.)*(1.-smoothstep(-.057,-.032,in.m-31.));
+        float edgeEar=smoothstep(.06,.077,cheek.x)*lobe*ear;
+        if(edgeEar>0.) {
+            // On the side of the head the frontal chart is almost
+            // edge-on. Follow the helix in rest depth and height.
+            float2 chart=float2(sign(h.x)*(in.m-31.),h.y);
+            float2 dx=dfdx(chart),dy=dfdy(chart);
+            float width=max(length(dx),length(dy));
+            float amount=edgeEar*(1.-smoothstep(.00027,.00118,width));
+            if(amount>0.) {
+                float3 along=dfdx(p)*dy.y-dfdy(p)*dx.y;
+                float sense=sign(dx.x*dy.y-dx.y*dy.x);
+                along-=dot(along,n)*n;
+                float lod=max(0.,log2(max(1.,width*(1024./.024)))-.38);
+                float3 detail=skinGrain(dermis,chart,lod);
+                if(dot(along,along)>1.e-25 && sense!=0.) {
+                    along=normalize(along)*sense;
+                    float3 change=along*detail.y+cross(n,along)*detail.z;
+                    n=normalize(n-.217*amount*change);
+                }
+                float spot=noise(346.*chart)-.5;
+                float speck=noise(971.*chart)-.5;
+                base*=1.+amount*(.044*spot+.052*speck-.169*max(0.,-detail.x*2290.));
+                rough+=amount*(.102*speck+.065*spot);
+            }
+            float rim=smoothstep(.076,.085,cheek.x);
+            rough-=.073*rim*edgeEar;
+            base*=1.+float3(.037,-.071,-.044)*edgeEar;
+        }
         ao*=1.-.047*blood*localFace*(1.-infant);
     }
     if(figures && (m==32)){

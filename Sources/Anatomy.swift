@@ -26,6 +26,18 @@ struct Surface {
                 posed[j].p+=F(d*0.000001,0)
                 if length_squared(n)>0 {posed[j].n=F(normalize(n),rest[j].n.w)}
             }
+            if let url=satoyamaBundle.url(forResource:name,withExtension:"shade",subdirectory:"Assets"),
+               let samples=try? Data(contentsOf:url),samples.count==2*posed.count {
+                // Irradiance lost to nearby folds. Light returned through
+                // a thin ear stays warmer than the shadow in the bowl.
+                for j in posed.indices {
+                    let blocked=Float(samples[j*2])/255
+                    let thin=Float(samples[j*2+1])/255
+                    let shade=V(repeating:1)-blocked*V(0.287,0.352,0.38)
+                    let tint=thin*V(0.042,-0.025,-0.039)*(1-blocked)
+                    posed[j].c*=F(shade+tint,1)
+                }
+            }
             return posed
         }
     }
