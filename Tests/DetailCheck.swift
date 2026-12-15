@@ -3931,6 +3931,7 @@ final class StageClock {
         if args==["--vine-fit"] {vineTest();return}
         if args==["--roof-fit"] {roofTest();return}
         if args==["--dragon-fit"] {dragonFit();return}
+        if args==["--regional-fit"] {regionalFit();return}
         if args==["--benthos-fit"] {benthosFit();return}
         if args==["--morid-fit"] {moridFit();return}
         if args==["--batoid-fit"] {batoidFit();return}

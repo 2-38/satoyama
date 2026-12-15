@@ -1219,6 +1219,55 @@ extension DetailCheck {
         renderer.camera=benthosCamera(key,w,renderer.fraction)
         return w
     }
+    // Compare the submitted geometry across changes in the observation
+    // catalogue. Only hash initialized SIMD lanes, never enum padding,
+    // Swift Hasher seeds or allocator-dependent object representations.
+    static func regionalFit() {
+        for north in [false,true] {
+            var digest:UInt64=0xcbf29ce484222325
+            func add(_ n:UInt32) {digest=(digest ^ UInt64(n)) &* 0x100000001b3}
+            func lane(_ p:F) {
+                Study.require(p.x.isFinite && p.y.isFinite && p.z.isFinite && p.w.isFinite)
+                add(p.x.bitPattern);add(p.y.bitPattern);add(p.z.bitPattern);add(p.w.bitPattern)
+            }
+            var count=0,least=Int.max,most=0
+            let original=dragonWorld(north)
+            var times=[Double]()
+            for j in 0..<42 {
+                var w=original
+                w.tick=34*j
+                w.season?.elapsed=(j*37*Season.day)/3
+                w.rain=j%3==2
+                for i in w.community.values.indices {
+                    let table:[Float]=[0,0.071999,0.072,0.08999,0.09,0.213,0.529]
+                    if j%7 != 0 {w.community.values[i]=table[(j+i)%table.count]}
+                    if j==41 {w.community.values[i]=0}
+                }
+                for slot in Watch.slots(w) {add(UInt32(slot))}
+                let f=Float(j%4)*0.25+0.125
+                let m=Mesh(instanced:true,strands:true)
+                let a=ProcessInfo.processInfo.systemUptime
+                m.regional(w,w.seconds+(f-1)*0.1,f)
+                times.append(ProcessInfo.processInfo.systemUptime-a)
+                for b in [m,m.gauze].compactMap({$0}) {
+                    for v in b.v {lane(v.p);lane(v.n);lane(v.c)}
+                    for u in b.i {add(u)}
+                    for r in b.parts {
+                        let x=r.transform
+                        add(UInt32(r.shape.rawValue))
+                        lane(x.anchor);lane(x.x);lane(x.y);lane(x.z);lane(x.tint)
+                        add(r.size.bitPattern);add(r.radius.bitPattern)
+                    }
+                    count+=b.i.count/3
+                }
+                let size=m.v.count+m.parts.count
+                least=min(least,size);most=max(most,size)
+            }
+            Study.require(most>least && count>0)
+            print("habitat",north ? "north":"south",times.count,least,most,count,String(digest,radix:16))
+            print("median regional us",times.sorted()[times.count/2]*1e6)
+        }
+    }
     static func benthosFit() {
         var properties=[Piece:(Float,Float,Float)]()
         for shape:Piece in [.intertidal,.kombu,.eelgrass] {
