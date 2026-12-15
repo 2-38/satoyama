@@ -85,7 +85,7 @@ private extension Mesh {
             let roots=p.guideStart==0 ? p.roots:(p.roots.lowerBound+vertex)..<(p.roots.upperBound+vertex)
             patches.append(Relief(range:range,center:p.center,width:p.width,
                     guideStart:p.guideStart==0 ? 0:p.guideStart+vertex,guideCount:p.guideCount,
-                    roots:roots,kind:p.kind,scale:p.scale))
+                    roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers))
         }
         if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean}
         #if DETAIL_STUDY
@@ -631,10 +631,11 @@ extension Mesh {
             }
             let focus=eyes-forward*diameter*0.285
             if strands {
+                let beard=female ? 0:smooth(16,27,Float(age))*(0.28+0.72*(member?.inherited[2] ?? 0))
                 patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                       guideStart:facial+head.vertices.count,
                                       guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
-                                      roots:(eye-14*roots)..<eye))
+                                      roots:(eye-14*roots)..<eye,whiskers:beard))
                 // Both eyes follow the brow and the face. Keep the pupil
                 // coordinates and signed clearances as independent fields.
                 let limbus=scalp+comb.indices.count-36*roots

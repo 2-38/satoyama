@@ -28,15 +28,17 @@ struct Relief {
     let roots:Range<Int>
     var kind:Int=31
     var scale:Float=1
+    var whiskers:Float=0
 }
 final class Groom {
-    static let counters=68 // Includes the packing checksum at 60 and sika at 64.
+    static let counters=72 // Packing at 60, sika at 64, facial down at 68.
     let pipeline,locksPipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
     let cornea:MTLRenderPipelineState?
     let hands:MTLRenderPipelineState?
     let fabric:MTLRenderPipelineState?
     let brows:MTLRenderPipelineState?
+    let peaches:MTLRenderPipelineState?
     let overSkin:MTLDepthStencilState
     let scratch:MTLBuffer
     #if DETAIL_STUDY
@@ -136,6 +138,16 @@ final class Groom {
             brows=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
             #endif
         } else {brows=nil}
+        desc.meshFunction=library.makeFunction(name:"peachMS")
+        desc.fragmentFunction=library.makeFunction(name:"peachFS")
+        if desc.meshFunction != nil,desc.fragmentFunction != nil {
+            #if DETAIL_STUDY
+            let layers=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #else
+            let layers=try? device.makeRenderPipelineState(descriptor:desc,options:[]).0
+            #endif
+            peaches=layers
+        } else {peaches=nil}
     }
     var recording:Float {
         #if DETAIL_STUDY
@@ -206,6 +218,17 @@ final class Groom {
                     e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
                     e.setMeshBuffer(scratch,offset:0,index:4)
                     bound=true
+                }
+                if span>584,let peaches,peaches.meshThreadExecutionWidth>=16 {
+                    e.setRenderPipelineState(peaches)
+                    e.setMeshBuffer(batch.verts,offset:0,index:0)
+                    e.setMeshBuffer(batch.indices,offset:patch.range.lowerBound*4,index:2)
+                    var growth=F(patch.width/0.22,span,patch.whiskers,recording)
+                    e.setMeshBytes(&growth,length:MemoryLayout<F>.stride,index:3)
+                    e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),
+                        threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
+                        threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+                    e.setRenderPipelineState(brows)
                 }
                 e.setMeshBuffer(batch.verts,offset:patch.guideStart*MemoryLayout<Vertex>.stride,index:0)
                 let relative=patch.roots.lowerBound-patch.guideStart

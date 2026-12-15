@@ -168,6 +168,146 @@ float cutaneous(float2 st,float age,float front) {
         }
     }
 }
+// Vellus hairs and very short growth at the temple and jaw. The
+// neutral head supplies surface area, strand identity and inclination.
+// Project the roots with the same tangent planes as portraitMS above.
+using Fleece = metal::mesh<Out,void,160,128,metal::topology::triangle>;
+float3 restFace(V a) {
+    return float3(a.p.w-.25*round(4.*a.p.w),a.c.w,a.n.w-31.)*1000.;
+}
+[[mesh]] void peachMS(Fleece out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                      device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
+                      device atomic_uint *meter [[buffer(4)]],
+                      uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint j=tile.x*3u;
+    V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
+    float3 q0=a.p.xyz,q1=b.p.xyz,q2=c.p.xyz;
+    float3 t0=gentle(a.n.xyz,float3(0,1,0)),t1=gentle(b.n.xyz,t0),t2=gentle(c.n.xyz,t0);
+    float3 m=(q0+q1+q2)/3.;
+    float3 view=u.eye.xyz-m;
+    float4 clip=u.vp*float4(m,1.);
+    float guardRail=.006+3.*max(distance(q0,q1),distance(q0,q2));
+    float3 d0=restFace(a),d1=restFace(b),d2=restFace(c);
+    float3 original=(d0+d1+d2)/3.;
+    float below=-.28*length(view);
+    bool blind=dot(t0,view)<below && dot(t1,view)<below && dot(t2,view)<below;
+    if(blind || original.z< -122. || original.y>62. || clip.z+guardRail<0.
+        || any(abs(clip.xy)>clip.ww+guardRail)) {
+        if(tid==0u)out.set_primitive_count(0);
+        return;
+    }
+    uint seed=strandBits(tile.x+871277u);
+    float2 h=strandPair(seed);
+    float area=.5*length(cross(d1-d0,d2-d0));
+    float samples=min(16.,area*1.32);
+    uint count=uint(floor(samples+h.y));
+    float2 r=fract(h+(float(tid)+.5)*float2(.75487767,.56984029));
+    float s=sqrt(r.x);
+    float3 w=float3(1.-s,s*(1.-r.y),s*r.y);
+    float3 st=d0*w.x+d1*w.y+d2*w.z;
+    float x=abs(st.x),y=st.y,z=st.z;
+    float lip=length(float2(x,y+72.5)/float2(28.,11.4));
+    float eye=length(float2(x-32.,y-2.)/float2(22.,13.));
+    float bare=smoothstep(1.,1.23,lip)*smoothstep(.92,1.26,eye);
+    float bridge=1.-smoothstep(8.,21.,x);
+    bare*=1.-bridge*smoothstep(-58.,-46.,y)*(1.-smoothstep(-12.,1.,y));
+    bare*=smoothstep(-130.,-107.,y)*(1.-smoothstep(31.,57.,y));
+    bare*=smoothstep(-115.,-72.,z);
+    float cheek=smoothstep(14.,45.,x);
+    float beard=settings.z*smoothstep(22.-.41*x,38.,-y)*smoothstep(-73.,-24.,z);
+    beard*=1.-smoothstep(93.,129.,-y);
+    float temple=smoothstep(54.,71.,x)*smoothstep(-71.,-54.,z)*(1.-smoothstep(-40.,-21.,z));
+    temple*=smoothstep(-31.,-4.,y)*(1.-smoothstep(19.,30.,y));
+    float2 r0=strandPair(strandBits(seed^(tid+3u)*27311u));
+    float2 r1=strandPair(strandBits(seed+tid*167u+7275u));
+    float chance=bare*saturate(.33+.44*cheek+.31*beard+.32*temple);
+    uint active=(tid<count && r1.y<chance) ? 1u:0u;
+    uint at=simd_prefix_exclusive_sum(active);
+    uint allHairs=simd_sum(active);
+    if(tid==0u){
+        out.set_primitive_count(allHairs*8u);
+        if(settings.w>0.) {
+            atomic_fetch_add_explicit(meter+68u,allHairs,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+69u,allHairs*8u,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+71u,1u,memory_order_relaxed);
+        }
+    }
+    if(active==0u)return;
+
+    float3 n=gentle(t0*w.x+t1*w.y+t2*w.z,t0);
+    float3 p=q0*w.x+q1*w.y+q2*w.z;
+    float3 off=t0*dot(q0-p,t0)*w.x+t1*dot(q1-p,t1)*w.y+t2*dot(q2-p,t2)*w.z;
+    float3 dp=q1-q0,dq=q2-q0;
+    float3 toward=cross(n,dq)*(d1.y-d0.y)+cross(dp,n)*(d2.y-d0.y);
+    toward*=sign(dot(cross(dp,dq),n));
+    float3 fallback=gentle(n*n.y-float3(0,1,0),float3(0,0,1));
+    float3 comb=gentle(toward,fallback);
+    float3 binormal=cross(comb,n);
+    float angle=.96*(r0.x-.5)-.33*sign(st.x);
+    comb=cos(angle)*comb+sin(angle)*binormal;
+    float stiff=max(beard,temple);
+    float span=settings.y;
+    float gain=settings.x;
+    float depth=(.00036+.00051*r0.y+.00028*cheek+.00128*temple)*gain;
+    float raise=mix(.52+.28*r1.x,.74,beard);
+    float3 v0=n*raise+comb*(1.-.32*raise);
+    float3 v1=n*(.068+.32*beard)+comb*.98+binormal*(r1.x-.5)*.36;
+    float age=round(4.*a.p.w);
+    float fade=smoothstep(-.024,.004,z*.001)*smoothstep(-.102,-.082,y*.001);
+    float rise=cutaneous(st.xy*.001,age,fade);
+    float3 root=p+.566*off+n*(rise-.000076)*gain;
+    float bank=smoothstep(.02,.78,abs(dot(normalize(view),n)));
+    float pigment=stiff*(1.-.81*smoothstep(51.,89.,age))*(.74+.26*r0.x);
+    float width=mix(.000007,.000029,stiff)*gain*(.82+.39*r1.x);
+    float alpha=smoothstep(584.,1230.,span)*(.84-.23*bank+.15*stiff);
+    for(uint k=0u;k<5u;k++){
+        float t=float(k)*.25;
+        float3 path=v0*(1.-t)+v1*t;
+        float3 pt=root+depth*t*(v0*.5+path*.5);
+        float4 c0=u.vp*float4(pt,1.);
+        float4 c1=u.vp*float4(path,0.);
+        float2 proj=(c1.xy*c0.w-c0.xy*c1.w)*u.screen.xy;
+        float2 across=float2(-proj.y,proj.x)*rsqrt(max(1.e-14,dot(proj,proj)));
+        float radius=width*(1.-.85*t*t)*1.07*u.screen.y/max(.02,c0.w);
+        for(uint edge=0;edge<2;edge++){
+            float a0=(radius+.72)*(edge==0u ? -1.:1.);
+            float4 spot=c0;
+            spot.xy+=across*(2.*a0*spot.w)/u.screen.xy;
+            Out q={spot,pt,n,float4(pigment,alpha,t,r0.y),0.,float2(a0,radius)};
+            out.set_vertex(at*10u+2u*k+edge,q);
+        }
+        if(k!=4u) {
+            uint i=24u*at+6u*k,b=10u*at+2u*k;
+            out.set_index(i,b);out.set_index(i+1,b+1);out.set_index(i+2,b+2);
+            out.set_index(i+3,b+2);out.set_index(i+4,b+1);out.set_index(i+5,b+3);
+        }
+    }
+}
+fragment half4 peachFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+                      depth2d<float> lightMap [[texture(0)]],depth2d<float> headMap [[texture(31)]]) {
+    float edge=abs(in.local.x),r=in.local.y;
+    float cover=smoothstep(-.71,.71,r-edge)-smoothstep(-.71,.71,-r-edge);
+    float3 view=normalize(u.eye.xyz-in.p);
+    float3 light=u.sun.xyz;
+    float3 sunPos=(u.spot*float4(in.p,1.)).xyz;
+    bool local=u.penumbra.z>0. && all(abs(sunPos.xy)<.97);
+    float3 q=local ? sunPos:(u.light*float4(in.p,1.)).xyz;
+    float2 uv=q.xy*float2(.5,-.5)+.5;
+    float lit=local ? headMap.sample_compare(shadowS,uv,q.z-(.00046+u.penumbra.x)/180.):
+                      lightMap.sample_compare(shadowS,uv,q.z-.00017);
+    float3 n=gentle(in.n,view);
+    float contour=1.-smoothstep(.0,.58,abs(dot(view,n)));
+    float back=pow(saturate(dot(view,-light)),2.);
+    float glancing=.087+contour*(.21+.82*back);
+    float diffusion=saturate(.43+.57*dot(n,light))+.32*glancing;
+    float3 shade=mix(float3(.64,.436,.28),float3(.037,.017,.009),in.c.x);
+    float3 transmission=float3(1.,.88,.68)*glancing*(.26+.74*in.c.z)*(1.-.74*in.c.x);
+    float3 cool=shade*float3(.11,.137,.237)*(1.-u.sun.w);
+    float3 incident=(shade*diffusion+transmission)*lit*(1.-.8*u.time.y);
+    float3 tint=cool+u.sun.w*(shade*.23+incident);
+    float alpha=in.c.y*(.4+.65*in.c.x+.36*contour);
+    return half4(half3(tint),half(saturate(cover*alpha)));
+}
 // Each existing strand has four triangular cross sections. Their centres
 // move with the eyelids. Follow those centres with a curved, tapered ribbon.
 float3 rimCenter(device const V *v,uint index){
