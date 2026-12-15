@@ -125,13 +125,16 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let mammals=NSMenu(title:"野生動物を選ぶ")
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         var inspected=Set<Int>()
-        for terrain in ["wild","path","city","shore","cottage"] {
+        for terrain in ["wild","path","city","shore","north","cottage"] {
             g.command(9)
             g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
-            if terrain=="shore" {
-                let bay=Region.japan(false)
-                let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:1)
-                g.archive=Archive.natural(seed:81,setting:place,region:bay)
+            let marine=terrain=="shore" || terrain=="north"
+            if marine {
+                let north=terrain=="north"
+                let bay=Region.japan(north)
+                let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
+                g.archive=Archive.natural(seed:81,setting:place,region:bay,at:Date(timeIntervalSince1970:1783416600),
+                                          zone:Study.value(TimeZone(secondsFromGMT:0)))
                 r.region(bay,81)
             }
             if terrain=="cottage" {
@@ -157,7 +160,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 Study.require(choices.contains{$0.tag==visitor.rawValue} == (terrain=="shore"))
             }
             print("choices",terrain,choices.map{$0.tag})
-            Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == marine)
+            Study.require(choices.contains{$0.tag==CloseLook.darner.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.damsel.rawValue} == (terrain=="north"))
             if terrain=="cottage" {
                 Study.require(choices.contains{$0.tag==CloseLook.thatch.rawValue})
             }
@@ -170,6 +175,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 for k in 0..<min(subject == .tidal ? 5:3,sites.count) {
                     g.menuCommand(i)
                     Study.require(g.inspectingSite && r.camera.center==sites[k].center)
+                    if subject.visitor {Study.require(Study.value(g.closestSite)<=r.camera.radius)}
                     if !inspected.contains(id) || (subject == .maple && terrain=="path") {
                         let label=terrain+"-"+String(id)+"-"+String(k)+".png"
                         try capture(r,g.world,label,1536,864)

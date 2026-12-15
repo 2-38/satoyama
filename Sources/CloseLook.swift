@@ -6,7 +6,15 @@ import simd
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
     case waterStone=130,aquatic,pergola,wisteria,balconyPlant,tidal,thatch,doe,pondFrog,wrinkledFrog
-    var visitor:Bool {self == .doe || frog != nil}
+    case darner,damsel
+    var insect:Dragon? {
+        switch self {
+        case .darner:return .darner
+        case .damsel:return .damsel
+        default:return nil
+        }
+    }
+    var visitor:Bool {self == .doe || frog != nil || insect != nil}
     var frog:FrogBank? {
         switch self {
         case .pondFrog:return .pond
@@ -17,6 +25,8 @@ enum CloseLook:Int,CaseIterable {
     var title:String {
         switch self {
         case .doe:return "ニホンジカ"
+        case .darner:return "ギンヤンマ"
+        case .damsel:return "クロイトトンボ"
         case .pondFrog:return "トノサマガエル"
         case .wrinkledFrog:return "ツチガエル"
         case .bloom:return "草花"
@@ -39,7 +49,7 @@ enum CloseLook:Int,CaseIterable {
         switch self {
         case .bloom:return .bloom
         case .clover:return .clover
-        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog:return nil
+        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .thatch:return .reedEaves
@@ -79,7 +89,7 @@ enum CloseLook:Int,CaseIterable {
             guard abs(z.z)>0.98,z.z*start.z<0,pose.x.w==0 else {return nil}
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
-        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog:return nil
+        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)
@@ -112,6 +122,7 @@ extension Renderer {
         guard !w.setting.volcano else {return []}
         var results=[Camera]()
         if let frog=entry.frog {return frog.visible(w) ? frog.views:[]}
+        if let bug=entry.insect {return bug.visible(w) ? bug.views(w,fraction):[]}
         if entry == .doe {
             guard Sika.present(w),let p=Sika.pose(Sika.time(w,fraction)) else {return []}
             return p.views

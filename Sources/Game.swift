@@ -60,6 +60,9 @@ final class Game:MTKView,MTKViewDelegate {
     var watchingSite:CloseLook? {closeLook?.kind}
     var closestSite:Float? {
         guard let look=closeLook else {return nil}
+        if let bug=look.kind.insect {
+            return bug == .darner ? (look.site==1 ? 0.024:0.063):(look.site==1 ? 0.011:0.019)
+        }
         if look.kind == .doe {return look.site==0 ? 0.318:0.141}
         return 0.048
     }
