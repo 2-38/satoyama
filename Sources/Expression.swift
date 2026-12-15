@@ -130,6 +130,9 @@ struct LacrimalRim {
                 if abs(a.p.y)>0.009 || abs(abs(a.p.x)-0.032)>0.016 || a.p.z<0.004 {continue}
                 let tilt=a.n.y+b.n.y
                 if abs(tilt)<0.68 {continue}
+                // A crease on the upper lid can face upward too. Keep
+                // it out of the projected profile of the lower lid.
+                if tilt>0 && a.p.y+b.p.y>0 {continue}
                 strokes.append(Edge(a:i,b:h,lower:tilt>0))
             }
         }
@@ -174,7 +177,11 @@ struct LacrimalRim {
             let fallback=P(-g.y,g.x)
             for i in 0...1 {
                 let diff=abs(bounds[j][i]-fallback[i])
-                if diff>1.85 {bounds[j][i]=fallback[i]}
+                // At the outer corner a lifted cheek raises the visible
+                // lower margin beyond the resting contour. The profile
+                // comes from posed skin. Reject only distant outliers.
+                let limit:Float=i==0 && bounds[j].x>fallback.x ? 4.46:1.85
+                if diff>limit {bounds[j][i]=fallback[i]}
             }
         }
         return bounds
@@ -342,6 +349,70 @@ private struct Expression {
         let rest,smile,voice,oh,ee,shadow,raise:Float
     }
     let lips:[Contact]
+    // The cheek rolls up beside the nostril. At the lower eyelid its
+    // outer part rises farther than the tissue near the tear duct.
+    // Precompute the position field and its effect on the tangent plane
+    // once per neutral surface. Do not store these in the save.
+    struct Malar {
+        let index:Int,side:Float,eye:Float,position:V,normal:V
+    }
+    let cheek:[Malar]
+    static func relief(_ name:String)->[Malar] {
+        let female=name=="female"
+        let socket:Float=female ? 31.5:31.7
+        let mouth:Float=female ? 68.54:76.78
+        func bell(_ t:Float,_ width:Float)->Float {
+            let d=t/width
+            return exp(-d*d)
+        }
+        func move(_ point:V)->V {
+            let x=abs(point.x),y=point.y,side:Float=point.x<0 ? -1:1
+            let below = -y
+            let outer=x-socket
+            let away=smooth(-16,8,outer)
+            let push=bell(outer-6.7,17.8)
+            let orbital=bell(y+7.8,9.2)*push
+            let lift=(0.63+0.58*away)*orbital
+            let twist=bell(outer-10,7)*bell(y-0.41,4.2)
+            let groove=bell(outer-3.8,13.8)*bell(y+11.96+0.21*outer,1.56)
+            let pad=bell(outer-1.67,13.7)*bell(y+8.16+0.019*outer,3.69)
+            let cheek=bell(x-38,18.3)*bell(below-27.1,17.94)
+            let wing=bell(x-48,16.1)*bell(below-11.1,16.5)
+            let at=below-(female ? 39:43)
+            let t=x-(16.67+0.59*at-0.0063*at*at)
+            let length=smooth(-7.61,3.8,at)*(1-smooth(19,42,at))
+            let furrow=bell(t,2.04)*length,roll=bell(t-5.5,4.72)*length
+            let along=bell(below-mouth+1.3,5.39)
+            let dimple=bell(x-24.12,2.44)*along
+            let corner=bell(x-24,6.47)*bell(below-mouth+0.24,7.52)
+            let wall=bell(x-30.5,12.4)*bell(below-52.8,17.8)
+            let high=smooth(-4.4,1.6,y)
+            let hood=bell(outer,13.1)*bell(y-3.2,4.49)
+            let dx=0.336*cheek+0.763*roll-0.29*furrow+0.465*corner
+            let dy=lift*(1-high)+0.36*twist-0.37*hood+1.56*cheek+0.61*wing+0.341*wall
+            let dz=2.07*cheek+0.64*wall+1.06*roll-0.782*furrow
+                  + 0.641*pad-0.258*groove-1.16*dimple
+            let gate=smooth(-23,1,point.z)*smooth(6,13,x)*(1-smooth(56,70,x))
+            return V(side*dx,dy,dz)*gate*(1-smooth(12,22,y))*(1-smooth(88,99,below))
+        }
+        var result=[Malar]()
+        let surface=Surface.get(name)
+        for (i,v) in surface.vertices.enumerated() {
+            let p=v.p.xyz*1000
+            if abs(p.x)<6 || abs(p.x)>70 || p.z < -23 || p.y>22 || p.y < -99 {continue}
+            let d=move(p)
+            if dot(d,d)<0.000004 {continue}
+            let normal=v.n.xyz,h:Float=0.18
+            func slope(_ u:V)->Float {
+                dot(normal,move(p+u*h)-move(p-u*h))/(2*h)
+            }
+            let n=V(slope(east),slope(up),slope(south))
+            let blink=bell(abs(p.x)-socket,22)*(1-smooth(6,17,abs(p.y)))
+            result.append(Malar(index:i,side:p.x>0 ? 1:-1,eye:blink,position:d*0.001,
+                                 normal:normal*dot(normal,n)-n))
+        }
+        return result
+    }
     static func seal(_ name:String,_ channel:[Delta])->[Contact] {
         let female=name=="female"
         let raw=Surface.get(name).vertices
@@ -408,6 +479,7 @@ private struct Expression {
         }
         eyelid=Eyelid.shape(name,channels[0])
         lips=Self.seal(name,channels[3])
+        cheek=Self.relief(name)
     }
     static let male=Expression("male"),female=Expression("female")
 }
@@ -514,6 +586,20 @@ extension Mesh {
                 let n=axes.transpose*v[k].n.xyz
                 let normal=V((n.x-n.z*delta.x)/d.side,n.y-n.z*delta.y,n.z)
                 v[k].n=F(axes*normalize(normal),v[k].n.w)
+            }
+        }
+        // Delay the two sides slightly differently. Keep the seal made
+        // by the blink channel over the last part of lid travel.
+        let response=smooth(0.076,0.873,smile)
+        if response>0.0001 {
+            let phase=0.112*sin(0.82*t+1.18)*response
+            let guardEye=smooth(0.38,0.83,eyes.blink)
+            for a in pose.cheek {
+                let k=Int(first)+a.index
+                let w=(response+phase*a.side)*(1-guardEye*a.eye)
+                v[k].p+=F(axes*a.position*w,0)
+                let n=v[k].n.xyz+axes*a.normal*w
+                v[k].n=F(normalize(n),v[k].n.w)
             }
         }
         assert(v.count==Int(first)+head.vertices.count+strands.vertices.count)

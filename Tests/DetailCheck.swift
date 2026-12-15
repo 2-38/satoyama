@@ -3273,7 +3273,7 @@ final class StageClock {
     }
     // Orthographic exposure of the frontal eyeball, in mm. Rasterize
     // skin and globes together after expression, family and age changes.
-    static func orbitTest() {
+    static func orbitTest(_ warmth:Float=0) {
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<8 {_=family.register(0,0,"来訪")}
         let width=1740,height=352
@@ -3292,6 +3292,7 @@ final class StageClock {
                     let m=Mesh(instanced:true)
                     var action=ConversationPose()
                     action.engaged=true
+                    action.warmth=warmth
                     let time=Float(start+ms)*0.001
                     m.human(a,id,true,time,true,member,0,nil,action)
                     let i=Study.value(m.v.firstIndex{$0.n.w==30})
@@ -3347,11 +3348,11 @@ final class StageClock {
         let lower=rims.map{$0.x}.sorted(),upper=rims.map{$0.y}.sorted()
         let n=lower.count
         Study.require(n>1250)
-        Study.require(lower[n*95/100]<0.15 && upper[n*95/100]<0.09 && dries==0)
         for i in [n/2,n*95/100,n-1] {
             print("margin",i,n,"error mm",lower[i],upper[i],"off edge",dries)
         }
         print("orbit",open,"eyes mm",smallest,largest,"closed pairs",shut,"leak mm2",leak,"reversal mm2",drift)
+        Study.require(lower[n*95/100]<0.15 && upper[n*95/100]<0.09 && dries==0)
         Study.require(open==96 && shut==24 && leak==0 && drift<1)
         Study.require(smallest.x>15 && smallest.y>3 && largest.x<36 && largest.y<12.5)
     }
@@ -4889,6 +4890,10 @@ final class StageClock {
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}
         if args==["--orbit-fit"] {orbitTest();return}
+        if args==["--smiling-fit"] {
+            for w:Float in [0.34,0.51,0.693,0.84] {print("warmth",w);orbitTest(w)}
+            return
+        }
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}

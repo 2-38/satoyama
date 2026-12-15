@@ -10,8 +10,12 @@ extension ConversationPose {
     }
     func articulated(_ age:Int)->Self {
         var result=self
+        // The strongest positive reply opens into a smile. Preserve
+        // quiet, concerned and already broad expressions.
+        let rise=smooth(0.273,0.55,warmth)*(1-smooth(0.55,0.816,warmth))
+        result.warmth+=0.149*rise*(1-concern)
         let lower=0.201-0.057*smooth(31,76,Float(age))
-        result.jaw+=lower*partedSmile*(1-jaw)
+        result.jaw+=lower*result.partedSmile*(1-jaw)
         return result
     }
 }
