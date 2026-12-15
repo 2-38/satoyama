@@ -83,7 +83,7 @@ extension Mesh {
         }
         faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String)->Int? {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String)->Kasa.Mount? {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
@@ -146,12 +146,12 @@ extension Mesh {
         }
         guard hat else {return nil}
         let shell=v.count
-        sedgeHat(close,nod,origin)
-        return shell
+        let cord=sedgeHat(close,nod,origin)
+        return Kasa.Mount(shell:shell,knot:cord)
     }
     // The crown, bound edge and underside share a single profile. Coordinates
     // follow the straw around the head, even as the wearer turns.
-    private func sedgeHat(_ detail:Bool,_ nod:simd_float3x3,_ origin:V) {
+    private func sedgeHat(_ detail:Bool,_ nod:simd_float3x3,_ origin:V)->Int? {
         let straw=rgb(0xb2925f)
         let edge=rgb(0x997341)
         let inner=rgb(0xba9d6c)
@@ -188,7 +188,14 @@ extension Mesh {
         rod(apex-up*0.011,apex+up*0.003,0.035,0.019,edge,7,detail ? 28:12)
         // Tie both ends under the chin, leaving the mouth and cup clear.
         let cord=rgb(0x795838)
-        let knot=local(V(0,0.588,0.079))
+        let knot=local(Kasa.chin)
+        if detail && instanced {
+            // This marker goes through the same lean and jaw morph as
+            // the skin. Both braided ends meet it after posing.
+            let marker=v.count
+            add(knot,nod*south,cord,7)
+            return marker
+        }
         for s:Float in [-1,1] {
             let tie=[V(s*0.112,0.880,0.039),V(s*0.089,0.741,0.047),
                      V(s*0.064,0.653,0.053),V(s*0.047,0.618,0.061),
@@ -199,6 +206,7 @@ extension Mesh {
             }
         }
         if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
+        return nil
     }
     func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,lapPhase:Float?=nil,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
         let assetName = type + (detail ? "Near" : "Far")

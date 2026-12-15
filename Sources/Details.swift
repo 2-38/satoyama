@@ -66,6 +66,7 @@ enum Piece:Int,CaseIterable {
     case darner,damsel,dragonReed
     case darnerFront,darnerBack,damselFront,damselBack
     case darnerPane,darnerFan,damselPane,damselFan
+    case hatCord
     var wingFilm:Bool {
         switch self {
         case .darnerPane,.darnerFan,.damselPane,.damselFan:return true
@@ -188,6 +189,7 @@ enum Piece:Int,CaseIterable {
         case .forewing:return V(32,104,361)
         case .hindwing:return V(32,104,361)
         case .kasa:return V(233,639,1265)
+        case .hatCord:return V(176,389,887)
         case .board:return V(36,121,305)
         case .newel:return V(23,110,256)
         case .handrail:return V(24,132,295)
@@ -352,6 +354,7 @@ enum Piece:Int,CaseIterable {
         case .forewing:m.scales(true,level)
         case .hindwing:m.scales(false,level)
         case .kasa:m.weaveHat(level)
+        case .hatCord:m.weaveCord(level)
         case .board:m.bridgePlank(level)
         case .newel:m.bridgeNewel(level)
         case .handrail:m.bridgeRail(level)
@@ -920,7 +923,7 @@ final class DetailLibrary {
                     level=pixels>lod.z ? 3:pixels>lod.y ? 2:pixels>lod.x ? 1:0
                 case .reedBundle,.reedEaves:
                     level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
-                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.newel,.handrail,.hewnBowl,.kakehi:
+                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.hatCord,.newel,.handrail,.hewnBowl,.kakehi:
                     level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
                 default:level=pixels>lod.x ? 1:0
                 }
