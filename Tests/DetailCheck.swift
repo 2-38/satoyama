@@ -249,7 +249,7 @@ final class StageClock {
             print("observed",name,"triangles",m.i.count/3)
         }
     }
-    static let coastViews=["cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static let coastViews=["strand","backwash","inshore","dunes","tideline","lappingSea","beachLow","terraceBeach","saltEdge","upbeach","cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
     static func moor(_ key:String,_ r:Renderer)->World {
         let north=["cliff","islandNorth","northHarbor"].contains(key)
         let bay=Region.japan(north)
@@ -287,6 +287,16 @@ final class StageClock {
         case "cliff":r.camera=Camera(center:V(7,2.15,-58),yaw:-1.61,pitch:0.143,radius:12.1)
         case "island","islandNorth":r.camera=Camera(center:V(1,1.72,-63),yaw:0.27,pitch:0.391,radius:27)
         case "strait":r.camera=Camera(center:V(-2,2.64,-53),yaw:-0.263,pitch:0.057,radius:13)
+        case "strand":r.camera=Camera(center:V(-6,0.14,-33.43),yaw:2.54,pitch:0.214,radius:1.6)
+        case "backwash":r.camera=Camera(center:V(-13.68,0.13,-34.025),yaw:-1.987,pitch:0.514,radius:0.768)
+        case "inshore":r.camera=Camera(center:V(-17.52,0.14,-32.52),yaw:0.45,pitch:0.608,radius:2.657)
+        case "dunes":r.camera=Camera(center:V(-18.8,0.31,-31.54),yaw:3.0,pitch:0.285,radius:2.08)
+        case "tideline":r.camera=Camera(center:V(-7.28,0.126,-32.927),yaw:1.75,pitch:0.295,radius:0.174)
+        case "lappingSea":r.camera=Camera(center:V(-25.2,0.134,-33.36),yaw:-0.66,pitch:0.759,radius:0.413)
+        case "beachLow":r.camera=Camera(center:V(-7.19,0.118,-33.1),yaw:2.44,pitch:0.144,radius:4.25)
+        case "terraceBeach":r.camera=Camera(center:V(-12.4,0.14,-33.75),yaw:0.382,pitch:0.783,radius:4.48)
+        case "saltEdge":r.camera=Camera(center:V(-6,0.125,-33.431),yaw:0.095,pitch:1.248,radius:1.77)
+        case "upbeach":r.camera=Camera(center:V(-12.4,0.13,-33.99),yaw:2.747,pitch:0.44,radius:0.441)
         case "beach":r.camera=Camera(center:V(-4,0.59,-35),yaw:2.82,pitch:0.182,radius:6.73)
         case "northHarbor":r.camera=Camera(center:V(-11,1,-48),yaw:0.07,pitch:0.91,radius:33)
         default:r.camera=coastalView

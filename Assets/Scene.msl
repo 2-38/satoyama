@@ -671,6 +671,40 @@ Span2 footprint(float3 normal,float3 view,float pitch) {
 }
 // Use the identical coordinate field for the scanned height and the
 // visible colour, roughness and normal of each layer.
+// The front of the bay is a fictional shore. On the intertidal part
+// of this slope, evaluate the original beach() continuously between
+// the 20 cm samples. The two sinusoids follow the wave crests and fork
+// where phase interference breaks a line of sand. Heights are in m.
+inline float2 tidalSlope(float2 q) {
+    float x=q.x;
+    float shore=-33.7+.71*sin(x*.57)+.51*sin(x*.21)+.18*sin(x*1.7);
+    float estuary=abs(x-1.2*sin(q.y*.26)-.32*sin(q.y*.55))+.13*sin(q.y*1.7)+.42*(q.y+29.);
+    float smoothBank=smoothstep(2.63,3.18,estuary);
+    return float2(.26*(q.y-shore)+.043*sin(3.4*x+q.y),smoothBank);
+}
+inline float3 sandRipples(float2 q) {
+    float A=1.47*q.x+1.72*q.y, B=4.61*q.x-.92*q.y;
+    float C=1.21*q.x-.78*q.y, D=7.37*q.x+.83*q.y;
+    float w=36.3*q.y+1.53*q.x+1.46*sin(A)+.54*sin(B);
+    float2 dw=float2(1.53,36.3)+float2(1.47,1.72)*(1.46*cos(A))+float2(4.61,-.92)*(.54*cos(B));
+    float v=29.87*q.y-4.19*q.x-.73*cos(C)-.31*cos(D);
+    float2 dv=float2(-4.19,29.87)+float2(1.21,-.78)*(.73*sin(C))+float2(7.37,.83)*(.31*sin(D));
+    float2 slope=.00374*(cos(w)+.37*cos(w*2.+.54))*dw+.00159*cos(v)*dv;
+    float h=.00374*(sin(w)+.185*sin(w*2.+.54))+.00159*sin(v);
+    return float3(slope.x,h,slope.y);
+}
+inline float shoreDetail(float2 q,float3 eye) {
+    float d=length(float3(q.x,0.,q.y)-eye);
+    return (1.-smoothstep(2.84,6.21,d))*(1.-smoothstep(34.84,35.66,max(abs(q.x),abs(q.y))));
+}
+// The height transition is completely inside the triangle strip. Along
+// the three outer edges and at the estuary the original mesh wins.
+inline float sandDisplacement(float2 q,float y) {
+    float2 d=tidalSlope(q);
+    float gain=d.y*(1.-smoothstep(.234,.417,abs(d.x)));
+    return gain*(clamp(d.x-y,-.0065,.0065)+sandRipples(q).y);
+}
+
 inline float2 forestUV(float2 q) {
     return q*.39+.26*float2(noise(q*.33),noise(q*.28+8.1));
 }
@@ -2784,6 +2818,88 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=mix(rough,.29,damp);
         base*=1.-damp*.32;
     }
+    float washFilm=0.;
+    if(m==1 && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {
+        float2 q=p.xz;
+        float clump=noise(q*.846), wash=noise(q*4.133);
+        float feather=.572*(clump-.5)+.295*(wash-.5)+.14*(noise(q*15.81)-.5);
+        float sand=smoothstep(30.22,31.14,-q.y+feather+.111*sin(q.x*2.47));
+        float channel=abs(q.x-1.2*sin(q.y*.26)-.32*sin(q.y*.55))+.42*(q.y+29.);
+        sand*=smoothstep(.3,2.67,channel);
+        if(sand>0.) {
+            float tide=meanLevel(q.y,u);
+            float2 d=tidalSlope(q);
+            float3 ripples=sandRipples(q);
+            float visibleRipple=(1.-smoothstep(.005,.022,grainPitch))*d.y;
+            float reliefGain=visibleRipple*(1.-smoothstep(.234,.417,abs(d.x)));
+            float2 st=turnPavement(q);
+            float2 spread=float2(.22,1.);
+            float band=noise((st.yx+float2(.0,.004*sin(q.x*11.73)))*spread*38.2);
+            float g=noise(53.4*q),spark=0.,grit=0.;
+            float2 crust=float2(.0);
+            float3 flecks=float3(1.);
+            // The dry upper strip carries warm fine grains. Dark minerals
+            // and pale, fractured shell chips gather in scattered drifts.
+            float smoothSeen=1.-smoothstep(.00029,.00137,grainPitch);
+            float sharp=1.-smoothstep(.000075,.000282,grainPitch);
+            if(smoothSeen>0.) {
+                float2 grains=float2(.773*q.x+.634*q.y,.773*q.y-.634*q.x)*1104.;
+                float grain=noise(grains*.81);
+                float2 facets=float2(noise(grains*1.19+4.5),noise(grains.yx*1.65+7.))-.5;
+                float2 speckle=float2(noise(grains*2.31),noise(grains.yx*2.57+8.1))-.5;
+                crust=facets*smoothSeen+.51*speckle*sharp;
+                grit=(grain-.5)*.54*smoothSeen+dot(speckle,float2(.173,.08))*sharp;
+                if(sharp>0.) {
+                    // Vary where grains meet without a repeated texel or
+                    // painted outlines. Filter their outlines on approach.
+                    float2 warp=float2(noise(grains*1.36),noise(grains.yx*1.184+34.));
+                    float2 v=grains*2.174+.438*warp;
+                    float d=12.,e=12.,key=.0;
+                    float2 facet=.0;
+                    for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j) {
+                        float2 cell=float2(i,j),seed=floor(v)+cell;
+                        float2 h=float2(hash(seed),hash(seed+13.71));
+                        float2 dxy=cell+.117+.766*h-fract(v);
+                        float r=dot(dxy,dxy)-.089*h.x;
+                        if(r<d) {e=d;d=r;key=hash(seed+9.37);facet=dxy;}
+                        else e=min(e,r);
+                    }
+                    float amount=clamp(2714.*grainPitch,.037,.48);
+                    float gap=smoothstep(.0,amount+.1,e-d);
+                    float chip=smoothstep(.853,.968,key)*gap;
+                    float basalt=1.-smoothstep(.028,.113,key);
+                    crust+=sharp*(.426*facet+.129*(warp-.5))*gap;
+                    float tint=.852+.194*gap+chip*.293-.513*basalt;
+                    tint+=.261*(key-.483)+.276*(warp.y-.5);
+                    flecks=mix(flecks,float3(tint)+float3(-.014,.009,.056)*chip,sharp);
+                    spark=smoothstep(.84,.96,key)*sharp*gap;
+                    grit+=sharp*.278*(noise(grains*4.19)-.5);
+                }
+            }
+            float minerals=(.793+.324*clump+.072*wash)*(.864+.141*band+.154*g+
+                .107*(noise(q*162.)-.5)*(1.-smoothstep(.001,.0048,grainPitch)));
+            float height=p.y-tide+.014*(wash-.5)+.028*(clump-.5);
+            float filmHeight=.027+.012*cos(q.x*.59+1.91*q.y-4.04*t-1.41);
+            float wet=max(.64*rain,1.-smoothstep(.063,.203,height));
+            float glazed=1.-smoothstep(filmHeight-.029,filmHeight+.035,height);
+            washFilm=glazed*sand*smoothstep(-.06,.019,height);
+            float3 dry=mix(float3(.471,.393,.284),float3(.653,.602,.512),.24+.475*band+.174*g);
+            float3 damp=mix(dry*float3(.553,.493,.417),float3(.247,.204,.168),wash*.485);
+            float3 pigment=mix(dry,damp,wet);
+            pigment*=minerals*flecks*clamp(.973+grit,.19,1.63);
+            pigment+=float3(.044,.051,.059)*spark;
+            pigment+=float3(.01,.008,.006)*(band-.5);
+            base=mix(base,pigment,sand);
+            float slope=cos(3.4*q.x+q.y);
+            float dx=-.26*(.4047*cos(.57*q.x)+.1071*cos(.21*q.x)+.306*cos(1.7*q.x))+.1462*slope;
+            float dz=.26+.043*slope;
+            float2 slopeFine=float2(dx,dz)+ripples.xz*reliefGain+crust*(.296-.201*glazed);
+            float3 face=normalize(float3(-slopeFine.x,1.,-slopeFine.y));
+            n=normalize(mix(n,face,sand*(.44+.56*d.y)));
+            ao=mix(ao,.917+.051*g+.031*band+6.71*reliefGain*ripples.y,sand);
+            rough=mix(rough,mix(.81-.194*wet,.225+.14*g,glazed)-.13*spark,sand);
+        }
+    }
     float sun=sunlight(p,n,.018,shadow,fineShade,u);
     float3 scattering=0.;
     if(figures && (m==31 || m==118) && dot(n,l)>-.28 && day>0. && rain<1.) {
@@ -3181,6 +3297,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 r=reflect(-view,n);
         float edge=pow(1.-nv,3.);
         color+=laneDome(p,r,u,.18)*(.31+.69*day)*(.049+.218*edge)*(.97-rough*.58);
+    }
+    if(washFilm>.005 && u.eye.w>0.) {
+        float3 ray=reflect(-view,n);
+        float fresnel=.023+.69*pow(1.-saturate(dot(n,view)),4.69);
+        color=mix(color,sky(ray,u)*(.31+.53*sun),washFilm*fresnel*smoothstep(-.09,.13,ray.y));
     }
     if(film>.005 && u.eye.w>0.) {
         float3 r=reflect(-view,n);

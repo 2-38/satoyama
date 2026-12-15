@@ -52,19 +52,23 @@ struct Batch {
         verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
         indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
     }
-    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool) {
-        if parcels.isEmpty || all {draw(e);return}
+    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool,_ relief:SoilWindow?=nil) {
+        func coarse(_ range:Range<Int>) {
+            if let relief {relief.remaining(range) {draw(e,$0)}}
+            else {draw(e,range)}
+        }
+        if parcels.isEmpty || all {coarse(0..<count);return}
         var first=0,last=0
         for part in parcels {
             let mid=(part.high+part.low)*0.5
             if !frame.sees(mid,0.5*length(part.high-part.low)){continue}
             if last != part.start {
-                if last>first {draw(e,first..<last)}
+                if last>first {coarse(first..<last)}
                 first=part.start
             }
             last=part.end
         }
-        if last>first {draw(e,first..<last)}
+        if last>first {coarse(first..<last)}
     }
     func draw(_ encoder:MTLRenderCommandEncoder,_ range:Range<Int>?=nil){
         let subset=range ?? 0..<count
@@ -591,10 +595,22 @@ class Renderer {
         #if DETAIL_STUDY
         if noRefraction {u.dive.w=0}
         #endif
+        // Negative Z selects the beach, positive Z the flat study. The
+        // river's W projection is zero over the tidal length of the bay.
+        if u.dive.z==0 && u.dive.x==0 && coast != nil && !world.setting.volcano &&
+            underground.mode==0 && compareLineage==nil && globe==nil && transition==0 {
+            let q=camera.center
+            let area=smooth(30.2,32,-q.z)*(1-smooth(36,38,-q.z))
+            let range=(1-smooth(1.49,3.68,camera.radius))*smooth(0.03,0.24,camera.eye.y-world.tide)
+            u.dive.z = -area*range
+            #if DETAIL_STUDY
+            if noRefraction {u.dive.z=0}
+            #endif
+        }
         // Retain the HDR scene for the whole near drinking stroke. Avoid
         // creating a new 4K texture every time the column pinches off.
         let throughLap=dynamic.lapCenters.contains{distance_squared($0,camera.eye)<1.44}
-        if u.dive.w>0 || throughLap {
+        if u.dive.w>0 || u.dive.z<0 || throughLap {
             if bedImage?.width != w || bedImage?.height != h {
                 bedImage=texture(w,h,.rgba16Float)
             }
@@ -727,12 +743,19 @@ class Renderer {
             u.spot=frame.transform;u.penumbra=frame.settings
             u.light=frame.transform
             let local=encoder(nil,solarDepth)
-            u.light=light
             local.setRenderPipelineState(shadow)
             local.setDepthStencilState(less)
             local.setFragmentTexture(leaves,index:23);local.setFragmentTexture(needles,index:24)
             local.setDepthBias(0.000002,slopeScale:1.05,clamp:0.00031)
-            for batch in batches {batch.cast(local,frame,all)}
+            for batch in batches {
+                var relief:SoilWindow?
+                if batch.groundGrid != nil {
+                    relief=topsoil.encode(local,batch,&u,lensView,footpathMask ?? maps[0],caster:frame,keep:all)
+                    if relief != nil {local.setRenderPipelineState(shadow)}
+                }
+                batch.cast(local,frame,all,relief)
+            }
+            u.light=light
             fittings.cast(local,frame,all)
             local.endEncoding()
             #if DETAIL_STUDY

@@ -34,7 +34,7 @@ struct SoilWindow {
 
 final class Topsoil {
     let ridges:[MTLTexture]
-    let pipeline,atCave:MTLRenderPipelineState
+    let pipeline,atCave,shadow:MTLRenderPipelineState
     #if DETAIL_STUDY
     var disabled=false,all=false,flat=false
     var inspect=false
@@ -71,17 +71,22 @@ final class Topsoil {
         constants.setConstantValue(&kind,type:.int,index:1)
         desc.fragmentFunction=try lib.makeFunction(name:"sceneFS",constantValues:constants)
         atCave=try device.makeRenderPipelineState(descriptor:desc)
+        // A hollow below the old grid used to fall into the shadow of
+        // the surface that preceded it. Cast from the same relief instead.
+        desc.fragmentFunction=nil
+        desc.colorAttachments[0].pixelFormat = .invalid
+        shadow=try device.makeRenderPipelineState(descriptor:desc)
     }
 
     // Both sides of each edge evaluate the exact same integer half-cell.
     // Fractional odd spacing brings the outer ring back to the original
     // four corners. The footprint of a single grain sets the upper limit.
     func encode(_ encoder:MTLRenderCommandEncoder,_ batch:Batch,_ u:inout Uniforms,_ view:ViewCone,
-                _ mask:MTLTexture)->SoilWindow? {
+                _ mask:MTLTexture,caster:NearSun?=nil,keep:Bool=false)->SoilWindow? {
         #if DETAIL_STUDY
         summary=(0,0,0,0)
         if disabled {return nil}
-        let cull = !all
+        let cull = caster != nil ? !keep:!all
         #else
         let cull=true
         #endif
@@ -93,7 +98,7 @@ final class Topsoil {
         let margin=radius*5+2
         let x=Int(floor(eye.x/d))+half,z=Int(floor(eye.z/d))+half
         let x0=max(1,x-margin),x1=min(2*half-1,x+margin+1)
-        let z0=max(grid.coast ? 26:1,z-margin),z1=min(2*half-1,z+margin+1)
+        let z0=max(1,z-margin),z1=min(2*half-1,z+margin+1)
         let nx=x1-x0,nz=z1-z0
         guard nx>0,nz>0 else {return nil}
         let word=MemoryLayout<UInt16>.stride
@@ -103,8 +108,10 @@ final class Topsoil {
         let coarse=batch.verts.contents().bindMemory(to:Vertex.self,capacity:batch.verts.length/MemoryLayout<Vertex>.stride)
         let texels=view.scale*d/17.5
         let pitch:Float=0.5*d
-        let above=(eye.y-0.56)*(eye.y-0.56)
+        let datum:Float=grid.coast ? 0.56*(1-smooth(30.7,32.75,-eye.z)):0.56
+        let above=(eye.y-datum)*(eye.y-datum)
         func factor(_ x:Int,_ z:Int)->Float {
+            if abs(x)==2*(half-1) || abs(z)==2*(half-1) {return 1}
             let a=Float(x)*pitch-eye.x,b=Float(z)*pitch-eye.z
             let distance=sqrt(a*a+b*b+above)
             let level=min(63,texels/max(0.24,distance))
@@ -121,7 +128,13 @@ final class Topsoil {
                 let span=max(abs(coarse[v+1].p.y-centerY),abs(coarse[v+stride].p.y-centerY))
                 let r=0.17+max(span,abs(diagonal.y)*0.5)
                 let delta=coarse[v].p.xyz+0.5*diagonal-eye
-                if cull && !view.sees(delta,dot(delta,view.direction),r) {
+                let visible:Bool
+                if let caster {
+                    // Preserve casting land outside the camera frustum,
+                    // including the full possible displacement of a patch.
+                    visible=caster.sees(eye+delta,r+0.026)
+                } else {visible=view.sees(delta,dot(delta,view.direction),r)}
+                if cull && !visible {
                     for i in 0..<6 {data[j+i]=0}
                     continue
                 }
@@ -152,7 +165,8 @@ final class Topsoil {
         if flat {sizes.w |= 2}
         #endif
         let nearCave=x1>=half+148 && x0<=half+162 && z1>=half+28 && z0<=half+42
-        encoder.setRenderPipelineState(nearCave ? atCave:pipeline)
+        if caster != nil {sizes.w |= 4}
+        encoder.setRenderPipelineState(caster != nil ? shadow:nearCave ? atCave:pipeline)
         encoder.setVertexBuffer(batch.verts,offset:0,index:0)
         encoder.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
         encoder.setVertexBytes(&sizes,length:MemoryLayout<SIMD4<UInt32>>.stride,index:3)

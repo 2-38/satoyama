@@ -18,8 +18,9 @@ extension Mesh {
                 let n=normalize(V(-dx,d*2,-dz))
                 let shade=0.88+0.12*sin(p.x*1.8+p.y)*cos(p.y)
                 let k=start, w=UInt32(radius*2+1)
-                if coastal && p.y < -31 {add(V(p.x,surface(p),p.y),n,rgb(0xd4b980)*shade,3)}
-                else {add(V(p.x,surface(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)}
+                // Keep one continuous surface through the dune line. Material
+                // 1 blends turf into sand in metres, independent of grid rows.
+                add(V(p.x,surface(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)
                 if j > -radius && l > -radius { face(k-w-1,k-w,k,k-1) }
             }
         }
