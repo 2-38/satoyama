@@ -1,6 +1,32 @@
 import Foundation
 import simd
 
+// The same shared edge is traversed in opposite directions. Evaluate
+// all three signed areas from its actual endpoints in double precision.
+// Rounding the barycentric weights before the coverage test can leave a
+// pinhole through a cheek, with the iris visible several mm behind it.
+struct PortraitTriangle {
+    private let a,b,c:SIMD2<Double>
+    private let scale:Double
+    @inline(__always) private static func area(_ a:SIMD2<Double>,_ b:SIMD2<Double>)->Double {
+        a.x*b.y-a.y*b.x
+    }
+    init?(_ p:V,_ q:V,_ r:V) {
+        a=SIMD2(Double(p.x),Double(p.y))
+        b=SIMD2(Double(q.x),Double(q.y))
+        c=SIMD2(Double(r.x),Double(r.y))
+        let d=Self.area(b-a,c-a)
+        guard abs(d)>1e-8 else {return nil}
+        scale=1/d
+    }
+    @inline(__always) func at(_ x:Double,_ y:Double)->V? {
+        let p=SIMD2(x,y),i=a-p,j=b-p,k=c-p
+        let u=Self.area(j,k)*scale,v=Self.area(k,i)*scale,w=Self.area(i,j)*scale
+        if u<0 || v<0 || w<0 {return nil}
+        return V(Float(u),Float(v),Float(w))
+    }
+}
+
 // The off-screen family album uses the same fitted face as the world,
 // without requiring a simulation actor, renderer or Metal command queue.
 enum FamilyPortrait {
@@ -89,13 +115,11 @@ enum FamilyPortrait {
             let p=points[i],q=points[k],r=points[l]
             let lo=simd_min(p,simd_min(q,r)),hi=simd_max(p,simd_max(q,r))
             if lo.y>=Float(n) || hi.y<0 || lo.x>=Float(n) || hi.x<0 || !lo.x.isFinite || !lo.y.isFinite {continue}
-            let u=q-p,v=r-p,det=u.x*v.y-u.y*v.x
-            if abs(det)<0.0001 {continue}
+            guard let patch=PortraitTriangle(p,q,r) else {continue}
             for y in max(0,Int(lo.y))...min(n-1,Int(hi.y)) {
                 for x in max(0,Int(lo.x))...min(n-1,Int(hi.x)) {
-                    let dx=Float(x)-p.x,dy=Float(y)-p.y
-                    let b=(dx*v.y-dy*v.x)/det,c=(dy*u.x-dx*u.y)/det,a=1-b-c
-                    if min(a,b,c)<0 {continue}
+                    guard let bary=patch.at(Double(x),Double(y)) else {continue}
+                    let a=bary.x,b=bary.y,c=bary.z
                     let index=y*n+x,depth=a*p.z+b*q.z+c*r.z
                     if z[index]>=depth {continue}
                     z[index]=depth

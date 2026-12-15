@@ -1940,16 +1940,12 @@ final class StageClock {
                 let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
                 let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
                 if minY>maxY || minX>maxX {continue}
-                let u=q-p,v=r-p
-                let det=u.x*v.y-v.x*u.y
-                if abs(det)<0.000001 {continue}
+                guard let patch=PortraitTriangle(p,q,r) else {continue}
                 for y in minY...maxY {
-                    let py=Float(y)+0.5-p.y
                     for x in minX...maxX {
-                        let px=Float(x)+0.5-p.x
-                        let j=(px*v.y-py*v.x)/det,h=(py*u.x-px*u.y)/det
-                        if h<0 || j<0 || j+h>1 {continue}
-                        let z=p.z+j*u.z+h*v.z,idx=y*wide+x
+                        guard let w=patch.at(Double(x)+0.5,Double(y)+0.5) else {continue}
+                        let j=w.y,h=w.z
+                        let z=w.x*p.z+j*q.z+h*r.z,idx=y*wide+x
                         if z>depth[idx] {
                             depth[idx]=z;layer[idx]=mat
                             if lids && mat==30 {
@@ -3465,6 +3461,14 @@ final class StageClock {
     // Orthographic exposure of the frontal eyeball, in mm. Rasterize
     // skin and globes together after expression, family and age changes.
     static func orbitTest(_ warmth:Float=0,_ people:Int=8) {
+        // At this near-edge sample on the left cheek, Float barycentric
+        // tests rejected both faces. Moving the sample slightly across
+        // the edge must move it onto the other face with no gap.
+        let a=V(303.86029,23.6362305,0),b=V(308.87372,38.242706,0)
+        let l=Study.value(PortraitTriangle(a,b,V(278.87823,53.02466,0)))
+        let r=Study.value(PortraitTriangle(V(337.5741,14.949219,0),b,a))
+        Study.require(l.at(304.5,25.5)==nil && r.at(304.5,25.5) != nil)
+        Study.require(l.at(304.499,25.5) != nil && r.at(304.499,25.5)==nil)
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<people {_=family.register(0,0,"来訪")}
         let width=1740,height=352
