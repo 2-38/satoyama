@@ -2521,10 +2521,14 @@ final class StageClock {
         print("grasp summary",count,"penetration mm",worst,"gap mm",shallow)
         Study.require(count==90 && worst<0.5 && shallow<1)
     }
-    static func ciliaTest(_ write:Bool)throws {
+    static func ciliaTest(_ write:Bool,_ varied:Bool=false)throws {
         let now=World().familyTime
-        var family=Lineage(rng:RNG(seed:3522))
-        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        var family=Lineage(rng:RNG(seed:varied ? 6281:3522))
+        for _ in 0..<(varied ? 24:12) {_=family.register(now,0,"来訪")}
+        // A near-complete blink was flattening the outer corner during
+        // a vertical saccade, especially just before the lids meet.
+        let sweep=[-120,-78,-61,-49,-42,-33,-28,-17,-9,7,40,69,85,104,132,152]
+        let dense=Set(sweep+Array(-24...2)+Array(34...65)).sorted()
         var samples=0,poses=0
         var drift:Float=0,caliber=P(1000,0)
         var areas=[Float](repeating:100,count:4),seen=[Int](repeating:0,count:4)
@@ -2541,11 +2545,18 @@ final class StageClock {
             Study.require(bed.roots.count==(female ? 414:366))
             for age in [4,12,29,74] {
                 member.born=now-yearTicks*age
-                for delta in [-999,-71,-41,-30,0,40,85] {
+                let steps=varied ? (age==29 ? dense:sweep):[-999,-71,-41,-30,0,40,85]
+                for delta in steps {
                     let t=delta == -999 ? 0:Float(blink+delta)*0.001
                     pose.yaw=0.862*sin(t*1.37)
                     pose.pitch=0.181*sin(t*5.234)
                     pose.warmth=delta == 85 ? 0.95:0
+                    if varied {
+                        pose.warmth=id % 3 == 1 ? 0.97:id % 3 == 0 ? 0.62:0
+                        pose.concern=id % 3 == 2 ? 0.87:0
+                        pose.brow=0.00079*Float(id % 5)
+                        pose.gaze.y=id % 2 == 0 ? 0.0012:-0.0037
+                    }
                     let mesh=Mesh(instanced:true,strands:true)
                     mesh.human(actor,id,true,t,true,member,now,nil,pose)
                     let patch=Study.value(mesh.patches.first{$0.guideCount>0})
@@ -2624,7 +2635,8 @@ final class StageClock {
         print("skin around lids",seen,"reversed",reversed,"crushed",crushed,"min area fraction",areas)
         Study.require(seen.allSatisfy{$0>300000} && reversed.allSatisfy{$0==0} && crushed.allSatisfy{$0==0})
         print("lid poses",poses,"fibres",samples,"root drift mm",drift,"diameter µm",caliber)
-        Study.require(poses==336 && drift<0.001 && caliber.x>12 && caliber.y<145)
+        let expected=varied ? 24*(sweep.count*3+dense.count):336
+        Study.require(poses==expected && drift<0.001 && caliber.x>12 && caliber.y<145)
     }
     static func lashTest() {
         let w=World()
@@ -5719,7 +5731,11 @@ final class StageClock {
         if args==["--pinna"] {pinnaTest();return}
         if args.first=="--loom" {try silkStudy(args.contains("--write"));return}
         if args==["--comb-fit"] {combTest();return}
-        if args.first=="--cilia-fit" {try ciliaTest(args.contains("--write"));return}
+        if args.first=="--cilia-fit" {
+            try ciliaTest(args.contains("--write"))
+            if args.contains("--full") {try ciliaTest(false,true)}
+            return
+        }
         if args==["--lashes"] {lashTest();return}
         if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}

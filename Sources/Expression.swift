@@ -81,7 +81,7 @@ enum Eyelid {
     // Stagger the folds on the two sides of the palpebral fissure.
     // All parameters here use the rest frame in mm. The groove above
     // the lashes opens out as the upper lid descends.
-    private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->V {
+    private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->(F,P) {
         let u=x/12
         let gate=smooth(5.8,10.6,z)*(1-smooth(0.83,1.38,abs(u)))
         let upper=(woman ? Float(3.61):2.38)+0.78*u-3.57*u*u
@@ -90,22 +90,37 @@ enum Eyelid {
             let r=t/radius
             return exp(-r*r)
         }
-        let hem=upper+(woman ? 3.58:3.27)+0.92*u
-        let shelf=0.29*bell(y-hem+1.71,1.18)+0.28*bell(y-hem-2.61,2.34)
-        let hood=(shelf-0.336*bell(y-hem,1.01))*smooth(-1.21,-0.228,u)
+        // Two crease paths. One runs parallel to the lashes. The
+        // second merges into the nasal fold. Use the exposed distance
+        // above the lashes in primary gaze (doi:10.1038/s41598-017-14829-4, Fig. 1)
+        // as a visual guide rather than the height on a closed lid.
+        let hem=upper+(woman ? 4.61:4.51)+0.573*u-2.218*u*u
+        let tail=1-smooth(0.743,1.045,u)
+        let span=smooth(-1.07,-0.42,u)*tail
+        func crease(_ t:Float)->P {
+            let shelf=0.258*bell(t+1.67,1.18)+0.684*bell(t-2.14,2.37)
+            let shade=bell(t,0.814)
+            return P(shelf-0.697*bell(t,1.07),shade)
+        }
+        let free=crease(y-hem)*span
+        let slope=1.16+1.58*smooth(0.41,0.8,-u)-0.59*smooth(0,0.71,u)
+        let joined=crease(y-hem+slope)*(smooth(-0.725,0.08,u)*tail)
         let height=lower-2.66+0.15*u
         let bag=0.478-0.188*max(0,-u)
         let pouch=0.76*bag*bell(y-height,2.86)-0.082*bell(y-height+2.81,1.57)
         // Turn the inferior rim into the same commissure as the
         // upper lid. Carry the outer fold through a full blink.
-        let rim=0.79*bell(x-10.64,2.43)*bell(y+2.14,2.24)
+        let rim=0.851*bell(x-10.37,2.65)*bell(y+1.73,2.19)
+        let q=y+(woman ? 0:1.218)+0.09*(x-12)
+        let tailEnd=smooth(9.31,12.03,x)*(1-smooth(14.87,19.69,x))*smooth(2.01,5.43,z)
+        let canthus=(woman ? Float(0.951):1.163)*tailEnd*bell(q,1.395)
         // A low fold drapes over the inner corner and only catches
         // the light near the temple. Its crease and the high fold
         // both unroll with the blink. All widths are in mm.
         let crescent=bell(y-hem-1.32,3.54)
         let turn=bell(y-hem,1.97)
         let hooded=(0.574*crescent+0.26*turn)*bell(x+2,12.64)
-        let hoodLine=(0.56*hood)*smooth(-0.197,0.957,u)
+        let hoodLine=0.44*joined.x*smooth(-0.073,0.843,u)
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
         let drape=0.577*bridge+hooded+hoodLine
         let cover=bell(x+10.17,3.24)*bell(y+0.45,5.16)
@@ -122,7 +137,8 @@ enum Eyelid {
         }
         let soft=(woman ? Float(0.834):0.431)*bell(x+10.76,4.2)*bell(y-7.47,4.85)
         let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
-        return V((pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle,hood*gate,(drape+0.17*cover)*gate)
+        let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus
+        return (F(common,free.x*gate,(drape+0.17*cover)*gate,joined.x*gate),P(free.y,joined.y)*gate)
     }
     // Both margins follow vertical gaze. Carry the displacement
     // through the pupil and let it die off at the two attachments.
@@ -134,7 +150,8 @@ enum Eyelid {
     struct Offset {
         let index:Int
         let spread,lifted,travel,side,open,slide:Float
-        let ridge,turn,drape:V
+        let ridge,turn,drape,inner:V
+        let pigment:P
     }
     fileprivate static func shape(_ name:String,_ blink:[Expression.Delta],_ vertices:[Vertex])->[Offset] {
         var closing=Array(repeating:Float(0),count:vertices.count)
@@ -172,21 +189,27 @@ enum Eyelid {
             let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
             let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
             let closed=front*low*(rim+0.43)+seal+socket*bottom
+            // Run the outer crease into the temple without dragging
+            // the lash line down to the depth of the old corner.
+            let corner=smooth(8.46,11.41,x)*(1-smooth(16.8,22.55,x))*smooth(2.46,5.11,z)
+            let feather=corner*(1-smooth(1.24,7.5,abs(y+0.93)))
+            let fan=feather*((name=="female" ? 0.462:0.807)-1.924*smooth(10.87,17.49,x))
             if abs(open)+abs(closed)+abs(dx)>0.001 {
                 let f=name=="female"
                 let h:Float=0.16
-                let m=ridges(x,y,z,f)
+                let (m,shade)=ridges(x,y,z,f)
                 let sx:Float=v.p.x<0 ? -1:1
-                let a=(ridges(x+h,y,z,f)-ridges(x-h,y,z,f))*(sx/(2*h))
-                let b=(ridges(x,y+h,z,f)-ridges(x,y-h,z,f))/(2*h)
+                let xr=ridges(x+h,y,z,f),xl=ridges(x-h,y,z,f)
+                let ya=ridges(x,y+h,z,f),yb=ridges(x,y-h,z,f)
+                let a=(xr.0-xl.0)*(sx/(2*h)),b=(ya.0-yb.0)/(2*h)
                 // Normal tilt and depth are a single profile. The lower
                 // lid keeps its shape through the upper lid's travel.
                 let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
-                offsets.append(Offset(index:i,spread:dx*0.001,lifted:open*0.001,
+                offsets.append(Offset(index:i,spread:dx*0.001,lifted:(open+fan)*0.001,
                     travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),
                     open:socket*blend*(1-smooth(3,10,abs(x))),
                     slide:travel(x)*smooth(5.2,10.47,z)*(1-smooth(5.87,17.63,abs(y))),ridge:base,turn:fold,
-                    drape:V(a.z,b.z,m.z*0.001)))
+                    drape:V(a.z,b.z,m.z*0.001),inner:V(a.w,b.w,m.w*0.001),pigment:shade))
             }
         }
         return offsets
@@ -662,7 +685,9 @@ private struct Expression {
                 // Preserve the winding of both lid attachments as they
                 // converge. Project only compressed elements onto a small
                 // positive signed area in the moving tangent frame.
-                for _ in 0..<11 {
+                // Convergence is slower in the last ten milliseconds of a
+                // blink, when several constraints share a narrow patch.
+                for _ in 0..<26 {
                     var changed=false
                     for f in folds {
                         let a=first+f.a,b=first+f.b,c=first+f.c
@@ -831,7 +856,10 @@ private struct Expression {
                         let edge=near*side*(1-smooth(1,5.51,abs(q.y)))
                         let bridge=smooth(10.32,12.76,-x)*(1-smooth(14.3,18,-x))
                         let root=bridge*(1-smooth(1,3.85,abs(q.y+2.9)))*smooth(3,9,q.z)
-                        let w=1-0.214*edge-0.38*root
+                        // The outermost rows on the female head are only
+                        // 0.18 mm apart. Let the lid hinge near the canthus
+                        // so the blink cannot pull the upper row under them.
+                        let w=1-(name=="female" ? 0.534:0.214)*edge-0.38*root
                         return Delta(index:index,position:p*(0.00005*w),normal:n*(w/4096))
                     }
                     // The malar field already raises this corner in a smile.
@@ -964,10 +992,15 @@ extension Mesh {
         }
         // Keep the crease attached to the moving lid. The opening
         // relaxes fully into the same closed seam in every family.
-        let liftFold=1-0.763*eyes.lids
-        let crease=smooth(-0.508,0.346,eyes.shape.y)
-        let fold=liftFold*crease*(1.048+0.636*eyes.shape.y)
-        let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)
+        // A low crease can hide behind the roll on opening, appear
+        // during downgaze, then flatten again at full closure.
+        let liftFold=1-0.841*eyes.lids
+        let pull=smooth(0.00018,0.0035,-eyes.glide)
+        let crease=smooth(-0.402,0.223,eyes.shape.y)
+        let high=smooth(-0.056,0.541,eyes.shape.y)
+        let fold=liftFold*high*crease
+        let buckle=liftFold*(1-high)*(crease+0.812*(1-crease)*pull)
+        let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)*(1-0.36*pull)
         let height=eyes.lift
         let slide=eyes.glide
         // In the moving frame, advance along the meridian of the
@@ -977,7 +1010,9 @@ extension Mesh {
         let curvature:Float=1/0.0142
         for d in pose.eyelid {
             let k=Int(first)+d.index
-            let delta=d.ridge+d.turn*fold+d.drape*hood
+            let delta=d.ridge+d.turn*fold+d.drape*hood+d.inner*buckle
+            let shade=d.pigment.x*fold+d.pigment.y*buckle
+            v[k].c*=F(1-0.31*shade,1-0.371*shade,1-0.342*shade,1)
             let y=d.lifted+d.travel*eyes.lids+height*d.open
             let dy=d.slide*slide
             let r=dot(v[k].p.xyz-center,axes.columns.1)+y

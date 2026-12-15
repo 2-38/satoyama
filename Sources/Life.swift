@@ -465,10 +465,18 @@ extension Mesh {
                         let u=abs(rest.x)
                         let reach=smooth(0.003,0.012,u)*(1-smooth(0.046,0.059,u))
                         let crest=smooth(0.004,0.009,rest.y)*(1-smooth(0.021,0.030,rest.y))
-                        let intensity=1-smooth(0.642,0.825,vertex.c.x)
-                        let fill=V(0.799,0.581,0.461)-vertex.c.xyz
+                        // Correct the old brow first. Preserve the moving
+                        // occlusion at the fold of the upper lid.
+                        var original=vertex.c.xyz
+                        if k-facial<neutral.count {
+                            let diff=neutral[k-facial].c.xyz-original
+                            original+=diff*smooth(0.019,0.028,u)
+                        }
+                        let intensity=1-smooth(0.642,0.825,original.x)
+                        let tone=V(0.799,0.581,0.461)
+                        let ratio=tone/simd_max(original,V(repeating:0.069))
                         let dye=reach*crest*smooth(-0.008,0.006,rest.z)*intensity
-                        vertex.c+=F(fill*dye*(0.846+0.112*early),0)
+                        vertex.c*=F(1+(ratio-1)*dye*(0.846+0.112*early),1)
                     }
                     // The fine crest has no opaque cap. Leave a soft
                     // pigment under the guides, also at subpixel sizes.
