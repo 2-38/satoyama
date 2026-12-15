@@ -148,7 +148,7 @@ extension Mesh {
         return (p,width)
     }
 
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false) {
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
         let firstBolt=bolts.count,firstPatch=patches.count
@@ -200,7 +200,7 @@ extension Mesh {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
             let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
-            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated)
+            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated,levelGround)
             let ankle=step.ankle
             let hip=body+east*x
             let axis=normalize(hip-ankle)

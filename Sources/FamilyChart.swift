@@ -85,66 +85,8 @@ extension FamilyChart {
         let age=person.age(tick)
         let key="\(game!.archive.id)-\(person.id)-\(age<18 ? age:18+(age-18)/4)"
         if let pic=cache[key] {return pic}
-        let m=Mesh()
-        let t=person.died ?? person.departed ?? tick
-        let a=Person(species:0,p:.zero,goal:.zero,identity:person.id)
-        // Choose an open-eyed instant before the earliest blink.
-        m.human(a,person.id,true,0.18,true,person,t)
-        let n=112
-        var z=[Float](repeating:-10,count:n*n)
-        var pixels=[UInt8](repeating:0,count:4*n*n)
-        let growth=person.stature(t),young=1-smooth(0,16,Float(person.age(t)))
-        let frame=HeadProfile(person,t,young,growth)
-        let scale=390/frame.apparent
-        let origin=growth*(1.63-0.14*young)
-        let light=normalize(V(-0.54,0.71,0.9))
-        let points=m.v.map { q in V(q.p.x*scale+56,56-(q.p.y-origin)*scale,q.p.z) }
-        for j in stride(from:0,to:m.i.count,by:3) {
-            let i=Int(m.i[j]),k=Int(m.i[j+1]),l=Int(m.i[j+2])
-            let p=points[i],q=points[k],r=points[l]
-            let lo=simd_min(p,simd_min(q,r)),hi=simd_max(p,simd_max(q,r))
-            if lo.y>=112 || hi.y<0 || lo.x>=112 || hi.x<0 || !lo.x.isFinite || !lo.y.isFinite {continue}
-            let u=q-p,v=r-p,det=u.x*v.y-u.y*v.x
-            if abs(det)<0.0001 {continue}
-            for y in max(0,Int(lo.y))...min(n-1,Int(hi.y)) {
-                for x in max(0,Int(lo.x))...min(n-1,Int(hi.x)) {
-                    let dx=Float(x)-p.x,dy=Float(y)-p.y
-                    let b=(dx*v.y-dy*v.x)/det,c=(dy*u.x-dx*u.y)/det,a=1-b-c
-                    if min(a,b,c)<0 {continue}
-                    let index=y*n+x,depth=a*p.z+b*q.z+c*r.z
-                    if z[index]>=depth {continue}
-                    z[index]=depth
-                    let q0=m.v[i],q1=m.v[k],q2=m.v[l]
-                    let normal=q0.n.xyz*a+q1.n.xyz*b+q2.n.xyz*c
-                    let lightness=0.64+0.54*max(0,dot(normal,light))
-                    var value=(q0.c.xyz*a+q1.c.xyz*b+q2.c.xyz*c)*lightness
-                    if q0.n.w==30 {
-                        // For eyes, RGB stores a viewing axis. Use the same
-                        // iris coordinates as Metal, even for deceased kin.
-                        let uv=a*P(q0.p.w,q0.c.w)+b*P(q1.p.w,q1.c.w)+c*P(q2.p.w,q2.c.w)
-                        let radius=length(uv)
-                        let sclera=smooth(0.9,1.12,radius)
-                        let pigment=V(0.073,0.043,0.033)+V(0.16,0.098,0.064)*smooth(0.35,0.69,radius)
-                        let white=V(0.81,0.75,0.68)*(1-0.22*smooth(1.1,2.1,abs(uv.x)))
-                        value=(pigment*(1-sclera)+white*sclera)*(0.72+0.18*sat(normal.z))
-                        value+=V(repeating:0.45*(1-smooth(0.10,0.33,length(uv-P(-0.30,0.25)))))
-                    } else if q0.n.w>30.5 && q0.n.w<31.5 {
-                        let x=q0.p.w*a+q1.p.w*b+q2.p.w*c
-                        let d=abs(x-(x*4).rounded()*0.25)
-                        let y=q0.c.w*a+q1.c.w*b+q2.c.w*c
-                        let brow=(d-0.033)*52
-                        let y0:Float=0.014-0.00415*brow*brow+0.00042*brow
-                        let density=(1-smooth(0.0,0.0034,abs(y-y0)))*(1-smooth(0.66,1.1,abs(brow)))
-                        value*=1-0.49*density
-                    } else if q0.n.w==38 {
-                        let grain=q0.p.w*a+q1.p.w*b+q2.p.w*c
-                        value*=1.17+0.12*sin(grain*2.45)
-                    }
-                    for h in 0...2 {pixels[index*4+h]=UInt8(sat(value[h])*255)}
-                    pixels[index*4+3]=255
-                }
-            }
-        }
+        let n=FamilyPortrait.side
+        let pixels=FamilyPortrait.rgba(person,tick)
         let provider=CGDataProvider(data:Data(pixels) as CFData)!
         let cg=CGImage(width:n,height:n,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:4*n,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.last.rawValue),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)!
         let pic=NSImage(cgImage:cg,size:NSSize(width:n,height:n))

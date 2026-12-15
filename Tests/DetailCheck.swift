@@ -2978,6 +2978,30 @@ final class StageClock {
         Study.require(count==300 && worst<0.85 && deepest<0.25)
         print("lower lip",count,"largest closest gap mm",worst,"wall overlap mm",deepest)
     }
+    static func albumTest(_ write:Bool)throws {
+        let tick=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(tick,0,"来訪")}
+        var cases=0
+        let n=FamilyPortrait.side
+        for (id,var member) in family.members.enumerated() {
+            for age in [0,6,29,74] {
+                member.born=tick-yearTicks*age
+                let pixels=FamilyPortrait.rgba(member,tick)
+                Study.require(pixels.count==n*n*4 && pixels.contains{ $0 != 0 })
+                var past=member
+                past.died=tick
+                let frozen=FamilyPortrait.rgba(past,tick+5*yearTicks)
+                Study.require(frozen==pixels)
+                if write {
+                    let path=URL(fileURLWithPath:"family-\(id)-\(age).rgba")
+                    try Data(pixels).write(to:path)
+                }
+                cases+=1
+            }
+        }
+        print("album",cases,"portraits match at time of death")
+    }
     // The eye has to match on both sides of the detail threshold,
     // throughout saccades and after a new generation inherits its pigment.
     static func irisTest() {
@@ -5035,6 +5059,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args.first=="--album" {try albumTest(args.contains("--write"));return}
         if args.first=="--growth-chart" {try profileStudy(args.contains("--write"),true);return}
         if args.first=="--profile-fit" {try profileStudy(args.contains("--write"));return}
         if args.first=="--room-fit" {roomTest(args.contains("--write"));return}
