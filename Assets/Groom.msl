@@ -441,7 +441,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             if(tid==0u)out.set_primitive_count(0u);
             return;
         }
-        float across=(variant.x-.5)*(longLock ? 4.08:loose ? 5.3:3.6)+.5;
+        float across=(variant.x-.5)*(longLock ? 5.79:loose ? 6.:6.62)+.5;
         float a=min(5.99999,t*6.*(longLock ? .881+.119*variation.y:loose ? .84+.16*variation.y:1.));
         int row=int(a);
         float x=a-float(row);
@@ -457,12 +457,22 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         }
         float3 side=gentle(cross(tangent,n),float3(1,0,0));
         float wobble=(variation.x-.5)*sin(8.*t+variation.y*2.);
-        float spread=longLock ? .00084*sin(3.14159*t)+.00174*t*t:loose ? .00167*t:.00054*sin(3.14159*t);
+        float spread=longLock ? .00143*sin(3.14159*t)+.00247*t*t:loose ? .00232*t:.00115*sin(3.14159*t);
         pos+=settings.x*spread*(side*wobble*1.73+n*(variant.y-.42)*2.);
-        width=settings.x*(loose ? .000036:.000041)*(.71+.62*variation.y);
-        width*=loose ? (1.-.94*t*t):.72+.28*smoothstep(.0,.23,t);
+        if(!loose){
+            // The follicle emerges a little earlier or later in
+            // neighbouring strands, not all at the same hairline.
+            pos+=settings.x*(side*(variation.y-.5)*.00348+n*(variant.y-.877)*.00588);
+        }
+        width=settings.x*(loose ? .000035:.000029)*(.71+.62*variation.y);
+        width*=loose ? (1.-.94*t*t):.95*(1.-.94*t*t)*(.52+.48*smoothstep(.01,.27,t));
         width*=smoothstep(306.,538.,settings.y);
-        if(longLock)width*=1.392*(1.+.417*t);
+        if(longLock)width*=1.033*(1.+.241*t);
+        if(longLock && v[first].p.w<-.287){
+            float root=1.-smoothstep(.0,.32,t);
+            pos+=settings.x*root*(side*(variation.y-.5)*.00548+n*(variant.y-.96)*.00618);
+            width*=1.-.69*root;
+        }
         color=v[first].c.xyz*(.81+.4*variation.x);
         if(longLock) {
             float grey=smoothstep(.36,.53,color.y);
