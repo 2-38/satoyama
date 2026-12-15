@@ -89,7 +89,7 @@ struct FacialGrowth:Sendable {
 // All landmarks live in the neutral eye frame used by the growth field.
 struct HeadProfile:Sendable {
     private let skull,cheeks,orbit,forehead,chin,front,back:Float
-    private let widening,lift,early:Float
+    private let widening,lift,early,tender:Float
     let apparent:Float
     // This is a visual reading of the existing five facial loci. Give
     // each allele a broad and a curved response, then combine the pair
@@ -139,11 +139,13 @@ struct HeadProfile:Sendable {
         style=traits
         force=0.35+0.65*smooth(0.5,15,age)
         early=1-smooth(0.35,8.7,age)
+        tender=1-smooth(5,17.5,age)
         let mature=smooth(35,78,age)
         let cant:Float=(f ? 0.00026:-0.00017)+0.00129*traits.cant-0.00037*mature
         let spanWidth:Float=(f ? 0.00037:0.00048)+0.00157*traits.width-0.00027*mature
-        tail=V(spanWidth,cant,0.000163*traits.pad)*force
-        upperLid=P((0.00123*traits.raise-0.00043*mature)*force,traits.fold*force)
+        tail=V(spanWidth*force+0.00088*tender,cant*force,0.000163*traits.pad*force)
+        let liftLid=(0.00123*traits.raise-0.00043*mature)*force
+        upperLid=P(liftLid+0.00116*tender,traits.fold*force-0.47*tender)
         // Artist's guides in mm. Breadth excluding ears, back to nose,
         // brow line to vertex, and eye centres to chin. Vary the vault
         // with the family independently of jaw and cheek expression.
@@ -153,7 +155,7 @@ struct HeadProfile:Sendable {
             F(146,187,99,94),F(149,194,103,101),
             f ? F(152,202,106,108):F(155,206,108,111),
             f ? F(153,206,107,111):F(159,218,111,120)]
-        let spans:[P]=[P(95,40),P(107,46),P(116,49),P(124,53),P(130,57),
+        let spans:[P]=[P(95,41),P(107,47),P(116,51),P(124,55.5),P(130,58.5),
                        f ? P(135,60):P(138,61),f ? P(138,62):P(144,64)]
         var k=0
         while k<ages.count-2 && age>ages[k+1] {k+=1}
@@ -267,6 +269,47 @@ struct HeadProfile:Sendable {
             let relief=bridge*prominence*Weight(-0.0023)+plump*Weight(0.0036)
             let muzzle=lips*forward*Weight(-0.00325)
             z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
+        }
+        if tender>0 && p.y<0.042 && p.z > -0.065 {
+            // In childhood the distance across the eyes is already a
+            // large fraction of the adult measure. Width at the mouth
+            // and the projection of the nasal cartilage lag behind.
+            let h=abs(p.x),axis=east*s
+            let fore=Weight(-0.065,0.003,p.z,south)
+            let gain=Weight(tender*front)
+            let round=Weight(-0.012,-0.055,p.y,up)*Weight(-0.128,-0.078,p.y,up)
+            let side=Weight(0.021,0.051,h,axis)*Weight(0.081,0.061,h,axis)
+            let apples=Weight(0.009,0.031,h,axis)*Weight(0.066,0.042,h,axis)
+            let lower=Weight(-0.045,-0.076,p.y,up)*Weight(-0.134,-0.087,p.y,up)
+            let hollow=Weight(-0.018,-0.055,p.y,up)*Weight(-0.098,-0.06,p.y,up)
+            let top=Weight(0.042,0.024,p.y,up)*Weight(0.004,0.017,p.y,up)
+            let brow=Weight(0.065,0.049,h,axis)*top
+            let cheek=Weight(0.0017+0.0011*early)
+            let cheekSide=Weight(0.00203+0.00034*early)
+            let hinge=Weight(0.022,0.053,h,axis)
+            x=x+gain*fore*Weight(s)*(side*round*cheek+hinge*lower*cheekSide)
+            let pads=round*side*Weight(0.00164)+hollow*apples*Weight(0.00123)
+            z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00086))
+            if p.z>0 && h<0.052 && p.y < 0.01 {
+                let snout=Weight(0,0.017,p.z,south)
+                let center=Weight(0.039,0.019,h,axis)
+                let base=Weight(0.01,-0.032,p.y,up)*Weight(-0.069,-0.052,p.y,up)
+                let nose=snout*base*center
+                let tip=Weight(0.018,0.036,p.z,south)
+                let bridge=Weight(0.015,0.006,h,axis)
+                let lip:Float=woman ? 0.06854:0.07678
+                let around=Weight(-0.043,-lip+0.005,p.y,up)*Weight(-0.112,-lip-0.006,p.y,up)
+                let mouth=around*Weight(0.052,0.026,h,axis)*fore
+                let ridge=Weight(-0.044,-0.026,p.y,up)
+                let narrow:Float=(woman ? 0.171:0.121)-0.038*early
+                let breadth=Weight(p.x,east)*Weight(tender)*Weight(0,0.009,p.z,south)
+                x=x+breadth*(nose*Weight(woman ? 0.107:0.005)+mouth*Weight(-narrow))
+                let turn=Weight(0.024,0.037,p.z,south)
+                y=y+gain*nose*(Weight(woman ? 0.00218:0.00141)+turn*Weight(-0.0023))
+                let pull=Weight(woman ? -0.00145:-0.00043)
+                let setback=tip*pull+ridge*bridge*Weight(-0.00291)
+                z=z+gain*(nose*setback+mouth*snout*Weight(woman ? 0.00163:0.00073))
+            }
         }
         if p.y < -0.008 && p.z > -0.094 {
             // Rise of the zygoma, fullness either side of the mouth,
