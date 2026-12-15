@@ -45,6 +45,7 @@ class Mesh {
     var priorFooting=false
     var serialFace=false
     var serialCast=false
+    var lifeClock:StageClock?
     var passers=[Range<Int>]()
     #endif
     var closePortrait=false

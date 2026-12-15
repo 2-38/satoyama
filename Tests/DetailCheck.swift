@@ -43,6 +43,15 @@ final class StageClock {
         history["cpu."+key,default:[]].append((now-start)*1000)
         start=now
     }
+    // A subdivision of cpu.pose. Call only on the rendering thread,
+    // never while preparing individual actors on their worker queues.
+    private var actorStart:TimeInterval=0
+    func actor(_ label:String?=nil) {
+        guard start>0 else {return}
+        let now=ProcessInfo.processInfo.systemUptime
+        if let label {history["pose."+label,default:[]].append((now-actorStart)*1000)}
+        actorStart=now
+    }
     func mark(_ key:String,_ descriptor:MTLRenderPassDescriptor) {
         guard marks.count*4+4<=sample.sampleCount,let q=descriptor.sampleBufferAttachments[0] else {return}
         let n=marks.count*4

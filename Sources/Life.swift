@@ -635,8 +635,17 @@ extension Mesh {
         let world=motion?.sample(input,fraction) ?? input
         if paving==nil {paving=Paving.Layout(world).map(Paving.Plan.init)}
         let time=world.seconds+(fraction-1)*0.1
+        #if DETAIL_STUDY
+        lifeClock?.actor()
+        #endif
         fauna(world,eye,time)
+        #if DETAIL_STUDY
+        lifeClock?.actor("wildlife")
+        #endif
         regional(world,time)
+        #if DETAIL_STUDY
+        lifeClock?.actor("regional")
+        #endif
         let exchange=picture?.passing ?? Self.passing(world,fraction)
         if let history=poseHistory,history.strides.count>max(world.people.count*2,128) {
             history.strides=history.strides.filter{time >= $0.value.time && time-$0.value.time<=0.26}
@@ -730,7 +739,13 @@ extension Mesh {
             }
         }
         if threaded {
+            #if DETAIL_STUDY
+            lifeClock?.actor("resolve")
+            #endif
             ActorDraw.render(cast)
+            #if DETAIL_STUDY
+            lifeClock?.actor("actors")
+            #endif
             for (j,actor) in cast.enumerated() {
                 let first=v.count,from=i.count
                 let sheet=actor.sheet
@@ -742,6 +757,9 @@ extension Mesh {
                 poseHistory?.buffers.recover(sheet,actor.near)
             }
         }
+        #if DETAIL_STUDY
+        lifeClock?.actor(threaded ? "join":"solo")
+        #endif
         measuringFace=false
         pose()
         for sx:Float in [-1,1] where world.hasBridge {
@@ -773,6 +791,9 @@ extension Mesh {
             rod(o+up*0.093,o+up*0.1,0.217,0.217,g.kind==1 ? rgb(0xf8d988):rgb(0x46b6ed),0,20)
             if g.kind==1 { for i in 0..<9 { oval(o+up*0.124+dir(Float(i)*2.4)*0.12,V(0.057,0.053,0.057),rgb(0xf6bd67)) } }
         }
+        #if DETAIL_STUDY
+        lifeClock?.actor("gifts")
+        #endif
     }
 }
 

@@ -493,6 +493,7 @@ class Renderer {
         blast=dynamic.effects(world,fraction,camera.eye)
         #if DETAIL_STUDY
         stageClock?.lap("fx")
+        dynamic.lifeClock=stageClock
         #endif
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
@@ -506,6 +507,7 @@ class Renderer {
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         #if DETAIL_STUDY
+        stageClock?.actor("marine")
         stageClock?.lap("pose")
         if isolate != nil {batches.removeAll()}
         let actorsMesh=isolate ?? dynamic
