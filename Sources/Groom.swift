@@ -177,9 +177,10 @@ final class Groom {
             if resolution < (cloth ? 281:168) {continue}
             var steps=min(15,max(2,Int(resolution/(cloth ? 106:fingers ? 63:73))))
             var slices=1
-            if patch.kind==31 && patch.guideStart>0 && span>1640 {
-                // Only the head, with enough pixels across it for the
-                // smaller folds. Each group still fits 136 / 225.
+            if patch.kind==31 && span>1640 {
+                // The head and throat share a ring. Use the same lattice
+                // across both draws, including the shorter edges.
+                // Each group still fits 136 vertices and 225 triangles.
                 let factor=span>3010 ? 3:2
                 steps=15*factor
                 slices=factor*factor
