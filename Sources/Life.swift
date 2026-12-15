@@ -356,6 +356,7 @@ extension Mesh {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
             let maturity=smooth(32,83,Float(age))
+            let facialGrowth=FacialGrowth(female,age)
             let ageBand=Float(min(age,110))*0.25
             let lens=V(0,0.72,0.087)
             let gap=(genes[0]-0.5)*0.010
@@ -411,6 +412,17 @@ extension Mesh {
                 } else if vertex.n.w==21 {
                     vertex.p.w=p.x;vertex.c.w=p.y
                 }
+                // Move teeth, skin, eyelashes and hair in the same facial
+                // coordinate system. Skin tangents follow the deformed
+                // cheek. The corneal axes already encode the lid margin.
+                let skin=vertex.n.w>30.5 && vertex.n.w<31.5
+                if let sample=facialGrowth?.sample(p,skin) {
+                    p+=sample.offset
+                    if skin {
+                        let n=vertex.n.xyz
+                        vertex.n=F(rotate(sample.transform(V(dot(n,right),n.y,dot(n,forward)))),vertex.n.w)
+                    }
+                }
                 let a=abs(p.x),front=smooth(-0.067,0,p.z)
                 let eyes=smooth(0.01,0.024,a)*(1-smooth(0.044,0.068,a))*front
                 let y=p.y
@@ -422,9 +434,9 @@ extension Mesh {
                 if age>32 && front>0 {
                     let mid=front*smooth(0.005,0.021,a)*(1-smooth(0.044,0.074,a))
                     let sag=mid*(1-smooth(0.007,0.047,abs(y+0.049)))
-                    p.y-=0.0027*sag*maturity
-                    p.z-=0.0025*mid*(1-smooth(0.006,0.038,abs(y+0.034)))*maturity
-                    p.x+=0.0025*s*sag*maturity*smooth(0.032,0.079,-y)
+                    p.y-=0.0013*sag*maturity
+                    p.z-=0.0017*mid*(1-smooth(0.006,0.038,abs(y+0.034)))*maturity
+                    p.x+=0.0014*s*sag*maturity*smooth(0.032,0.079,-y)
                     p.y-=0.0017*maturity*eyes*(1-smooth(0.001,0.012,abs(y-0.014)))
                 }
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))

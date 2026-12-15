@@ -574,9 +574,74 @@ float4 palmar(float2 st,float across) {
 // canopy (-2) shades both leaf arrays as foliage after masking.
 // Use -3 for ground intersecting a clip plane or the cave mouth.
 constant int fixedKind [[function_constant(1)]];
-// Compute texture gradients from the receiver's tangent plane. A
-// twig can be less than one pixel across, or touch three materials
-// within a quad. Implicit derivatives there can vary between draws.
+// Millimetres in the expression-neutral chart. Soft, asymmetric creases
+// share a height profile between the patch positions and the light response.
+// Return height in mm and the occlusion in the troughs.
+float2 ageContour(float2 h){
+    float x=abs(h.x)*1000., y=h.y*1000.;
+    float side=clamp(h.x*121.,-1.,1.);
+    float fine=noise(h*229.+2.14)-.5;
+    float scatter=noise(h*84.+1.43);
+    float wander=.48*fine+.57*(scatter-.5);
+    float strength=.643+.35*scatter+.147*fine;
+    float height=0.,occlusion=0.;
+    if(y>17.) {
+        // A forehead line tapers before it reaches either temple.
+        float t=y+.96*cos(x*.132)+1.45*cos(h.x*76.+.61)+wander;
+        float u=x*.024;
+        float line=exp(-dotSelf(float2((t-34.+.31*sin(h.x*263.))*1.12,u)));
+        float high=exp(-dotSelf(float2((t-40.+side*.27-.37*cos(x*.278))*1.41,u*.83)));
+        float low=exp(-dotSelf(float2((t-26.-.069*x+.52*sin(h.x*147.))*1.68,u*1.37)));
+        float depth=line+.68*high+.57*low*smoothstep(.15,.73,scatter);
+        float brow=exp(-dotSelf(float2((x-4.7-.129*(y-23.)+.62*side+wander)*.776,(y-23.)*.127)));
+        float amp=smoothstep(17.,22.,y)*strength;
+        occlusion+=amp*(.096*depth+.074*brow);
+        height-=amp*(.162*depth+.198*brow);
+    }
+    if(abs(y)<25.) {
+        float d=x-32.;
+        float shelf=y+14.6-.0168*d*d-.077*d+wander+.52*side;
+        float round=exp(-dotSelf(float2((shelf-4.6)*.242,d*.070)));
+        float basin=exp(-dotSelf(float2(shelf*.642,d*.065)));
+        float edge=exp(-dotSelf(float2((shelf-.22)*1.29,d*.074)));
+        float trace=exp(-dotSelf(float2((shelf+2.57+.037*d)*1.031,(d-5.)*.077)));
+        float f=smoothstep(2.7,6.7,-y)*(1.-smoothstep(19.,25.,-y));
+        height+=f*(.269*round-.201*basin-.095*edge-.094*trace*strength);
+        occlusion+=f*(.081*basin+.066*edge-.027*round+.075*trace*strength);
+        float outer=x-45.;
+        float fan=y+.36+.64*wander-.34*side+.28*sin(.48*outer);
+        float c=smoothstep(.04,3.97,outer)*(1.-smoothstep(10.,21.,outer))*strength;
+        float crease=c*(exp(-dotSelf(float2((fan-.225*outer+.0044*outer*outer)*1.14,0.)))+
+                         exp(-dotSelf(float2((fan+.169*outer+.0189*outer*outer)*1.34,0.)))+
+                         .72*exp(-dotSelf(float2((fan+.36*outer+.0263*outer*outer+2.74)*1.57,0.))));
+        height-=.18*crease;
+        occlusion+=.119*crease;
+    }
+    if(y< -30.) {
+        // Sweep from beside the nostril to outside the mouth corner.
+        // A broader roll on the malar side catches glancing daylight.
+        float t=-y-43.;
+        float fold=x-(16.7+.595*t-.00629*t*t)+wander+.44*side;
+        float width=1.53+.89*smoothstep(-1.,26.,t);
+        float upper=smoothstep(-6.,4.,t)*(1.-smoothstep(19.,43.,t));
+        float wall=exp(-dotSelf(float2((fold-3.2)*.245,(t-13.)*.038)));
+        float low=exp(-dotSelf(float2(fold/width,(t-11.)*.038)));
+        float edge=exp(-dotSelf(float2((fold+.3)*1.79,(t-8.)*.046)));
+        float end=x-23.7-.47*(t-31.)+.0093*(t-31.)*(t-31.)+wander;
+        float corner=exp(-dotSelf(float2(end*.86,(t-42.)*.092)));
+        float recess=exp(-dotSelf(float2((end+1.48)*.38,(t-44.)*.072)));
+        float gate=smoothstep(27.,33.,t)*(1.-smoothstep(48.,61.,t));
+        height+=upper*(.546*wall-.366*low-.104*edge*strength)-gate*(.154*corner+.153*recess);
+        occlusion+=upper*(.111*low+.061*edge*strength-.018*wall)+gate*(.062*corner+.049*recess);
+        float lips=(1.-smoothstep(14.,19.,x))*smoothstep(8.,12.,abs(y+72.));
+        lips*=1.-smoothstep(11.,18.,abs(y+72.));
+        float wave=sin(x*1.23-.021*x*(y+72.)+.69*sin(x*.71)+.41*side+1.32*wander);
+        float pleat=lips*strength*smoothstep(.32,.994,wave);
+        height-=.049*pleat;
+        occlusion+=.036*pleat;
+    }
+    return float2(height,occlusion);
+}
 // Skin folds follow the neutral chart and stay in the same place on
 // the throat as the head turns. The tips fade towards the ears.
 float collarCrease(float2 st) {
@@ -589,6 +654,9 @@ float collarCrease(float2 st) {
 float collarMask(float2 st,float depth) {
     return (1.-smoothstep(-.117,-.096,st.y))*smoothstep(-.106,-.049,depth);
 }
+// Compute texture gradients from the receiver's tangent plane. A
+// twig can be less than one pixel across, or touch three materials
+// within a quad. Implicit derivatives there can vary between draws.
 struct Span2 {float2 a,b;};
 Span2 footprint(float3 normal,float3 view,float pitch) {
     float3 crossRay=cross(normal,view);
@@ -2235,26 +2303,24 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float span=max(fwidth(h.x),fwidth(h.y));
         float poresNear=1.-smoothstep(.00055,.0022,span);
         if(mature>.001){
-            float cheekFall=cheek.y+.010-.25*(cheek.x-.033)+.001*(mid-.5);
-            float eyeBag=exp(-dotSelf(float2((cheekFall-.0034)*233.,(cheek.x-.036)*78.)));
-            float ledge=exp(-dotSelf(float2((cheekFall+.00025)*468.,(cheek.x-.035)*72.)));
-            float u=cheek.x-.045;
-            float v=cheek.y+.001+.00062*(mid-.5);
-            float sides=smoothstep(.0,.006,u)*(1.-smoothstep(.012,.024,u));
-            float crow=sides*(exp(-dotSelf(float2((v-.15*u)*1410.,0.)))+
-                    exp(-dotSelf(float2((v+.24*u)*1020.,0.)))+
-                    .72*exp(-dotSelf(float2((v+.53*u+.002)*1460.,0.))));
-            float groove=cheek.x-.013+.28*(cheek.y+.044)+.0007*(mid-.5);
-            float crease=exp(-dotSelf(float2(groove*526.,(cheek.y+.054)*54.)));
-            float bow=cheek.y+.0011*cos(cheek.x*172.)+.00136*cos(h.x*79.+.74)+.00076*(mid-.5);
-            float frontLines=(exp(-dotSelf(float2((bow-.034)*1170.,cheek.x*24.)))+
-                              .78*exp(-dotSelf(float2((bow-.041)*1280.,cheek.x*27.))));
+            float2 folds=ageContour(h);
             float pigment=noise(h*231.+float2(1.34,4.2));
             float marks=smoothstep(.69,.95,pigment)*blood;
-            float ageShade=.102*ledge-.028*eyeBag+.107*crease+.096*marks;
-            ageShade+=poresNear*(.103*crow+.068*frontLines+.046*(.5-pore));
-            base*=1.-mature*(ageShade+float3(.028,.013,-.005));
-            rough+=mature*.058;
+            float spotting=smoothstep(.69,.89,noise(h*96.+.62*(pore-.5)))*blood;
+            float ageShade=(.098*marks+.113*spotting)*poresNear;
+            ageShade+=folds.y*(.29+.71*poresNear)+.033*(.5-pore)*poresNear;
+            base*=1.-mature*(ageShade+float3(.025,.014,-.003));
+            rough+=mature*.071;
+            // The retreated side of each roll should darken or brighten
+            // with the sun. Use a screen-space surface gradient so the
+            // two sides retain their slopes when the head turns.
+            float3 px=dfdx(p),py=dfdy(p);
+            float3 r=cross(py,n),s=cross(n,px);
+            float det=dot(px,r);
+            float3 bump=r*dfdx(folds.x)+s*dfdy(folds.x);
+            bump*=sign(det)*.001/max(abs(det),1.e-11);
+            bump*=min(1.,.49*rsqrt(max(1.e-9,dot(bump,bump))));
+            n=normalize(n-mature*poresNear*bump);
         }
         base*=1.+infant*float3(.035,.012,.014)*blood;
         // Metric coordinates stay attached through the speech and age
