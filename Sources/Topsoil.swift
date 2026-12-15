@@ -91,7 +91,10 @@ final class Topsoil {
         let cull=true
         #endif
         guard let grid=batch.groundGrid,u.cave.x==0 else {return nil}
-        let eye=u.eye.xyz
+        // The near sun pass runs before the mirrors. Uniforms may still
+        // describe a reflected eye here, while the displacement mip and
+        // tessellation factors must both match the primary camera.
+        let eye=view.eye
         let d=SoilGrid.pitch,half=SoilGrid.radius
         let radius=8
         guard abs(eye.x)<45,abs(eye.z)<45,abs(eye.y-0.56)<Float(radius) else {return nil}
@@ -168,7 +171,9 @@ final class Topsoil {
         if caster != nil {sizes.w |= 4}
         encoder.setRenderPipelineState(caster != nil ? shadow:nearCave ? atCave:pipeline)
         encoder.setVertexBuffer(batch.verts,offset:0,index:0)
-        encoder.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+        var surface=u
+        surface.eye=F(eye,1)
+        encoder.setVertexBytes(&surface,length:MemoryLayout<Uniforms>.stride,index:1)
         encoder.setVertexBytes(&sizes,length:MemoryLayout<SIMD4<UInt32>>.stride,index:3)
         encoder.setVertexTextures(ridges,range:0..<3)
         encoder.setVertexTexture(mask,index:3)
