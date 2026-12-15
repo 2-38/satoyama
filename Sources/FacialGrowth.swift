@@ -89,11 +89,12 @@ struct FacialGrowth:Sendable {
 // All landmarks live in the neutral eye frame used by the growth field.
 struct HeadProfile:Sendable {
     private let skull,cheeks,orbit,forehead,chin,front,back:Float
-    private let widening,lift:Float
+    private let widening,lift,early:Float
     let apparent:Float
     init(_ member:Resident,_ tick:Int,_ youth:Float,_ size:Float) {
         let age=max(0,Float(tick-member.born)/Float(yearTicks))
         let f=member.female
+        early=1-smooth(0.35,8.7,age)
         // Artist's guides in mm. Breadth excluding ears, back to nose,
         // brow line to vertex, and eye centres to chin. Vary the vault
         // with the family independently of jaw and cheek expression.
@@ -171,11 +172,30 @@ struct HeadProfile:Sendable {
         let jaw=Weight(0.024,-0.045,p.y,up)
         let rear=Weight(-0.018,-0.112,p.z,south)
         let width=middle.mix(cheek.mix(Weight(skull),Weight(cheeks)),Weight(orbit))
-        let x=Weight(p.x,east)*throat.mix(width,Weight(1))
+        var x=Weight(p.x,east)*throat.mix(width,Weight(1))
         let y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
                          Weight(p.y,up))
-        let z=throat.mix(Weight(p.z,south)*rear.mix(Weight(front),Weight(back)),
+        var z=throat.mix(Weight(p.z,south)*rear.mix(Weight(front),Weight(back)),
                          Weight(p.z+0.006,south))
+        if early>0 {
+            // Keep the eyelid margins, nape and jaw hinge unaffected.
+            // Young cheeks are full nearer the mouth. The bridge and
+            // lower face acquire projection independently of the vault.
+            let a=abs(p.x),right=east*s
+            let forward=Weight(-0.058,0.006,p.z,south)
+            let cheek=Weight(0.014,0.046,a,right)*Weight(0.080,0.061,a,right)
+            let low=Weight(-0.014,-0.064,p.y,up)*Weight(-0.128,-0.061,p.y,up)
+            let plump=cheek*forward*low
+            let lips=Weight(0.041,0.023,a,right)*Weight(-0.045,-0.069,p.y,up)
+            let inner=Weight(0.022,0.006,a,right)
+            let bridge=inner*Weight(0.017,-0.013,p.y,up)*Weight(-0.066,-0.041,p.y,up)
+            let prominence=Weight(0.006,0.038,p.z,south)
+            let soft=Weight(0.010,-0.059,p.y,up)*Weight(0.052,0.025,a,right)
+            x=x+x*Weight(early)*(plump*Weight(0.014)+lips*forward*Weight(-0.109))
+            let relief=bridge*prominence*Weight(-0.0023)+plump*Weight(0.0036)
+            let muzzle=lips*forward*Weight(-0.00325)
+            z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
+        }
         p=V(x.value,y.value,z.value)
         guard let n=surface else {return nil}
         let a=x.gradient*widening,b=y.gradient,c=z.gradient*widening

@@ -32,7 +32,7 @@ struct Surface {
         // Accept only complete 7-station ribbons at the very end.
         // Previous assets (and any other topology) retain all their faces.
         var guides=0
-        if name.hasSuffix("Comb") || name.hasSuffix("Spring") {
+        if name.hasSuffix("Comb") || name.hasSuffix("Spring") || name.hasSuffix("Down") {
             func guide(_ v:Vertex)->Bool {v.c.w > -0.125 && v.c.w < -0.075}
             if let root=vertices.firstIndex(where:guide) {
                 let n=(vertices.count-root)/14

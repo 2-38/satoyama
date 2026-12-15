@@ -358,7 +358,7 @@ extension Mesh {
         let eyes=EyeMotion(t,j,turn,service)
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
-        let part=((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
+        let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
         let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0,part)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member,let headProfile {
@@ -367,10 +367,11 @@ extension Mesh {
             let maturity=smooth(32,83,Float(age))
             let facialGrowth=FacialGrowth(female,age)
             let ageBand=Float(min(age,110))*0.25
+            let early=1-smooth(0,7.5,Float(max(0,tick-member.born))/Float(yearTicks))
             let lens=V(0,0.72,0.087)
             let gap=(genes[0]-0.5)*0.0046
             let brow=(genes[1]-0.5)*0.008
-            let nose=(genes[2]-0.5)*0.015-0.0074*youth
+            let nose=(genes[2]-0.5)*(0.015-0.0093*youth)-0.0028*youth
             let cheek=(genes[3]-0.5)*0.086-0.016*youth
             let jaw=(genes[4]-0.5)*0.164+(female ? 0.017:0.031)+0.026*youth
             let blink=eyes.blink
@@ -410,6 +411,12 @@ extension Mesh {
                         vertex.c.w+=(female ? -0.00396:0.00427)*stamp
                     }
                     vertex.n.w=31+max(-0.23,min(0.12,rest.z))
+                    if early>0 && rest.z>0 {
+                        let thin=early*smooth(0.004,0.012,rest.y)*(1-smooth(0.021,0.029,rest.y))
+                        let brow=thin*smooth(0.006,0.017,abs(rest.x))*(1-smooth(0.048,0.060,abs(rest.x)))
+                        let fill=V(0.824,0.596,0.462)-vertex.c.xyz
+                        vertex.c+=F(fill*(0.63*brow),0)
+                    }
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
                     if rest.z < -0.061 && rest.y < 0.023 && vertex.c.x < 0.65 {
@@ -473,14 +480,18 @@ extension Mesh {
                     let veil=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
                     p.y-=veil
                     let breeze=windX*(1+0.53*sin(39*p.x+23*y+t*0.63))+windZ*(0.41-p.x*5.7)
-                    let offset=breeze*(1.3*sideburn+0.76*windswept+0.47*crown)*release
-                    p.x+=crown*crest+windswept*release*side*fringe+offset
+                    let offset=(age<4 ? 0.27:1)*breeze*(1.3*sideburn+0.76*windswept+0.47*crown)*release
+                    p.x+=(age<4 ? 0.32:1)*(crown*crest+windswept*release*side*fringe)+offset
                     p.y+=release*(windswept*swept-0.0016*sideburn)+0.31*offset
                     p.z+=0.47*offset+0.002*(genes[4]-0.36)*windswept*release
                     // Vary the chestnut tones with inherited pigment. Grey
                     // begins at the temples in a mottled band and spreads.
                     let silver=sat(grey+ageing*sideburn+ageing*0.22*smooth(0.054,0.081,a))
                     vertex.c*=F(dye,1)
+                    if age<4 {
+                        let fine=1-smooth(0,3.75,Float(age))
+                        vertex.c+=F(0.042,0.039,0.033,0)*fine
+                    }
                     vertex.c+=F(0.34,0.337,0.32,0)*silver
                 }
                 // A child's skull grows around the atlas. Do not enlarge
@@ -494,7 +505,12 @@ extension Mesh {
                     let gain=vertex.n.w==30 ? length(guide):1
                     vertex.n=F(rotate(corrected)*gain,vertex.n.w)
                 }
-                if vertex.n.w==21 {vertex.c+=F(0.11,0.103,0.096,0)*grey}
+                if vertex.n.w==21 {
+                    vertex.c+=F(0.11,0.103,0.096,0)*grey
+                    if early>0 && p.y>0.006 {
+                        vertex.c+=F(0.258,0.18,0.148,0)*early
+                    }
+                }
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
                     let turned=rotation*(p-pivot)+pivot
