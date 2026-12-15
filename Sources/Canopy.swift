@@ -60,15 +60,15 @@ extension Mesh {
     }()
     func mapleSpray(_ level:Int,beads:Bool=false,survey:((V,V,Float)->Void)?=nil) {
         let white=V(repeating:1)
-        if level<2 {
-            // Keep the curve on both sides of the switch to separate leaves.
-            let rows=level==0 ? 1:3, cols=level==0 ? 1:2
+        if level==0 {
+            // Keep a single cut-out for distant patches and reflections.
+            let rows=1, cols=1
             for row in 0...rows {
                 let t=Float(row)/Float(rows)
                 for j in 0...cols {
                     let s=Float(j)/Float(cols),x=s-0.5
                     let k=start
-                    let y:Float=level==0 ? 0:0.08*t*t-0.23*x*x
+                    let y:Float=0
                     let n=normalize(V(x*0.46,1,-0.16*t))
                     add(V(x,y,t),n,white,14+s*0.4,0,1-t)
                     if row>0 && j>0 {
@@ -131,7 +131,10 @@ extension Mesh {
                 let h=tip(k)
                 return last+h*(ray(k)*z+normal*(z*k*0.036+z*z*curl-0.0238))
             }
-            let cuts=close ? teeth*3:2
+            // A shallow central fold and all seven lobes already read in
+            // silhouette at branch distance. Keep the same petiole and
+            // corner locations when resolving the veins and serrations.
+            let cuts=close ? teeth*3:level==1 ? 1:4
             for j in -3...3 {
                 let f=Float(j)
                 let r=tip(f)

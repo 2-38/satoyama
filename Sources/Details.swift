@@ -174,7 +174,7 @@ enum Piece:Int,CaseIterable {
         case .trunk:return V(23,112,373)
         case .sugi:return V(154,505,1120)
         case .bough:return V(154,505,1120)
-        case .spray:return V(85,279,960)
+        case .spray:return V(171,337,960)
         case .windowBay:return V(40,132,281)
         case .blindBay:return V(40,132,281)
         case .balustrade:return V(39,108,291)
