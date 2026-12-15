@@ -3357,6 +3357,60 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m==280) {
+        float2 q=(p.xz+p.y*float2(.65,.247))*1000.;
+        float a=noise(q*.616);
+        float b=noise(q*2.883);
+        float c=noise(q*14.);
+        base*=.63+.191*a+.125*b+.11*c;
+        base=mix(base,base*float3(.51,.65,.336),smoothstep(.38,.82,noise(q*.092)+.11*c));
+        n=normalize(n+float3(.494,.357,-.667)*(.413*(a-.5)+.462*(b-.5)+.285*(c-.5)));
+        ao=.719+.136*a;
+        rough=.87-.217*rain;
+    }
+    if(m>=276 && m<=279) {
+        float2 q=in.local;
+        if(m==276) {
+            float len=length(q);
+            float r=saturate(len/28.);
+            float2 dir=q/max(len,.0001);
+            float a=noise(q*.248);
+            float spots=noise(q*2.88);
+            float fine=noise(q*11.);
+            float fibril=noise(dir*107.+q*.526);
+            float score=pow(saturate((.634*fibril+.366*fine)*1.271),4.);
+            float brown=smoothstep(.293,.752,a)*smoothstep(.163,.568,spots);
+            float highlight=smoothstep(.66,1.,r+.083*a);
+            float roughness=.70+.227*a+.141*spots+.117*fine;
+            float weight=smoothstep(-.6,.81,in.c.w);
+            float centre=(1.-smoothstep(.027,.612,r))*brown;
+            base*=mix(1.,roughness-.114*score-.204*centre,weight);
+            base*=1.+float3(.14,.26,.362)*(highlight*weight);
+            n=normalize(n+float3(.46,.417,-.564)*(.183*(fine-.5)+.12*(fibril-.5)+.084*(spots-.5)));
+            ao=.568+.384*weight;
+            rough=.634+.133*fine-.294*rain;
+        } else if(m==277) {
+            float fade=in.local.x;
+            float stripe=hash(float2(in.local.y,.49));
+            ao=.43+.387*smoothstep(.44,.926,fade);
+            base*=.919+.127*stripe;
+            emission+=day*base*base*float3(.128,.095,.073);
+            rough=.723;
+        } else if(m==278) {
+            rough=.796-.231*rain;
+            ao=.893;
+        } else {
+            float coarse=noise(q*float2(1.,.291));
+            float vein=noise(q*float2(4.,.753));
+            float speck=noise(q*9.);
+            float v=smoothstep(7.,86.,in.c.w);
+            base*=mix(float3(.619,.411,.31),float3(1.,1.,1.),v);
+            base*=.567+.31*coarse+.247*vein+.188*speck;
+            ao=.417+.366*v;
+            n=normalize(n+float3(.314,.267,-.113)*(vein-.51));
+            rough=.658;
+        }
+    }
     if(m==275) {
         float2 q=in.local;
         float side=abs(2.*q.x-1.);

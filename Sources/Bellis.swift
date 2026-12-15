@@ -131,7 +131,7 @@ struct BankDaisy {
     static let site=P(stream(-14.571)-2.957,-14.571)
     // Fill the short sward between rosettes. Blades cut the rims of the
     // patches as well; the grass is shorter at the crown of each plant.
-    static func turf(_ m:Mesh,_ patch:P,_ spread:Float) {
+    static func turf(_ m:Mesh,_ patch:P,_ spread:Float,_ length:Float=1) {
         var rng=RNG(seed:167203)
         m.pose()
         for j in 0..<464 {
@@ -141,7 +141,7 @@ struct BankDaisy {
             let p=patch+P(v*sin(angle),v*cos(angle))
             let scale=rng.r(0.347,0.835)
             let roots=0.853+0.154*sin(21*p.y+3.72*p.x)*cos(p.y*23-9.32*p.x)
-            let height=rng.r(0.681,1.217)*(0.782+0.356*v/spread)*roots
+            let height=rng.r(0.681,1.217)*(0.782+0.356*v/spread)*roots*length
             let stem=dir(angle)
             let color=V(rng.r(0.547,0.939),rng.r(0.771,1.079),rng.r(0.591,0.783))
             let d=V(0.052*cos(2*p.x)*cos(p.y*1.1),0,-0.0286*sin(2*p.x)*sin(p.y*1.1))

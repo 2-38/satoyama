@@ -117,88 +117,96 @@ extension Mesh {
                 survey(last+(stem*0.387+normal*(curl*0.15))*peak,normal,peak)
                 return
             }
-            let teeth=8
-            // The first third of the blade is a continuous web. Store the
-            // corners as actual shared points to avoid slits in the shadow.
-            func ray(_ j:Float)->V {
-                let angle=j*width
-                return stem*cos(angle)-lateral*sin(angle)
-            }
-            func tip(_ j:Float)->Float {peak*(1-0.046*abs(j)-0.033*j*j)}
-            func sinus(_ k:Float)->V {
-                let s=abs(k)
-                let z:Float=s>=3 ? 0.196:0.355
-                let h=tip(k)
-                return last+h*(ray(k)*z+normal*(z*k*0.036+z*z*curl-0.0238))
-            }
-            // A shallow central fold and all seven lobes already read in
-            // silhouette at branch distance. Keep the same petiole and
-            // corner locations when resolving the veins and serrations.
-            let cuts=close ? teeth*3:level==1 ? 1:4
-            for j in -3...3 {
-                let f=Float(j)
-                let r=tip(f)
-                let d=ray(f),across=normalize(cross(normal,d))
-                let margin=[sinus(f+0.5),sinus(f-0.5)]
-                let turn=f*0.036
-                func center(_ t:Float)->V {last+r*(d*t+normal*(t*t*curl+t*turn))}
-                if beads {
-                    // Construct the same affine section used by the blade.
-                    // The smaller beads settle on opposite flanks of a rib.
-                    let wet=dew.r()
-                    for drop in 0..<(wet<0.23 ? 2:wet<0.63 ? 1:0) {
-                        let big=drop==0 && dew.r()<0.66
-                        let span:Float=drop>0 ? 11:2
-                        let t=Float(Int(dew.r(span,span+8)))
-                        let side:Float=dew.r()<0.5 ? -1:1
-                        let z=(t-(Int(t)%3==2 ? 0.291:0))/Float(cuts)
-                        let at:Float=0.32+0.68*z
-                        let tooth:Float=Int(t)%3==2 ? 0.793:1
-                        let w=tooth*(0.104+0.088*sin(3.24*z))*(1-z)*(1+z*0.61)
-                        let edge=center(at)+r*(across*w*side+normal*(0.0061*sin(46.67*at)*at-0.19*w))
-                        let b=margin[side<0 ? 0:1]
-                        let s=b+(edge-b)*smooth(0.32,0.44,at)
-                        let q=center(at)+(s-center(at))*dew.r(0.029,0.568)
-                        let n=normalize(normal-d*(turn+2*at*curl)+across*(side*0.183))
-                        let size=r*(big ? dew.r(0.02,0.038):dew.r(0.006,0.014))
-                        lensDrop(q,n,d,size,dew.r())
-                    }
-                    continue
-                }
-                let k=start
-                add(last,normal,tint*0.68,65,0,0)
-                for step in 0..<cuts {
-                    var z=Float(step)/Float(cuts)
-                    if close && step%3==2 {z-=0.291/Float(cuts)}
-                    let t:Float=0.32+0.68*z
-                    let m=center(t)
-                    let n=normal-d*(turn+2*t*curl)
-                    let tooth:Float=close && step%3==2 ? 0.793:1
-                    let w=tooth*(0.104+0.088*sin(3.24*z))*(1-z)*(1+z*0.61)
-                    let dimple=0.0061*sin(46.67*t)*t
-                    let root=start
-                    for (i,s) in [Float(-1),0,1].enumerated() {
-                        var pos=m
-                        if i != 1 {
-                            let fold:Float = -0.19*w+dimple
-                            let dest=m+r*(across*(w*s)+normal*fold)
-                            let b=margin[i/2]
-                            pos=b+(dest-b)*smooth(0.32,0.44,t)
-                        }
-                        let faceN=normalize(n+across*((0.186+0.062*sin(t*31.54))*s))
-                        add(pos,faceN,tint*(0.777+0.284*t),65,s,t)
-                    }
-                    if step==0 {i += [k,root,root+1,k,root+1,root+2]}
-                    else {
-                        face(root-3,root-2,root+1,root)
-                        face(root-2,root-1,root+2,root+1)
-                    }
-                }
-                let tip=start
-                add(center(1),normalize(normal-d*(turn+2*curl)),tint*1.088,65,0,1)
-                i += [tip-3,tip-2,tip,tip-2,tip-1,tip]
-            }
+            mapleBlade(level,stem,lateral,normal,last,tint,width,peak,curl,beads,&dew)
         }
         maplePattern(wood,leaf)
+    }
+
+    // Fold the same seven lobes around the petiole, whether still
+    // attached to a branch or curled up among the dead leaves below.
+    func mapleBlade(_ level:Int,_ stem:V,_ lateral:V,_ normal:V,_ last:V,_ tint:V,
+                    _ width:Float,_ peak:Float,_ curl:Float,_ beads:Bool,_ dew:inout RNG) {
+        let close=level==3
+        let teeth=8
+        // The first third of the blade is a continuous web. Store the
+        // corners as actual shared points to avoid slits in the shadow.
+        func ray(_ j:Float)->V {
+            let angle=j*width
+            return stem*cos(angle)-lateral*sin(angle)
+        }
+        func tip(_ j:Float)->Float {peak*(1-0.046*abs(j)-0.033*j*j)}
+        func sinus(_ k:Float)->V {
+            let s=abs(k)
+            let z:Float=s>=3 ? 0.196:0.355
+            let h=tip(k)
+            return last+h*(ray(k)*z+normal*(z*k*0.036+z*z*curl-0.0238))
+        }
+        // A shallow central fold and all seven lobes already read in
+        // silhouette at branch distance. Keep the same petiole and
+        // corner locations when resolving the veins and serrations.
+        let cuts=close ? teeth*3:level==1 ? 1:4
+        for j in -3...3 {
+            let f=Float(j)
+            let r=tip(f)
+            let d=ray(f),across=normalize(cross(normal,d))
+            let margin=[sinus(f+0.5),sinus(f-0.5)]
+            let turn=f*0.036
+            func center(_ t:Float)->V {last+r*(d*t+normal*(t*t*curl+t*turn))}
+            if beads {
+                // Construct the same affine section used by the blade.
+                // The smaller beads settle on opposite flanks of a rib.
+                let wet=dew.r()
+                for drop in 0..<(wet<0.23 ? 2:wet<0.63 ? 1:0) {
+                    let big=drop==0 && dew.r()<0.66
+                    let span:Float=drop>0 ? 11:2
+                    let t=Float(Int(dew.r(span,span+8)))
+                    let side:Float=dew.r()<0.5 ? -1:1
+                    let z=(t-(Int(t)%3==2 ? 0.291:0))/Float(cuts)
+                    let at:Float=0.32+0.68*z
+                    let tooth:Float=Int(t)%3==2 ? 0.793:1
+                    let w=tooth*(0.104+0.088*sin(3.24*z))*(1-z)*(1+z*0.61)
+                    let edge=center(at)+r*(across*w*side+normal*(0.0061*sin(46.67*at)*at-0.19*w))
+                    let b=margin[side<0 ? 0:1]
+                    let s=b+(edge-b)*smooth(0.32,0.44,at)
+                    let q=center(at)+(s-center(at))*dew.r(0.029,0.568)
+                    let n=normalize(normal-d*(turn+2*at*curl)+across*(side*0.183))
+                    let size=r*(big ? dew.r(0.02,0.038):dew.r(0.006,0.014))
+                    lensDrop(q,n,d,size,dew.r())
+                }
+                continue
+            }
+            let k=start
+            add(last,normal,tint*0.68,65,0,0)
+            for step in 0..<cuts {
+                var z=Float(step)/Float(cuts)
+                if close && step%3==2 {z-=0.291/Float(cuts)}
+                let t:Float=0.32+0.68*z
+                let m=center(t)
+                let n=normal-d*(turn+2*t*curl)
+                let tooth:Float=close && step%3==2 ? 0.793:1
+                let w=tooth*(0.104+0.088*sin(3.24*z))*(1-z)*(1+z*0.61)
+                let dimple=0.0061*sin(46.67*t)*t
+                let root=start
+                for (i,s) in [Float(-1),0,1].enumerated() {
+                    var pos=m
+                    if i != 1 {
+                        let fold:Float = -0.19*w+dimple
+                        let dest=m+r*(across*(w*s)+normal*fold)
+                        let b=margin[i/2]
+                        pos=b+(dest-b)*smooth(0.32,0.44,t)
+                    }
+                    let faceN=normalize(n+across*((0.186+0.062*sin(t*31.54))*s))
+                    add(pos,faceN,tint*(0.777+0.284*t),65,s,t)
+                }
+                if step==0 {i += [k,root,root+1,k,root+1,root+2]}
+                else {
+                    face(root-3,root-2,root+1,root)
+                    face(root-2,root-1,root+2,root+1)
+                }
+            }
+            let tip=start
+            add(center(1),normalize(normal-d*(turn+2*curl)),tint*1.088,65,0,1)
+            i += [tip-3,tip-2,tip,tip-2,tip-1,tip]
+        }
     }
 }

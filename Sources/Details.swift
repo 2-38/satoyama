@@ -58,6 +58,7 @@ enum Piece:Int,CaseIterable {
     case stripe,snakeBank
     case ezo,winkle
     case peacock,tiger,peacockFront,peacockBack,tigerFront,tigerBack
+    case stipes,honeyCap,honeyButton,leafMould
     case bellisStem,bellisHead,bellisLeaves
     case shaga,oni,shagaStem,irisFan,oniStem
     case azaleaWood,azaleaFan,azaleaFlower,hawkTuft,hawkLeaf,hawkHead,hawkBud
@@ -219,6 +220,9 @@ enum Piece:Int,CaseIterable {
         case .redClaw,.fiddle,.bubbler:return V(47,163,531)
         case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
         case .ezo,.winkle:return V(54,194,527)
+        case .leafMould:return V(133,418,1038)
+        case .stipes:return V(57,183,721)
+        case .honeyCap,.honeyButton:return V(32,141,786)
         case .bellisStem,.bellisLeaves:return V(52,236,931)
         case .bellisHead:return V(21,84,314)
         case .shaga,.oni:return V(37,136,481)
@@ -374,6 +378,10 @@ enum Piece:Int,CaseIterable {
         case .tidalHood:Decapod(m,level,.fiddler).dune()
         case .pellets:Decapod(m,level,.bubbler).dune()
         case .ezo:Gastropod(m,level,.ezo).build()
+        case .leafMould:Ringless.litter(m,level)
+        case .stipes:Fruiting.stem(m,level)
+        case .honeyCap:HoneyCap(m,level,false).hood()
+        case .honeyButton:HoneyCap(m,level,true).hood()
         case .bellisHead:Bellis(m,level).head()
         case .bellisStem:Bellis(m,level).rosette(true)
         case .bellisLeaves:Bellis(m,level).rosette(false)
@@ -863,6 +871,7 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
+                     .stipes,.honeyCap,.honeyButton,.leafMould,
                      .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,

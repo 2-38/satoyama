@@ -56,13 +56,9 @@ extension Mesh {
             case "Papilio maackii","Papilio xuthus":
                 let butterfly:Papilio=north ? .xuthus:.maackii
                 butterfly.place(self,w,fraction,true)
-            case "Desarmillaria tabescens":
-                for _ in 0..<9 {
-                    let q=P(-3.6+rng.r(-0.2,0.2),-4.66+rng.r(-0.2,0.2))
-                    pose(pos(q));let height=rng.r(0.064,0.15)
-                    rod(.zero,up*height,0.016,0.01,rgb(0xe3c697))
-                    oval(up*height,V(0.074,0.032,0.074),rgb(0xc68542),3)
-                }
+            case Ringless.taxon:
+                Ringless().place(self,w,v)
+                for _ in 0..<27 {_=rng.r()}
             case "Rhododendron reticulatum","Pilosella aurantiaca":
                 let stand:Nectar.Stand=north ? .orange:.azalea
                 stand.place(self,w,fraction,v)

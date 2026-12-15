@@ -699,6 +699,11 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(mat==264. || mat==266. || mat==268.) {
         st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
     }
+    if(mat==276.) {st=a.p.xz*1000.;c.w=a.n.y;}
+    if(mat==279.) {
+        st=float2(a.p.x+.723*a.p.z,.967*a.p.y+.334*a.p.z)*1000.;
+        c.w=a.p.y*1000.;
+    }
     if(mat>=275. && mat<276.) {
         float3 axis=a.n.xyz;
         ligule(a,b,axis);

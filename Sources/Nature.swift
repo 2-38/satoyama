@@ -184,6 +184,8 @@ extension Mesh {
         if coastal && instanced {
             BankDaisy.turf(self,BankDaisy.site,0.623)
             BankDaisy.turf(self,BankDaisy.clump,0.631)
+            BankDaisy.turf(self,Ringless.bed,0.512,0.497)
+            Ringless.mulch(self)
         }
         var stones=RNG(seed:881)
         shore(&stones,unbuilt:unbuilt)
@@ -225,7 +227,7 @@ extension Mesh {
             let clearing=distance(p,CoilBank.shelf)
             let edges=max(0.024,0.926*min(logGap-0.208,clearing-0.437))
             let flowerGap=coastal ? min(distance(p,Papilio.xuthus.patch),distance(p,BankFlower.site)):2
-            let lawn=coastal ? min(distance(p,BankDaisy.site),distance(p,BankDaisy.clump)):2
+            let lawn=coastal ? min(distance(p,BankDaisy.site),distance(p,BankDaisy.clump),distance(p,Ringless.bed)+0.164):2
             let verge=min(max(0.044,(flowerGap-0.129)*1.148),max(0.019,lawn-0.387))
             grasses(p,min(cut,bladeHeight,edges,verge),&rng)
             if rng.r()<0.025 {

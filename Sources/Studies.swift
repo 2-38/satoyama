@@ -125,7 +125,8 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let mammals=NSMenu(title:"野生動物を選ぶ")
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         var inspected=Set<Int>()
-        for terrain in ["wild","path","city","shore","north","cottage"] {
+        for seasonal in ["wild","path","city","shore","north","cottage","summer"] {
+            let terrain=seasonal=="summer" ? "shore":seasonal
             g.command(9)
             g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
             let marine=terrain=="shore" || terrain=="north"
@@ -135,7 +136,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
                 g.archive=Archive.natural(seed:81,setting:place,region:bay,at:Date(timeIntervalSince1970:1783416600),
                                           zone:Study.value(TimeZone(secondsFromGMT:0)))
-                if !north {g.archive.world.season?.month=3}
+                if seasonal=="shore" {g.archive.world.season?.month=3}
                 r.region(bay,81)
             }
             if terrain=="cottage" {
@@ -152,7 +153,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 g.archive.world.lots[1]=Lot(use:.flat)
             }
             let before=try enc.encode(g.archive)
-            try capture(r,g.world,terrain+"-start.png",640,360)
+            try capture(r,g.world,seasonal+"-start.png",640,360)
             g.menuNeedsUpdate(menu)
             g.menuNeedsUpdate(mammals)
             let choices=(menu.items+mammals.items).filter{CloseLook(rawValue:$0.tag) != nil}
@@ -162,7 +163,8 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 Study.require(wildlife.contains(choice.tag)==kind.visitor)
             }
             Study.require(choices.contains{$0.tag==CloseLook.bellis.rawValue} == (terrain=="north"))
-            Study.require(choices.contains{$0.tag==CloseLook.iris.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.ringless.rawValue} == (seasonal=="summer"))
+            Study.require(choices.contains{$0.tag==CloseLook.iris.rawValue} == (seasonal=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.tigerLily.rawValue} == (terrain=="north"))
             Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))
             for visitor in [CloseLook.pondFrog,.wrinkledFrog] {

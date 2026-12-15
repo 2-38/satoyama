@@ -5,13 +5,13 @@ import simd
 // limit and presence test use the same species as its rendering path.
 // Position and manual orbit are never written into the simulation.
 protocol FieldSubject {
-    var plant:Bool {get}
+    var scenery:Bool {get}
     func visible(_ w:World)->Bool
     func views(_ w:World,_ f:Float)->[Camera]
     func minimumFocus(_ site:Int)->Float
 }
 extension FieldSubject {
-    var plant:Bool {false}
+    var scenery:Bool {false}
     func minimumFocus(_ site:Int)->Float {0.048}
 }
 struct DeerWatch:FieldSubject {
@@ -46,13 +46,18 @@ extension Papilio:FieldSubject {
     func minimumFocus(_ site:Int)->Float {(site==1 ? 0.029:0.085)*scale}
 }
 extension BankFlower:FieldSubject {
-    var plant:Bool {true}
+    var scenery:Bool {true}
     func minimumFocus(_ site:Int)->Float {iris ? 0.026:0.097}
 }
 
 extension BankDaisy:FieldSubject {
-    var plant:Bool {true}
+    var scenery:Bool {true}
     func minimumFocus(_ site:Int)->Float {0.017}
+}
+
+extension Ringless:FieldSubject {
+    var scenery:Bool {true}
+    func minimumFocus(_ site:Int)->Float {site==1 ? 0.038:0.052}
 }
 
 // Read only the placements already used for the current frame. Choosing
@@ -64,6 +69,7 @@ enum CloseLook:Int,CaseIterable {
     case akate,waveHand,bubble,ezoSnail,winkle,maackii,xuthus
     case iris,tigerLily
     case bellis
+    case ringless
 
     var field:(any FieldSubject)? {
         switch self {
@@ -85,17 +91,19 @@ enum CloseLook:Int,CaseIterable {
         case .maackii:return Papilio.maackii
         case .xuthus:return Papilio.xuthus
         case .bellis:return BankDaisy()
+        case .ringless:return Ringless()
         case .iris:return BankFlower.iris
         case .tigerLily:return BankFlower.tigerLily
         case .bloom,.clover,.pool,.wood,.tiles,.window,.maple,.waterStone,
              .aquatic,.pergola,.wisteria,.balconyPlant,.tidal,.thatch:return nil
         }
     }
-    var visitor:Bool {field?.plant == false}
+    var visitor:Bool {field?.scenery == false}
     var follows:Bool {field != nil}
     var title:String {
         switch self {
         case .bellis:return "ヒナギク"
+        case .ringless:return "ナラタケモドキ"
         case .iris:return "シャガ"
         case .tigerLily:return "オニユリ"
         case .reeves:return "クサガメ"
@@ -138,7 +146,8 @@ enum CloseLook:Int,CaseIterable {
         case .pool,.waterStone,.aquatic,.tidal:return nil
         case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
              .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily,
-             .bellis:return nil
+             .bellis,
+             .ringless:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .thatch:return .reedEaves
@@ -181,7 +190,8 @@ enum CloseLook:Int,CaseIterable {
         case .pool,.waterStone,.aquatic,.tidal:return nil
         case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
              .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily,
-             .bellis:return nil
+             .bellis,
+             .ringless:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)

@@ -947,5 +947,70 @@ extension DetailCheck {
             Study.require(all.parts.contains{$0.shape == .clover} == (4...9).contains(month))
         }
     }
+
+    static let fungusScenes=["mushroom","mushroomGills","mushroomWide","mushroomLow","mushroomTop","mushroomDeep"]
+    static func fungusCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let c=Ringless().views(w,f)
+        if key=="mushroomGills" {return c[1]}
+        if key=="mushroomWide" {return c[2]}
+        if key=="mushroomLow" {return Camera(center:c[1].center,yaw:1.183,pitch:-0.333,radius:0.054)}
+        if key=="mushroomTop" {return Camera(center:c[2].center,yaw:1.365,pitch:1.421,radius:0.291)}
+        if key=="mushroomDeep" {return Camera(center:c[0].center+up*0.005,yaw:1.554,pitch:1.253,radius:0.042)}
+        return c[0]
+    }
+    static func fungusScene(_ key:String,_ renderer:Renderer)->World {
+        let w=dragonWorld(false)
+        renderer.region(Region.japan(false),81)
+        renderer.camera=fungusCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func fungusFit() {
+        let fruit=Ringless()
+        var w=dragonWorld(false)
+        Study.require(fruit.visible(w) && !fruit.visible(dragonWorld(true)))
+        for i in 0...3 {
+            _=shellCheck(.stipes,i,0.137)
+            _=shellCheck(.leafMould,i,0.218)
+            for p in [Piece.honeyCap,.honeyButton] {
+                let cap=shellCheck(p,i,p == .honeyCap ? 0.03141:0.025)
+                if i>0 {
+                    Study.require(cap.v.contains{Int($0.n.w)==277})
+                }
+            }
+        }
+        let items=Fruiting.group
+        var space:Float=1e3
+        for j in items.indices {
+            let node=items[j]
+            Study.require(node.tip.y>node.knee.y)
+            Study.require(abs(length(node.y)-1)<0.0001)
+            Study.require(abs(dot(node.x,node.z))<0.0001)
+            let floor=HoneyCap(Mesh(),3,node.early).spot(0,0,-1)
+            let roof=HoneyCap(Mesh(),3,node.early).spot(0,0,1)
+            let h=dot(node.y,node.tip-node.p)/node.scale
+            Study.require(h>floor.y && h<roof.y)
+            for prev in items.prefix(j) {
+                space=min(space,distance(node.p,prev.p)-node.capRadius-prev.capRadius)
+            }
+        }
+        print("ringless caps",items.count,"min internal clearance mm",space)
+        Study.require(space>0)
+        for month in 0..<12 {
+            w.season?.month=month
+            let all=Mesh(instanced:true); all.regional(w,0)
+            Study.require(all.parts.contains{$0.shape == .stipes} == fruit.visible(w))
+            let m=Mesh(instanced:true)
+            fruit.place(m,w,0.81)
+            Study.require(m.parts.count==(fruit.visible(w) ? (items.count+1)*3:0))
+            if !fruit.visible(w) {continue}
+            for (j,a) in m.parts.enumerated() where a.shape != .stipes {
+                let k=(j/(items.count+1))*(items.count+1)
+                let stem=m.parts[k].transform
+                let p=items[j-k-1].p*0.001
+                let top=stem.anchor.xyz+simd_float3x3(stem.x.xyz,stem.y.xyz,stem.z.xyz)*p
+                Study.require(distance(a.transform.anchor.xyz,top)<0.000003)
+            }
+        }
+    }
 }
 #endif
