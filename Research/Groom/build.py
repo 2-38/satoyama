@@ -54,7 +54,7 @@ class Scalp:
         self.radii = gaussian_filter(r.reshape(145,257), .72)
         self.radii[:,0] = self.radii[:,-1] = (self.radii[:,0]+self.radii[:,-1])/2
         self.part = .12 if self.female else -.226
-        self.gather = False
+        self.gather = self.trim = False
         # The neck curves inwards behind the ear. A convex shell
         # spans the hollow instead of reaching the skin. Intersect
         # the real surface along each occipital ray, keeping ears
@@ -86,7 +86,7 @@ class Scalp:
         if self.female:
             phi = phi + .031*np.sin(2*phi) + .057*np.sin(phi)**6
         temple = np.exp(-((abs(phi)-.889)/.27)**2)
-        nape = -.126*ramp((abs(phi)-1.94)*2.41) if self.gather else 0.
+        nape = -.126*ramp((abs(phi)-1.94)*2.41) if self.trim else 0.
         return (self.root(abs(phi)) + nape + .022*np.sin(a*7+.8) + .012*np.cos(a*17)
                 + .006*np.sin(46*a-.9) + (.069 if self.female else .094)*temple
                 + .039*np.sin(3*a-.71)*np.exp(-((phi+.06)/.84)**2))
@@ -95,7 +95,7 @@ class Scalp:
         lon = np.arctan2(d[...,0], d[...,2])
         lat = np.arcsin(np.clip(d[...,1], -1, 1))
         coord = [144*(lat+1.10)/(PI/2+1.10), 256*(lon+PI)/TAU]
-        radius = map_coordinates(self.occiput if self.gather else self.radii, coord, order=1, mode='nearest')
+        radius = map_coordinates(self.occiput if self.trim else self.radii, coord, order=1, mode='nearest')
         return self.center + d*(radius+h)[...,None]
 
     def volume(self, d):
@@ -216,17 +216,17 @@ class Groom:
         t = np.linspace(0,1,5)[None,:,None]
         side = np.array([-1,1])[None,None,:]
         delta = self.rng.uniform(.0018,.0095,a.shape) * (.04+np.sqrt(t))
-        if self.tied:
+        if self.skin.trim:
             delta *= .162
         lon = a + side*delta + t*(self.rng.normal(0,.026,a.shape)+.072*np.sin(a))
         lip = self.skin.line(lon)
         theta = lip-self.rng.uniform(.015,.094,a.shape)+t*self.rng.uniform(.178,.322,a.shape)
-        if self.tied:
+        if self.skin.trim:
             theta = np.maximum(theta,lip-.072)
         d = direction(lon,theta)
         rise = ramp((theta-lip)*6)
         height = self.skin.volume(d)*rise+.68+2.15*np.sin(PI*t)
-        if self.tied:
+        if self.skin.trim:
             height = .46+.88*np.sin(PI*t)+rise*(self.skin.volume(d)-1.81)
         p = self.skin.scalp(d,height)
         for j in range(count):
@@ -310,6 +310,7 @@ class Locks(Groom):
         self.bob = scalp.female and alternate
         self.tied = scalp.female and not self.bob
         self.skin.gather = self.tied
+        self.skin.trim = not self.bob
         self.strips = []
         self.rnd = np.random.default_rng(1701 + int(scalp.female) + 17*alternate)
 
@@ -378,7 +379,7 @@ class Locks(Groom):
             root += normal[h]*(rng.uniform(.1,.94)+rng.uniform(.66,2.26)*u)[:,None]
             root += (0.6*inset[h])[:,None]*side[h]*np.sin(u*6.+a)[:,None]
             diameter = (.27+.69*np.sin(PI*u)**.74)*min(.59,width/quills*.673)
-            if self.tied and veil < .71:
+            if (self.tied or self.short) and veil < .71:
                 diameter *= .71
             bar = diameter[:,None]*side[h]
             p = np.stack([root-bar,root+bar],axis=1)
@@ -412,6 +413,8 @@ class Locks(Groom):
                 long += (.208*s+.132*np.cos(2*a)+rng.uniform(-.098,.098))*curl
                 if self.short:
                     long += .132*curl*np.sin(5*t+3*a)
+                if self.short and layer==2:
+                    end -= rear*.127*(.71+.41*np.cos(13.*a))
                 theta = start+(end-start)*v
                 d = direction(long,theta)
                 g = skin.volume(d)
@@ -423,6 +426,10 @@ class Locks(Groom):
                     # the tips, exposing overlapping layers in profile.
                     h += curl*rng.uniform(3.9,8.6)+t*t*rng.uniform(2.1,7.8)
                     h += 1.82*np.sin(9*t+3*a)*t*t
+                    h -= rear*(.48+2.42*curl+2.19*t*t)
+                    h += (.33+2.41*rear)*np.sin(8.19*a+1.721*layer)*t
+                    h -= 5.61*ramp(t*3.)*ramp((theta-.83)*2.43)
+                    h -= rear*t*t*4.81
                 else:
                     h += 1.84*curl*rear + t*t*rng.uniform(.51,2.7)
                     if skin.female:
@@ -536,23 +543,40 @@ class Locks(Groom):
             a = skin.part*.37+1.057*u
             lat = skin.line(a)
             lobe = .5*np.sin(12*u+.74)+.5*np.cos(7*u+.58)
-            if self.short or self.bob:
+            if self.bob:
                 end = .113+.05*lobe+.12*abs(u)**4+rng.uniform(-.054,.086)
-                if self.bob:
-                    end += .043+.049*np.exp(-((u-.03)/.21)**2)
+                end += .043+.049*np.exp(-((u-.03)/.21)**2)
                 end = np.clip(end,.067,.31)
-                root = .414+.647*u if self.short else .041+.675*u
-                bend = .087*crease+.044*np.sin(u*6)+.1 if self.short else .042*crease-.005
-            else:
+                root = .041+.675*u
+                bend = .042*crease-.005
+            elif not self.short:
                 end = lat-.097-.072*np.cos(8*u)+rng.uniform(-.101,.078)
                 end += .026*np.exp(-((a-skin.part)/.37)**2)
                 root = skin.part+u*.392
                 bend = .071*crease-.099
+            # Both lobes of the short fringe issue from a
+            # slightly offset part. Undulate the comb sideways
+            # so small gaps form between groups of filaments.
+            if self.short:
+                crease = np.tanh(6.49*(u+.082))
+                lobe = np.sin(18.*u+.472)
+                root = -.083+.327*u+.072*crease
+                a += .016*lobe+.017*np.cos(12*u)
+                bend = .042*crease+.014*np.sin(7.*u)-.051
+                drift = .038*np.sin(21.*u-.44)
+                end = .078+drift+.041*np.cos(6.01*u+.784)
+                end += .108*abs(u)**2 + .062*np.cos(i*2.48)
+                end += .051*np.exp(-((u+.02)/.27)**2)+rng.uniform(-.029,.044)
+                end = np.clip(end,-.006,.254)
             start = .879+.098*abs(u)+rng.uniform(-.071,.24)
             lon = root+(a-root)*t + wave*(bend+.045*np.sin(t*5+u*6))
-            lon += rng.uniform(-.092,.136)*t**3
+            lon += rng.uniform(-.092,.136)*t**3*(.38 if self.short else 1.)
             tip = np.clip((t-.58)/.42,0,1)
             lon += tip**2*(crease*.043-.027+.025*lobe)
+            if self.short:
+                lon += (.024*crease+.041*np.sin(14.2*u+.54))*ramp(t)
+                lon -= wave*crease*.063
+                lon += .026*np.cos(i*4.76)*ramp(t)
             theta = start+(end-start)*(.737*t+.263*ramp(t))
             d = direction(lon,theta)
             rise = ramp((theta-skin.line(lon)+.036)*6.)
@@ -561,8 +585,14 @@ class Locks(Groom):
             h = skin.volume(d)*(.56+.44*rise if thick else rise)
             h += -3.1+arch*wave+t*rng.uniform(3.7,6.5)
             h += (1.44+1.16*lobe)*np.sin(2*PI*t+1.32)*t
+            if self.short:
+                h *= .82
+                h += .926*np.sin(i*1.603+4*t)+2.38*wave*np.sin(u*17.+.462)
             p = skin.scalp(d,h)
-            self.lock(p,d,rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2),
+            width = rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2)
+            if self.short:
+                width *= .365+.141*ramp((u+.94)*.61)
+            self.lock(p,d,width,
                       rng.uniform(.96,1.45),16 if thick else 14,1.077,.21,True)
 
     def hem(self):
@@ -572,16 +602,16 @@ class Locks(Groom):
         for side in (-1,1):
             for i in range(12):
                 phase = rng.random()
-                edge = side*(.997+.16*(i+phase)/12)
-                end = -.139
-                lat = rng.uniform(.61,.912)*(1.-t)+(end+rng.uniform(-.125,.132))*t
-                a = edge - .124*side*np.sin(t*PI)
-                a += side*t*t*(.062*np.sin(7*t+1.)-.041)
+                edge = side*(1.062+.18*(i+phase)/12)
+                end = -.093-.048*np.cos(2.81*i+phase)
+                lat = rng.uniform(.61,.912)*(1.-t)+(end+rng.uniform(-.065,.153))*t
+                a = edge - (.071+.048*phase)*side*np.sin(t*PI)
+                a += side*t*t*(.052*np.sin(7*t+1.+phase)-.026)
                 d = direction(a,lat)
                 h = skin.volume(d)*ramp((lat-skin.line(a)+.084)*6.)
-                h += 6.1*np.sin(t*PI)-3.+t*7
+                h += 3.2*np.sin(t*PI)-3.73+t*5.79
                 p = skin.scalp(d,h)
-                self.lock(p,d,rng.uniform(.258,.895),rng.uniform(.96,1.46),12,.395,.15,True)
+                self.lock(p,d,rng.uniform(.257,.847),rng.uniform(.94,1.31),12,.316,.15,True,veil=.589)
 
     def tail(self):
         # Curved layers down to the nape with a tucked lower edge.
