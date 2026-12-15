@@ -16,6 +16,11 @@ extension Mesh {
                 frog.place(self,w,fraction,v>=0.072)
                 continue
             }
+            if taxon.name=="Anax parthenope" || taxon.name=="Paracercion calamorum" {
+                let insect:Dragon=taxon.name=="Anax parthenope" ? .darner:.damsel
+                insect.place(self,w,fraction,v>=0.072)
+                continue
+            }
             if v<0.072 {continue}
             let index=Float(j)
             let x=5+index.truncatingRemainder(dividingBy:5)*1.04
@@ -52,15 +57,14 @@ extension Mesh {
                         oval(V(s*0.067,0.02,0.05),V(0.022,0.016,0.032),c,7)
                     }
                 }
-            case "Papilio maackii","Papilio xuthus","Paracercion calamorum","Anax parthenope":
+            case "Papilio maackii","Papilio xuthus":
                 if w.rain || w.hour<6 || w.hour>18 {continue}
-                let butterfly=taxon.name.hasPrefix("Papilio")
                 pose(pos(p)+V(sin(phase)*0.52,0.72+sin(t*4)*0.24,cos(phase)*0.35),phase)
                 rod(-south*0.062,south*0.041,0.004,0.008,rgb(0x203344))
                 for s:Float in [-1,1] {
                     let tip=V(s*0.079,sin(t*21)*0.051,0)
-                    let c=butterfly ? (north ? rgb(0xf2dc7d):rgb(0x16688a)):rgb(0x93afc2)
-                    let d=south*(butterfly ? 0.043:0.011)
+                    let c=north ? rgb(0xf2dc7d):rgb(0x16688a)
+                    let d=south*0.043
                     quad(.zero,tip+d,tip-d,-d,rgb(0x1a2326),4,up)
                     quad(up*0.003,tip*0.81+d*0.73+up*0.003,tip*0.77-d*0.68+up*0.003,-d*0.64+up*0.003,c,4,up)
                 }
@@ -103,8 +107,6 @@ extension Mesh {
                 case "Scopimera globosa","Austruca lactea":factor=0.14
                 case "Batillaria multiformis","Karaftohelix gainesi":factor=0.36
                 case "Papilio maackii","Papilio xuthus":factor=0.64
-                case "Paracercion calamorum":factor=0.31
-                case "Anax parthenope":factor=0.63
                 case "Plestiodon japonicus","Takydromus tachydromoides":factor=0.51
                 default:continue
             }

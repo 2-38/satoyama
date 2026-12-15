@@ -53,6 +53,15 @@ enum Piece:Int,CaseIterable {
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
     case pondFrog,wrinkledFrog,graniteShelf
+    case darner,damsel,dragonReed
+    case darnerFront,darnerBack,damselFront,damselBack
+    case darnerPane,darnerFan,damselPane,damselFan
+    var wingFilm:Bool {
+        switch self {
+        case .darnerPane,.darnerFan,.damselPane,.damselFan:return true
+        default:return false
+        }
+    }
     // Three breakpoints in projected pixels for the representative feature.
     var transparentWater:Bool {self == .springWater || self == .streamlet}
     var indoors:Bool {
@@ -61,7 +70,7 @@ enum Piece:Int,CaseIterable {
         default:return false
         }
     }
-    var glazing:Bool { self == .pane || self == .finRays || transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var glazing:Bool { self == .pane || self == .finRays || transparentWater || wingFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
@@ -191,6 +200,10 @@ enum Piece:Int,CaseIterable {
         case .eaveTile:return V(19,47,133)
         case .crownTile:return V(17,43,132)
         case .pondFrog,.wrinkledFrog:return V(45,153,453)
+        case .darner,.damsel:return V(59,181,485)
+        case .darnerFront,.darnerBack,.damselFront,.damselBack,
+             .darnerPane,.darnerFan,.damselPane,.damselFan:return V(47,183,561)
+        case .dragonReed:return V(33,151,431)
         case .graniteShelf:return V(82,245,612)
         }
     }
@@ -325,6 +338,14 @@ enum Piece:Int,CaseIterable {
         case .crownTile:m.ridgeCap(level)
         case .pondFrog,.wrinkledFrog:Anura(m,level,self == .wrinkledFrog).build()
         case .graniteShelf:FrogBank.rock(m,level)
+        case .darner,.damsel:Odonate(m,level,self == .damsel).build()
+        case .dragonReed:DragonReed.blade(m,level)
+        case .darnerFront,.darnerBack,.damselFront,.damselBack:
+            let a=self == .damselFront || self == .damselBack
+            LaceWing(m,level,a,self == .darnerFront || self == .damselFront).veins()
+        case .darnerPane,.darnerFan,.damselPane,.damselFan:
+            let a=self == .damselPane || self == .damselFan
+            LaceWing(m,level,a,self == .darnerPane || self == .damselPane).membrane()
         }
         return m
     }
@@ -771,12 +792,13 @@ final class DetailLibrary {
             for bin in parts.chunks {
                 if !all && !frame.sees(bin.center,bin.radius) {continue}
                 let item=parts.items[bin.start],kind=item.shape
-                if offshore(kind) || kind.transparentWater || kind == .gravelBar {continue}
+                if offshore(kind) || kind.transparentWater || kind.wingFilm || kind == .gravelBar {continue}
                 let lod=kind.limits
                 let pixels=item.size/frame.settings.x
                 let level:Int
                 switch kind {
-                case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf:
+                case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf,
+                     .darner,.damsel,.dragonReed:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve
                     // that difference as a triangle on the glaze.
@@ -841,7 +863,7 @@ final class DetailLibrary {
                         let side=lens.relation(bin)
                         if side<0 {continue}
                         let shape=p.items[bin.start].shape
-                        if shape.indoors || shape.transparentWater || (hasShelf && offshore(shape)) {continue}
+                        if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
                         if shape == .gravelBar || (shape == .ribbonWeed && !dive) {continue}
                         if lens.vessel && shape == .basinWater {continue}
                         let fish=shape == .dace || shape == .finRays
@@ -857,7 +879,7 @@ final class DetailLibrary {
                     continue
                 }
                 for (first,n,shape) in p.spans {
-                    if shape.indoors || shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
+                    if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape == .dace || shape == .finRays
                     let index=shape.rawValue*4+(dive && fish ? 1:0)

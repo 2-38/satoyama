@@ -120,4 +120,105 @@ extension DetailCheck {
         }
     }
 }
+
+extension DetailCheck {
+    static let dragonScenes=["anax","anaxFace","anaxDorsal","anaxWake","anaxNear",
+                             "jewel","jewelFace","jewelDorsal","jewelWide","jewelWing"]
+    static func dragonWorld(_ north:Bool)->World {
+        let bay=Region.japan(north)
+        let origin=CivilOrigin(Date(timeIntervalSince1970:1783416600),Study.value(TimeZone(secondsFromGMT:0)))
+        let setting=Setting(origin:origin,coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
+        return World(seed:81,setting:setting)
+    }
+    static func dragonCamera(_ name:String,_ w:World,_ f:Float)->Camera {
+        let insect:Dragon=name.hasPrefix("anax") ? .darner:.damsel
+        let views=insect.views(w,f)
+        if name.hasSuffix("Face") {return views[1]}
+        if name.hasSuffix("Dorsal") {return views[2]}
+        let (p,a)=insect.rest(insect.phase(w,f))
+        switch name {
+        case "anaxWake":return Camera(center:p,yaw:2.54,pitch:0.285,radius:0.488)
+        case "anaxNear":return Camera(center:p,yaw:a+1.4,pitch:0.361,radius:0.068)
+        case "jewelWide":return Camera(center:p-up*0.026,yaw:a-1.35,pitch:0.35,radius:0.15)
+        case "jewelWing":return Camera(center:p-dir(a)*0.013,yaw:a+1.398,pitch:0.12,radius:0.024)
+        default:return views[0]
+        }
+    }
+    static func dragonScene(_ name:String,_ renderer:Renderer)->World {
+        let north=name.hasPrefix("jewel")
+        let w=dragonWorld(north)
+        let insect:Dragon=north ? .damsel:.darner
+        renderer.region(Region.japan(north),81)
+        renderer.camera=dragonCamera(name,w,renderer.fraction)
+        print("present",name,w.hour,w.rain,insect.visible(w))
+        Study.require(insect.visible(w))
+        return w
+    }
+
+    static func dragonFit() {
+        for n in 0...3 {_=shellCheck(.dragonReed,n,0.66)}
+        for bug in Dragon.allCases {
+            let w=dragonWorld(bug == .damsel)
+            var hidden=w
+            hidden.community.values=hidden.community.values.map{_ in 0}
+            var wet=w;wet.rain=true
+            print("insect",bug,w.hour,w.rain,bug.visible(w))
+            Study.require(bug.visible(w) && !bug.visible(hidden) && !bug.visible(wet))
+            Study.require(!bug.visible(dragonWorld(bug == .darner)))
+            for q in [w,hidden,wet] {
+                let mesh=Mesh(instanced:true)
+                mesh.regional(q,0)
+                Study.require(mesh.parts.contains{$0.shape==bug.piece}==bug.visible(q))
+                let films=mesh.parts.filter{$0.shape.wingFilm}
+                Study.require(films.count==(bug.visible(q) ? 4:0))
+            }
+            var previous=0
+            for level in 0...3 {
+                let torso=shellCheck(bug.piece,level,0.067)
+                var count=torso.i.count/3
+                let minZ=Study.value(torso.v.map{$0.p.z}.min())
+                let maxZ=Study.value(torso.v.map{$0.p.z}.max())
+                for fore in [true,false] {
+                    let (rib,skin)=bug.pair(fore)
+                    for kind in [rib,skin] {
+                        let wing=shellCheck(kind,level,0.058)
+                        count+=wing.i.count/3*2
+                        if kind==skin {
+                            let span=Study.value(wing.v.map{$0.p.x}.max())*bug.size*1000
+                            print("wing",kind,level,"mm",span)
+                            if bug == .darner && !fore {Study.require(span>50 && span<55)}
+                        }
+                    }
+                }
+                print("insect",bug,"lod",level,"body mm",(maxZ-minZ)*1000*bug.size,"triangles",count)
+                Study.require(count>previous);previous=count
+            }
+            var prior=V.zero
+            var maxTravel:Float=0
+            for j in 0...1440 {
+                var t=w;t.tick=315360000+j/12
+                let mesh=Mesh()
+                bug.place(mesh,t,1+Float(j%12)/12,true)
+                let body=Study.value(mesh.parts.first{$0.shape==bug.piece}).transform
+                if j>0 {maxTravel=max(maxTravel,length(body.anchor.xyz-prior))}
+                prior=body.anchor.xyz
+                for fore in [true,false] {
+                    let (rib,skin)=bug.pair(fore)
+                    let a=mesh.parts.filter{$0.shape==rib},b=mesh.parts.filter{$0.shape==skin}
+                    Study.require(a.count==2 && b.count==2)
+                    for l in 0...1 {
+                        let p=a[l].transform,q=b[l].transform
+                        Study.require(p.anchor==q.anchor && p.x==q.x && p.y==q.y && p.z==q.z)
+                        Study.require(length(p.anchor.xyz-body.anchor.xyz)<0.009*bug.size)
+                        let x=p.x.xyz/bug.size,y=p.y.xyz/bug.size,z=p.z.xyz/bug.size
+                        Study.require(abs(length(x)-1)<0.0001 && abs(length(y)-1)<0.0001 && abs(length(z)-1)<0.0001)
+                        Study.require(abs(dot(x,y))+abs(dot(y,z))+abs(dot(z,x))<0.0001)
+                    }
+                }
+            }
+            print("placement",bug,"1441 poses max step mm",maxTravel*1000)
+            Study.require(maxTravel<0.007)
+        }
+    }
+}
 #endif

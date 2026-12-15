@@ -498,10 +498,11 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         st=a.p.xz;
         c.w=a.p.y;
     }
-    if(mat>=224. && mat<224.5) {
+    if((mat>=224. && mat<224.5) || (mat>=228. && mat<=230.)) {
         st=a.p.xz*1000.;
         c.w=a.p.y*1000.;
     }
+    if(mat==232.)c.w=b.anchor.w;
     if(mat==225.) {
         float3 axis=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),axis));
         st=float2(dot(a.n.xyz,right),dot(a.n.xyz,cross(axis,right)));
@@ -571,6 +572,27 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
     float3 eye=normalize(u.eye.xyz-in.p);
     float3 n=normalize(in.n);
     float nv=dot(eye,n);
+    if(in.m==231.) {
+        // Both sides of one optically thin membrane. Preserve the
+        // resolved water, stones, legs and far wings through the film.
+        float grazing=1.-abs(nv);
+        float3 mirror=reflect(-eye,n);
+        float light=noise(mirror.xz*4.71+mirror.y*2.13);
+        float sky=smoothstep(-.42,.48,mirror.y+.29*light);
+        float3 reflection=mix(float3(.045,.102,.037),float3(.711,.839,.973),sky);
+        float3 film=float3(below.rgb);
+        float sheen=.023+.143*pow(grazing,5.);
+        float2 uv=in.local;
+        float tint=noise(uv*float2(12.661,5.014)+grazing*.186);
+        float pigment=(1.-smoothstep(.04,.34,uv.x))*smoothstep(.57,.951,uv.y);
+        float3 body=mix(float3(1.),in.c.xyz,.056+.184*pigment);
+        float3 colors=.808+.192*cos(12.566*grazing+6.283*tint+float3(.237,1.694,4.71));
+        float3 illuminant=reflection*colors*(.671+.694*light)*(.021+.979*u.sun.w);
+        float3 image=mix(film*body,illuminant,sheen);
+        float spark=pow(saturate(dot(mirror,u.sun.xyz)),774.);
+        image+=float3(.98,.897,.76)*(.651*spark*u.sun.w);
+        return half4(half3(image),.148h);
+    }
     if(nv<=0.)discard_fragment();
     if(in.m>61.5 && in.m<62.5) {
         float day=u.sun.w;
