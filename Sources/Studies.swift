@@ -153,6 +153,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             g.menuNeedsUpdate(mammals)
             let choices=(menu.items+mammals.items).filter{CloseLook(rawValue:$0.tag) != nil}
             Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))
+            for visitor in [CloseLook.pondFrog,.wrinkledFrog] {
+                Study.require(choices.contains{$0.tag==visitor.rawValue} == (terrain=="shore"))
+            }
             print("choices",terrain,choices.map{$0.tag})
             Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == (terrain=="shore"))
             if terrain=="cottage" {
