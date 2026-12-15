@@ -16,7 +16,7 @@ enum Piece:Int,CaseIterable {
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case valve
     case ribbonWeed,gravelBar,baySand,eagleRay
-    case dace,finRays
+    case dace,finRays,murasoi,isoFins,chigodara,moridFins
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
     case tarmac,channel,grate,columnLamp
@@ -80,7 +80,9 @@ enum Piece:Int,CaseIterable {
         default:return false
         }
     }
-    var glazing:Bool { self == .pane || self == .finRays || transparentWater || wingFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var finWeb:Bool {self == .finRays || self == .isoFins || self == .moridFins}
+    var swimming:Bool {self == .dace || self == .murasoi || self == .chigodara || self == .eagleRay || finWeb}
+    var glazing:Bool { self == .pane || finWeb || transparentWater || wingFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
@@ -124,6 +126,7 @@ enum Piece:Int,CaseIterable {
         case .eagleRay:return V(52,187,581)
         case .baySand:return V(129,516,1981)
         case .gravelBar:return V(76,207,591)
+        case .murasoi,.isoFins,.chigodara,.moridFins:return V(79,216,598)
         case .dace:return V(63,192,641)
         case .finRays:return V(63,192,641)
         case .hewnBowl:return V(58,214,766)
@@ -284,6 +287,8 @@ enum Piece:Int,CaseIterable {
         case .eagleRay:EagleRay(m,level).build()
         case .baySand:BayFloor.grain(m,level)
         case .gravelBar:m.gravelBar(level)
+        case .murasoi,.chigodara:BayFish(m,level,cod:self == .chigodara).solid()
+        case .isoFins,.moridFins:BayFish(m,level,cod:self == .moridFins).fins(true)
         case .dace:m.dace(level)
         case .finRays:m.finRays(level)
         case .hewnBowl:m.hewnBowl(level)
@@ -707,7 +712,7 @@ final class DetailLibrary {
     }
     func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,fins:Bool=false) {
         var ready=false
-        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && (j/4==Piece.finRays.rawValue)==fins {
+        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && Piece.allCases[j/4].finWeb==fins {
             if !ready {e.setRenderPipelineState(state);ready=true}
             e.setVertexBuffer(model.verts,offset:0,index:0)
             e.setVertexBuffer(buffer,offset:0,index:3)
@@ -770,7 +775,7 @@ final class DetailLibrary {
             v.n.w==7 || v.n.w==56 || v.n.w==61
         }) {roofDraws.insert(index)}
         if !model.v.isEmpty && model.v.allSatisfy({v in
-            v.n.w==182 || (v.n.w>=281 && v.n.w<=285)
+            v.n.w==182 || (v.n.w>=281 && v.n.w<=292)
         }) {submergedDraws.insert(index)}
         let b=Batch(model,device,template:true)
         template[index]=b
@@ -879,7 +884,7 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
-                     .eagleRay,.stipes,.honeyCap,.honeyButton,.leafMould,
+                     .murasoi,.chigodara,.eagleRay,.stipes,.honeyCap,.honeyButton,.leafMould,
                      .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
@@ -951,7 +956,7 @@ final class DetailLibrary {
                         if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
                         if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
                         if lens.vessel && shape == .basinWater {continue}
-                        let fish=shape == .dace || shape == .finRays || shape == .eagleRay
+                        let fish=shape.swimming
                         let j=shape.rawValue*4+(dive && fish ? 1:0)
                         // A wet road has an additional per-pixel material test.
                         let test=cut || side==0 || (lens.vessel && bin.center.y-bin.radius<0.71)
@@ -966,7 +971,7 @@ final class DetailLibrary {
                 for (first,n,shape) in p.spans {
                     if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
-                    let fish=shape == .dace || shape == .finRays || shape == .eagleRay
+                    let fish=shape.swimming
                     let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)
                     if !depth {

@@ -1135,5 +1135,69 @@ extension DetailCheck {
         print("eagle orbit",9001,"air bed lens mm",dry*1000,bed*1000,minEye*1000)
         Study.require(min(dry,bed,minEye)>0.057)
     }
+
+    static let moridScenes=["murasoi","rockHead","rockBed","rockSide","rockTop","chigo","codHead","codBed","codSide","codBelly"]
+    static func moridKind(_ name:String)->Isoya {
+        name.hasPrefix("cod") || name=="chigo" ? .morid:.rockfish
+    }
+    static func moridCamera(_ name:String,_ w:World,_ f:Float)->Camera {
+        let kind=moridKind(name),a=Isoya.Drift(w,f,kind)
+        let views=a.views()
+        switch name {
+        case "codHead","rockHead":return views[1]
+        case "codBed","rockBed":return views[2]
+        case "codSide","rockSide":
+            return Camera(center:views[0].center,yaw:a.angle+1.624,pitch:0.021,radius:a.cod ? 0.231:0.151)
+        case "rockTop":return Camera(center:views[0].center,yaw:a.angle+1.429,pitch:1.147,radius:0.145)
+        case "codBelly":
+            return Camera(center:a.world(V(0,-0.017,0.037)),yaw:a.angle+1.349,pitch:-1.026,radius:0.137)
+        default:return views[0]
+        }
+    }
+    static func moridScene(_ key:String,_ renderer:Renderer)->World {
+        let w=dragonWorld(true)
+        renderer.region(Region.japan(true),81)
+        Study.require(moridKind(key).visible(w))
+        renderer.camera=moridCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func moridFit() {
+        var w=dragonWorld(true)
+        for kind:Isoya in [.rockfish,.morid] {
+            let cod=kind == .morid
+            Study.require(kind.visible(w))
+            Study.require(!kind.visible(dragonWorld(false)))
+            for k in 0...3 {
+                var n=0
+                var low=V(repeating:.infinity),high = -low
+                for piece in [kind.flesh,kind.web] {
+                    let m=shellCheck(piece,k,cod ? 0.209:0.133)
+                    n+=m.i.count/3
+                    for v in m.v {low=min(low,v.p.xyz);high=max(high,v.p.xyz)}
+                    for j in stride(from:0,to:m.i.count,by:3) {
+                        let a=m.v[Int(m.i[j])].p.xyz,b=m.v[Int(m.i[j+1])].p.xyz,c=m.v[Int(m.i[j+2])].p.xyz
+                        Study.require(length_squared(cross(b-a,c-a))>1e-30)
+                    }
+                }
+                let span=(high-low)*1000
+                Study.require(abs(span.z-(cod ? 301.8:172.37))<1.72)
+                print("fish",kind,k,span,n)
+            }
+            var water:Float=1,floor:Float=1,gap:Float=1
+            for i in 0...5301 {
+                w.tick=i
+                let a=Isoya.Drift(w,1,kind)
+                let d=cod ? V(0.063,0.063,0.176):V(0.042,0.051,0.107)
+                let reach=dot(abs(V(a.x.y,a.y.y,a.z.y)),d)
+                water=min(water,w.tide-a.center.y-reach)
+                floor=min(floor,a.center.y-reach-BayFloor.y)
+                for view in a.views() {
+                    gap=min(gap,w.tide-view.eye.y,view.eye.y-BayFloor.y)
+                }
+            }
+            print("swimming",kind,"samples",5302,"water, bottom, lens margins mm",V(water,floor,gap)*1000)
+            Study.require(water>0.047 && floor>0.051 && gap>0.032)
+        }
+    }
 }
 #endif

@@ -44,9 +44,6 @@ extension Mesh {
                 continue
             }
             if v<0.072 {continue}
-            let index=Float(j)
-            let phase=t*1.8+index
-            let shell=rgb(0x78684f)
             switch taxon.name {
             case "Sitta europaea","Alcedo atthis":bird(w,t,v)
             case "Cervus nippon":
@@ -74,10 +71,8 @@ extension Mesh {
             case BayRay.taxon:
                 if w.setting.coastline {BayRay().place(self,w,fraction)}
             case "Sebastes nudus","Physiculus japonicus":
-                if !w.setting.coastline {continue}
-                pose(V(sin(phase*0.28)*13,w.tide+0.006,-43+sin(phase)*0.8),1.57)
-                oval(.zero,V(0.052,0.035,0.18),rgb(0x335854))
-                rod(-south*0.1,-south*0.26,0.031,0.009,shell)
+                let swimmer:Isoya=taxon.name==Isoya.morid.taxon ? .morid:.rockfish
+                if w.setting.coastline {swimmer.place(self,w,fraction)}
             default:continue
             }
         }

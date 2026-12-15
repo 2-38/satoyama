@@ -1163,7 +1163,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // triangles. Fold out all unrelated room, skin and plant work.
     // On a submerged lens, sand and gravel together fill most of the
     // primary and reflected views. Keep their exact models and response.
-    if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,285);
+    if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,292);
     if(fixedKind == -5)m=m==7 ? 7:(m==56 ? 56:61);
     if(fixedKind == -4)m=m<=66 ? (m==65 ? 65:66):(m==67 ? 67:68);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
@@ -3377,6 +3377,67 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m>=286 && m<=292) {
+        float2 q=in.local;
+        float value=abs(in.c.w);
+        bool cod=in.c.w<0.;
+        if(m==288) {
+            float r=length(q);
+            float angle=atan2(q.y,q.x+.0000001);
+            float fiber=noise(float2(angle*27.,11.*r))*.59+noise(q*69.)*.41;
+            float bar=cos(angle*5.1+.484*sin(2.*angle))*smoothstep(.59,.85,r);
+            float3 bright=mix(float3(.385,.252,.181),float3(.94,.793,.463),fiber);
+            if(cod)bright=mix(bright,float3(.533,.637,.719),.62);
+            float pupil=smoothstep(cod ? .691:.574,cod ? .733:.631,length(q*float2(.944,1.09))-.038*cos(3.*angle));
+            bright*=.644+.16*noise(q*18.2);
+            base=mix(float3(.029,.036,.055),bright*(.934-.22*q.y+.287*bar),pupil);
+            base*=1.-.738*smoothstep(.861,1.062,r);
+            rough=.203;ao=.905;
+        } else if(m==291) {
+            rough=.49;ao=.77;
+        } else {
+            float body=noise(q*.139)+.811*noise(q*.281+.417)-.84;
+            float bead=noise(q*4.41);
+            float filigree=noise(q*13.21)-.56;
+            float fine=1.-smoothstep(.00013,.00058,grainPitch);
+            float pattern=.318*body+.292*(bead-.49)+.293*fine*filigree;
+            float light=noise(q*.062);
+            base*=.984+(cod ? .591:.895)*pattern;
+            float x=cod ? 126.57-q.x:66.364-q.x;
+            float line=(cod ? (7.+.035*x-10.*smoothstep(98.,218.,x)):(10.44-8.16*smoothstep(58.,123.,x)));
+            float stripe=1.-smoothstep(.22,.778,abs(q.y-line-.246*body));
+            if(m==287)base=mix(base,float3(.793,.712,.589),stripe*.484);
+            if(!cod && (m==286 || m==287 || m==289)) {
+                float2 cells=(q+float2(1.33*noise(.32*q),6.56*noise(q*.177)))*float2(.273,.328);
+                cells+=.418*body;
+                float2 seed=floor(cells);
+                float2 center=.257+.447*float2(hash(seed),hash(seed+18.234));
+                float chroma=hash(seed+5.648);
+                float edge=length(fract(cells)-center);
+                float halo=.106+.477*saturate(chroma-.582)+.079*(bead-.61);
+                float marked=1.-smoothstep(halo*.76,halo+.077+min(.31,grainPitch*165.),edge);
+                float density=.943-.338*smoothstep(-11.,11.,q.y)-.26*(light-.371);
+                marked*=smoothstep(density-.041,density+.042,chroma+.18*body);
+                marked*=smoothstep(10.,41.,x)*smoothstep(-23.,-5.,q.y);
+                float3 pigment=mix(float3(.864,.476,.069),float3(1.,.848,.265),light);
+                base=mix(base,pigment,marked*(.513+.487*smoothstep(.054,.17,halo)));
+                if(m!=292)base*=.684+.496*noise(q*.143+.452*bead);
+            }
+            if(cod) {
+                float head=1.-smoothstep(27.,84.,x);
+                float lower=1.-smoothstep(-12.,7.,q.y-.105*x);
+                base*=float3(.941,.814,.731)+float3(.087,.117,.384)*lower;
+                base*=1.-head*(.046+.314*lower);
+            }
+            ao=.864+min(.13,.118*value);
+            rough=cod ? .321:.426;
+            if(m==287) {
+                rough-=.114*value;
+                base*=.838+value*.231;
+            }
+            if(m==292)rough=.362;
+        }
+    }
     if(m>=282 && m<286) {
         float2 q=in.local;
         if(m==282 || m==283) {
@@ -4104,6 +4165,22 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==181) {
         float sunlit=saturate(.57-.63*dot(l,n));
         color+=albedo*day*(.117+.54*sun*sunlit);
+    }
+    if(m>=286 && m<=292) {
+        float3 bounce=reflect(-view,n);
+        float sheen=pow(1.-saturate(dot(n,view)),4.);
+        float light=smoothstep(-.11,.76,bounce.y);
+        float pearl=pow(saturate(dot(bounce,normalize(float3(.47,.71,-.53)))),37.);
+        float3 tint=float3(.477,.815,.903);
+        color+=day*albedo*float3(.319,.361,.433);
+        color+=day*tint*(.012+.039*sheen)*light*(m==288 ? .16:1.);
+        if(m==287)color+=day*tint*pearl*(.034+.181*abs(in.c.w));
+        if(m==288) {
+            float glint=pow(saturate(dot(bounce,normalize(float3(.47,.93,.26)))),171.);
+            float pin=pow(saturate(dot(bounce,normalize(float3(.26,.828,.494)))),210.);
+            float bank=1.-smoothstep(.034,.2,abs(bounce.y-.614+.085*noise(bounce.xz*5.31)));
+            color+=day*(tint*(.012*light+.034*bank+.598*pin+.0044*pearl)+.577*glint);
+        }
     }
     if(m>=175 && m<=180) {
         float3 gleam=reflect(-view,n);

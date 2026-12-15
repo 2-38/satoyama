@@ -327,6 +327,32 @@ inline float3 batoid(float3 p,Placement b,thread float3 &n) {
     }
     return p;
 }
+// Bend in standard lengths so the two flanks, rays and caudal fan
+// remain attached. The body wave travels towards the caudal peduncle;
+// the head moves as one unit, with a much smaller respiratory cycle.
+inline float3 rockfish(V a,Placement b,thread float3 &normal) {
+    float sl=b.z.w,t=b.anchor.w,g=b.y.w;
+    float3 p=a.p.xyz;
+    float m=a.n.w;
+    if(m==289.)
+        p.x+=sign(p.x)*(.0012+.0011*g)*a.p.w*a.p.w*sin(M_PI_F*a.c.w);
+    if(m==290.)p.y-=.00039*(1.-g)*smoothstep(.21,.43,p.z/sl);
+    if(m==291. && abs(p.x)>.0037) {
+        float flex=smoothstep(.0037,.014,abs(p.x))*a.c.w*a.c.w;
+        p.x+=sign(p.x)*.00521*flex*sin(t-2.27*a.c.w);
+        p.y+=.00371*flex*sin(t+1.79*a.c.w);
+        normal.z+=flex*.29*sin(t);
+    }
+    float u=max(.0,.457-p.z/sl);
+    float wave=6.67*u-t;
+    float slope=b.x.w*u*(2.*sin(wave)+6.67*u*cos(wave));
+    float scale=rsqrt(1.+slope*slope);
+    p.x*=scale;
+    p.z+=slope*p.x;
+    p.x+=sl*b.x.w*u*u*sin(wave);
+    normal.xz=scale*float2(normal.x-normal.z*slope,normal.z+normal.x*slope);
+    return p;
+}
 // Continuous ripples running across all metre cells, with an analytic
 // gradient for shading. The change at any LOD boundary is under 15 mm.
 float3 sandWaves(float2 q) {
@@ -366,6 +392,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=286. && a.n.w<=292.) {
+        float3 axis=a.n.xyz,q=rockfish(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w>=282. && a.n.w<286.) {
         float3 axis=a.n.xyz,q=batoid(a.p.xyz,b,axis);
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
@@ -759,6 +789,14 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(mat==264. || mat==266. || mat==268.) {
         st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
     }
+    if(mat>=286. && mat<=292.) {
+        float3 axis=a.n.xyz;
+        rockfish(a,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        if(mat!=288. && mat!=291.)st=float2(a.p.z,a.p.y)*1000.;
+        float lip=mat==287. ? .058+.941*saturate(a.c.w)*(1.-.468*a.p.w*a.p.w):.5;
+        c.w=mat==291. ? b.z.w:(b.z.w>.21 ? -lip:lip);
+    }
     if(mat>=282. && mat<286.) {
         float3 axis=a.n.xyz;
         batoid(a.p.xyz,b,axis);
@@ -1099,5 +1137,18 @@ fragment half4 membraneFS(Out in [[stage_in]],half4 under [[color(0)]],constant 
     float3 body=mix(source*float3(.86,.91,.81),tint,.177+.136*rim);
     float3 edge=tint*(1.04-.24*joints)+float3(.081,.054,.014)*(.14+u.sun.w);
     float3 color=mix(body,edge,saturate(rib*.68+.52*base+.21*rim));
+    if(in.m==291.) {
+        float weight=saturate(.393+.368*rib+.379*base+.217*rim+.094*joints);
+        float3 cover=c*float3(.872,.968,1.)*(.733+1.03*light)*(.174+u.sun.w);
+        cover+=float3(.071,.055,.043)*rim;
+        cover*=.676+.321*noise(float2(x,17.*y))+.18*sin(y*28.3+3.56*noise(float2(.461*x,1.62*y)));
+        if(u.dive.x>0.) {
+            float path=distance(in.p,u.eye.xyz);
+            float3 loss=exp(-path*float3(1.79,.897,.81)*(1.+u.time.y*.51));
+            float3 depth=exp(min(.0,in.p.y-meanLevel(in.p.z,u))*float3(1.33,.56,.38));
+            cover=cover*loss*depth+(1.-loss)*float3(.059,.188,.162)*(.076+u.sun.w);
+        }
+        color=mix(source,cover,weight);
+    }
     return half4(half3(color),half(1.25+min(.6,max(.0,-in.p.y))));
 }
