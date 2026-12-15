@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case ribbonWeed,gravelBar
     case dace,finRays
@@ -59,6 +60,20 @@ enum Piece:Int,CaseIterable {
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .promenade:return V(126,321,785)
+        case .weatherDeck:return V(126,321,785)
+        case .guardBay:return V(71,196,402)
+        case .stairHead:return V(85,221,437)
+        case .teaLoft:return V(85,221,437)
+        case .roofArbor:return V(121,332,692)
+        case .roofBed:return V(39,109,292)
+        case .roofBirch:return V(51,173,388)
+        case .roofSeat:return V(78,191,419)
+        case .pvModule:return V(87,206,524)
+        case .roofVent:return V(54,211,527)
+        case .roofStack:return V(96,242,515)
+        case .roofPipes:return V(71,192,484)
+        case .roofAerial:return V(56,152,324)
         case .pane:return V(1,2,4)
         case .sitting:return V(29,92,207)
         case .suite:return V(29,92,207)
@@ -161,6 +176,20 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .promenade:m.roofSurface(level,true)
+        case .weatherDeck:m.roofSurface(level,false)
+        case .guardBay:m.guardBay(level)
+        case .stairHead:m.roofAccess(level,false)
+        case .teaLoft:m.roofAccess(level,true)
+        case .roofArbor:m.roofArbor(level)
+        case .roofBed:m.roofBed(level)
+        case .roofBirch:m.roofBirch(level)
+        case .roofSeat:m.roofSeat(level)
+        case .pvModule:m.pvModule(level)
+        case .roofVent:m.roofVent(level)
+        case .roofStack:m.roofStack(level)
+        case .roofPipes:m.roofPipes(level)
+        case .roofAerial:m.roofAerial(level)
         case .pane:m.glassUnit()
         case .sitting:m.flatInterior(level,.sitting)
         case .suite:m.flatInterior(level,.suite)

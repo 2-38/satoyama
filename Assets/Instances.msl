@@ -171,6 +171,13 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         // streets and the sides of removable concrete shoulders.
         p.y+=smoothstep(0.,.057,margin)*clamp((h-.62)*.0063,-.0026,.0013);
     }
+    if(a.n.w==195. || a.n.w==196.) {
+        float t=u.time.x,phase=b.anchor.w;
+        float height=max(0.,a.p.y-.444);
+        float bend=.011*height*height+.016*smoothstep(.02,.45,height);
+        float gust=.74*sin(1.85*t+phase)+.277*sin(5.33*t+a.p.y*4.);
+        p.xz+=float2(gust,.32*cos(t*2.97+phase))*bend*(1.+.46*u.time.y);
+    }
     if(a.n.w==147.)p.y=max(p.y,.59725);
     if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
     if(a.n.w==142.) p-=b.y.xyz*(.00387*(1.-smoothstep(.16,.91,b.anchor.w)));
@@ -401,6 +408,16 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         st=a.p.xz;
         c.w=a.p.y;
         mat+=(b.y.w+.01+.96*b.anchor.w)*.125;
+    }
+    if(mat==192. || mat==198.)st=float2(a.p.x, dot(a.p.xyz,normalize(float3(0.,.386,-1.))));
+    if(mat==194.) {
+        // Follow the grain along a plank on the deck or a roof batten.
+        float2 q=abs(a.n.y)>.68 ? a.p.xz:float2(a.p.x+.954*a.p.z,a.p.y);
+        st=a.p.y>2.398 ? q.yx:q;
+    }
+    if(mat==197.) {
+        st=a.p.xz;
+        c.w=a.p.y;
     }
     if(mat==50.)st=float2(b.z.w,b.anchor.w);
     return {surfacePosition(p,u),p,n,c,mat,st};

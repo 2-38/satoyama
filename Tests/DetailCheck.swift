@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -308,6 +308,45 @@ final class StageClock {
         renderer.studySunHour=9.45
         renderer.showScale=false
         renderer.camera=overview
+        let roofs:[String:(Int,V,Float,Float,Float)] = [
+            "relax":(1,V(0.312,1.025,1.309),-2.832,0.076,2.33),
+            "beamPost":(1,V(-1.126,0.316,0.456),-2.347,0.286,0.916),
+            "pod":(1,V(1.93,0.527,0.636),-0.872,0.32,1.425),
+            "shelter":(1,V(0.226,1.454,1.387),-2.195,0.113,2.507),
+            "birch":(1,V(1.663,2.275,-1.742),-0.692,0.153,1.696),
+            "brace":(1,V(0.247,2.059,0.913),-1.65,-0.198,1.478),
+            "tapDeck":(0,V(0.203,0.565,0.31),-0.366,0.189,1.641),
+            "stopValve":(0,V(-0.68,0.461,-0.325),0.235,0.274,0.738),
+            "sunCell":(2,V(1.749,0.448,0.264),-0.171,0.53,1.192),
+            "flue":(7,V(-2,4.797,0),-0.814,0.576,1.361),
+            "cisternTop":(0,V(0,0.82,-0.42),-0.54,0.654,8.43),
+            "serviceDeck":(0,V(0.46,0.89,0.81),-0.101,0.22,2.36),
+            "ridgeLine":(1,V(0.13,0.86,0.3),0.519,0.606,8.8),
+            "sunDeck":(1,V(0.62,1.07,1.13),-0.625,0.122,3.26),
+            "canopyDeck":(1,V(1.14,1.72,1.11),0.192,-0.245,3.2),
+            "planter":(1,V(1.91,1.14,-1.22),-0.65,0.214,3.18),
+            "roofShade":(1,V(-1.3,1.17,-1.09),-0.482,0.235,3.17),
+            "solarBank":(2,V(0.06,1.25,0.05),-0.82,0.654,8.75),
+            "cells":(2,V(0.61,0.43,1.11),1.014,0.37,2.46),
+            "workDeck":(3,V(0.02,1.12,0.05),0.21,0.654,8.7),
+            "motorStack":(3,V(1.63,1.02,-1.04),-0.644,0.225,3.05),
+            "roofAnnex":(4,V(0.21,1.02,0.1),0.56,0.534,9.07),
+            "eaves":(4,V(0.72,2,0.81),-0.462,0.012,3.31),
+            "smokestack":(7,V(0.03,1.731,-0.04),-0.59,0.567,9.36),
+            "brickLip":(7,V(1.99,4.61,0.03),0.76,0.326,1.56),
+            "landing":(3,V(0.314,0.353,0.888),0.944,0.108,4.23)
+        ]
+        if let (j,d,yaw,pitch,r)=roofs[name] {
+            world.era=4
+            let use:Use=j==1 ? .flat:j==7 ? .mill:.tower
+            world.lots[j].use=use
+            var rng=RNG(seed:UInt64(j+112))
+            let h=Float(Mesh().storeys(use,j,&rng))*2.85
+            let p=lotCenter(j),s:Float=p.y>0 ? -1:1
+            renderer.camera=Camera(center:V(p.x+d.x*s,h+0.56+d.y,p.y+d.z*s),
+                                   yaw:yaw+(s>0 ? 0:.pi),pitch:pitch,radius:r)
+            return world
+        }
         if coastViews.contains(name) {return moor(name,renderer)}
         if let (north,slot)=lookouts[name] {
             let bay=Region.japan(north)
@@ -2445,6 +2484,56 @@ final class StageClock {
             }
         }
     }
+    static func roofTest() {
+        let items:[Piece]=[.promenade,.weatherDeck,.guardBay,.stairHead,.teaLoft,.roofArbor,.roofBed,.roofSeat,
+                           .roofBirch,.pvModule,.roofVent,.roofStack,.roofPipes,.roofAerial,.cistern,.outdoor]
+        var parts=[Piece:[Int]](),reach=[Piece:V](),low=[Piece:V](),high=[Piece:V]()
+        for item in items {
+            var counts=[Int](),a=V(repeating:50),b = -a
+            var size=V.zero
+            for level in 0...3 {
+                let m=item.shape(level)
+                validate(m)
+                counts.append(m.i.count/3)
+                for q in m.v {
+                    let p=q.p.xyz
+                    a=min(a,p);b=max(b,p)
+                    size=max(size,V(length(p),length(p*V(1.066,1,1)),length(p*V(0.93,0.93,0.93))))
+                }
+            }
+            Study.require(counts.sorted()==counts && counts[0]>0)
+            parts[item]=counts;reach[item]=size;low[item]=a;high[item]=b
+            print("rooftop-item",item,counts,"radius",size.x,"box",a,b)
+        }
+        var clips=0,n=0
+        for layout in RoofLayout.allCases {
+            let m=Mesh(instanced:true)
+            m.roof(layout,0,0,V(repeating:1))
+            validate(m)
+            var output=[Int](repeating:m.i.count/3,count:4)
+            for p in m.parts {
+                let count=Study.value(parts[p.shape])
+                let extent=Study.value(reach[p.shape])
+                let scale=length(p.transform.x.xyz)
+                let r=scale<0.96 ? extent.z:scale>1.016 ? extent.y:extent.x
+                let sway:Float=p.shape == .roofBirch ? 0.236:p.shape == .roofBed ? 0.037:0
+                if r+sway>p.radius {clips+=1;print("guard",layout,p.shape,r+sway,p.radius)}
+                let foot=Study.value(low[p.shape]).y*p.transform.y.y+p.transform.anchor.y-RoofLayout.floor
+                switch p.shape {
+                case .cistern:Study.require(abs(foot-0.506)<0.001)
+                case .roofAerial:Study.require(abs(foot-2.494)<0.001)
+                case .guardBay:Study.require(abs(foot-0.3395)<0.001)
+                case .promenade,.weatherDeck:Study.require(abs(foot+0.096)<0.001)
+                default:Study.require(foot>=(-0.035) && foot<=0.0006)
+                }
+                for j in 0..<4 {output[j]+=count[j]}
+                n+=1
+            }
+            print("rooftop",layout,output,"placed",m.parts.count)
+        }
+        print("rooftop bounds checked",n,"short",clips)
+        Study.require(clips==0)
+    }
     static func roomTest(_ write:Bool) {
         var radius:Float=0
         let floorPlans:[Piece]=[.suite,.sitting,.lobby,.workroom]
@@ -2914,6 +3003,7 @@ final class StageClock {
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
+        if args==["--roof-fit"] {roofTest();return}
         if args==["--cast-fit"] {castTest();return}
         if args==["--stability"] {try stability();return}
         let mirrorTest=args.contains("--mirror-test")
