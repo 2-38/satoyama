@@ -19,6 +19,83 @@ private struct FacePoints: @unchecked Sendable {
     }
 }
 
+
+// Keep only array storage, never the previous pose or a link to its world.
+// Each pool belongs to one renderer and is touched only before and after
+// the synchronous draw. Close and distant meshes have very different sizes.
+struct ActorBuffers {
+    private var bins=[[(vertices:[Vertex],indices:[UInt32])]](repeating:[],count:2)
+    private var held=0
+    private func cost(_ mesh:Mesh)->Int {
+        mesh.v.capacity*MemoryLayout<Vertex>.stride+mesh.i.capacity*MemoryLayout<UInt32>.stride
+    }
+    mutating func take(_ mesh:Mesh,_ near:Bool) {
+        guard let old=bins[near ? 1:0].popLast() else {return}
+        mesh.v=old.vertices;mesh.i=old.indices
+        held-=cost(mesh)
+    }
+    mutating func recover(_ mesh:Mesh,_ near:Bool) {
+        let space=cost(mesh)
+        if held+space<=48*1024*1024 {
+            held+=space
+            mesh.i.removeAll(keepingCapacity:true)
+            mesh.v.removeAll(keepingCapacity:true)
+            bins[near ? 1:0].append((mesh.v,mesh.i))
+        }
+        mesh.v=[];mesh.i=[]
+    }
+}
+
+// Resolve movement and the exchange of objects on the render thread.
+// Workers can read only immutable pose inputs. Each owns a distinct mesh
+// and, for a pet, a private copy of its own spring and contact history.
+// Only the render thread sees the ordered results after the join.
+private struct ActorDraw: @unchecked Sendable {
+    let sheet:Mesh
+    let near:Bool
+    let pet:QuadMotionCache.Key?
+    let build:@Sendable (Mesh)->Void
+    static func render(_ cast:[ActorDraw]) {
+        DispatchQueue.concurrentPerform(iterations:cast.count) {j in
+            let actor=cast[j]
+            actor.build(actor.sheet)
+        }
+    }
+}
+
+private extension Mesh {
+    // Preserve both draw order and every attachment to the animated buffers.
+    // A zero guide start is a sentinel for patches without a lash fan.
+    func attach(_ m:Mesh) {
+        let vertex=v.count,index=i.count
+        v.append(contentsOf:m.v)
+        i.append(contentsOf:m.i)
+        let delta=UInt32(vertex)
+        i.withUnsafeMutableBufferPointer {indices in
+            for k in index..<indices.count {indices[k] &+= delta}
+        }
+        parts.append(contentsOf:m.parts)
+        footprints.append(contentsOf:m.footprints)
+        for p in m.pelts {
+            pelts.append(Pelt(start:p.start+index,faces:p.faces,root:p.root,direction:p.direction,kind:p.kind))
+        }
+        for p in m.patches {
+            let range=(p.range.lowerBound+index)..<(p.range.upperBound+index)
+            let roots=p.guideStart==0 ? p.roots:(p.roots.lowerBound+vertex)..<(p.roots.upperBound+vertex)
+            patches.append(Relief(range:range,center:p.center,width:p.width,
+                    guideStart:p.guideStart==0 ? 0:p.guideStart+vertex,guideCount:p.guideCount,
+                    roots:roots,kind:p.kind,scale:p.scale))
+        }
+        if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean}
+        #if DETAIL_STUDY
+        contactMarks.append(contentsOf:m.contactMarks)
+        #endif
+        if let fine=m.gauze {
+            if let gauze {gauze.attach(fine)} else {gauze=fine}
+        }
+    }
+}
+
 extension Mesh {
     // A heading can point at the full well for several seconds while the
     // walker only advances a few millimetres. Match the stride to progress
@@ -552,17 +629,39 @@ extension Mesh {
             history.strides=history.strides.filter{time >= $0.value.time && time-$0.value.time<=0.26}
         }
         var occupied=Set<Int>()
-        for (j,a) in world.people.enumerated(){
-            pose(world.footing(a.p,paving),a.heading)
-            let actorStart=v.count
+        // The solver may purge stale entries at 256. Use the sequential
+        // path around a purge or if a replay contains a duplicate key.
+        func independent()->Bool {
+            guard let history=poseHistory,handTrace==nil,world.people.count>=4 else {return false}
             #if DETAIL_STUDY
-            let actorIndex=i.count
+            if serialCast {return false}
             #endif
-            measuringFace=inspectIndex==j
-            // A 30 cm portrait projects the neighbouring heads beyond the
-            // depth of field. Keep their poses, circulation and shadows but
-            // spend the fine meshes and hair layers on the focal subject.
-            let close=measuringFace || (!closePortrait && distance(base,eye)<7)
+            var keys=Set<QuadMotionCache.Key>()
+            for (j,a) in world.people.enumerated() where a.species != 0 {
+                if !keys.insert(key(a,j)).inserted {return false}
+            }
+            return history.mammals.states.count+keys.count<=256
+        }
+        func key(_ a:Person,_ j:Int)->QuadMotionCache.Key {
+            .init(species:a.species==1 ? 1:2,identity:a.pet?.id ?? j)
+        }
+        func mark(_ j:Int,_ first:Int,_ from:Int) {
+            guard let focus=inspectIndex,focus != j else {return}
+            occluders.append((j,first..<v.count))
+            #if DETAIL_STUDY
+            passers.append(from..<i.count)
+            #endif
+        }
+        let threaded=independent()
+        var cast=[ActorDraw]()
+        let era=world.era>=3,tick=world.familyTime
+        for (j,a) in world.people.enumerated() {
+            pose(world.footing(a.p,paving),a.heading)
+            // At portrait distance spend the fine skin, cloth and hair
+            // only on the focused subject. Other people still cast shadows.
+            let close=inspectIndex==j || (!closePortrait && distance(base,eye)<7)
+            let draw:@Sendable (Mesh)->Void
+            let pet:QuadMotionCache.Key?
             if a.species==0 {
                 var dock:V?
                 if let station=a.atCup,station.hold>0,a.pace<0.08,a.intent=="水飲み",
@@ -584,16 +683,51 @@ extension Mesh {
                 let mobile=figure==nil && !turn.engaged && serve==nil && a.crossing==nil
                 let (point,space)=footRoom(world,a,j,time,mobile)
                 if point != a.p {base=world.footing(point,paving)}
-                human(a,figure?.serial ?? a.identity ?? j,world.era>=3,time,close,world.resident(a),world.familyTime,
-                      exchange,turn,figure==nil ? fraction:1,dock,figure?.working,serve,motion?.readiness(a.identity ?? j) ?? 1,space:space)
+                let id=figure?.serial ?? a.identity ?? j,member=world.resident(a)
+                let portion:Float=figure==nil ? fraction:1,working=figure?.working
+                let ready=motion?.readiness(a.identity ?? j) ?? 1,cup=dock
+                draw={m in
+                    m.human(a,id,era,time,close,member,tick,exchange,turn,portion,cup,working,serve,ready,space:space)
+                }
+                pet=nil
+            } else {
+                pet=key(a,j)
+                draw={$0.companion(a,j,world,fraction,close)}
             }
-            else {
-                companion(a, j, world, fraction, close)
+            if threaded {
+                let sheet=Mesh(instanced:instanced,strands:strands)
+                sheet.fineRoots=fineRoots;sheet.paving=paving
+                sheet.base=base;sheet.right=right;sheet.forward=forward
+                sheet.measuringFace=inspectIndex==j
+                #if DETAIL_STUDY
+                sheet.serialFace=serialFace
+                #endif
+                poseHistory?.buffers.take(sheet,close)
+                if let pet {
+                    let history=PoseHistory()
+                    history.mammals.states[pet]=poseHistory?.mammals.states[pet]
+                    sheet.poseHistory=history
+                }
+                cast.append(ActorDraw(sheet:sheet,near:close,pet:pet,build:draw))
+            } else {
+                let first=v.count,from=i.count
+                measuringFace=inspectIndex==j
+                draw(self)
+                mark(j,first,from)
             }
-            if inspectIndex != nil && !measuringFace {occluders.append((j,actorStart..<v.count))}
-            #if DETAIL_STUDY
-            if inspectIndex != nil && !measuringFace {passers.append(actorIndex..<i.count)}
-            #endif
+        }
+        if threaded {
+            ActorDraw.render(cast)
+            for (j,actor) in cast.enumerated() {
+                let first=v.count,from=i.count
+                let sheet=actor.sheet
+                attach(sheet)
+                mark(j,first,from)
+                if let pet=actor.pet {
+                    poseHistory?.mammals.states[pet]=sheet.poseHistory?.mammals.states[pet]
+                }
+                poseHistory?.buffers.recover(sheet,actor.near)
+            }
         }
         measuringFace=false
         pose()

@@ -1159,6 +1159,69 @@ final class StageClock {
             }
         }
     }
+    static func castTest() {
+        var world=World(seed:81)
+        var count=0
+        func bytes<T>(_ a:[T],_ b:[T])->Bool {
+            guard a.count==b.count else {return false}
+            if a.isEmpty {return true}
+            return a.withUnsafeBytes {p in b.withUnsafeBytes {q in
+                memcmp(p.baseAddress!,q.baseAddress!,p.count)==0
+            }}
+        }
+        for tick in [488,34200] {
+            while world.tick<tick {world.step()}
+            let solo=PoseHistory(),group=PoseHistory()
+            var cost=[[Double](),[Double]()]
+            var far=0,near=0,size=0
+            for j in 0..<64 {
+                if j%5==0 {world.step()}
+                let subject=(j/4)%max(1,world.people.count)
+                let face=j%4>=2 && world.people.indices.contains(subject) ? subject:nil
+                let eye=face.map{world.footing(world.people[$0].p)+V(0,1.35,0.8)} ?? (j%4==1 ? V(4,1.5,3):V(40,21,40))
+                func draw(_ k:Int)->Mesh {
+                    let m=Mesh(instanced:true,strands:true)
+                    m.inspectIndex=face;m.closePortrait=j%8==3
+                    m.poseHistory=k==0 ? solo:group
+                    m.fineRoots=j%11 != 0
+                    m.serialCast=k==0
+                    let start=ProcessInfo.processInfo.systemUptime
+                    m.life(world,Float(j%5)*0.2,eye)
+                    let ms=1000*(ProcessInfo.processInfo.systemUptime-start)
+                    if j>3 {cost[k].append(ms)}
+                    return m
+                }
+                let a=draw(j%2),b=draw(1-j%2)
+                Study.require(bytes(a.i,b.i) && bytes(a.v,b.v))
+                Study.require(a.gauze?.i==b.gauze?.i && bytes(a.gauze?.v ?? [],b.gauze?.v ?? []))
+                Study.require(a.faceCenter==b.faceCenter && a.faceLean==b.faceLean && a.contactMarks==b.contactMarks)
+                Study.require(a.occluders.elementsEqual(b.occluders,by:==) && a.passers==b.passers)
+                Study.require(a.parts.count==b.parts.count && a.footprints.count==b.footprints.count)
+                Study.require(a.pelts.count==b.pelts.count && a.patches.count==b.patches.count)
+                for (l,r) in zip(a.parts,b.parts) {
+                    let x=l.transform,y=r.transform
+                    Study.require(l.shape==r.shape && l.size==r.size && l.radius==r.radius)
+                    Study.require(x.anchor==y.anchor && x.x==y.x && x.y==y.y && x.z==y.z && x.tint==y.tint)
+                }
+                for (l,r) in zip(a.footprints,b.footprints) {
+                    Study.require(l.center==r.center && l.direction==r.direction && l.size==r.size && l.owner==r.owner && l.paws==r.paws)
+                }
+                for (l,r) in zip(a.pelts,b.pelts) {
+                    Study.require(l.start==r.start && l.faces==r.faces && l.root==r.root && l.kind==r.kind && l.direction==r.direction)
+                }
+                for (l,r) in zip(a.patches,b.patches) {
+                    Study.require(l.range==r.range && l.center==r.center && l.width==r.width && l.kind==r.kind && l.scale==r.scale)
+                    Study.require(l.guideStart==r.guideStart && l.guideCount==r.guideCount && l.roots==r.roots)
+                }
+                size=max(size,a.v.count*48+a.i.count*4)
+                if a.patches.isEmpty {far+=1} else {near+=1}
+                count+=1
+            }
+            print("residents",world.people.filter{$0.species==0}.count,"pets",world.people.filter{$0.species != 0}.count,
+                  "ordinary",far,"close",near,"peak bytes",size,"ms serial and joined",cost.map{$0.sorted()[$0.count/2]})
+        }
+        print("cast",count,"identical poses and indices")
+    }
     static func stability() throws {
         pigmentation()
         for animal in ["dog","cat","fox","hare"] {
@@ -2851,6 +2914,7 @@ final class StageClock {
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
+        if args==["--cast-fit"] {castTest();return}
         if args==["--stability"] {try stability();return}
         let mirrorTest=args.contains("--mirror-test")
         WaterSheet.fullMirror=args.contains("--full-mirror")

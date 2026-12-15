@@ -17,6 +17,7 @@ struct Footprint {
     }
 }
 final class PoseHistory {
+    var buffers=ActorBuffers()
     var pressure=PressureWaves()
     let mammals=QuadMotionCache()
     let birds=AvianMotion()
@@ -42,6 +43,7 @@ class Mesh {
     var contactMarks=[V]()
     var priorFooting=false
     var serialFace=false
+    var serialCast=false
     var passers=[Range<Int>]()
     #endif
     var closePortrait=false
