@@ -5,6 +5,57 @@ import simd
 // without requiring a simulation actor, renderer or Metal command queue.
 enum FamilyPortrait {
     static let side=112
+    // A subpixel strand should colour a line of pixels lightly. Sampling
+    // the two sides as an opaque triangle gives a few isolated black dots.
+    // Splat the seven projected stations in strokes shorter than a pixel,
+    // resolving them against the completed face and the solid locks.
+    private static func stroke(_ first:Int,_ stop:Int,_ mesh:Mesh,_ points:[V],
+                               _ depth:[Float],_ pixels:inout [UInt8],_ n:Int,_ light:V) {
+        guard first<stop,(stop-first)%14==0 else {return}
+        let wide=Float(n)
+        for root in stride(from:first,to:stop,by:14) {
+            let v=mesh.v[root]
+            let exposure=0.68+0.53*sat(dot(v.n.xyz,light))
+            let color=simd_clamp(v.c.xyz*exposure,.zero,V(repeating:1))*255
+            var a=(points[root]+points[root+1])*0.5
+            for j in 1...6 {
+                let k=root+2*j
+                let b=(points[k]+points[k+1])*0.5
+                let move=b-a
+                let run=sqrt(move.x*move.x+move.y*move.y)
+                let count=max(1,min(2*n,Int(ceil(run))))
+                let inv=1/Float(count)
+                let ds=min(1,run*inv)
+                for m in 0..<count {
+                    let t=(Float(m)+0.5)*inv
+                    let p=a+t*move
+                    if p.x<0 || p.y<0 || p.x>=wide-1 || p.y>=wide-1 {continue}
+                    let x=Int(p.x),y=Int(p.y)
+                    let dx=p.x-Float(x),dy=p.y-Float(y)
+                    let u=(Float(j-1)+t)/6
+                    let weight=(0.369-0.332*u*u)*ds
+                    for i in 0..<4 {
+                        let xx=i%2,yy=i/2
+                        let z=(y+yy)*n+x+xx
+                        if p.z<depth[z]-0.00017 {continue}
+                        let coverage=weight*(xx==0 ? 1-dx:dx)*(yy==0 ? 1-dy:dy)
+                        let idx=z*4
+                        let old=Float(pixels[idx+3])*(1-coverage)
+                        let opacity=old+255*coverage
+                        if opacity<1 {continue}
+                        let mix=255*coverage/opacity
+                        for c in 0...2 {
+                            let background=Float(pixels[idx+c])
+                            let pigment=background+(color[c]-background)*mix
+                            pixels[idx+c]=UInt8(clamping:Int(pigment+0.5))
+                        }
+                        pixels[idx+3]=UInt8(clamping:Int(opacity+0.5))
+                    }
+                }
+                a=b
+            }
+        }
+    }
     static func rgba(_ person:Resident,_ tick:Int)->[UInt8] {
         let m=Mesh()
         let t=person.died ?? person.departed ?? tick
@@ -28,8 +79,13 @@ enum FamilyPortrait {
         let origin=growth*(1.63-0.14*young)
         let light=normalize(V(-0.54,0.71,0.9))
         let points=m.v.map { q in V(q.p.x*scale+111.5,111.5-(q.p.y-origin)*scale,q.p.z) }
+        let first=m.v.firstIndex{$0.n.w==38 && $0.c.w > -0.125 && $0.c.w < -0.075}
+        let end=m.v.firstIndex{$0.n.w==30} ?? 0
+        let start=first ?? end
+        let drawLines=start<end && (end-start)%14==0
         for j in stride(from:0,to:m.i.count,by:3) {
             let i=Int(m.i[j]),k=Int(m.i[j+1]),l=Int(m.i[j+2])
+            if drawLines && i>=start && i<end {continue}
             let p=points[i],q=points[k],r=points[l]
             let lo=simd_min(p,simd_min(q,r)),hi=simd_max(p,simd_max(q,r))
             if lo.y>=Float(n) || hi.y<0 || lo.x>=Float(n) || hi.x<0 || !lo.x.isFinite || !lo.y.isFinite {continue}
@@ -85,6 +141,7 @@ enum FamilyPortrait {
                 }
             }
         }
+        if drawLines {stroke(start,end,m,points,z,&pixels,n,light)}
         #if DETAIL_STUDY
         for eye:Int8 in [0,1] {
             var dark=0
@@ -94,18 +151,28 @@ enum FamilyPortrait {
         #endif
         // Reduce to straight-alpha RGBA as expected by the image
         // provider. Transparent samples cannot darken a fine strand.
+        return downsample(pixels,side)
+    }
+
+    // C is straight RGB. Resolve as sum(C * alpha) / sum(alpha);
+    // coverage can be fractional even at the supersampled resolution.
+    static func downsample(_ pixels:[UInt8],_ side:Int)->[UInt8] {
+        let n=side*2
         var result=[UInt8](repeating:0,count:4*side*side)
         for y in 0..<side {
             for x in 0..<side {
                 let src=8*(y*n+x),dst=4*(y*side+x)
                 let next=src+n*4
-                func sum(_ i:Int)->Int {
-                    Int(pixels[src+i])+Int(pixels[src+4+i])+Int(pixels[next+i])+Int(pixels[next+4+i])
+                let a=Int(pixels[src+3]),b=Int(pixels[src+7])
+                let c=Int(pixels[next+3]),d=Int(pixels[next+7])
+                let weight=a+b+c+d
+                if weight<2 {continue}
+                for i in 0..<3 {
+                    let top=a*Int(pixels[src+i])+b*Int(pixels[src+4+i])
+                    let bottom=c*Int(pixels[next+i])+d*Int(pixels[next+4+i])
+                    result[dst+i]=UInt8((top+bottom+weight/2)/weight)
                 }
-                let count=sum(3)/255
-                if count==0 {continue}
-                for c in 0..<3 {result[dst+c]=UInt8((sum(c)+count/2)/count)}
-                result[dst+3]=UInt8((255*count+2)/4)
+                result[dst+3]=UInt8((weight+2)/4)
             }
         }
         return result

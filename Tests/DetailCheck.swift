@@ -2621,9 +2621,14 @@ final class StageClock {
             let name=member.female ? "female":"male"
             let head=Surface.get(name)
             let hair=Surface.get(name+"Down"),distant=Surface.get(name+"DownLow")
-            Study.require(hair.hairGuides==2424 && distant.hairGuides==0)
-            let a=37*193,b=10*49
-            Study.require(hair.vertices.count==a+132*55+14*2424 && distant.vertices.count==b+132*18)
+            let guides=3680
+            Study.require(hair.hairGuides==guides && distant.hairGuides==0)
+            Study.require(hair.vertices.count==guides*14 && distant.vertices.count==guides*14/8)
+            Study.require(hair.indices.count==36*guides && distant.indices.count==36*guides/8)
+            for j in 0..<guides {
+                let root=hair.vertices[j*14],tip=hair.vertices[j*14+12]
+                Study.require(root.n.w==38 && tip.n.w>38 && tip.n.w<38.016)
+            }
             let person=Person(species:0,p:.zero,goal:.zero,identity:id)
             for age in 0..<4 {for k in -1...1 {
                 var turn=ConversationPose()
@@ -2639,19 +2644,15 @@ final class StageClock {
                 let close=body(true),far=body(false)
                 let cm=Study.value(close.v.firstIndex{$0.n.w==38}),fm=Study.value(far.v.firstIndex{$0.n.w==38})
                 let patch=Study.value(close.patches.first{$0.guideCount>0})
-                Study.require(patch.roots.lowerBound==cm+a+132*55 && patch.roots.count==14*2424)
+                Study.require(patch.roots.lowerBound==cm && patch.roots.count==14*guides)
                 Study.require(close.v[patch.roots.upperBound].n.w==30 && far.v[fm+distant.vertices.count].n.w==30)
-                for j in 0...9 {for a in 0...48 {
-                    let point=close.v[cm+4*j*193+4*a].p.xyz
-                    maxDrift=max(maxDrift,distance(far.v[fm+j*49+a].p.xyz,point))
+                for j in 0..<(guides/8) {for i in 0..<14 {
+                    let p=close.v[cm+8*j*14+i]
+                    let q=far.v[fm+j*14+i]
+                    Study.require(p.n.w==38 && q.n.w==38 && p.c==q.c)
+                    maxDrift=max(maxDrift,distance(p.p.xyz,q.p.xyz))
                     roots+=1
                 }}
-                for lock in 0..<132 {for u in 0..<6 {for w in 0..<3 {
-                    let p=close.v[cm+a+55*lock+10*u+2*w].p.xyz
-                    let q=far.v[fm+b+18*lock+3*u+w].p.xyz
-                    maxDrift=max(maxDrift,distance(p,q))
-                    roots+=1
-                }}}
                 poses+=1
                 if k != 0 {continue}
                 let skin=Study.value(close.v.firstIndex{abs($0.n.w-31)<0.24})
@@ -2668,7 +2669,7 @@ final class StageClock {
                 if id<2 {print("profile",id,age,"mm nose above lip",1000*(nose-lip),"above brow",1000*(nose-brow))}
             }}
         }
-        print("first hair",poses,"cap pairs",roots,"max drift mm",1000*maxDrift,"lip excess mm",1000*worst)
+        print("first hair",poses,"guide pairs",roots,"max drift mm",1000*maxDrift,"lip excess mm",1000*worst)
         Study.require(maxDrift<0.000006 && worst<0.0002 && poses==144)
     }
     // All solid locks have the same centreline at both distances.
@@ -2979,6 +2980,10 @@ final class StageClock {
         print("lower lip",count,"largest closest gap mm",worst,"wall overlap mm",deepest)
     }
     static func albumTest(_ write:Bool)throws {
+        let fine:[UInt8]=[255,0,0,85, 0,255,0,170, 255,255,255,0, 0,0,255,0]
+        Study.require(FamilyPortrait.downsample(fine,1)==[85,170,0,64])
+        let bright:[UInt8]=[255,40,6,91, 255,40,6,90, 255,40,6,49, 255,40,6,25]
+        Study.require(FamilyPortrait.downsample(bright,1)==[255,40,6,64])
         let tick=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<12 {_=family.register(tick,0,"来訪")}

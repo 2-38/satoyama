@@ -371,7 +371,9 @@ extension Mesh {
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
-        let (hatBase,corneas)=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age)
+        let years=member.map{Float(max(0,tick-$0.born))/Float(yearTicks)} ?? 30
+        let firstCoat=1-smooth(-0.12,2.8,years)
+        let (hatBase,corneas)=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age,firstCoat)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member,let headProfile {
             let genes=member.inherited
@@ -379,7 +381,7 @@ extension Mesh {
             let maturity=smooth(32,83,Float(age))
             let facialGrowth=FacialGrowth(female,age)
             let ageBand=Float(min(age,110))*0.25
-            let early=1-smooth(0,7.5,Float(max(0,tick-member.born))/Float(yearTicks))
+            let early=1-smooth(0,7.5,years)
             let lens=V(0,0.72,0.087)
             let gap=(genes[0]-0.5)*0.0046
             let brow=(genes[1]-0.5)*0.008
@@ -408,7 +410,7 @@ extension Mesh {
                 let t=simd_clamp((x-start)/(end-start),.zero,F(repeating:1))
                 return t*t*(3-2*t)
             }
-            let comb=0.004*youth+0.005*genes[1]
+            let comb:Float=age<4 ? 0:0.004*youth+0.005*genes[1]
             let ends=0.002*(genes[4]-0.36)
             @inline(__always) @Sendable func rotate(_ q:V)->V {right*q.x+up*q.y+forward*q.z}
             @inline(__always) @Sendable func reshape(_ k:Int,_ source:Vertex)->Vertex {
@@ -434,6 +436,14 @@ extension Mesh {
                         let brow=thin*smooth(0.006,0.017,abs(rest.x))*(1-smooth(0.048,0.060,abs(rest.x)))
                         let fill=V(0.824,0.596,0.462)-vertex.c.xyz
                         vertex.c+=F(fill*(0.63*brow),0)
+                    }
+                    // The fine crest has no opaque cap. Leave a soft
+                    // pigment under the guides, also at subpixel sizes.
+                    if age<4 && vertex.c.x<0.73 {
+                        let crown=max(smooth(0.023,0.041,rest.y),smooth(0.033,0.075,-rest.z))
+                        let dark=1-smooth(0.53,0.73,vertex.c.x)
+                        let tint=V(0.738,0.517,0.401)
+                        vertex.c+=F((tint-vertex.c.xyz)*(crown*dark*(0.083+0.792*firstCoat)),0)
                     }
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
@@ -517,8 +527,7 @@ extension Mesh {
                     let silver=sat(grey+ageing*sideburn+ageing*0.22*smooth(0.054,0.081,a))
                     vertex.c*=F(dye,1)
                     if age<4 {
-                        let fine=1-smooth(0,3.75,Float(age))
-                        vertex.c+=F(0.042,0.039,0.033,0)*fine
+                        vertex.c+=F(0.026,0.019,0.016,0)*firstCoat
                     }
                     vertex.c+=F(0.34,0.337,0.32,0)*silver
                 }

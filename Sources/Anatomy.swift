@@ -120,7 +120,7 @@ extension Mesh {
         }
         faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int)->(Kasa.Mount?,Int) {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int,_ firstCoat:Float)->(Kasa.Mount?,Int) {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
@@ -130,12 +130,19 @@ extension Mesh {
         else {asset(name+lod,origin,nod)}
         let hair=Surface.get(name+part+lod)
         let offset=start
+        let axis=V(0,0.007,female ? -0.074:-0.084)
         let reflection=V(mirror ? -1:1,1,1)
         v.append(contentsOf:hair.vertices)
         v.withUnsafeMutableBufferPointer { points in
             for j in Int(offset)..<points.count {
                 let x=points[j]
                 var p=x.p.xyz
+                if firstCoat>0 {
+                    // Shorten the loft, keeping each root where it emerges
+                    // and keeping both silhouettes on the same scalp.
+                    let h=x.n.w-38
+                    if h>0 {p-=normalize(p-axis)*(firstCoat*0.45*h)}
+                }
                 // The coil uses the high V island. Its fine guides have
                 // their own high U island and move with the same knot.
                 if youth>0 && (x.c.w>0.30 || x.p.w>0.30) {
