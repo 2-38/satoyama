@@ -2714,31 +2714,32 @@ final class StageClock {
     // bob. Measure the exposed rim, excluding the ear canal and the cheek.
     // Both surfaces are solid triangles, so a handful of opaque fibres
     // crossing a gap cannot make this check pass.
+    static func depth(_ target:inout [Float],_ a:V,_ b:V,_ c:V,_ width:Int) {
+        let p=P(a.y,a.z),u=P(b.y,b.z)-p,v=P(c.y,c.z)-p
+        let area=u.x*v.y-u.y*v.x
+        if abs(area)<0.0001 {return}
+        let lo=simd_max(P.zero,simd_min(p,simd_min(p+u,p+v)))
+        let hi=simd_min(P(repeating:Float(width-1)),simd_max(p,simd_max(p+u,p+v)))
+        let x0=Int(ceil(lo.x)),x1=Int(floor(hi.x))
+        let y0=Int(ceil(lo.y)),y1=Int(floor(hi.y))
+        if x1<x0 || y1<y0 {return}
+        for y in y0...y1 {
+            for x in x0...x1 {
+                let s=P(Float(x),Float(y))-p
+                let t=(s.x*v.y-s.y*v.x)/area,r=(s.y*u.x-s.x*u.y)/area
+                if t < -0.00001 || r < -0.00001 || t+r>1.00001 {continue}
+                let i=x+width*y
+                target[i]=max(target[i],a.x+(b.x-a.x)*t+(c.x-a.x)*r)
+            }
+        }
+    }
+
     static func pinnaTest() {
         let now=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<12 {_=family.register(now,0,"来訪")}
         let raw=Surface.get("female")
         let width=288
-        func depth(_ target:inout [Float],_ a:V,_ b:V,_ c:V) {
-            let p=P(a.y,a.z),u=P(b.y,b.z)-p,v=P(c.y,c.z)-p
-            let area=u.x*v.y-u.y*v.x
-            if abs(area)<0.0001 {return}
-            let lo=simd_max(P.zero,simd_min(p,simd_min(p+u,p+v)))
-            let hi=simd_min(P(repeating:Float(width-1)),simd_max(p,simd_max(p+u,p+v)))
-            let x0=Int(ceil(lo.x)),x1=Int(floor(hi.x))
-            let y0=Int(ceil(lo.y)),y1=Int(floor(hi.y))
-            if x1<x0 || y1<y0 {return}
-            for y in y0...y1 {
-                for x in x0...x1 {
-                    let s=P(Float(x),Float(y))-p
-                    let t=(s.x*v.y-s.y*v.x)/area,r=(s.y*u.x-s.x*u.y)/area
-                    if t < -0.00001 || r < -0.00001 || t+r>1.00001 {continue}
-                    let i=x+width*y
-                    target[i]=max(target[i],a.x+(b.x-a.x)*t+(c.x-a.x)*r)
-                }
-            }
-        }
         var total=0,bad=0,worst:Float=999,frames=0
         for id in [3,5,6,9] {
             let p=Person(species:0,p:.zero,goal:.zero,identity:id)
@@ -2777,13 +2778,13 @@ final class StageClock {
                         for i in stride(from:0,to:raw.indices.count,by:3) {
                             let a=Int(raw.indices[i]),b=Int(raw.indices[i+1]),c=Int(raw.indices[i+2])
                             if min(sign*raw.vertices[a].p.x,sign*raw.vertices[b].p.x,sign*raw.vertices[c].p.x)<=0.070 {continue}
-                            depth(&ear,mirror*local(base+a),mirror*local(base+b),mirror*local(base+c))
+                            depth(&ear,mirror*local(base+a),mirror*local(base+b),mirror*local(base+c),width)
                         }
                         for i in stride(from:0,to:count,by:3) {
                             let a=vertices[Int(hair.indices[i])]*mirror
                             if a.x<41 {continue}
                             let b=vertices[Int(hair.indices[i+1])]*mirror,c=vertices[Int(hair.indices[i+2])]*mirror
-                            depth(&cover,a,b,c)
+                            depth(&cover,a,b,c,width)
                         }
                         var n=0,clear:Float=999
                         for i in ear.indices where ear[i]>1 {
@@ -5146,6 +5147,105 @@ final class StageClock {
     }
     // Save the final skin in a cornea-relative frame for profile measurements.
     // This includes age, inheritance, posture, lip closure and eyelid travel.
+
+    static func silkStudy(_ write:Bool)throws {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        var contacts=0,samples=0,frames=0,minDepth:Float=999
+        for id in family.members.indices {
+            let person=Person(species:0,p:.zero,goal:.zero,identity:id)
+            var member=family.members[id]
+            let name=member.female ? "female":"male"
+            let part=((id+(id>>2)) & 2)==0 ? "Spring":"Comb"
+            let raw=Surface.get(name), comb=Surface.get(name+part)
+            if member.female && part=="Spring" && !write {continue}
+            for age in [5,29,67,85] {
+                for step in 0..<(write ? 1:6) {
+                    member.born=now-yearTicks*age
+                    let mesh=Mesh(instanced:true,strands:true)
+                    mesh.fineRoots=true
+                    var pose=ConversationPose()
+                    pose.engaged=true
+                    mesh.human(person,id,true,Float(step)*0.719,true,member,now,nil,pose)
+                    let first=Study.value(mesh.v.firstIndex{abs($0.n.w-31)<0.24})
+                    let eye=Study.value(mesh.v.firstIndex{$0.n.w==30})
+                    let left=mesh.v[eye],right=mesh.v[eye+Eyelid.vertices]
+                    let origin=(left.p.xyz+right.p.xyz)*0.5
+                    let u=normalize(right.p.xyz-left.p.xyz)
+                    let v=normalize(cross(left.c.xyz,u))
+                    let axes=simd_float3x3(columns:(u,v,cross(u,v))).transpose
+                    let start=eye-comb.vertices.count
+                    Study.require(start>first && mesh.v[start].n.w==38)
+                    func point(_ j:Int)->V {axes*(mesh.v[j].p.xyz-origin)*1000}
+                    if write {
+                        var points=[F]()
+                        for j in Array(first..<first+raw.vertices.count)+Array(start..<eye) {
+                            let q=mesh.v[j]
+                            points.append(F(point(j),q.p.w))
+                            points.append(F(axes*q.n.xyz,q.c.w))
+                            points.append(q.c)
+                        }
+                        print("loom",id,name,part,age,comb.vertices.count,comb.hairGuides)
+                        let path=URL(fileURLWithPath:"hair-\(id)-\(age).bin")
+                        try points.withUnsafeBytes{try Data($0).write(to:path,options:.withoutOverwriting)}
+                        continue
+                    }
+                    // In the moving eye frame, rasterize the forehead at .25 mm.
+                    // The crown, roots, and the side locks are supposed to meet
+                    // the skin. Only the free fringe crosses in front of it.
+                    let width=404
+                    var skin=[Float](repeating:-999,count:width*width)
+                    func coord(_ index:Int)->V {
+                        let p=point(first+Int(raw.indices[index]))
+                        return V(p.z,p.x*4+202,p.y*4+12)
+                    }
+                    for i in stride(from:0,to:raw.indices.count,by:3) {
+                        let a=coord(i),b=coord(i+1),c=coord(i+2)
+                        if max(a.x,b.x,c.x) < -40 {continue}
+                        depth(&skin,a,b,c,width)
+                    }
+                    // Last strips in Locks.build after the fringe are either
+                    // 2*12 short hems or the 87 longer locks of the bob.
+                    let trailing=member.female ? 87*10:24*12
+                    let count=part=="Comb" && !member.female ? 53*14:63*16
+                    let end=eye-trailing*14,begin=end-count*14
+                    Study.require(begin>=eye-comb.hairGuides*14)
+                    var least:Float=999
+                    for i in stride(from:begin,to:end,by:14) {
+                        // Catmull-Rom with end clamping, like lashMS. Check
+                        // centrelines only, before splaying individual fibres.
+                        func center(_ r:Int)->V {
+                            let j=i+2*min(6,max(0,r))
+                            return (point(j)+point(j+1))*0.5
+                        }
+                        for row in 0..<6 {
+                            let a=center(row-1),b=center(row),c=center(row+1),d=center(row+2)
+                            let r=(c-a)*0.5,s=a-2.5*b+2*c-0.5*d,t=1.5*(b-c)+0.5*(d-a)
+                            for j in 0..<(row==5 ? 13:12) {
+                                let x=Float(j)/12
+                                let p=b+x*(r+x*(s+x*t))
+                                Study.require(length_squared(p).isFinite)
+                                if p.y<=0.1 || p.y>=46 || abs(p.x)>=49 || p.z <= -34 {continue}
+                                let k=Int((p.x*4).rounded())+202+(Int((p.y*4).rounded())+12)*width
+                                Study.require(skin[k] > -998)
+                                let gap=p.z-skin[k]
+                                least=min(least,gap)
+                                if gap<=0 {contacts+=1}
+                                samples+=1
+                            }
+                        }
+                    }
+                    if least<0.5 || least==999 {print("check",id,age,step,least)}
+                    frames+=1
+                    minDepth=min(least,minDepth)
+                }
+            }
+        }
+        if write {return}
+        print("fringe",frames,"samples",samples,"contacts",contacts,"min mm",minDepth)
+        Study.require(frames==240 && samples>1000000 && contacts==0)
+    }
     static func profileStudy(_ write:Bool,_ chart:Bool=false)throws {
         let now=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
@@ -5257,6 +5357,7 @@ final class StageClock {
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
         if args==["--pinna"] {pinnaTest();return}
+        if args.first=="--loom" {try silkStudy(args.contains("--write"));return}
         if args==["--comb-fit"] {combTest();return}
         if args.first=="--cilia-fit" {try ciliaTest(args.contains("--write"));return}
         if args==["--lashes"] {lashTest();return}

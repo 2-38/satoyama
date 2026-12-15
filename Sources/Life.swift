@@ -380,6 +380,7 @@ extension Mesh {
             let ageSignal=Float(age)+13*(genes[2]-0.5)-9*(genes[4]-0.5)
             let grey=smooth(39,94,ageSignal)*(0.69+0.29*genes[0])
             let filament=fineRoots && detail && strands && age>=4
+            let loose=age>=4 && !(female && part=="Spring")
             let temple:Float=female ? 0.48+0.44*genes[1]:0.76+0.21*genes[1]
             let maturity=smooth(32,83,Float(age))
             let facialGrowth=FacialGrowth(female,age)
@@ -536,6 +537,31 @@ extension Mesh {
                     p.x+=(age<4 ? 0.32:1)*(crown*crest+windswept*release*side*fringe)+offset
                     p.y+=release*(windswept*swept-0.0016*sideburn)+0.31*offset
                     p.z+=0.47*offset+ends*windswept*release
+                    if loose && fall>0.14 && p.y > -0.009 && p.y<0.069 &&
+                       p.z > -0.048 && abs(p.x)<0.070 {
+                        // Clearance for the solid fringe and its seven
+                        // guide points, after the wind. The smooth front
+                        // envelope is fitted in each neutral head's frame.
+                        let x=p.x/0.060,u=(max(0.006,p.y)-0.012)/0.045
+                        let k=x*x
+                        let forehead,wing,slope:Float
+                        if female {
+                            forehead=20.156+u*(6.789+u*(-11.811+1.121*u))
+                            wing = -1.218+u*(-17.832+3.339*u)
+                            slope = -25.877-0.990*u
+                        } else {
+                            forehead=22.653+u*(17.189+u*(-23.507+1.183*u))
+                            wing=2.544+u*(-37.58+15.788*u)
+                            slope = -30.751+8.518*u
+                        }
+                        let offset=(forehead+k*(wing+k*slope)+4.88)*0.001-p.z
+                        if offset > -0.002 {
+                            let falloff=smooth(0.069,0.049,p.y)*smooth(-0.009,0.005,p.y)
+                            let edge=smooth(0.070,0.058,abs(p.x))*smooth(-0.048,-0.022,p.z)
+                            let plus=offset+0.002
+                            p.z+=falloff*edge*smooth(0.14,0.49,fall)*(offset<0.002 ? plus*plus*125:offset)
+                        }
+                    }
                     // Different rates at the temples and above the forehead.
                     // Use the position at rest so the pattern cannot move
                     // independently when the head turns.
