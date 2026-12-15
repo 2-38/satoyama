@@ -21,6 +21,11 @@ extension Game {
         guard let id=wildlifeID else {return 0.24}
         return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
     }
+    private func zoomGarden(_ factor:Float) {
+        let limit:Float=world.setting.volcano ? 6800:230
+        renderer.camera.radius=max(closestLens,min(limit,renderer.camera.radius*factor))
+        if let floor=sitePitchFloor {renderer.camera.pitch=max(floor,renderer.camera.pitch)}
+    }
     override func keyDown(with event:NSEvent){
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
         // An unhandled shortcut such as ⌘C must never fall through to C and
@@ -77,9 +82,9 @@ extension Game {
         if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
         if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
         if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
-        renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        zoomGarden(exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085)))
     }
-    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.magnification)))) }
+    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; zoomGarden(exp(-Float(event.magnification))) }
     override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
     override func mouseDragged(with event:NSEvent){
         if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }
@@ -103,7 +108,7 @@ extension Game {
         renderer.camera.yaw-=Float(event.deltaX)*0.006
         let fish=wildlifeID.map{id in world.ecology.animals.contains{$0.id==id && $0.species == .fish}} ?? false
         let clearance=min(0.214,0.091/max(0.001,renderer.camera.radius))
-        let low:Float=fish ? -clearance:portraitMode && renderer.camera.radius<1.24 ? -0.58:0.06
+        let low:Float=sitePitchFloor ?? (fish ? -clearance:portraitMode && renderer.camera.radius<1.24 ? -0.58:0.06)
         renderer.camera.pitch=max(low,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
     }
     override func rightMouseDragged(with event:NSEvent){

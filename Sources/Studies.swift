@@ -196,6 +196,19 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                     g.menuCommand(i)
                     Study.require(g.inspectingSite && r.camera.center==sites[k].center)
                     if subject.follows {Study.require(Study.value(g.closestSite)<=r.camera.radius)}
+                    // A local AppKit drag, never posted to the user's screen.
+                    let event=Study.value(NSEvent.mouseEvent(with:.leftMouseDragged,location:NSPoint(x:2,y:1),
+                        modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:2,clickCount:1,pressure:1))
+                    let before=r.camera
+                    g.mouseDragged(with:event)
+                    Study.require(g.inspectingSite && r.camera.center==before.center)
+                    Study.require(abs(r.camera.pitch-before.pitch)<0.0001)
+                    if before.pitch<0 {
+                        r.camera.radius*=4
+                        g.mouseDragged(with:event)
+                        Study.require(abs(r.camera.eye.y-before.eye.y)<0.0001)
+                        r.camera=before
+                    }
                     if !inspected.contains(id) || (subject == .maple && terrain=="path") {
                         let label=terrain+"-"+String(id)+"-"+String(k)+".png"
                         try capture(r,g.world,label,1536,864)

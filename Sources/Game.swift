@@ -62,6 +62,16 @@ final class Game:MTKView,MTKViewDelegate {
         guard let look=closeLook else {return nil}
         return look.kind.field?.minimumFocus(look.site) ?? 0.048
     }
+    // Keep a low shot below the horizon when the first drag is
+    // horizontal. On zoom-out limit the vertical drop to the original
+    // one, instead of carrying the eye underneath the terrain.
+    var sitePitchFloor:Float? {
+        guard let view=closeLook?.base else {return nil}
+        let pitch=min(0.06,view.pitch)
+        let radius=renderer.camera.radius
+        if pitch>=0 || radius<=view.radius {return pitch}
+        return asin(sin(pitch)*(view.radius/radius))
+    }
     var inspectingSite:Bool {closeLook != nil}
     func releaseFollow() {
         if watchingSite?.follows==true {closeLook=nil}
