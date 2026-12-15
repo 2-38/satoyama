@@ -350,7 +350,7 @@ struct HeadProfile:Sendable {
                 z=z+gain*(nose*setback+mouth*snout*Weight(woman ? 0.00163:0.00073))
             }
         }
-        if p.y < -0.008 && p.z > -0.094 {
+        if p.y < -0.004 && p.z > -0.094 {
             // Rise of the zygoma, fullness either side of the mouth,
             // flare at the gonial angle, roll and projection of the chin.
             // These are continuous, in the same space as the cup anchor.
@@ -377,6 +377,50 @@ struct HeadProfile:Sendable {
             x=x+gain*Weight(s)*(width+lower+fullness*Weight(0.78*roll))
             y=y+gain*(angle*Weight(-0.00185*style.angle)+tip*Weight(-0.0029*style.point))
             z=z+gain*(malar*Weight(roll)+tip*Weight(0.0043*style.point))
+            // Shape the curve from the outer corner of the eye to
+            // the nasal wing separately from the longer arc to the
+            // mouth. A single low pad leaves a hollow under the eye.
+            if adult>0 && p.y > -0.104 && u>0.008 && u<0.088 && p.z > -0.077 {
+                let growth=Weight(adult*(1-0.27*perioral))
+                let infra=Weight(-0.004,-0.020,p.y,up)*Weight(-0.048,-0.020,p.y,up)
+                let column=Weight(0.008,0.026,u,lateral)*Weight(0.068,0.027,u,lateral)
+                let eye=infra*column*Weight(-0.037,0.011,p.z,south)
+                let side=Weight(0.019,0.051,u,lateral)*Weight(0.088,0.064,u,lateral)
+                let face=Weight(-0.077,-0.032,p.z,south)
+                let bow=Weight(-0.008,-0.025,p.y,up)*Weight(-0.073,-0.032,p.y,up)
+                let back=Weight(0.011,-0.025,p.z,south)
+                let roll=Weight(-0.008,-0.043,p.y,up)*Weight(-0.093,-0.050,p.y,up)
+                let slope=Weight(0.082,0.049,u,lateral)
+                let arch=bow*side*face
+                let relief=roll*face*Weight(0.020,0.047,u,lateral)*slope
+                let shelf=Weight((woman ? 0.00422:0.00252)+style.pad*0.00047)
+                let broad=Weight(woman ? 0.00114:0.00029)
+                let lateralGain=Weight(woman ? 0.00213:0.00043)
+                x=x+growth*arch*Weight(s)*lateralGain*(Weight(0.83)+back*Weight(0.17))
+                let fillet=Weight(0.001,-0.014,p.z,south)*Weight(-0.064,-0.031,p.z,south)
+                let convex=arch*fillet*Weight(woman ? 0.00193:0.00102)
+                z=z+growth*(eye*shelf+relief*broad+convex)
+            }
+            // Keep the turns at the masseter and on either side of
+            // the chin distinct. Slide the first up as the chin tapers.
+            if adult>0 && p.y < -0.033 && p.y > -0.136 && u>0.002 && u<0.082 && p.z > -0.083 {
+                let gain=Weight(adult)*Weight(-0.083,-0.030,p.z,south)
+                let border=Weight(-0.033,-0.075,p.y,up)*Weight(-0.136,-0.108,p.y,up)
+                let low=Weight(woman ? -0.065:-0.072,woman ? -0.093:-0.103,p.y,up)
+                let buccal=Weight(0.034,0.055,u,lateral)*Weight(0.082,0.062,u,lateral)
+                let medial=Weight(0.002,0.033,u,lateral)*Weight(0.064,0.034,u,lateral)
+                let back=Weight(-0.086,-0.061,p.y,up)*Weight(-0.035,-0.063,p.y,up)
+                let shape=gain*border
+                let tuck=Weight(woman ? -0.00248:-0.00103)*medial*low
+                let fill=Weight(woman ? 0.00338:0.00042)*back*buccal
+                let angle=Weight((woman ? 0.00227:0.00072)-style.angle*0.00069)
+                let plane=Weight(-0.081,-0.051,p.y,up)
+                let side=Weight(0.034,0.049,u,lateral)*Weight(0.071,0.044,u,lateral)
+                let hollow=shape*side*plane*Weight(woman ? 0.00144:0.00056)
+                z=z+hollow
+                y=y+shape*low*medial*angle
+                x=x+shape*Weight(s)*(fill+tuck)
+            }
             // The nasolabial fold is the boundary between two volumes.
             // Let the cheek pad descend onto the firmer tissue at the
             // side of the lip. Small wrinkles sit on top of this form.

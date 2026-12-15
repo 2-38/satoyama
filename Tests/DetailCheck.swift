@@ -5680,7 +5680,8 @@ final class StageClock {
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
-        let portrait=args.contains("--faces") || track != nil
+        let fixedPortrait=args.contains("--fixed-portrait")
+        let portrait=fixedPortrait || args.contains("--faces") || track != nil
         let angles=args.contains("--lid-sweep")
         let animalBlink=args.contains("--pet-blink")
         let lapSheet=args.contains("--lap-line"),lapSlow=args.contains("--lap-slow")
@@ -5755,7 +5756,11 @@ final class StageClock {
                 Study.require(base.people.indices.contains(member))
                 renderer.portraitLens.begin()
                 renderer.portraitLens.elapsed=1/30
-                renderer.camera=Camera.portrait(base,base.people[member])
+                if fixedPortrait {
+                    // The same in-game portrait lens, after a drag to the
+                    // exact yaw, pitch and zoom chosen for this view.
+                    renderer.portraitLens.manual()
+                } else {renderer.camera=Camera.portrait(base,base.people[member])}
             }
             var live=base,prev=base
             let cam=renderer.camera
