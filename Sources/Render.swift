@@ -91,7 +91,7 @@ class Renderer {
     var broadPass=false,alwaysClip=false,wholeScene=false
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
-    let leaves,needles,airVolume,flatVolume,dermis,undertone:MTLTexture
+    let leaves,needles,airVolume,flatVolume,dermis,undertone,ocular:MTLTexture
     let soil,soilClip:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less,readDepth:MTLDepthStencilState
@@ -404,6 +404,8 @@ class Renderer {
                                    options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true])
         undertone=try load.newTexture(URL:url.appendingPathComponent("pigment.png"),
                                       options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true])
+        ocular=try load.newTexture(URL:url.appendingPathComponent("ocular.png"),
+                                   options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true])
         airVolume=try Self.daylight(d)
         flatVolume=try Self.windowLight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
@@ -935,6 +937,7 @@ class Renderer {
             e.setFragmentTexture(patches.atlas ?? maps[0],index:37)
             e.setFragmentTexture(dermis,index:38)
             e.setFragmentTexture(undertone,index:39)
+            e.setFragmentTexture(ocular,index:40)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
