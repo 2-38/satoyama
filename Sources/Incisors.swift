@@ -14,7 +14,7 @@ extension ConversationPose {
         // quiet, concerned and already broad expressions.
         let rise=smooth(0.273,0.55,warmth)*(1-smooth(0.55,0.816,warmth))
         result.warmth+=0.149*rise*(1-concern)
-        let lower=0.201-0.057*smooth(31,76,Float(age))
+        let lower=0.322-0.084*smooth(31,76,Float(age))
         result.jaw+=lower*result.partedSmile*(1-jaw)
         return result
     }
@@ -72,7 +72,7 @@ extension Mesh {
         let gauge:[Float]=top ? [8.2,6.9,7.8,6.5]:[5.3,5.3,6.8,6.6]
         let length:[Float]=top ? [9.5,8.8,9.5,8.1]:[8.7,8.7,10.6,8.8]
         let depth:[Float]=top ? [6.9,6.6,7.9,7.4]:[5.8,5.8,7.9,6.9]
-        let lift:[Float]=top ? [0,0.611,0.13,1.36]:[0,0.17,-0.02,0.24]
+        let lift:[Float]=top ? [0,0.864,0.17,1.36]:[0,0.17,-0.02,0.24]
         for side:Float in [-1,1] {
             var run:Float=0
             for tooth in gauge.indices {
@@ -82,24 +82,39 @@ extension Mesh {
                 let shade:Float=(top ? 1:0.748)*(1-Float(tooth)*0.145)
                 let base=V(0.909,0.832,0.744)*shade
                 let length=length[tooth],depth=depth[tooth]
-                let tilt=0.012*sin(center*1.6+side*0.31)
+                // Incisors share a small contact patch. Away from it the
+                // distal corner is rounder than the mesial one. Let the
+                // lateral tip sit a little lingual to the central pair.
+                let tilt=0.025*sin(center*1.6+side*0.9)
+                let drift=0.164*cos(4.59*center+side*1.32)
+                let tuck:Float=tooth==1 ? -0.49:tooth==2 ? 0.083:0
+                let taper:Float=tooth==1 ? 1.11:0.63
                 func enamel(_ a:Float,_ t:Float)->V {
-                    let exponent:Float=canine ? 0.775:0.608
+                    let exponent:Float=canine ? 0.786:0.568
                     let s=sin(a),c=cos(a)
                     let x=s*pow(max(abs(s),0.001),exponent-1)
                     let z=c*pow(max(abs(c),0.001),exponent-1)
                     let bowl=smooth(0,0.084,t)
                     let lip=smooth(0,0.156,t)
-                    let edge=0.119*(1-bowl)+0.21*smooth(0.51,1,t)
-                    let span=0.505*width*(1-edge)*(0.969+0.031*z)
-                    let angle=(side*center+x*span+t*tilt*9)/radius
-                    let tip=canine ? 1.32*x*x:0.343*x*x*x*x+0.075*sin(x*9.51+side)
-                    let notch=(tip+lift[tooth]+tilt*x*width)*(1-t)
+                    let outer=smooth(-0.48,0.77,side*x)
+                    let tipEdge=0.14+outer*0.125+(tooth==1 ? 0.065:0)
+                    let edge=tipEdge*(1-smooth(0,0.116,t))+0.21*smooth(0.44,1,t)
+                    // Give the shoulder of each crown a contact near the
+                    // widest part. The pronounced arch immediately past
+                    // the contact leaves a wider embrasure near the lip.
+                    let shoulderWidth=1-0.058*max(-z,0)+0.024*max(0,z)
+                    let span=0.5*width*(1-edge)*shoulderWidth
+                    let angle=(side*center+x*span+tilt*5*smooth(0.37,0.95,t))/radius
+                    let horn=(0.164+taper*outer)*x*x*x*x
+                    let tip=canine ? 1.68*x*x:horn+0.065*sin(x*9.51+side)
+                    let notch=(tip+lift[tooth]+tilt*x*width+drift)*(1-t)
                     let height=sign*(length*t+notch)
                     let shoulder=0.57*sin(t*3.46)-0.64*t*t
-                    let section=0.68+0.73*lip+(depth-1.41)*smooth(0.27,0.92,t)
-                    let face=0.33*(bowl-1)+shoulder-0.24*x*x
-                    let ridges=0.06*sin(7.8*x+t*1.1)*lip*(1-t)
+                    let section=0.82+0.59*lip+(depth-1.41)*smooth(0.27,0.92,t)
+                    let face=0.36*(bowl-1)+shoulder-0.284*x*x+(tuck+drift*side)*(1-t)
+                    let slope=0.689*tilt*x*width
+                    let lobes=0.043*cos(8.35*x+side*t)+0.023*cos(14.7*x)
+                    let ridges=(slope+lobes*(0.76+0.4*lip))*(1-t)
                     let curve=radius+face-0.5*(1-z)*section+ridges
                     return V(sin(angle)*curve,height,cos(angle)*curve-radius)
                 }
@@ -112,7 +127,7 @@ extension Mesh {
                         let across=enamel(a+0.005,t)-enamel(a-0.005,t)
                         let along=enamel(a,t+0.005)-enamel(a,t-0.005)
                         let n=normalize(cross(across,along)*sign)
-                        let shade=0.66+0.34*smooth(-0.76,0.66,n.z)
+                        let shade=0.836+0.164*smooth(-0.76,0.66,n.z)
                         add(p*0.001,n,base*shade,141,sin(a),t)
                         if row>0 {
                             let k=bottom+UInt32(row*sides+j),b=bottom+UInt32(row*sides+(j+1)%sides)

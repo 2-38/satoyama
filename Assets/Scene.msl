@@ -4539,14 +4539,24 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float fleck=noise(in.local*float2(2.63,187.));
             float fair=1.-.21*smoothstep(.14,.87,row);
             float shade=.041+.95*reach;
-            float diffuse=(.51+.49*arch)*(.632+.368*nv)*fair;
+            float diffuse=(.739+.261*arch)*(.846+.154*nv)*fair;
             float3 milk=albedo*float3(.44,.403,.373);
             float3 amber=albedo*float3(.39,.291,.22);
             color=mix(amber,milk,.78*inner+.22*reach)*diffuse;
-            color+=shade*float3(.017,.026,.034)*rim;
+            float edge=smoothstep(.025,.319,row+.032*warmth);
+            float sides=1.-smoothstep(.71,.994,angle);
+            color*=.815+.136*edge+.073*sides;
+            color+=shade*float3(.017,.026,.037)*rim*(1.+.26*fleck);
             color+=shade*(.009+.019*through)*float3(1.,.926,.76);
             color+=albedo*light*sun*nl*.056;
-            color+=float3(1.,.93,.84)*gloss*reach*(.48+.21*fleck);
+            float3 reflected=reflect(-view,n);
+            float3 key=normalize(.763*view+.103*l+float3(.108,-.293,.044));
+            float3 glow=normalize(.86*view+.083*l+float3(-.286,-.215,.144));
+            float stripe=pow(saturate(dot(reflected,key)),157.);
+            float soft=pow(saturate(dot(reflected,glow)),54.);
+            float wet=gloss*(.683+.27*fleck)+(.219*stripe+.091*soft)*(.819+.291*warmth);
+            color*=.902+.141*fleck+.087*through*arch;
+            color+=float3(.879,.969,1.086)*wet*reach;
         } else {
             float fade=smoothstep(.014,.197,row)*(1.-smoothstep(.44,.932,row));
             float moist=smoothstep(.19,.55,reflect(-view,n).y);
