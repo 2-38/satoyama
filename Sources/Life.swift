@@ -450,8 +450,8 @@ extension Mesh {
                     }
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
-                    if rest.z < -0.061 && rest.y < 0.023 && vertex.c.x < 0.65 {
-                        let hair=(1-smooth(0.54,0.65,vertex.c.x))*smooth(0.061,0.080,-rest.z)
+                    if rest.z < -0.061 && rest.y < 0.023 && vertex.c.x < 0.762 {
+                        let hair=(1-smooth(0.666,0.762,vertex.c.x))*smooth(0.061,0.080,-rest.z)
                         let blend=hair*(1-smooth(-0.005,0.023,rest.y))
                         let nape=V(0.741,0.533,0.409)
                         vertex.c=F(vertex.c.xyz*(1-blend)+nape*blend,vertex.c.w)

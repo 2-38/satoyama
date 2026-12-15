@@ -213,7 +213,7 @@ class Groom:
         count = 168
         a = np.linspace(1.95,TAU-1.95,count)[:,None,None]
         a += self.rng.uniform(-.008,.008,a.shape)
-        t = np.linspace(0,1,5)[None,:,None]
+        t = np.linspace(0,1,7)[None,:,None]
         side = np.array([-1,1])[None,None,:]
         delta = self.rng.uniform(.0018,.0095,a.shape) * (.04+np.sqrt(t))
         if self.skin.trim:
@@ -229,8 +229,16 @@ class Groom:
         if self.skin.trim:
             height = .46+.88*np.sin(PI*t)+rise*(self.skin.volume(d)-1.81)
         p = self.skin.scalp(d,height)
+        # Preserve the seven control pairs at the same stations as the
+        # locks above, growing down from the hair bed. This lets the lens
+        # preserve the width of a single nape hair against the neck.
+        p = p[:,::-1].copy()
+        d = d[:,::-1].copy()
+        center = p.mean(axis=2,keepdims=True)
+        span = p-center
+        p = center+span*np.minimum(1,.395/np.maximum(.01,norm(span)))
         for j in range(count):
-            self.patch(p[j],d[j],side[0]*.55+83*a[j],t[0]*34-60,self.rng.uniform(.99,1.42))
+            self.patch(p[j],d[j],side[0]*.55+83*a[j],t[0]*26-104,self.rng.uniform(.99,1.42))
 
     def tendrils(self,count):
         # Wisps leaving a curl: spread towards the end, with each pair of
@@ -707,8 +715,8 @@ class Locks(Groom):
             else:
                 self.hem()
         if self.near:
-            self.nape()
             tail = len(self.indices)
+            self.nape()
             self.roots(584)
             self.tendrils(146)
             for args in self.strips:

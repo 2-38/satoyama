@@ -3717,7 +3717,7 @@ final class StageClock {
         for _ in 0..<5 {_=family.register(0,0,"来訪")}
         for (name,lines) in [("maleComb",1600),("femaleComb",2448),("maleSpring",2070),("femaleSpring",1932)] {
             let comb=Surface.get(name)
-            Study.require(comb.hairGuides==730+lines && Surface.get(name+"Low").hairGuides==0)
+            Study.require(comb.hairGuides==168+730+lines && Surface.get(name+"Low").hairGuides==0)
             let start=comb.vertices.count-14*comb.hairGuides
             for i in 0..<comb.hairGuides {
                 let first=start+14*i
