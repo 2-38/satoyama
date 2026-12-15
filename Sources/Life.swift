@@ -449,6 +449,16 @@ extension Mesh {
                         }
                     }
                     vertex.n.w=31+max(-0.23,min(0.12,rest.z))
+                    // Fade the dark pigment from the old, narrower socket.
+                    // Leave the tear duct and the rim in their own colours.
+                    if abs(rest.y)<0.021 && rest.z > 0.003 && abs(rest.x)<0.029 {
+                        let side=smooth(0.004,0.013,abs(rest.x))*(1-smooth(0.018,0.029,abs(rest.x)))
+                        let blend=side*smooth(-0.010,0.001,rest.y)*(1-smooth(0.010,0.018,rest.y))
+                        let contrast=1-smooth(0.636,0.812,vertex.c.x)
+                        let shade=V(0.786,0.564,0.461)-vertex.c.xyz
+                        let layer=blend*contrast*smooth(0.003,0.011,rest.z)
+                        vertex.c+=F(shade*(layer*0.91),0)
+                    }
                     if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
                         // Replace the low painted shadow on the original model. All
                         // new fibres and pigment travel on the same brow.

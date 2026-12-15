@@ -109,7 +109,20 @@ enum Eyelid {
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
         let drape=0.577*bridge+hooded+hoodLine
         let cover=bell(x+10.17,3.24)*bell(y+0.45,5.16)
-        return V((pouch+0.29*cover)*gate+rim*smooth(4,8,z),hood*gate,(drape+0.17*cover)*gate)
+        // Blend the nasal wall into the upper lid. Expanding the
+        // opening leaves a hollow between these surfaces. Its depth
+        // peaks at a different location on the two neutral heads.
+        let root:Float
+        if woman {
+            root=1.484*bell(x+18.76,3.69)*bell(y+1.28,8.03)
+                - 0.385*bell(x+14.81,2.52)*bell(y-2.08,8.32)
+        } else {
+            root=1.67*bell(x+17.81,4.06)*bell(y+1.06,8.11)
+                - 0.65*bell(x+12.65,2.89)*bell(y+2.57,10.36)
+        }
+        let soft=(woman ? Float(0.834):0.431)*bell(x+10.76,4.2)*bell(y-7.47,4.85)
+        let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
+        return V((pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle,hood*gate,(drape+0.17*cover)*gate)
     }
     struct Offset {
         let index:Int
@@ -135,7 +148,9 @@ enum Eyelid {
             // Turn the medial edge over the tear lake. Blend the two
             // margins over a wider band here than under the pupil.
             let sweep=(name=="female" ? Float(1.08):0.29)*smooth(5.82,13.19,-x)
-            let dx=((span(name=="female")-1)*x+gather+sweep)*horizontal*(v.p.x<0 ? -1:1)
+            let reach=smooth(10.02,18.25,-x)
+            let width=(1-0.447*reach)*horizontal
+            let dx=((span(name=="female")-1)*x+gather+sweep)*width*(v.p.x<0 ? -1:1)
             let eyelid=smooth(6,11,-x)
             let low=(1-smooth(-5-1.51*eyelid,-2+0.45*eyelid,y))*smooth(-13,-7,y)
             let rim:Float=0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x)
