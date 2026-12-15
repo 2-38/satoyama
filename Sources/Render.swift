@@ -102,7 +102,7 @@ class Renderer {
     private var animalWorld:UInt64?
     private var previousTick:Int?
     let patches:SunPatches
-    let water:WaterSheet, currents,gauze,dewdrop,fin,windshield:MTLRenderPipelineState
+    let water:WaterSheet, currents,gauze,awns,dewdrop,fin,windshield:MTLRenderPipelineState
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
     var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
@@ -362,6 +362,7 @@ class Renderer {
         film=try pipeline("poolVS","poolFS")
         splash=try pipeline("splashVS","splashFS")
         gauze=try pipeline("gauzeVS","gauzeFS")
+        awns=try pipeline("awnVS","awnFS")
         fin=try pipeline("instanceVS","membraneFS")
         windshield=try pipeline("instanceVS","windscreenFS")
         dewdrop=try pipeline("instanceVS","dropFS")
@@ -1015,6 +1016,7 @@ class Renderer {
                 // early workshops can be present before a bridge is built.
                 e.setFragmentTexture(waterMirror ?? maps[0],index:30)
                 fittings.glaze(e,windshield)
+                fittings.bristles(e,awns)
                 fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
                 if let a=actorsMesh.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)

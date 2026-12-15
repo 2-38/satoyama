@@ -5158,21 +5158,25 @@ fragment float4 planetFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],text
 
 // Insect hind wings. Blend only where they cover the scene, after the water,
 // preserving the depth of the nearest wing for the macro lens.
-vertex Out gauzeVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]) {
-    V a=v[j];
-    Out o=projectScene(a,u);
-    if((a.n.w!=97. && a.n.w!=211.) || o.position.w<=.0001) return o;
+inline Out signedStrand(Out o,float signedRadius,constant U& u) {
+    if(o.position.w<=.0001)return o;
     // Expand transverse to the projected tangent by the physical radius
     // and one pixel for the reconstruction filter. No camera-facing joins.
-    float4 line=u.vp*float4(a.n.xyz,0.);
+    float4 line=u.vp*float4(o.n,0.);
     float2 dp=(line.xy*o.position.w-o.position.xy*line.w)*u.screen.xy;
     float2 axis=float2(-dp.y,dp.x)*rsqrt(max(dot(dp,dp),1.e-15));
     float fy=length(float3(u.vp[0].y,u.vp[1].y,u.vp[2].y));
-    float radius=abs(a.p.w)*fy*.5*u.screen.y/o.position.w;
-    float extent=sign(a.p.w)*(radius+.72);
+    float radius=abs(signedRadius)*fy*.5*u.screen.y/o.position.w;
+    float extent=sign(signedRadius)*(radius+.72);
     o.position.xy+=axis*extent*(2.*o.position.w)/u.screen.xy;
     o.local=float2(extent,radius);
     return o;
+}
+vertex Out gauzeVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]) {
+    V a=v[j];
+    Out o=projectScene(a,u);
+    if(a.n.w!=97. && a.n.w!=211.) return o;
+    return signedStrand(o,a.p.w,u);
 }
 // The column and spray share the late pass with fine strands. Trace a
 // local chord of a cylinder or sphere, then project into the opaque HDR

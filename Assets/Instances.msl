@@ -910,6 +910,45 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
 }
 
 
+
+// A grass hair is a signed physical radius either side of the
+// tangent. Both sides follow the same point on the moving rachis.
+vertex Out awnVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
+                 constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+    V a=v[j]; Placement b=data[id];
+    float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
+    float3 q=b.anchor.xyz+x*a.p.x+y*a.p.y+z*a.p.z;
+    float3 n=normalize(x*a.n.x+y*a.n.y+z*a.n.z);
+    float h=max(0.,a.p.y), scale=length(y);
+    float wx=q.x*1.25+q.z*.61+u.time.x*2.1;
+    float wz=u.time.x*3.1+b.anchor.w+q.x*4.;
+    float gust=sin(wx)+.35*cos(wz);
+    float3 flow=float3(1.,-.086,.34)*b.x.w*(1.+.74*u.time.y)*h;
+    float3 p=q+flow*gust*h;
+    // Apply the derivative of the displacement to the fibre tangent.
+    float slope=cos(wx)*(n.x*1.25+n.z*.61)-1.4*sin(wz)*n.x;
+    n=normalize(n+flow*(slope*h+2.*gust*n.y/scale));
+    Out o={surfacePosition(p,u),p,n,a.c*b.tint,a.n.w,float2(0.)};
+    return signedStrand(o,a.p.w*scale,u);
+}
+fragment half4 awnFS(Out in [[stage_in]],half4 below [[color(0)]],constant U& u [[buffer(1)]],
+                      depth2d<float> wide [[texture(0)]],depth2d<float> spot [[texture(31)]]) {
+    if(u.cave.x==1. && in.p.z>u.cave.y)discard_fragment();
+    float3 eye=normalize(u.eye.xyz-in.p),n=normalize(in.n);
+    float r=in.local.y, edge=abs(in.local.x);
+    float alpha=smoothstep(-.71,.71,r-edge)-smoothstep(-.71,.71,-r-edge);
+    if(alpha<.007)discard_fragment();
+    float d=dot(n,u.sun.xyz);
+    float soft=sqrt(saturate(1.-d*d));
+    float back=pow(saturate(-dot(eye,u.sun.xyz)),4.);
+    float sun=sunlight(in.p,u.sun.xyz,.0006,wide,spot,u)*(1.-.711*u.time.y);
+    float3 pigment=pow(max(in.c.rgb,float3(.01)),float3(2.2));
+    float3 tint=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));
+    float3 lit=(.292+sun*tint*(.183+.74*soft+.63*back))*u.sun.w;
+    float3 fibre=pigment*(lit+.019+.013*soft);
+    return half4(mix(below.rgb,half3(fibre),half(alpha)),below.a);
+}
+
 // Drops use metres in the plane of the glass. The two sizes remain
 // pinned. Vertical runs accelerate, leaving a narrow wet trace above.
 inline float4 windowDrops(float2 q,float pitch,float t) {

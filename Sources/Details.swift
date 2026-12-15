@@ -198,8 +198,8 @@ enum Piece:Int,CaseIterable {
         case .bloom:return V(21,80,253)
         case .vessel:return V(49,130,302)
         case .quarry:return V(47,159,396)
-        case .sward:return V(30,147,427)
-        case .oat:return V(29,109,389)
+        case .sward:return V(30,193,819)
+        case .oat:return V(29,147,712)
         case .bole:return V(23,112,373)
         case .trunk:return V(23,112,373)
         case .sugi:return V(154,505,1120)
@@ -620,6 +620,7 @@ final class DetailLibrary {
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
+    private var fringes=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
     private var backdrop=[Parts]()
@@ -728,6 +729,19 @@ final class DetailLibrary {
                 indexBuffer:model.indices,indexBufferOffset:0,instanceCount:n)
         }
     }
+    // Share both the culling decision and placements with the ear.
+    func bristles(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState) {
+        for level in [2,3] {
+            let slot=Piece.oat.rawValue*4+level
+            guard !close[slot].isEmpty,let fringe=fringes[slot],
+                  let (_,buffer,n,_)=main.first(where:{$0.3==slot}) else {continue}
+            e.setRenderPipelineState(state)
+            e.setVertexBuffer(fringe.verts,offset:0,index:0)
+            e.setVertexBuffer(buffer,offset:0,index:3)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:fringe.count,indexType:.uint32,
+                indexBuffer:fringe.indices,indexBufferOffset:0,instanceCount:n)
+        }
+    }
     func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Bool) {
         rainTriangles=0
         if !rain {return}
@@ -786,6 +800,7 @@ final class DetailLibrary {
             v.n.w==182 || (v.n.w>=281 && v.n.w<=296)
         }) {submergedDraws.insert(index)}
         let b=Batch(model,device,template:true)
+        if let g=model.gauze,!g.i.isEmpty {fringes[index]=Batch(g,device,template:true)}
         template[index]=b
         return b
     }
@@ -863,7 +878,7 @@ final class DetailLibrary {
             let item=model(j),n=close[j].count
             let bytes=device.makeBuffer(bytes:close[j],length:n*MemoryLayout<Placement>.stride)!
             main.append((item,bytes,n,j))
-            submitted[j]=item.count/3*n
+            submitted[j]=(item.count+(fringes[j]?.count ?? 0))/3*n
         }
     }
     func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool,_ view:ViewCone) {
