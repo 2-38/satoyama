@@ -17,7 +17,7 @@ enum Eyelid {
     static let vertices=(rings+1)*sectors
     // Corneal support extends to each canthus. Keep the pigment and
     // the saccade in physical units rather than stretching the iris.
-    static func span(_ woman:Bool)->Float {woman ? 1.115:1.146}
+    static func span(_ woman:Bool)->Float {woman ? 1.18:1.199}
     static let male:[P]=[P(-2.9,-2.9),P(-3.2,-1.8),P(-3.8,0.5),P(-4.2,1.6),P(-4.5,2.2),P(-4.7,2.5),
         P(-4.7,2.7),P(-4.7,2.7),P(-4.5,2.5),P(-4.1,2),P(-3.1,1.2),P(-2.3,-0.1),P(-1.6,-1.6)]
     static let female:[P]=[P(-3,-2),P(-3.2,1),P(-3.6,2.3),P(-3.9,3.1),P(-4.2,3.5),P(-4.4,3.7),
@@ -46,7 +46,18 @@ enum Eyelid {
         let crown=(woman ? Float(0.31):0.19)*smooth(4,7.98,x)*(1-smooth(8,10.13,x))
         let taper:Float=(woman ? 0.32:0.29)*smooth(6.46,9.9,-x)-(woman ? 0.384:0.403)*smooth(7.46,10.59,x)
         let soften=(woman ? Float(0.17):0.104)*smooth(0,5,abs(x))*(1-smooth(5.71,8.46,abs(x)))
-        return P(rise+tilt-valley+root,roof+tilt+peak+flare+taper+crown-soften)
+        // Let the lower lid fall in a shallow arc towards the pupil.
+        // The outer fold tightens a few millimetres later so the
+        // skin does not kink at the edge of the iris.
+        let tear=(woman ? Float(0.682):0.62)*smooth(1.02,11.11,-x)
+        let shade=(woman ? Float(1.245):0.577)*smooth(4.93,10.29,x)
+        let rest:Float=(woman ? -0.106:0.059)*(1-smooth(0,8,abs(x)))
+        let turn=(woman ? Float(0.886):0.754)*smooth(8.03,11.56,x)
+        let fall:Float=0.34*smooth(6.52,10.64,-x)
+        let medial:Float=0.079*smooth(2,5.91,-x)*(1-smooth(5.91,8.31,-x))
+        let arc=(woman ? Float(0.177):0.044)*smooth(1.22,4.44,x)*(1-smooth(6.91,9.18,x))
+        return P(rise+tilt-valley+root+tear-shade+rest,
+                 roof+tilt+peak+flare+taper+crown-soften+medial-turn-fall+arc)
     }
     static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
         let curve=woman ? female:male
@@ -72,10 +83,10 @@ enum Eyelid {
         }
         let hem=upper+(woman ? 3.58:3.27)+0.92*u
         let shelf=0.29*bell(y-hem+1.71,1.18)+0.28*bell(y-hem-2.61,2.34)
-        let hood=(shelf-0.422*bell(y-hem,0.96))*smooth(-1.21,-0.228,u)
+        let hood=(shelf-0.336*bell(y-hem,1.01))*smooth(-1.21,-0.228,u)
         let height=lower-2.66+0.15*u
         let bag=0.478-0.188*max(0,-u)
-        let pouch=bag*bell(y-height,2.47)-0.157*bell(y-height+2.51,1.38)
+        let pouch=0.76*bag*bell(y-height,2.86)-0.082*bell(y-height+2.81,1.57)
         // Turn the inferior rim into the same commissure as the
         // upper lid. Carry the outer fold through a full blink.
         let rim=0.79*bell(x-10.64,2.43)*bell(y+2.14,2.24)
@@ -84,10 +95,10 @@ enum Eyelid {
         // both unroll with the blink. All widths are in mm.
         let crescent=bell(y-hem-1.32,3.54)
         let turn=bell(y-hem,1.97)
-        let hooded=(0.81*crescent+0.24*turn)*bell(x+2,12.64)
+        let hooded=(0.574*crescent+0.26*turn)*bell(x+2,12.64)
         let hoodLine=(0.56*hood)*smooth(-0.197,0.957,u)
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
-        let drape=0.984*bridge+hooded+hoodLine
+        let drape=0.577*bridge+hooded+hoodLine
         return V(pouch*gate+rim*smooth(4,8,z),hood*gate,drape*gate)
     }
     struct Offset {
@@ -182,7 +193,7 @@ struct LacrimalRim {
         let lateral=right*(side/stretch)
         let pole=mesh.base+mesh.rotate(center)
         var bounds=[P](repeating:P(-18,18),count:count)
-        let glance=eyes.gaze*1000+P(0,0.28)
+        let glance=eyes.fixation(side)*1000
         for e in edges {
             let v=(mesh.v[start+e.a].p.xyz-pole)*1000
             let x0=dot(v,lateral)
@@ -734,6 +745,13 @@ private struct Expression {
 // looking at a saved scene, does not draw from the simulation's RNG.
 struct EyeMotion {
     let gaze:P,blink:Float,lids:Float,shape:P
+    let inward:Float
+    // A common rotation and a small, opposite motion towards the
+    // fixation point. The same coordinates steer the bulge, the
+    // eyelid clearance and the refracted pigment under the lens.
+    func fixation(_ side:Float)->P {
+        gaze+P(-inward*side,0.00028)
+    }
     // Profile photography shows a small, reversible motion into the
     // orbit following lid closure (PMID 8591916). The amplitude is a
     // modelling choice. Translate the whole globe, not its highlights.
@@ -776,7 +794,16 @@ struct EyeMotion {
         }
         whereTo.y-=0.00062+0.00348*down
         gaze=whereTo
-        let rest:Float=0.034+max(0,-gaze.y)*48+0.076*turn.warmth
+        // At 63 mm interocular spacing and 14 mm globe radius,
+        // the horizontal displacement is about 0.44 mm at 1 m.
+        // Ease from free gaze to the nearer bowl as the head lowers.
+        let range=turn.targetDistance ?? 1.93
+        let target=range.isFinite ? max(0.44,range):1.93
+        inward=(1-down)*(0.000441/target)+down*0.000964
+        let idle:Float=turn.looking || turn.engaged ? 0:1
+        let breath=0.012*sin(0.91*t+3.89*sample(-4))
+        let ease:Float=0.027+0.073*smooth(-0.00067,0.00091,shape.x)
+        let rest:Float=0.034+max(0,-gaze.y)*48+0.076*turn.warmth+idle*(ease+breath)
         lids=rest+(1-rest)*blink
     }
 }

@@ -35,12 +35,14 @@ struct ConversationPose:Codable {
     var warmth:Float=0, concern:Float=0, round:Float=0, wide:Float=0
     var engaged=false,looking=false
     var pivot:Pivot?
+    var targetDistance:Float?
     init() {}
     init(_ w:World,_ a:Person,_ sub:Float,_ glance:Glance?=nil) {
         if let g=glance,let id=g.other(a),let partner=w.people.first(where:{$0.identity==id}) {
             let t=Float(w.tick-g.start)+sub-(id==g.one ? 2:0)
             let ease=smooth(0,4,t)*(1-smooth(11,19,t))
             let d=partner.p-a.p
+            targetDistance=length(d)
             let turn=atan2(d.x,d.y)-a.heading
             yaw=min(0.85,max(-0.85,atan2(sin(turn),cos(turn))))*ease
             gaze.x=yaw*0.002
@@ -73,7 +75,9 @@ struct ConversationPose:Codable {
             if let partner=w.people.first(where:{$0.identity==other}) {
                 let dy=w.footing(partner.p).y-w.footing(a.p).y
                     + 1.63*((w.resident(partner)?.stature(w.familyTime) ?? 1)-(w.resident(a)?.stature(w.familyTime) ?? 1))
-                let direction=atan2(dy,max(0.45,distance(partner.p,a.p)))
+                let d=distance(partner.p,a.p)
+                targetDistance=sqrt(d*d+dy*dy)
+                let direction=atan2(dy,max(0.45,d))
                 pitch=rest*(min(0.38,max(-0.38,0.82*direction))-0.195*nod)
                 gaze.y=rest*min(0.002,max(-0.002,0.004*direction))
             }
@@ -90,6 +94,7 @@ struct ConversationPose:Codable {
         let delta=b.p-a.p
         let d=max(0.4,length(delta))
         let dy=w.footing(b.p).y-w.footing(a.p).y+1.63*((w.resident(b)?.stature(w.familyTime) ?? 1)-(w.resident(a)?.stature(w.familyTime) ?? 1))
+        targetDistance=sqrt(d*d+dy*dy)
         let age=Float(w.tick-j.at-(last ? 48:reply ? 24:0))+sub
         let nature=w.resident(a)?.personality ?? V(repeating:0.5)
         let t=age*0.1

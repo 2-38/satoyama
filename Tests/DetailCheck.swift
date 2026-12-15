@@ -3146,6 +3146,24 @@ final class StageClock {
     // The eye has to match on both sides of the detail threshold,
     // throughout saccades and after a new generation inherits its pigment.
     static func irisTest() {
+        let idle=ConversationPose()
+        let encoder=PropertyListEncoder(),decoder=PropertyListDecoder()
+        let old=Study.value(try? encoder.encode(idle))
+        let original=Study.value(try? decoder.decode(ConversationPose.self,from:old))
+        Study.require(original.targetDistance==nil)
+        var near=idle
+        near.engaged=true
+        near.targetDistance=0.31
+        let payload=Study.value(try? encoder.encode(near))
+        let decoded=Study.value(try? decoder.decode(ConversationPose.self,from:payload))
+        Study.require(decoded.targetDistance==near.targetDistance)
+        let projected=EyeMotion(2,1,decoded,nil)
+        let service=ServicePose(legacy:"水を渡す",point:V.zero)
+        let handling=EyeMotion(2,1,idle,service)
+        let glancing=EyeMotion(2,1,original,nil)
+        Study.require(abs(projected.inward-0.000441/0.44)<1e-7)
+        Study.require(abs(handling.inward-0.000964)<1e-7)
+        Study.require(projected.inward>handling.inward && handling.inward>glancing.inward)
         let w=World()
         var kin=Lineage(rng:RNG(seed:3522))
         var r=RNG(seed:912)
@@ -3163,12 +3181,21 @@ final class StageClock {
             groups.insert(pigment)
             for age in [0,3,5,17,29,72] {
                 member.born=w.familyTime-yearTicks*age
-                for t:Float in [0,1.353,5.716] {
-                    let motion=EyeMotion(t,id,ConversationPose(),nil)
+                let samples:[(Float,Float?)]=[(0,nil),(1.353,nil),(5.716,nil),(1.353,0.327),(5.716,3.02)]
+                for (t,range) in samples {
+                    var expression=ConversationPose()
+                    // Keep the same clocks, ages and pigments. Check the
+                    // near stop, a listener and unconstrained gaze in
+                    // both LODs, even when one of the lids is moving.
+                    if let range {
+                        expression.engaged=true
+                        expression.targetDistance=range
+                    }
+                    let motion=EyeMotion(t,id,expression,nil)
                     for near in [false,true] {
                         let m=Mesh(instanced:true,strands:true)
                         m.fineRoots=true
-                        m.human(p,id,true,t,near,member,w.familyTime,nil,ConversationPose())
+                        m.human(p,id,true,t,near,member,w.familyTime,nil,expression)
                         let limbus=Study.value(m.v.firstIndex{$0.n.w==30})
                         let rings=near ? Eyelid.rings:6,sectors=near ? Eyelid.sectors:16
                         for eye in 0...1 {
@@ -3181,7 +3208,9 @@ final class StageClock {
                                 let axis=normalize(m.v[first].c.xyz)
                                 let side=normalize(cross(up,axis))
                                 let unit=Eyelid.pigmentRadius(Float(age))
-                                let horizontal=dot(delta,side)/unit-motion.gaze.x/0.00555
+                                let focus:Float=max(0.44,range ?? 1.93)
+                                let inward:Float=(eye==0 ? 1:-1)*0.000441/focus
+                                let horizontal=dot(delta,side)/unit-(motion.gaze.x+inward)/0.00555
                                 let height=dot(delta,cross(axis,side))
                                 let vertical=height/unit-(motion.gaze.y+0.00028)/0.00555
                                 let local=P(v.p.w,v.c.w)-16*P(Float(code),Float(age))
@@ -3199,7 +3228,7 @@ final class StageClock {
             }
         }
         print("iris",poses,"poses",pairs,"vertices",groups.count,"pigments, max UV error",worst)
-        Study.require(poses==216 && groups.count>=3 && worst<0.00014)
+        Study.require(poses==360 && groups.count>=3 && worst<0.00014)
     }
     // Measure the finished close surface in metres, after all family,
     // age and stature transforms. Use the same unturned rest landmarks

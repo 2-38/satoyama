@@ -159,7 +159,7 @@ extension Mesh {
         let corneas=v.count
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,(female ? 0.00119:0.00219)-eyes.retraction)
-            let gaze=eyes.gaze
+            let gaze=eyes.fixation(s)
             // Use the family's existing pigment and facial traits. Both
             // eyes retain the same brown, with individual crypt patterns.
             // One UV chart is 16 units; the iris reaches less than four.
@@ -179,7 +179,7 @@ extension Mesh {
                 for sector in 0..<segments {
                     let angle=tau*Float(sector)/Float(segments)
                     let offset=P(cos(angle),sin(angle))*sin(theta)
-                    let iris=(P(offset.x*stretch,offset.y)*0.014-gaze-P(0,0.00028))/0.00555
+                    let iris=(P(offset.x*stretch,offset.y)*0.014-gaze)/0.00555
                     let lens=1-smooth(0.2,1.16,length(iris))
                     let coord=V(offset.x*0.0142,offset.y*0.0139,0.0141*cos(theta)+lens*0.00032)
                     let normal=normalize(V(offset.x/stretch+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
@@ -218,9 +218,9 @@ extension Mesh {
         let ring=near ? Eyelid.vertices:7*16
         let years=Float(min(96,max(0,age)))
         let radius=Eyelid.pigmentRadius(years)
-        let move=(motion.gaze+P(0,0.00028))*(radius/0.00555)
         v.withUnsafeMutableBufferPointer { points in
             for j in [start,start+ring] {
+                let move=motion.fixation(j==start ? -1:1)*(radius/0.00555)
                 let pole=points[j].p.xyz
                 let axis=normalize(points[j].c.xyz)
                 let side=normalize(cross(up,axis))
