@@ -108,15 +108,15 @@ enum Eyelid {
         let hoodLine=(0.56*hood)*smooth(-0.197,0.957,u)
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
         let drape=0.577*bridge+hooded+hoodLine
-        return V(pouch*gate+rim*smooth(4,8,z),hood*gate,drape*gate)
+        let cover=bell(x+10.17,3.24)*bell(y+0.45,5.16)
+        return V((pouch+0.29*cover)*gate+rim*smooth(4,8,z),hood*gate,(drape+0.17*cover)*gate)
     }
     struct Offset {
         let index:Int
         let spread,lifted,travel,side,open:Float
         let ridge,turn,drape:V
     }
-    fileprivate static func shape(_ name:String,_ blink:[Expression.Delta])->[Offset] {
-        let vertices=Surface.get(name).vertices+Surface.get(name+"Lids").vertices
+    fileprivate static func shape(_ name:String,_ blink:[Expression.Delta],_ vertices:[Vertex])->[Offset] {
         var closing=Array(repeating:Float(0),count:vertices.count)
         let amount:Float=name=="male" ? 615:649
         for d in blink {closing[d.index] = -d.position.y*amount}
@@ -132,8 +132,12 @@ enum Eyelid {
             let horizontal=smooth(0,6,z)*(1-smooth(11,26,abs(x)))*(1-smooth(6,18,abs(y)))
             let outer=smooth(6.2,10.1,x)*(1-smooth(11.2,15.8,x))
             let gather:Float=0.76*outer*smooth(-2.7,-0.1,y)*(1-smooth(0.3,3.7,y))
-            let dx=((span(name=="female")-1)*x+gather)*horizontal*(v.p.x<0 ? -1:1)
-            let low=(1-smooth(-5,-2,y))*smooth(-13,-7,y)
+            // Turn the medial edge over the tear lake. Blend the two
+            // margins over a wider band here than under the pupil.
+            let sweep=(name=="female" ? Float(1.08):0.29)*smooth(5.82,13.19,-x)
+            let dx=((span(name=="female")-1)*x+gather+sweep)*horizontal*(v.p.x<0 ? -1:1)
+            let eyelid=smooth(6,11,-x)
+            let low=(1-smooth(-5-1.51*eyelid,-2+0.45*eyelid,y))*smooth(-13,-7,y)
             let rim:Float=0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x)
             let aperture=(1-low)*smooth(-3,-1.4,y)*(1-smooth(3,9,y))*(0.59-0.29*smooth(1,9,x))
             let seal=smooth(0.35,1.7,closing[i])*smooth(5,11,z)*(0.9*smooth(0,7,x)-0.4*smooth(0,10,-x))
@@ -141,9 +145,8 @@ enum Eyelid {
             // with an asymmetric upper arc and a rounded medial taper.
             let line=margin(x,name=="female")
             let bottom=line.x,roof=line.y
-            let eyelid=smooth(6,11,-x)
             let socket=smooth(4,10,z)*(1-smooth(11.1,18.4,abs(x)))*smooth(-13,-5.5,y)*(1-smooth(4.4,14,y))
-            let blend=smooth(-4.2-1.16*eyelid,-0.8+2.17*eyelid,y)
+            let blend=smooth(-4.2-1.21*eyelid,-0.8+2.81*eyelid,y)
             let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
             let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
             let closed=front*low*(rim+0.43)+seal+socket*bottom
@@ -566,6 +569,11 @@ private struct Expression {
         struct Link {
             let j:Int,weight:Float
         }
+        struct Fold {
+            let a,b,c:Int
+            let target:Float
+        }
+        let folds:[Fold]
         let links:[Link],faces:[SIMD3<Int>]
         init(_ name:String) {
             let raw=Surface.get(name)
@@ -584,6 +592,20 @@ private struct Expression {
             }
             links=use
             faces=keep
+            var limits=[Fold]()
+            for f in keep {
+                let a=raw.vertices[f.x],b=raw.vertices[f.y],c=raw.vertices[f.z]
+                let p=(a.p.xyz+b.p.xyz+c.p.xyz)/3
+                let x=abs(abs(p.x)-0.0316)
+                if x<0.007 || x>0.017 || p.z<0.006 || abs(p.y)>0.008 {continue}
+                let n=a.n.xyz+b.n.xyz+c.n.xyz
+                let area=cross(b.p.xyz-a.p.xyz,c.p.xyz-a.p.xyz)
+                let size=length(area)
+                if n.z>0 && dot(n,area)>0.56*length(n)*size {
+                    limits.append(Fold(a:f.x,b:f.y,c:f.z,target:size*0.29))
+                }
+            }
+            folds=limits
         }
         func drape(_ m:Mesh,_ first:Int,_ count:Int) {
             var sum=[V](repeating:.zero,count:count)
@@ -608,6 +630,32 @@ private struct Expression {
                     let t=0.823*item.weight*smooth(-0.12,0.48,dot(normal,N))
                     let mix=N+(normal-N)*t
                     if length_squared(mix)>1e-12 {points[a].n=F(normalize(mix),prev.w)}
+                }
+                // Preserve the winding of both lid attachments as they
+                // converge. Project only compressed elements onto a small
+                // positive signed area in the moving tangent frame.
+                for _ in 0..<11 {
+                    var changed=false
+                    for f in folds {
+                        let a=first+f.a,b=first+f.b,c=first+f.c
+                        let n=points[a].n.xyz+points[b].n.xyz+points[c].n.xyz
+                        let u=points[b].p.xyz-points[a].p.xyz
+                        let v=points[c].p.xyz-points[a].p.xyz
+                        let crossUV=cross(u,v)
+                        let miss=max(f.target,0.442*length(crossUV))*length(n)-dot(crossUV,n)
+                        if miss<=f.target*0.0001 {continue}
+                        // Gradients of the signed double area. The three
+                        // offsets sum to zero, preserving the centroid.
+                        let x=cross(v,n),y=cross(n,u)
+                        let denom=length_squared(x)+length_squared(y)+length_squared(x+y)
+                        if denom<1e-16 {continue}
+                        let step=miss/denom
+                        points[a].p-=F((x+y)*step,0)
+                        points[b].p+=F(x*step,0)
+                        points[c].p+=F(y*step,0)
+                        changed=true
+                    }
+                    if !changed {break}
                 }
             }
         }
@@ -732,24 +780,47 @@ private struct Expression {
     init(_ name:String) {
         let url=satoyamaBundle.url(forResource:name,withExtension:"pose",subdirectory:"Assets")!
         let data=try! Data(contentsOf:url)
+        let vertices=Surface.get(name).vertices+Surface.get(name+"Lids").vertices
         channels=data.withUnsafeBytes { bytes in
             let words=bytes.bindMemory(to:Int16.self)
             var i=0
-            let result=(0..<7).map{ _ -> [Delta] in
+            let result=(0..<7).map{ channel -> [Delta] in
                 let count=Int(words[i])
                 i+=1
                 return (0..<count).map{ _ in
                     defer {i+=7}
                     let p=V(Float(words[i+1]),Float(words[i+2]),Float(words[i+3]))
                     let n=V(Float(words[i+4]),Float(words[i+5]),Float(words[i+6]))
-                    return Delta(index:Int(words[i]),position:p*0.00005,normal:n/4096)
+                    let index=Int(words[i])
+                    // The tarsal plate travels further than its attachments.
+                    // Ease the two ends separately, in neutral millimetres,
+                    // including the old lash guides driven by this pose.
+                    if channel==0 {
+                        let q=vertices[index].p.xyz*1000
+                        let x=abs(q.x)-(name=="female" ? 31.5:31.7)
+                        let near=smooth(4,8,q.z)*(1-smooth(11,14,q.z))
+                        let side=smooth(7.3,10.64,x)*(1-smooth(12,16,x))
+                        let edge=near*side*(1-smooth(1,5.51,abs(q.y)))
+                        let bridge=smooth(10.32,12.76,-x)*(1-smooth(14.3,18,-x))
+                        let root=bridge*(1-smooth(1,3.85,abs(q.y+2.9)))*smooth(3,9,q.z)
+                        let w=1-0.214*edge-0.38*root
+                        return Delta(index:index,position:p*(0.00005*w),normal:n*(w/4096))
+                    }
+                    // The malar field already raises this corner in a smile.
+                    if channel==1 {
+                        let p0=vertices[index].p.xyz*1000
+                        let u=(abs(p0.x)-42)/7,v=p0.y/6
+                        let w=1-0.716*exp(-u*u-v*v)*smooth(1,8,p0.z)
+                        return Delta(index:index,position:p*(0.00005*w),normal:n*(w/4096))
+                    }
+                    return Delta(index:index,position:p*0.00005,normal:n/4096)
                 }
             }
             precondition(i==words.count)
             return result
         }
         socket=Socket(name)
-        eyelid=Eyelid.shape(name,channels[0])
+        eyelid=Eyelid.shape(name,channels[0],vertices)
         lips=Self.seal(name,channels[3])
         cheek=Self.relief(name)
     }

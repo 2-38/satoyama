@@ -2527,6 +2527,8 @@ final class StageClock {
         for _ in 0..<12 {_=family.register(now,0,"来訪")}
         var samples=0,poses=0
         var drift:Float=0,caliber=P(1000,0)
+        var areas=[Float](repeating:100,count:4),seen=[Int](repeating:0,count:4)
+        var reversed=[Int](repeating:0,count:4),crushed=[Int](repeating:0,count:4)
         for id in family.members.indices {
             let actor=Person(species:0,p:.zero,goal:.zero,identity:id)
             var member=family.members[id]
@@ -2554,6 +2556,30 @@ final class StageClock {
                     let u=normalize(right.p.xyz-left.p.xyz)
                     let v=normalize(cross(left.c.xyz,u))
                     let axes=simd_float3x3(columns:(u,v,cross(u,v))).transpose
+                    // The globe may cover a fold in front view but expose it
+                    // as the head turns. Test both rims in triangle space.
+                    for t in stride(from:0,to:face.indices.count,by:3) {
+                        let i=Int(face.indices[t])
+                        let center=face.vertices[i].p.xyz
+                        if abs(abs(center.x)-0.032)>0.021 || abs(center.y)>0.014 || center.z<0.003 {continue}
+                        let j=Int(face.indices[t+1]),k=Int(face.indices[t+2])
+                        let a=face.vertices[i],b=face.vertices[j],c=face.vertices[k]
+                        let n=a.n.xyz+b.n.xyz+c.n.xyz
+                        if n.z<=0 {continue}
+                        let raw=cross(b.p.xyz-a.p.xyz,c.p.xyz-a.p.xyz)
+                        let area=length(raw)
+                        if area<1e-11 || dot(raw,n)<0.574*area*length(n) {continue}
+                        let p=mesh.v[first+i],q=mesh.v[first+j],r=mesh.v[first+k]
+                        let normal=p.n.xyz+q.n.xyz+r.n.xyz
+                        let posed=cross(q.p.xyz-p.p.xyz,r.p.xyz-p.p.xyz)
+                        let factor=length(posed)/area
+                        let nasal=abs(a.p.x+b.p.x+c.p.x)<0.0948
+                        let cell=(female ? 2:0)+(nasal ? 1:0)
+                        areas[cell]=min(areas[cell],factor)
+                        if factor<0.07 {crushed[cell]+=1}
+                        if dot(posed,normal)<=0 {reversed[cell]+=1}
+                        seen[cell]+=1
+                    }
                     var points=[F]()
                     Study.require(patch.cilia.count==bed.roots.count*4)
                     let start=patch.guideStart+patch.cilia.lowerBound
@@ -2595,6 +2621,8 @@ final class StageClock {
                 }
             }
         }
+        print("skin around lids",seen,"reversed",reversed,"crushed",crushed,"min area fraction",areas)
+        Study.require(seen.allSatisfy{$0>300000} && reversed.allSatisfy{$0==0} && crushed.allSatisfy{$0==0})
         print("lid poses",poses,"fibres",samples,"root drift mm",drift,"diameter µm",caliber)
         Study.require(poses==336 && drift<0.001 && caliber.x>12 && caliber.y<145)
     }
@@ -3825,7 +3853,15 @@ final class StageClock {
                         }
                         if phase==0 && age==29 {print("orbit",id,pair[0],pair[1],"area",area)}
                     }
-                    if phase==3 {leak=max(leak,area);shut+=1}
+                    if phase==3 {
+                        leak=max(leak,area);shut+=1
+                        if area>0 {
+                            for eye in 0...1 where high[eye].x>=low[eye].x {
+                                let p=vertices[i+eye*Eyelid.vertices]
+                                print("exposed",id,member.female,age,eye,area,(low[eye]-P(p.x,p.y))/16,(high[eye]-P(p.x,p.y))/16)
+                            }
+                        }
+                    }
                     if phase>0 {drift=max(drift,phase<=3 ? area-previous:previous-area)}
                     previous=area
                 }
