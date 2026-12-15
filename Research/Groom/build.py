@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
-from scipy.ndimage import map_coordinates, gaussian_filter
+from scipy.ndimage import map_coordinates, gaussian_filter, gaussian_filter1d
 from scipy.spatial import ConvexHull
 
 ASSETS = Path(__file__).resolve().parents[2] / 'Assets'
@@ -337,7 +337,7 @@ class Locks(Groom):
         self.bob = scalp.female and alternate
         self.tied = scalp.female and not self.bob
         self.skin.gather = self.tied
-        self.skin.fringe = self.bob
+        self.skin.fringe = self.alternate
         self.skin.trim = not self.bob
         self.strips = []
         self.rnd = np.random.default_rng(1701 + int(scalp.female) + 17*alternate)
@@ -617,10 +617,18 @@ class Locks(Groom):
                 bend = .061*crease+.013*group-.076
                 a += .016*group
             elif not self.short:
-                end = lat-.097-.072*np.cos(8*u)+rng.uniform(-.101,.078)
-                end += .026*np.exp(-((a-skin.part)/.37)**2)
-                root = skin.part+u*.392
-                bend = .071*crease-.099
+                # Side part. The high sweep leaves an opening above the
+                # brow with shorter, curling tips towards the temples.
+                v = abs(u)
+                s = np.sign(u)
+                part = skin.part
+                ring = np.cos(u*22.+.51)
+                end = .132+.038*np.cos(14.*v)-.165*v*v+.043*ring+rng.uniform(-.078,.064)
+                if i%7==3:
+                    end += .116
+                a = part*.52+s*(.102+v*.957+.026*ring)
+                root = part*.81+u*.382
+                bend = s*(.091+.029*np.sin(16*u))-.039
             # Both lobes of the short fringe issue from a
             # slightly offset part. Undulate the comb sideways
             # so small gaps form between groups of filaments.
@@ -647,6 +655,18 @@ class Locks(Groom):
                 lon += (.024*crease+.041*np.sin(14.2*u+.54))*ramp(t)
                 lon -= wave*crease*.063
                 lon += .026*np.cos(i*4.76)*ramp(t)
+            if not self.short and not self.bob:
+                # Break wide parted locks into staggered tufts with
+                # independent exits and a wider, lifted crest behind.
+                phase = 1.4*i+.463
+                fly = .5+.5*np.sin(phase*3.2)
+                lon += (.079*np.sin(phase)+.039*np.cos(1.328*i)) * t
+                lon += s*(.062*np.sin(8.*t+.65*u)-.055)*t*t
+                lon += .039*np.sin(27*u+2.*t)+.011*s*ramp((t-.18)/.53)
+                start += .041+.147*v+.048*fly
+                end += .048*np.sin(phase+.57)+.029*fly
+                lon += (.073*fly-.034)*s*wave + .041*np.sin(8*t-.068*i)*t
+                lon += .061*s*ramp((t-.336)/.518)+.027*t*np.sin(phase*3.+4*t)
             theta = start+(end-start)*(.737*t+.263*ramp(t))
             d = direction(lon,theta)
             rise = ramp((theta-skin.line(lon)+.036)*6.)
@@ -655,6 +675,13 @@ class Locks(Groom):
             h = skin.volume(d)*(.56+.44*rise if thick else rise)
             h += -3.1+arch*wave+t*rng.uniform(3.7,6.5)
             h += (1.44+1.16*lobe)*np.sin(2*PI*t+1.32)*t
+            if not self.short and not self.bob:
+                h += 1.57+wave*(1.83+2.81*ring)+1.95*np.sin(18*u+3.3*t)
+                h += (.7+v)*2.18*np.sin(6.7*t+.71*ring)
+                h -= 8.2*ramp(1.-t*1.94)
+                h += (1.76-4.49*fly)*np.sin(PI*t)+.78*ring
+                h += 1.7*wave*np.sin(7.5*t+phase)
+                h -= (6.48+1.23*s)*np.exp(-((lon+.047)/.318)**2)*ramp((theta-.364)/.529)
             if self.bob:
                 h *= .853
                 h += 1.96*wave*np.cos(5.1*u+.84)
@@ -663,6 +690,10 @@ class Locks(Groom):
                 h += .926*np.sin(i*1.603+4*t)+2.38*wave*np.sin(u*17.+.462)
             p = skin.scalp(d,h)
             width = rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2)
+            if not self.short and not self.bob:
+                soft = gaussian_filter1d(p,1.16,axis=0,mode='nearest')
+                p += ramp(3.74*(1.-t))[:,None]*(soft-p)
+                width *= (.69+.28*v)*(.89-.26*fly)
             if self.bob:
                 width *= .652+.205*ramp((abs(u)-.48)*2.47)
             if self.short:
