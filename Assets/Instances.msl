@@ -197,6 +197,34 @@ inline float3 cheliped(V a,Placement b,thread float3 &n) {
     n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
     return q*.001;
 }
+inline float3 papilioLeg(V a,Placement b,thread float3& n) {
+    // Rotate the whole leg about its coxa, keeping the joints together
+    // during take-off. Tuck the leading pair furthest back in the air.
+    float s=sin(a.c.w*b.x.w),c=cos(a.c.w*b.x.w);
+    float2 pivot=float2(-.001426,a.p.w);
+    float2 offset=a.p.yz-pivot;
+    n.yz=float2(c*n.y-s*n.z,s*n.y+c*n.z);
+    float2 bent=pivot+float2(c*offset.x-s*offset.y,s*offset.x+c*offset.y);
+    return float3(a.p.x,bent);
+}
+// A pair of grooved tubes share an 11.96 mm centreline. The first
+// portion clears the palps, the remaining material curls under them.
+inline float3 feedingPoint(V a,Placement b,thread float3 &n) {
+    float v=a.p.w;
+    float arc=.001*(max(0.,11.964*v-2.83));
+    float base=.001*min(11.964*v,2.83);
+    float angle=mix(.617,.108,b.anchor.w);
+    float k=mix(1123.4,-14.8,b.anchor.w);
+    float phi=angle-k*arc;
+    float s=sin(phi),c=cos(phi);
+    float hinge=abs(k)>.01 ? (s-sin(angle))/k:-c*arc;
+    float crosswise=abs(k)>.01 ? (c-cos(angle))/k:s*arc;
+    float dz=a.p.z-.01213;
+    float y=-.001151-cos(angle)*base+hinge+dz*s;
+    float z=.01213+sin(angle)*base+crosswise+dz*c;
+    n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
+    return float3(a.p.x,y,z);
+}
 // Waves stay on the soft mantle. A shared rigid transform carries the
 // shell and the collar; the two feelers can reach different heights.
 inline float3 snailPoint(V a,Placement b,thread float3 &n) {
@@ -265,6 +293,14 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==270.) {
+        float3 axis=a.n.xyz,q=papilioLeg(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==263.) {
+        float3 axis=a.n.xyz,q=feedingPoint(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w>=255. && a.n.w<258.) {
         float3 normal=a.n.xyz,q=snailPoint(a,b,normal);
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
@@ -631,6 +667,24 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
             n=normalize(x*axis.x+y*axis.y+z*axis.z);
         }
         if(mat==252.)c.w=max(1.-a.c.w,b.anchor.w*a.p.w);
+    }
+    if(mat==264. || mat==266. || mat==268.) {
+        st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
+    }
+    if(mat==270.) {
+        float3 axis=a.n.xyz;
+        papilioLeg(a,b,axis);
+        n=normalize(axis.x*x+axis.y*y+axis.z*z);
+        st=a.p.yz*1000.;
+        c.w=1.;
+    }
+    if(mat>=261. && mat<=263.) {
+        st=(a.p.xz+a.p.y*float2(.69,.371))*1000.;
+        if(mat==263.) {
+            float3 axis=a.n.xyz;
+            feedingPoint(a,b,axis);
+            n=normalize(axis.x*x+axis.y*y+axis.z*z);
+        }
     }
     if(mat>=255. && mat<258.) {
         float3 norm=a.n.xyz;

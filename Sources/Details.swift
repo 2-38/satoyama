@@ -57,6 +57,8 @@ enum Piece:Int,CaseIterable {
     case skink,grassLizard,driftwood
     case stripe,snakeBank
     case ezo,winkle
+    case peacock,tiger,peacockFront,peacockBack,tigerFront,tigerBack
+    case azaleaWood,azaleaFan,azaleaFlower,hawkTuft,hawkLeaf,hawkHead,hawkBud
     case redClaw,fiddle,bubbler,redSlope,tidalHood,pellets
     case darner,damsel,dragonReed
     case darnerFront,darnerBack,damselFront,damselBack
@@ -215,6 +217,11 @@ enum Piece:Int,CaseIterable {
         case .redClaw,.fiddle,.bubbler:return V(47,163,531)
         case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
         case .ezo,.winkle:return V(54,194,527)
+        case .azaleaWood,.hawkTuft:return V(74,291,1521)
+        case .azaleaFan,.hawkLeaf:return V(54,184,571)
+        case .azaleaFlower,.hawkHead,.hawkBud:return V(32,108,481)
+        case .peacock,.tiger:return V(42,133,492)
+        case .peacockFront,.peacockBack,.tigerFront,.tigerBack:return V(39,164,527)
         case .stripe:return V(57,197,615)
         case .snakeBank:return V(115,469,1274)
         case .dragonReed:return V(33,151,431)
@@ -361,6 +368,19 @@ enum Piece:Int,CaseIterable {
         case .tidalHood:Decapod(m,level,.fiddler).dune()
         case .pellets:Decapod(m,level,.bubbler).dune()
         case .ezo:Gastropod(m,level,.ezo).build()
+        case .azaleaWood:Nectar(m,level).plant(.azalea)
+        case .azaleaFan:Nectar(m,level).fans(.azalea)
+        case .azaleaFlower:Nectar(m,level).corolla()
+        case .hawkTuft:Nectar(m,level).plant(.orange)
+        case .hawkLeaf:Nectar(m,level).fans(.orange)
+        case .hawkHead:Nectar(m,level).hawkweed(false)
+        case .hawkBud:Nectar(m,level).hawkweed(true)
+        case .peacock:PapilioBody(m,level,.maackii).build()
+        case .tiger:PapilioBody(m,level,.xuthus).build()
+        case .peacockFront:Tailwing(m,level,true,.maackii).build()
+        case .peacockBack:Tailwing(m,level,false,.maackii).build()
+        case .tigerFront:Tailwing(m,level,true,.xuthus).build()
+        case .tigerBack:Tailwing(m,level,false,.xuthus).build()
         case .winkle:Gastropod(m,level,.batillaria).build()
         case .stripe:StripedSnake(m,level).build()
         case .snakeBank:StripedSnake(m,level).bank()
@@ -829,6 +849,8 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
+                     .azaleaFlower,.hawkHead,.hawkBud,
+                     .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
                      .darner,.damsel,.dragonReed:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve

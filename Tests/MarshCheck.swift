@@ -665,5 +665,153 @@ extension DetailCheck {
             Study.require(movement>k.radius*5.99 && movement<k.radius*6.53 && nearWater>0)
         }
     }
+
+    static let papilioScenes=["maackii","maackiiFace","maackiiTop","maackiiSide","maackiiFlight","maackiiWide","xuthus","xuthusFace","xuthusTop","xuthusSide","xuthusFlight","xuthusWide"]
+    static func papilioCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let k:Papilio=key.hasPrefix("xuthus") ? .xuthus:.maackii
+        let views=k.views(w,f)
+        if key.hasSuffix("Top") {return views[2]}
+        if key.hasSuffix("Face") {return views[1]}
+        let a=k.flight(w,f)
+        if key.hasSuffix("Wide") {
+            return Camera(center:k.bloom(w,f)-up*0.105,yaw:k.heading-0.27,pitch:0.518,radius:0.764)
+        }
+        if key.hasSuffix("Side") {
+            return Camera(center:views[0].center,yaw:a.yaw+1.516,pitch:0.082,radius:0.122*k.scale)
+        }
+        if key.hasSuffix("Flight") {return Camera(center:a.p,yaw:a.yaw+2.371,pitch:0.454,radius:0.241*k.scale)}
+        return views[0]
+    }
+    static func papilioScene(_ key:String,_ renderer:Renderer)->World {
+        let north=key.hasPrefix("xuthus")
+        var w=dragonWorld(north)
+        if !north {w.season?.month=3}
+        if key.hasSuffix("Flight") {w.tick=91}
+        if key.hasSuffix("Side") {w.tick=9}
+        renderer.region(Region.japan(north),81)
+        renderer.camera=papilioCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func pollinationFit(_ k:Papilio,_ w:World) {
+        let stand=k.stand
+        // Cast through the native triangles, in the flower's own frame.
+        // Sub-millimetre offsets are easily lost in world coordinates.
+        let petals=stand.flower.shape(3)
+        let body=PapilioBody(Mesh(),3,k)
+        let front=dir(k.heading-stand.cluster[0].angle)
+        let side=cross(up,front)
+        for d:Float in [-1,1] {
+            for j in 0...1 {
+                let toe=body.landing(d,j)
+                let point=(side*toe.x+up*(toe.y+11.4)+front*(toe.z-14))*k.scale
+                var best:Float = -100
+                for i in stride(from:0,to:petals.i.count,by:3) {
+                    let a=petals.v[Int(petals.i[i])].p.xyz*1000
+                    let b=petals.v[Int(petals.i[i+1])].p.xyz*1000-a
+                    let c=petals.v[Int(petals.i[i+2])].p.xyz*1000-a
+                    let q=point-a
+                    let determinant=b.x*c.z-b.z*c.x
+                    if abs(determinant)<1e-11 {continue}
+                    let u=(q.x*c.z-q.z*c.x)/determinant
+                    let v=(b.x*q.z-b.z*q.x)/determinant
+                    if u>=0 && v>=0 && u+v<=1 {
+                        best=max(best,a.y+u*b.y+v*c.y)
+                    }
+                }
+                let overlap=best-point.y
+                print("petal contact",k,d,j,"mm",overlap)
+                Study.require(overlap>0.02 && overlap<0.06)
+            }
+        }
+        for n in 0...3 {
+            _=shellCheck(stand.branches,n,stand.bush ? 1.335:0.446)
+            _=shellCheck(stand.leaf,n,stand.bush ? 0.082:0.158)
+            _=shellCheck(stand.flower,n,stand.bush ? 0.027:0.018)
+            if !stand.bush {_=shellCheck(stand.bud,n,0.018)}
+        }
+        for month in 0..<12 {
+            var copy=w
+            copy.season?.month=month
+            Study.require(k.feeding(copy)==stand.season.contains(month))
+            let m=Mesh(instanced:true)
+            stand.place(m,copy,0.5,0.33)
+            let flowers=m.parts.filter{$0.shape==stand.flower}
+            Study.require(flowers.isEmpty != stand.season.contains(month))
+            if let f=flowers.first {
+                Study.require(distance(f.transform.anchor.xyz,k.bloom(copy,0.5))<0.000005)
+            }
+        }
+    }
+    static func papilioFit() {
+        for kind in Papilio.allCases {
+            var w=dragonWorld(!kind.green)
+            w.season?.month=kind.green ? 3:6
+            Study.require(kind.visible(w) && !kind.visible(dragonWorld(kind.green)) && kind.feeding(w))
+            pollinationFit(kind,w)
+            var absent=w;absent.rain=true
+            Study.require(!kind.visible(absent))
+            let clear=Mesh(instanced:true)
+            clear.regional(absent,0)
+            Study.require(!clear.parts.contains{$0.shape==kind.thorax})
+            absent.rain=false
+            absent.community.values=absent.community.values.map{_ in 0}
+            Study.require(!kind.visible(absent) && !kind.feeding(absent))
+            let all=Mesh(instanced:true)
+            all.regional(w,0)
+            Study.require(all.parts.filter{$0.shape==kind.wing(true)}.count==2)
+            for level in 0...3 {
+                let head=shellCheck(kind.thorax,level,0.036)
+                let fore=shellCheck(kind.wing(true),level,0.055)
+                let back=shellCheck(kind.wing(false),level,0.055)
+                let lengthMM=fore.v.map{length($0.p.xyz)}.max() ?? 0
+                let count=head.i.count+2*(fore.i.count+back.i.count)
+                let span=2*(1.161+(fore.v.map{$0.p.x}.max() ?? 0)*1000)*kind.scale
+                print("papilio",kind,"level",level,"triangles",count/3,"fore",lengthMM*kind.scale*1000,"span",span)
+                Study.require(abs(lengthMM*1000-50)<2 && span>=83 && span<=109)
+                // The tail has a distinct material and normals, and shares
+                // its entire hinge with the scalloped margin at all LODs.
+                let end=back.v.filter{Int($0.n.w)==260 && $0.c.w==0}
+                let edge=Set(back.v.filter{Int($0.n.w)==259 && $0.c.w==1}.map{$0.p.xyz})
+                Study.require(end.count>=3 && end.allSatisfy{edge.contains($0.p.xyz)})
+            }
+            var gap:Float=0,peak:Float=0,travel:Float=0,last:V?,contacts=0
+            for j in 0...1800 {
+                w.tick=j/6
+                let f=1+Float(j%6)/6
+                let m=Mesh(instanced:true)
+                kind.place(m,w,f,true)
+                Study.require(m.parts.count==5)
+                let a=kind.flight(w,f)
+                let pivot=m.parts[0].transform
+                if let p=last {
+                    let span=distance(a.p,p)
+                    travel+=span;peak=max(peak,span)
+                }
+                last=a.p
+                for wing in m.parts.dropFirst() {
+                    let t=wing.transform
+                    let r=t.anchor.xyz-pivot.anchor.xyz
+                    let x=abs(dot(r,a.x))/kind.scale
+                    let y=dot(r,a.y)/kind.scale
+                    let z=dot(r,a.z)/kind.scale
+                    let fore=wing.shape==kind.wing(true)
+                    let home=V(1.161,fore ? 1.357:0.951,fore ? 5.431:2.156)
+                    gap=max(gap,distance(home,V(x,y,z)*1000))
+                    let cross=dot(t.x.xyz,t.y.xyz)
+                    Study.require(abs(cross)<0.0001 && abs(dot(t.y.xyz,t.z.xyz))<0.0001)
+                    Study.require(abs(length(t.x.xyz)-kind.scale)<0.0001)
+                }
+                if a.sip==1 {
+                    contacts+=1
+                    let shaft=kind.stand.frame(w,f)
+                    let local=shaft.transpose*(a.p-kind.bloom(w,f))/kind.scale
+                    Study.require(distance(local,up*0.0114-dir(kind.heading)*0.014)<0.00001)
+                    Study.require(distance(a.y,shaft.columns.1)<0.00001 && a.tuck==0)
+                }
+            }
+            print("papilio",kind,"1801 poses contact",contacts,"m",travel,"max step mm",peak*1000,"hinge mm",gap)
+            Study.require(travel>4 && peak<0.05 && gap<0.004 && contacts>100)
+        }
+    }
 }
 #endif

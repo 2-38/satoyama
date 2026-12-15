@@ -49,7 +49,6 @@ extension Mesh {
             let phase=t*1.8+index
             let p=P(x,1.71+0.18*sin(index))
             let shell=rgb(0x78684f),stem=rgb(0x49712e)
-            let first=self.v.count
             switch taxon.name {
             case "Sitta europaea","Alcedo atthis":bird(w,t,v)
             case "Cervus nippon":
@@ -57,16 +56,8 @@ extension Mesh {
                 // Keep the old draw stream stable for later taxa.
                 for _ in 0..<88 {_=rng.r()}
             case "Papilio maackii","Papilio xuthus":
-                if w.rain || w.hour<6 || w.hour>18 {continue}
-                pose(pos(p)+V(sin(phase)*0.52,0.72+sin(t*4)*0.24,cos(phase)*0.35),phase)
-                rod(-south*0.062,south*0.041,0.004,0.008,rgb(0x203344))
-                for s:Float in [-1,1] {
-                    let tip=V(s*0.079,sin(t*21)*0.051,0)
-                    let c=north ? rgb(0xf2dc7d):rgb(0x16688a)
-                    let d=south*0.043
-                    quad(.zero,tip+d,tip-d,-d,rgb(0x1a2326),4,up)
-                    quad(up*0.003,tip*0.81+d*0.73+up*0.003,tip*0.77-d*0.68+up*0.003,-d*0.64+up*0.003,c,4,up)
-                }
+                let butterfly:Papilio=north ? .xuthus:.maackii
+                butterfly.place(self,w,fraction,true)
             case "Desarmillaria tabescens":
                 for _ in 0..<9 {
                     let q=P(-3.6+rng.r(-0.2,0.2),-4.66+rng.r(-0.2,0.2))
@@ -74,8 +65,12 @@ extension Mesh {
                     rod(.zero,up*height,0.016,0.01,rgb(0xe3c697))
                     oval(up*height,V(0.074,0.032,0.074),rgb(0xc68542),3)
                 }
-            case "Iris japonica","Rhododendron reticulatum","Lilium lancifolium","Trifolium repens","Pilosella aurantiaca","Bellis perennis":
-                let c=rgb(["Iris japonica":0xb3a4ec,"Rhododendron reticulatum":0xc55288,"Lilium lancifolium":0xef6b19,"Pilosella aurantiaca":0xecac29][taxon.name] ?? 0xf3eddb)
+            case "Rhododendron reticulatum","Pilosella aurantiaca":
+                let stand:Nectar.Stand=north ? .orange:.azalea
+                stand.place(self,w,fraction,v)
+                for _ in 0..<(Int(v*42)*3) {_=rng.r()}
+            case "Iris japonica","Lilium lancifolium","Trifolium repens","Bellis perennis":
+                let c=rgb(["Iris japonica":0xb3a4ec,"Lilium lancifolium":0xef6b19][taxon.name] ?? 0xf3eddb)
                 for _ in 0..<Int(v*42) {
                     let q=p+P(rng.r(-0.5,0.5),rng.r(-0.16,0.16))
                     pose(pos(q));let high:Float=taxon.name=="Lilium lancifolium" ? 0.81:0.32
@@ -95,12 +90,6 @@ extension Mesh {
                 rod(-south*0.1,-south*(ray ? 0.83:0.26),0.031,0.009,shell)
             default:continue
             }
-            let factor:Float
-            switch taxon.name {
-                case "Papilio maackii","Papilio xuthus":factor=0.64
-                default:continue
-            }
-            rescale(first,V(repeating:factor))
         }
         pose()
     }

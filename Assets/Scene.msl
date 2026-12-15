@@ -1004,6 +1004,134 @@ float4 valveFinish(float2 st,float seed,float inside,float pixel,float wet) {
     base=mix(base,lining,inside);
     return float4(base*(1.-wet*.187),mix(.58,.238,inside)*(.98-.39*wet));
 }
+// A radial wing coordinate gives a continuous colour field across
+// the membrane, each of the overlapping scales and every level of detail.
+inline float3 papilio(Out in,float3 n,float3 l,float3 view,float pixel) {
+    float u=clamp(in.local.x,0.,1.),v=in.local.y;
+    bool fore=in.m<258.5;
+    bool black=fract(in.m)<.062;
+    float top=dot(n,view);
+    bool back=top<0.;
+    if(in.m>=259.5) {
+        float center=abs(in.local.x);
+        float tip=smoothstep(.738,.992,v);
+        float band=1.-smoothstep(.32,.719,center);
+        float rim=smoothstep(.683,.942,center);
+        float3 soot=float3(.096,.075,.086);
+        float3 vein=black ? float3(.942,.836,.491):float3(.173,.697,.717);
+        return mix(soot,vein,band*(.875-.69*tip)*(black && back ? .12:.931))+.14*rim;
+    }
+    float rise=smoothstep(.137,.84,v);
+    float fan=fore ? .31:.589;
+    float axis=fore ? .463:.329;
+    float arc=axis+(u-axis)/mix(fan,1.,rise);
+    float ticks=fore ? (arc-.34)*18.75:(arc-.23)*(7./.63);
+    float index=floor(ticks),c=fract(ticks)-.5;
+    float aa=clamp(.963*fwidth(ticks),.002,.74);
+    float dv=clamp(.59*fwidth(v),.00079,.118);
+    float cut=smoothstep(-.28,.1,ticks)*(1.-smoothstep(fore ? 8.93:6.84,fore ? 9.21:7.21,ticks));
+    float groove=abs(c);
+    float lobe=sqrt(max(0.,1.-4.*c*c));
+    float between=1.-smoothstep(.365-aa*.72,.488+aa*.42,groove);
+    float scale=noise(float2(133.971*u,v*171.637));
+    float shade=noise(float2(361.1*u,114.6*v)+1.8*scale);
+    float fleck=scale*.413+.587*shade;
+    float fine=1.-smoothstep(.000046,.00027,pixel);
+    float fade=1.-smoothstep(.72,1.89,aa);
+    float3 velvet=float3(.064,.071,.101)*(.61+.86*fleck);
+    float3 ash=float3(.206,.153,.119)*(.74+.494*fleck);
+    float3 crepe=float3(.976,.918,.696)*(.84+.278*fleck);
+    float3 ruby=float3(.947,.194,.067);
+    float3 color=black ? velvet:ash;
+    float edge=smoothstep(.978-dv,.995+dv,v);
+    float dots=smoothstep(.543,.841,scale+.178*shade);
+    float sheen=1.-abs(dot(n,normalize(view+l*.813)));
+    float3 azure=mix(float3(.102,.734,.654),float3(.196,.368,.83),smoothstep(.067,.584,sheen));
+    if(black) {
+        // Blue-green scales change hue with angle; only the underside
+        // carries the broad pale arc of the hindwing.
+        float glimmer=smoothstep(.233,.883,fleck)*(.958-.63*abs(c));
+        float3 emerald=mix(float3(.15,.594,.414),azure,clamp(.533+sheen*.491,.0,1.));
+        if(fore) {
+            float local=v-.091*(u-.52);
+            float gleam=exp(-134.*(local-.831)*(local-.831));
+            float rays=smoothstep(.202,.811,local)*(1.-smoothstep(.794,.978,local));
+            float shade=smoothstep(.118,.482,v)*(1.-smoothstep(.47,.678,v));
+            float plush=shade*smoothstep(.432,.757,u);
+            if(back) {
+                color=mix(ash,crepe,rays*(.431+gleam*.473)*between*cut);
+                color*=.886;
+            } else {
+                float band=(.207+glimmer*.338)*(.477+.523*between)*rays;
+                float bright=gleam*.432*between;
+                float3 luster=mix(emerald,float3(.816,.969,.543),.72*gleam);
+                color=mix(velvet,luster,(band+bright)*cut+glimmer*.214*(1.-edge));
+                color=mix(color,velvet,.89*plush);
+            }
+        } else {
+            float offset=v-.058*sin(u*5.143)-.037*u;
+            float band=smoothstep(.415,.594,offset)*(1.-smoothstep(.722,.878,offset));
+            float sparkle=glimmer*(.74+.172*between);
+            if(back) {
+                float bright=smoothstep(.563-dv,.591+dv,offset)*(1.-smoothstep(.71-dv,.759+dv,offset));
+                color=mix(ash,crepe,bright*cut*between);
+            } else {
+                color=mix(velvet,emerald,clamp((.111+.626*band+.481*sparkle)*(.976-.863*edge),0.,1.));
+                color=mix(color,velvet,.83*smoothstep(.688,.834,offset));
+                color=mix(color,azure,(.269+.547*dots)*smoothstep(.738,.762,offset)*(1.-smoothstep(.767,.858,offset))*between);
+            }
+        }
+    } else if(fore) {
+        // Cream panes separated by dark transverse bars and a cell
+        // between the costa and the radial fan.
+        float outer=.718+.046*lobe-.042*sin(.511*index);
+        float column=1.-smoothstep(outer-dv,outer+dv,v);
+        float nearEdge=abs(v-(.896+.015*lobe));
+        float spot=1.-smoothstep(.026-dv,.041+dv,nearEdge+.099*c*c);
+        float silk=smoothstep(.133,.352,v)*(column+.93*spot);
+        float depth=1.-smoothstep(.258-aa*.26,.418+aa*.31,groove);
+        float windows=depth*silk*cut;
+        float mid=u-.131*(1.-v);
+        float disc=smoothstep(.168,.226,mid)*(1.-smoothstep(.426,.469,mid));
+        float ray=abs(fract(v*6.317+u*.861)-.5);
+        float ladder=1.-smoothstep(.259,.407,ray+abs(mid-.307)*.873);
+        float slice=smoothstep(.148,.28,v)*(1.-smoothstep(.739,.818,v));
+        windows=max(windows,disc*ladder*slice);
+        windows=max(windows,smoothstep(.842,.872,u)*(1.-smoothstep(.939,.974,u))*slice);
+        if(back)windows=mix(windows,silk*between*cut,.26);
+        color=mix(ash,mix(crepe,float3(1.,.976,.872),.391*float(back)),windows);
+        color=mix(color,crepe,.819*edge*between*cut);
+    } else {
+        float rim=.657+.061*lobe-.031*sin(index);
+        float inside=1.-smoothstep(rim-dv,rim+dv,v);
+        float clear=smoothstep(.129,.267,v)*between*(.12+.88*cut);
+        clear=max(clear,smoothstep(.856,.927,u)*.707);
+        float vBand=abs(v-.778+.039*lobe);
+        float blue=1.-smoothstep(.038,.071+dv,vBand+.263*c*c);
+        float crescent=1.-smoothstep(.028-dv,.047+dv,abs(v-.946+.043*lobe)+.063*c*c);
+        color=mix(ash,crepe,inside*clear);
+        float3 streak=mix(float3(.452,.631,.942),float3(.89,.952,.999),.622*fleck);
+        color=mix(color,streak,blue*between*cut);
+        color=mix(color,crepe,crescent*cut*between);
+        if(back)color=mix(color,crepe,.393*cut*between*(1.-.651*blue));
+    }
+    if(!fore) {
+        float d=length(float2(c*.72,(v-.906)*2.57));
+        float ring=1.-smoothstep(.042-aa*.241,.065+aa*.322,abs(d-.233));
+        float red=black ? (back ? .896:.379):.121;
+        color=mix(color,ruby,red*cut*ring*smoothstep(.861,.92,v));
+        float spot=length(float2((ticks-6.389)*1.046,(v-.819)*3.187));
+        float cloud=1.-smoothstep(.382,.471+aa,spot);
+        float boundary=smoothstep(.174,.242,spot);
+        float3 outer=mix(azure,ruby,smoothstep(.739,.833,v));
+        float3 eye=mix(velvet,outer,boundary);
+        eye=mix(eye,crepe,smoothstep(.314,.388,spot));
+        color=mix(color,eye,cloud);
+    }
+    color*=.971+.035*scale-.096*edge;
+    color*=mix(1.,in.c.x*(.867+.26*shade),fine*fade);
+    return color;
+}
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
@@ -3229,6 +3357,85 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m==264 || m==268) {
+        float2 q=in.local;
+        float knot=noise(q*float2(1.163,.144));
+        float hair=noise(q*float2(8.,.748)+knot*1.083);
+        float bump=(.39*hair+.61*knot)-.5;
+        base*=.888+.602*bump+.161*noise(q*7.);
+        n=normalize(n+float3(.191,.213,.17)*bump);
+        ao=.886+.087*n.y;rough=m==264 ? .533:.74;
+    }
+    if(m==265 || m==266 || m==267 || m==269) {
+        float2 uv=in.local;
+        float lit=saturate(dot(n,l));
+        if(dot(n,view)<0.)n=-n;
+        float g=noise(uv*float2(127,118));
+        float v=uv.y;
+        float h=uv.x*2.-1.;
+        float near=1.-smoothstep(.000062,.000308,grainPitch);
+        if(m==265) {
+            float f=h*(3.51+2.846*v)+v*h*h*.473+.161*noise(uv*9.731);
+            float tissue=noise(float2(f*7.51,6.01*v));
+            float vein=1.-smoothstep(.011,.063+fwidth(f)*.26,abs(fract(f)-.5));
+            float stain=0.;
+            if(in.m>265.051) {
+                float2 q=uv*float2(14.615,16.336);
+                float2 dots=fract(q)-.38;
+                float seed=hash(floor(q));
+                float depth=1.-smoothstep(.211,.479,length(float2(h*.478,v-.617)));
+                float spot=length(dots+.22*float2(g-.5,sin(seed*31.)));
+                stain=depth*smoothstep(.361,.592,seed)*(1.-smoothstep(.186,.289,spot));
+            }
+            base=mix(float3(.982,.715,.851),base,smoothstep(.19,.812,v));
+            base=mix(base,float3(.441,.018,.177),.86*stain);
+            base*=.937+.133*tissue-.092*vein+.079*g;
+            ao=.482+.484*smoothstep(.083,.579,v);
+        } else if(m==267) {
+            float groove=.5+.5*cos(31.416*uv.x);
+            base=mix(float3(.959,.714,.038),base,smoothstep(.037,.79,v));
+            base*=.903+.144*g+.087*groove;
+            ao=.498+.482*v;
+        } else if(m==269) {
+            float t=abs(h);
+            float rim=smoothstep(.934,.999,t);
+            float rib=1.-smoothstep(.018,.044,t);
+            float veins=1.-smoothstep(.014,.083,abs(fract((v-.208*t)*8.148)-.492));
+            float cell=noise(float2(uv.x,uv.y-.126*t)*float2(16.,35.143));
+            base*=.869+.117*cell+.154*g+.163*veins+.267*rib+.194*rim;
+            ao=.744+.234*v;
+        } else {
+            base*=.94+.183*g;
+            ao=.941;
+        }
+        n=normalize(n+float3(.124,.093,-.121)*near*(g-.5));
+        float glow=day*(.074+.253*max(lit,max(0.,dot(-n,l))));
+        rough=.493+.16*g;
+        emission+=base*base*glow;
+    }
+    if(m==258 || m==259 || m==260) {
+        base=papilio(in,n,l,view,grainPitch);
+        if(dot(n,view)<0.)n=-n;
+        float glow=max(0.,dot(-n,l));
+        float micro=noise(in.local*float2(295.,249.));
+        rough=.412+micro*.193;
+        ao=.926;
+        emission+=base*(.091+.278*glow)*day;
+    }
+    if(m==261 || m==262 || m==263 || m==270) {
+        float fibre=noise(in.local*float2(10.24,5.93));
+        float scale=noise(in.local*31.925);
+        base*=.779+.337*fibre+.117*scale;
+        ao=.864;
+        if(m==262) {
+            float2 cell=in.local*22.61;
+            cell.x+=.5*floor(cell.y);
+            float pit=smoothstep(.362,.484,length(fract(cell)-.5));
+            base*=.613-.154*pit;
+            n=normalize(n+float3(.046,-.041,.033)*(pit-.53));
+            rough=.142;
+        } else {rough=m==263 ? .217:.552;}
+    }
     if(m==254) {
         bool tower=in.m>254.05;
         float turn=in.local.x,h=in.local.y;
@@ -3757,7 +3964,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=float3(.79,.913,1.071)*(1.174*peak+.76*spark)*day;
         }
     }
-    if(m==251 || m==257) {
+    if(m==251 || m==257 || m==262) {
         float3 ray=reflect(-view,n);
         float3 beam=normalize(view*.62+float3(-.41,.643,.129)+.13*l);
         float glint=pow(saturate(dot(beam,ray)),91.);
