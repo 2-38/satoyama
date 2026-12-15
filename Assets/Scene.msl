@@ -2950,6 +2950,25 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=.972+(speck*pores+.316*pattern*(a-.52)*bumps);
         base=mix(base,float3(.94,.817,.641),pores*filigree*c*.317);
         base*=1.-pores*pattern*freckle*.392;
+        float shade=.862+.058*pattern;
+        if(m==224) {
+            // A honey-coloured ridge and oval blotches at the shoulder,
+            // in the skin frame so they follow the breath.
+            float3 body=float3(abs(mm.x),mm.z,mm.y);
+            float fold=smoothstep(8.,11.,body.x)*(1.-smoothstep(12.,15.,body.x));
+            fold*=smoothstep(-30.,-21.,body.y)*(1.-smoothstep(6.,14.,body.y));
+            float ridge=smoothstep(19.,22.,body.z)*fold;
+            bool wrinkled=in.m>224.05;
+            float flank=fold*(1.-smoothstep(14.,22.,body.z))*smoothstep(5.,11.,body.z);
+            float spot=noise(mm.zy*.431+float2(mm.x*.085,.472));
+            float mottle=1.-smoothstep(.285,.363,spot+.062*(b-.5));
+            if(!wrinkled) {
+                base=mix(base,float3(.208,.134,.087),flank*mottle*.919);
+                base=mix(base,float3(.904,.716,.354),ridge*.374);
+            }
+            shade-=.089*smoothstep(14.,22.,body.z);
+        }
+        base*=shade*float3(1.043,.985,.966);
         rough=.29+.167*pattern*b+.068*(a-.5);
         float3 grad=float3(a+d,b+c,b+d)-1.;
         n=normalize(n+(grad-n*dot(grad,n))*(.237*pattern*pores+.021*bumps));
@@ -2957,16 +2976,17 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==225) {
         float2 uv=in.local;
-        float r=length(uv),ellipse=length(uv*float2(.796,1.254));
+        float r=length(uv),ellipse=length(uv*float2(.877,1.137));
         float2 ray=uv/max(.01,r);
         float spokes=noise(ray*28.+r*1.51)*.64+noise(ray*73.)*.36;
         float grains=noise(uv*42.5);
         float3 iris=mix(float3(.401,.262,.112),float3(.99,.836,.492),
-                         clamp(.61*spokes+.41*grains+.273*uv.y+.19,0.,1.));
-        iris*=.84+.19*sin(36.*r+6.*spokes)+.211*grains;
-        iris=mix(iris,float3(.077,.052,.031),smoothstep(.672,.779,r));
+                         clamp(.622*spokes+.338*grains+.363*uv.y+.105,0.,1.));
+        iris*=.72+.144*sin(36.*r+6.*spokes)+.189*grains;
+        iris*=.624+.376*smoothstep(-.241,.195,uv.y);
+        iris=mix(iris,float3(.077,.052,.031),smoothstep(.618,.764,r));
         iris+=float3(.274,.215,.110)*(1.-smoothstep(.002,.052,abs(ellipse-.433)));
-        base=mix(float3(.061,.037,.024),iris,smoothstep(.394,.417,ellipse+.012*(grains-.5)));
+        base=mix(float3(.036,.023,.014),iris,smoothstep(.393,.416,ellipse+.012*(grains-.5)));
         rough=.226;
         ao=.77;
     }
