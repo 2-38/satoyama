@@ -2,8 +2,8 @@ import Foundation
 import simd
 
 // Repeating components of a modern building. Module coordinates face +Z.
-// The solid core ends behind the recessed frames: looking along the wall
-// shows a real reveal, gasket, double sash and individual drip edge.
+// Looking along the wall shows the reveal, gasket, double sash and drip
+// edge. Glass composites only after the room behind it has been drawn.
 extension Mesh {
     // Extrude a rounded rectangular profile along the first axis. Positions
     // and directions need no lookup and are shared by every occurrence.
@@ -44,16 +44,7 @@ extension Mesh {
     func windowUnit(_ level:Int,_ blinds:Bool) {
         let metal=rgb(0x556065),silver=rgb(0x9ca1a0),seal=rgb(0x272e2f)
         let fidelity=[0,1,3,6][level]
-        let glassZ:Float = -0.128
-        let white=V(repeating:1)
-        // Local coordinates make a single room visible across both panes.
-        let first=start
-        for p in [P(-1,-1),P(1,-1),P(1,1),P(-1,1)] {
-            add(V(0.536*p.x,0.756*p.y,glassZ),south,white,62,p.x,p.y)
-        }
-        face(first,first+1,first+2,first+3)
         if level==0 {
-            block(-south*0.163,east*0.578,up*0.808,south*0.022,metal,63)
             box(V(0,-0.78,0),V(1.173,0.066,0.235),silver,63)
             box(V(0,0,-0.093),V(0.053,1.55,0.048),metal,63)
             return
@@ -135,11 +126,17 @@ extension Mesh {
         let height=Float(floors)*2.85
         let cool=rgb(0x465251),metal=rgb(0x899393)
         // Keep the path and top of each storey fixed, including save replays.
-        box(up*height*0.5,V(5.84,height,4.919),tone*0.66,64)
+        var flats=RNG(seed:UInt64(12587+223*plot))
         let decks=(plot%3==0 && use == .tower) || use == .flat
         var options=RNG(seed:UInt64(plot+18872))
         for f in 0..<floors {
             let y=Float(f)*2.85
+            let dwelling:Piece=use == .mill ? .workroom:f==0 ? .lobby:flats.r()>0.43 ? .suite:.sitting
+            let flip:Float=flats.r()<0.5 ? 1 : -1
+            let furnish=rgb([0xfff6e9,0xf9f4ff,0xf3ffeb,0xffead8][(plot+f)%4])
+            let household=f==0 ? Float(0.229):flats.r()
+            fit(dwelling,up*y,east*flip,up,south,furnish,size:0.744,bounds:4.731,phase:household,
+                offset:use == .mill ? 2:f==0 ? 1:dwelling == .sitting ? 3:0)
             box(up*(y+2.78),V(6.52,0.19,5.62),tone*0.86,64)
             box(up*(y+2.655),V(6.385,0.061,5.462),cool,63)
             for s:Float in [-1,1] {
@@ -181,7 +178,15 @@ extension Mesh {
                         let glass=rgb([0x415969,0x465756,0x36485b][plot%3])*options.r(0.86,1.14)
                         let point=origin+up*(low+h/2)
                         fit(louvre ? .blindBay:.windowBay,point,x*(span/1.118),up*(h/1.594),axis,glass,
-                            size:h,bounds:1.491,phase:seed)
+                            size:h,bounds:1.491,phase:seed,offset:j,info:household)
+                        fit(.pane,point,x*(span/1.118),up*(h/1.594),axis,glass,
+                            size:h,bounds:1.491,phase:seed,offset:j,info:household)
+                        if f>0 && !louvre && use != .mill && seed>0.185 {
+                            let textile=rgb([0xfbf0d2,0xa7b6aa,0xb77057,0xc9b09a][(plot+f+(s<0 ? 0:1))%4])
+                            let drawn=seed>0.517 && (k != 0 || side)
+                            fit(drawn ? .curtain:.drape,point,x*(span/1.118),up*(h/1.594),axis,textile,
+                                size:span*0.341,bounds:1.491,phase:household)
+                        }
                         if door {entryway(origin,tone)}
                     }
                 }

@@ -22,7 +22,7 @@ struct Uniforms {
     var wash=F.zero
     var spot=matrix_identity_float4x4,penumbra=F.zero
     var cars=M(diagonal:.zero)
-    var dive=F.zero
+    var dive=F.zero,pane=F.zero
 }
 struct Batch {
     var verts:MTLBuffer
@@ -79,10 +79,11 @@ class Renderer {
     var rasterPhase=P.zero
     var farShadowsOnly=false,allCasters=false
     var currentWindow:F?
+    var currentPane=F.zero
     var broadPass=false,alwaysClip=false,wholeScene=false
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
-    let leaves,needles,airVolume:MTLTexture
+    let leaves,needles,airVolume,flatVolume:MTLTexture
     let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less:MTLDepthStencilState
     var worldBatch:Batch
@@ -331,6 +332,7 @@ class Renderer {
         less=depthState
         let load=MTKTextureLoader(device:d)
         airVolume=try Self.daylight(d)
+        flatVolume=try Self.windowLight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
         for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path","asphalt_02"] {
             for type in ["diff","nor_gl","arm"] {
@@ -675,7 +677,15 @@ class Renderer {
         if urban && world.rain && u.wash.w==0 && underground.mode==0 && compareLineage==nil {
             u.wash=RoadBed.mirror(lensView,paving)
         }
-        if u.wash.w>0 {
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving)
+        if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
+            u.pane=fittings.windowPlane(lensView)
+            u.pane.y*=1-smooth(9,14,camera.radius)
+        }
+        #if DETAIL_STUDY
+        currentPane=u.pane
+        #endif
+        if u.wash.w>0 || u.pane.y>0 {
             if waterMirror?.width != w/3 || waterMirror?.height != h/3 {
                 waterMirror=texture(max(1,w/3),max(1,h/3),.rgba16Float)
                 waterDepth=texture(max(1,w/3),max(1,h/3),.depth32Float)
@@ -683,7 +693,6 @@ class Renderer {
         } else if waterMirror != nil {
             waterMirror=nil;waterDepth=nil
         }
-        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving)
         #if DETAIL_STUDY
         stageClock?.lap("placement")
         #endif
@@ -730,7 +739,15 @@ class Renderer {
         for pass in 0...2 {
             if pass==0 && window==nil {continue}
             let main=pass==2,basin=pass==1
-            if basin {
+            let pane=basin && u.pane.y>0
+            let panel=WindowPlane(axis:V(u.pane.x,0,u.pane.z),offset:u.pane.w)
+            if pane {
+                let reflection=panel.reflection
+                u.vp=vp*reflection
+                u.inv=u.vp.inverse
+                u.eye=reflection*F(lensView.eye,1)
+                u.eye.w = -3
+            } else if basin {
                 if u.wash.w<=0 {continue}
                 u.vp.columns.3-=u.vp.columns.1*(2*u.wash.y)
                 u.inv=u.vp.inverse
@@ -742,6 +759,7 @@ class Renderer {
             if pass==0,let window {e.setScissorRect(window)}
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
+            e.setFragmentTexture(flatVolume,index:36)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
@@ -804,13 +822,30 @@ class Renderer {
                     }
                 }
                 for part in batch.parcels {
-                    #if DETAIL_STUDY
-                    if !wholeScene && !part.visible(cone,plane,tide) {continue}
-                    #else
-                    if !part.visible(cone,plane,tide) {continue}
-                    #endif
-                    let clip=part.masked || (!main && (u.dive.x>0 || basin && part.basin ||
-                        part.low.y<(plane ?? 0)+max(tide,0)+0.002))
+                    let clip:Bool
+                    if pane {
+                        let relation=panel.relation(part.low,part.high)
+                        let mid=(part.low+part.high)*0.5
+                        let delta=mid-u.eye.xyz
+                        let dirs=delta-panel.axis*(2*dot(delta,panel.axis))
+                        let d=dot(dirs,cone.direction)
+                        let size=length(part.high-part.low)*0.5+0.005
+                        #if DETAIL_STUDY
+                        let verify=wholeScene || WaterSheet.fullMirror
+                        #else
+                        let verify=false
+                        #endif
+                        if !verify && (relation<0 || !cone.sees(dirs,d,size)) {continue}
+                        clip=verify || part.masked || relation<=0
+                    } else {
+                        #if DETAIL_STUDY
+                        if !wholeScene && !part.visible(cone,plane,tide) {continue}
+                        #else
+                        if !part.visible(cone,plane,tide) {continue}
+                        #endif
+                        clip=part.masked || (!main && (u.dive.x>0 || basin && part.basin ||
+                            part.low.y<(plane ?? 0)+max(tide,0)+0.002))
+                    }
                     if part.start != last || masked != clip {
                         issue();first=part.start;masked=clip
                     }
@@ -847,11 +882,10 @@ class Renderer {
                 e.setFragmentTexture(bedImage ?? maps[0],index:35)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
-                if world.era==4 || world.hasBridge {
-                    // The river just used this slot for its flow field.
-                    e.setFragmentTexture(waterMirror ?? maps[0],index:30)
-                    fittings.glaze(e,windshield)
-                }
+                // The river used this slot for its flow field. Windows on
+                // early workshops can be present before a bridge is built.
+                e.setFragmentTexture(waterMirror ?? maps[0],index:30)
+                fittings.glaze(e,windshield)
                 fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
                 if let a=dynamic.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)

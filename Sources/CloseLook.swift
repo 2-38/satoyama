@@ -26,7 +26,7 @@ enum CloseLook:Int,CaseIterable {
         case .pool,.waterStone,.aquatic:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
-        case .window:return .windowBay
+        case .window:return .pane
         case .maple:return .spray
         }
     }
@@ -49,7 +49,11 @@ enum CloseLook:Int,CaseIterable {
         case .tiles:
             return Camera(center:start+pose.z.xyz*0.092,yaw:toward+Float.pi+0.86,pitch:0.49,radius:1.1)
         case .window:
-            return Camera(center:start,yaw:toward-0.319,pitch:0.172,radius:2.52)
+            // A side alley can be less than three metres across. Use
+            // the street side, looking in above the balcony rail.
+            guard abs(z.z)>0.98,z.z*start.z<0 else {return nil}
+            let side:Float=pose.y.w<0 ? -1:1
+            return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
         case .pool,.waterStone,.aquatic:return nil
         case .maple:
             guard start.y>2.7,pose.y.y>0.316,abs(start.x)<5 else {return nil}
@@ -87,10 +91,21 @@ extension Renderer {
                 // fixed to adjacent tiles would have almost identical views.
                 let all=parts.items[span.0..<(span.0+span.1)]
                 var candidates=[Camera]()
+                var best:Float = -.infinity
                 for item in all {
                     guard let c=entry.camera(item.transform) else {continue}
                     if entry == .clover {results.append(c);continue}
-                    if entry == .window && c.center.y<4 {continue}
+                    if entry == .window {
+                        let a=item.transform
+                        guard c.center.y>4 else {continue}
+                        let wing=abs(a.y.w)
+                        let closed=a.anchor.w>0.517 && a.anchor.w<=0.67 && wing>0
+                        let weight:Float=(closed ? -12:0)+(wing==1 ? 4:wing==2 ? 2:0)
+                        let score=weight+(a.z.w<0.778 ? 5:0)-0.285*abs(c.center.y-7.56)
+                        if score<=best {continue}
+                        best=score
+                        candidates.removeAll(keepingCapacity:true)
+                    }
                     candidates.append(c)
                 }
                 if entry == .maple {

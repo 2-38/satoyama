@@ -396,11 +396,60 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(mat==73.)mat=50.;
     if(a.n.w==76. || a.n.w==78.)c=a.c;
     if(a.n.w==77. || a.n.w==95. || a.n.w==96.)c.w=b.anchor.w;
+    if(mat>=183. && mat<=191.) {
+        n=a.n.xyz;
+        st=a.p.xz;
+        c.w=a.p.y;
+        mat+=(b.y.w+.01+.96*b.anchor.w)*.125;
+    }
     if(mat==50.)st=float2(b.z.w,b.anchor.w);
     return {surfacePosition(p,u),p,n,c,mat,st};
 }
 
 
+// Drops use metres in the plane of the glass. The two sizes remain
+// pinned. Vertical runs accelerate, leaving a narrow wet trace above.
+inline float4 windowDrops(float2 q,float pitch,float t) {
+    float2 bend=0;
+    float bead=0,trail=0;
+    float2 shift=q*float2(1.886,1.386);
+    float mod=.29+.71*noise(shift);
+    float2 glass=q+.019*float2(noise(shift*11.),noise(shift.yx*7.));
+    for(int i=0;i<2;i++) {
+        float scale=i==0 ? 42.:83.;
+        float2 p=float2x2(.915,.403,-.403,.915)*glass*scale;
+        float2 id=floor(p);
+        float2 center=.207+.586*float2(hash(id),hash(id+92.51));
+        float2 d=fract(p)-center;
+        d.y*=.85;
+        float r=.018+.119*powr(hash(id+4.61),1.52);
+        float w=clamp(pitch*scale,.004,.17);
+        float f=1.-smoothstep(r-.59*w,r+.51*w,length(d));
+        f*=(1.-smoothstep(.77,2.35,w/r))*smoothstep(.161,.456,mod*hash(id+83.13));
+        bead+=f;
+        bend+=f*d/r;
+    }
+    float col=floor(q.x*17.);
+    float v=hash(float2(col,4.));
+    float clock=q.y*1.417+.37*t+v*13.;
+    float delay=hash(float2(col,3.22))*6.283;
+    float a=clock-.055*sin(.52*t+delay);
+    float k=floor(a);
+    float stem=hash(float2(col,k));
+    float x=fract(q.x*17.)-.22-.56*stem;
+    x+=.039*cos(23.5*q.y+delay);
+    float y=fract(a)-.236;
+    float r=.037+.044*hash(float2(k,col));
+    float s=length(float2(x,y*7.93));
+    float cover=1.-smoothstep(r-.013,r+.022,s);
+    float mark=1.-smoothstep(.012,.044,abs(x));
+    float alive=smoothstep(.34,.87,v);
+    trail=alive*mark*smoothstep(-.01,.024,y)*(1.-smoothstep(.05,.61,y));
+    float f=alive*cover;
+    bead+=f+trail*.23;
+    bend+=f*float2(x,y*7.93)/r;
+    return float4(bend,saturate(bead),trail);
+}
 // Two-sided geometric panes. Only the entering surface composites the
 // image, leaving the dashboard, seats and far scenery in the same frame.
 fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],constant U& u [[buffer(1)]],
@@ -410,6 +459,40 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
     float3 n=normalize(in.n);
     float nv=dot(eye,n);
     if(nv<=0.)discard_fragment();
+    if(in.m>61.5 && in.m<62.5) {
+        float day=u.sun.w;
+        float3 r=reflect(-eye,n);
+        float2 a=in.local;
+        float2 gasket=1.-abs(a);
+        float edge=1.-smoothstep(.037,.099,min(gasket.x,gasket.y));
+        float rain=u.time.y;
+        float2 dirt=a*float2(1.2,1.7);
+        float ripple=noise(dirt*float2(18.,6.4)+in.c.w);
+        float wear=smoothstep(.48,.96,ripple)*(.043+.14*rain);
+        float4 drops=0.;
+        float pitch=distance(in.p,u.eye.xyz)/(1.07*u.screen.y*max(.23,nv));
+        if(rain>0. && pitch<.006) {
+            float2 q=float2(dot(in.p.xz,float2(n.z,-n.x)),in.p.y);
+            drops=windowDrops(q+in.c.w*3.94,pitch,u.time.x)*(1.-smoothstep(.0019,.006,pitch));
+            wear*=1.-.84*drops.w;
+        }
+        float3 env=laneDome(in.p,r,u,.036+wear);
+        if(u.pane.y>0. && dot(n.xz,u.pane.xz)>.999 && abs(dot(in.p.xz,u.pane.xz)-u.pane.w)<.012) {
+            float2 uv=in.position.xy/u.screen.xy+.102*drops.xy;
+            float3 image=closeMirror.sample(linearS,uv).rgb;
+            env=mix(env,image,u.pane.y);
+        }
+        float fresnel=.053+.851*powr(saturate(1.-nv),5.);
+        float3 transmitted=float3(below.rgb)*float3(.889,.955,.971);
+        transmitted*=1.-wear-.172*edge;
+        float3 through=mix(transmitted,env,saturate(fresnel+.087*day+.36*wear));
+        float sun=powr(saturate(dot(r,u.sun.xyz)),684.);
+        through+=day*sun*float3(1.13,.91,.554)*(1.-rain);
+        through+=in.c.rgb*(.058*day+.012+wear*.29);
+        float shine=powr(saturate(.45+dot(drops.xy,float2(.31,-.76))),4.);
+        through=mix(through,env*.54+.143*through+(.049+.297*day)*shine,drops.z*.58);
+        return half4(half3(through),.24h);
+    }
     if(in.m>171.5) {
         float3 p=in.p;
         float3 through=float3(below.rgb);

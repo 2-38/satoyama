@@ -9,6 +9,7 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case pane,sitting,suite,lobby,workroom,drape,curtain
     case ribbonWeed,gravelBar
     case dace,finRays
     case hewnBowl,kakehi,springWater,streamlet
@@ -48,10 +49,23 @@ enum Piece:Int,CaseIterable {
     case pantile,eaveTile,crownTile
     // Three breakpoints in projected pixels for the representative feature.
     var transparentWater:Bool {self == .springWater || self == .streamlet}
-    var glazing:Bool { self == .finRays || transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
+    var indoors:Bool {
+        switch self {
+        case .drape,.curtain,.workroom,.suite,.sitting,.lobby:return true
+        default:return false
+        }
+    }
+    var glazing:Bool { self == .pane || self == .finRays || transparentWater || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
         case .pebble:return V(21,58,178)
+        case .pane:return V(1,2,4)
+        case .sitting:return V(29,92,207)
+        case .suite:return V(29,92,207)
+        case .lobby:return V(29,92,207)
+        case .workroom:return V(29,92,207)
+        case .drape:return V(16,59,226)
+        case .curtain:return V(16,59,226)
         case .ribbonWeed:return V(92,277,874)
         case .gravelBar:return V(76,207,591)
         case .dace:return V(63,192,641)
@@ -147,6 +161,13 @@ enum Piece:Int,CaseIterable {
         let m=Mesh()
         switch self {
         case .pebble:m.cobble(level)
+        case .pane:m.glassUnit()
+        case .sitting:m.flatInterior(level,.sitting)
+        case .suite:m.flatInterior(level,.suite)
+        case .lobby:m.flatInterior(level,.lobby)
+        case .workroom:m.flatInterior(level,.workroom)
+        case .drape:m.veil(level,false)
+        case .curtain:m.veil(level,true)
         case .ribbonWeed:m.ribbonWeed(level)
         case .gravelBar:m.gravelBar(level)
         case .dace:m.dace(level)
@@ -428,6 +449,38 @@ final class DetailLibrary {
     private var hasShelf=false
     private var droplets:Batch?
     private(set) var rainTriangles=0
+    func windowPlane(_ view:ViewCone)->F {
+        var best=F.zero
+        var lead:Float=0,runnerUp:Float=0
+        for i in 0..<4 {
+            for b in close[4*Piece.pane.rawValue+i] {
+                let n=b.z.xyz
+                let weight = -dot(view.direction,n)
+                guard weight>0.046 else {continue}
+                let center=b.anchor.xyz-n*0.128
+                let d=center-view.eye
+                let z=dot(view.direction,d)
+                guard z>0, z<10.6, dot(n,d) < -0.033 else {continue}
+                let u=max(0,abs(dot(d,view.across))-0.452*length(b.x.xyz))
+                let v=max(0,abs(dot(d,view.vertical))-0.699*length(b.y.xyz))
+                let aim=max(u/(z*view.width),v/(z*view.height))
+                let pixels=view.scale*length(b.x.xyz)*weight/z
+                let area=smooth(92,247,pixels)*(1-smooth(0.64,1.09,aim))
+                let visible=area*smooth(0.033,0.395,-dot(n,d))*(1-smooth(7.1,10.58,z))
+                if visible<=0 {continue}
+                let priority=visible*(0.2+weight)/(z+0.9)/(0.86+aim)
+                let w=dot(center,n)
+                let same=dot(n,V(best.x,0,best.z))>0.998 && abs(best.w-w)<0.012
+                if priority>lead {
+                    if !same {runnerUp=lead}
+                    best=F(n.x,visible,n.z,w)
+                    lead=priority
+                } else if !same {runnerUp=max(runnerUp,priority)}
+            }
+        }
+        best.y*=smooth(0,0.36,(lead-runnerUp)/max(lead,0.0001))
+        return best
+    }
     func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,fins:Bool=false) {
         var ready=false
         for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && (j/4==Piece.finRays.rawValue)==fins {
@@ -628,7 +681,7 @@ final class DetailLibrary {
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
                 for (first,n,shape) in p.spans {
-                    if shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
+                    if shape.indoors || shape.transparentWater || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape == .dace || shape == .finRays
                     let index=shape.rawValue*4+(dive && fish ? 1:0)

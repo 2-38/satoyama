@@ -426,7 +426,7 @@ final class StageClock {
             renderer.studySunHour = name=="goldHour" ? 17.77:9.45
             switch name {
             case "factory":renderer.camera=Camera(center:V(8,3.3,-4.35),yaw:-0.591,pitch:0.33,radius:10.2)
-            case "boulevard":renderer.camera=Camera(center:V(12,2.34,-0.68),yaw:1.07,pitch:-0.21,radius:8.5)
+            case "boulevard":renderer.camera=Camera(center:V(9.75,4.28,-2.2),yaw:1.28,pitch:-0.26,radius:8.86)
             case "apartments":
                 if let j=world.lots.firstIndex(where:{$0.use == .tower}) {
                     let point=world.site(j)
@@ -2382,6 +2382,83 @@ final class StageClock {
             }
         }
     }
+    static func roomTest(_ write:Bool) {
+        var radius:Float=0
+        let floorPlans:[Piece]=[.suite,.sitting,.lobby,.workroom]
+        for piece in floorPlans+[.pane,.windowBay,.blindBay,.drape,.curtain] {
+            var counts=[Int]()
+            for level in 0...3 {
+                let part=piece.shape(level)
+                validate(part)
+                counts.append(part.i.count/3)
+                let flat=floorPlans.contains(piece)
+                for v in part.v {
+                    let p=v.p.xyz
+                    Study.require(length_squared(v.n.xyz)>0.78)
+                    let scale=flat ? V(repeating:1):V(1.14/1.118,2.306/1.594,1)
+                    let ratio=length(p*scale)/(flat ? 4.731:1.491)
+                    radius=max(radius,ratio)
+                    if flat {
+                        Study.require(v.n.w>=183 && v.n.w<=189)
+                        Study.require(abs(p.x)<2.943 && abs(p.z)<2.478 && p.y>0 && p.y<2.685)
+                    }
+                }
+                if flat && level==3 && write {
+                    var raw=Data()
+                    var sizes=[UInt32(part.v.count),UInt32(part.i.count)]
+                    sizes.withUnsafeMutableBytes{raw.append(contentsOf:$0)}
+                    part.v.withUnsafeBytes{raw.append(contentsOf:$0)}
+                    part.i.withUnsafeBytes{raw.append(contentsOf:$0)}
+                    let url=URL(fileURLWithPath:"\(piece).tri")
+                    do {try raw.write(to:url,options:.withoutOverwriting)}
+                    catch {Study.fail("room export error \(error)")}
+                }
+            }
+            print("floor",piece,counts)
+            Study.require(counts.sorted()==counts)
+        }
+        var floors=0,windows=0
+        for lot in [Use.mill,.flat,.tower] {
+            for plot in 0..<40 {
+                let m=Mesh(instanced:true)
+                let h=plot%12+1
+                var rng=RNG(seed:13)
+                m.modernRooms(lot,h,rgb(0xcccccc),plot,&rng)
+                let plans=m.parts.filter{floorPlans.contains($0.shape)}
+                let panes=m.parts.filter{$0.shape == .pane}
+                let frames=m.parts.filter{$0.shape == .blindBay || $0.shape == .windowBay}
+                Study.require(plans.count==h && h*20==frames.count && frames.count==panes.count)
+                for (a,b) in zip(frames,panes) {
+                    let x=a.transform,y=b.transform
+                    Study.require(x.anchor==y.anchor && x.x==y.x && x.y==y.y && x.z==y.z)
+                }
+                for k in plans.indices {
+                    let b=plans[k].transform
+                    Study.require(abs(b.anchor.y-Float(k)*2.85)<0.0001)
+                    Study.require(dot(b.x.xyz,b.x.xyz)==1 && b.y.y==1 && b.z.z==1)
+                    Study.require(b.anchor.w>=0 && b.anchor.w<1)
+                    if k==0 {Study.require(plans[k].shape==(lot == .mill ? .workroom:.lobby))}
+                }
+                floors+=h
+                windows+=frames.count
+            }
+        }
+        for axis in [east,-east,south,-south] {
+            for j in -20...20 {
+                let d=Float(j)*0.61
+                let frame=WindowPlane(axis:axis,offset:d)
+                let n=frame.reflection
+                let p=F(1.394,-8.26,-12.613,1)
+                let x=n*p
+                Study.require(length(n*x-p)<0.00001)
+                Study.require(abs(dot((x.xyz+p.xyz)*0.5,axis)-d)<0.00001)
+                let tangent=cross(axis,up)
+                Study.require(abs(dot(p.xyz-x.xyz,tangent))<0.00001 && x.y==p.y)
+            }
+        }
+        print("room fit",floors,windows,"max radius ratio",radius)
+        Study.require(radius<=1)
+    }
     static func channelTest() {
         var cases=0,blocked=0,corrected=0
         var maxHeight:Float = -1,maxWidth:Float=0
@@ -2748,6 +2825,7 @@ final class StageClock {
     }
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args.first=="--room-fit" {roomTest(args.contains("--write"));return}
         if args==["--channel-fit"] {channelTest();return}
         if args==["--meadow-fit"] {meadowTest();return}
         if args==["--stream-fit"] {streamTest();return}
@@ -2794,7 +2872,7 @@ final class StageClock {
         let ribbon=args.contains("--ripple-test"),plain=args.contains("--plain-water")
         let flatSoil=args.contains("--flat-soil"),terrainAudit=args.contains("--terrain-test")
         if terrainAudit {gridRanges()}
-        let straight=args.contains("--straight")
+        let straight=args.contains("--straight"),sundown=args.contains("--sundown")
         let stages=args.contains("--stages"),broad=args.contains("--broad"),wholeScene=args.contains("--keep"),alwaysClip=args.contains("--clip")
         let measure=args.contains("--cost") || stages,movie=args.contains("--movie") || film
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
@@ -3006,6 +3084,10 @@ final class StageClock {
                             let d=q-Car(i,base.seconds).p
                             renderer.camera.center=cam.center+V(d.x,0,d.y)
                         }
+                        if sundown {
+                            renderer.studySunHour=16.68+2.91*u
+                            renderer.camera.yaw=cam.yaw+(u-0.5)*0.218
+                        }
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
                         }
@@ -3046,6 +3128,7 @@ final class StageClock {
                     if reference {renderer.rasterPhase=(P(Float(j%4),Float(j/4))-P(repeating:1.5))*0.25}
                     let original=renderer.camera
                     let cmd=renderer.draw(w,out,portrait:portrait ? member:nil)
+                    if j==0 && renderer.currentPane.y>0 {print("glass reflect",key,renderer.currentPane)}
                     if portrait {
                         let view=Study.value(renderer.portraitView)
                         Study.require(original.center==renderer.camera.center && original.eye==renderer.camera.eye)
