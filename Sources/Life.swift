@@ -366,11 +366,12 @@ extension Mesh {
         base+=rotate(body)
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
+        let articulation=turn.articulated(age)
         let eyes=EyeMotion(t,j,turn,service)
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
-        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0,part,member?.inherited)
+        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member,let headProfile {
             let genes=member.inherited
@@ -610,7 +611,7 @@ extension Mesh {
             bolts.removeSubrange(firstBolt...)
         }
         if detail,instanced,let hatBase {mountKasa(hatBase)}
-        if let speechRoot {mountMouth(speechRoot,female,turn,youth)}
+        if let speechRoot {mountMouth(speechRoot,female,articulation,youth,age)}
         if detail && (strands || measuringFace) {
             let key=female ? "female":"male", head=Surface.get(key)
             let comb=Surface.get(key+part), lashes=Surface.get(key+"Lids")

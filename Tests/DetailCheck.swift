@@ -2013,6 +2013,7 @@ final class StageClock {
         let wide=440,high=248
         let samples=["mouth","mouthLady","turnSmile","vowelA","vowelI","vowelO","parted"]
         var trials=0,results=[String:[Int]]()
+        var inclined=[String:[Int]](),heights=[Int:[Int]]()
         for id in 0..<4 {
             for age in [8,28,74] {
                 var resident=family.members[id]
@@ -2026,12 +2027,21 @@ final class StageClock {
                     let hi=Study.value(model.parts.first{$0.shape == .upperTeeth}).transform
                     let lo=Study.value(model.parts.first{$0.shape == .lowerTeeth}).transform
                     let rest=name.hasPrefix("mouth")
-                    for angle:Float in (rest ? [0,0.57,-0.57]:[0]) {
-                        let yaw=dir(angle),right=cross(up,yaw)
+                    var views:[P]=rest ? [P.zero,P(0.57,0),P(-0.57,0)]:[P.zero]
+                    // At eye height, the material over the upper incisors
+                    // is closer to the camera. Include both three-quarter
+                    // views from slightly above mouth level as well.
+                    if ["turnSmile","vowelA","vowelI"].contains(name) {
+                        views += [P(-0.228,0.178),P(0.228,0.178)]
+                    }
+                    for view in views {
+                        let angle=view.x
+                        let yaw=dir(angle)*cos(view.y)+up*sin(view.y)
+                        let right=normalize(cross(up,yaw)),vertical=cross(yaw,right)
                         let scale=Float(6000)/length(hi.y.xyz)
                         func project(_ v:V)->V {
                             let delta=v-hi.anchor.xyz
-                            return V(dot(delta,right)*scale+Float(wide/2),delta.y*scale+Float(high/2),dot(delta,yaw))
+                            return V(dot(delta,right)*scale+Float(wide/2),dot(delta,vertical)*scale+Float(high/2),dot(delta,yaw))
                         }
                         var raster=FaceProjection(wide,high)
                         raster.draw(model,model.v.map{project($0.p.xyz)},[31,143])
@@ -2044,8 +2054,31 @@ final class StageClock {
                             }
                             raster.draw(arch,points,[141,142])
                         }
-                        row(top,hi);row(bottom,lo)
-                        let teeth=raster.layer.filter{$0==141}.count
+                        row(top,hi)
+                        // Keep an independent label for the upper arch until
+                        // after the tongue and mandible have also been drawn.
+                        for j in raster.layer.indices where raster.layer[j]==141 {
+                            raster.layer[j] = -141
+                        }
+                        row(bottom,lo)
+                        var topCount=0,bottomCount=0
+                        var incisal=[Int](repeating:0,count:wide)
+                        for j in raster.layer.indices {
+                            if raster.layer[j] == -141 {
+                                topCount+=1
+                                incisal[j%wide]+=1
+                            } else if raster.layer[j]==141 {bottomCount+=1}
+                        }
+                        let teeth=topCount+bottomCount
+                        let middle=incisal[(wide/2-36)...(wide/2+36)].max() ?? 0
+                        if view.y>0 {
+                            inclined[name,default:[]].append(topCount)
+                            continue
+                        }
+                        if angle==0 {
+                            if name=="turnSmile" {heights[age,default:[]].append(middle)}
+                            print("display",id,age,name,topCount,bottomCount,middle)
+                        }
                         let cavity=raster.layer.filter{$0==143}.count
                         let tongue=raster.layer.filter{$0==142}.count
                         if rest {Study.require(teeth+cavity+tongue==0)}
@@ -2063,6 +2096,14 @@ final class StageClock {
         let aa=Study.value(results["vowelA"]),ee=Study.value(results["vowelI"]),oh=Study.value(results["vowelO"])
         Study.require(trials==132 && aa.count==12 && ee.count==12 && oh.count==12)
         Study.require(aa.indices.allSatisfy{ee[$0]>aa[$0] && aa[$0]>oh[$0]})
+        for key in inclined.keys.sorted() {
+            let list=Study.value(inclined[key])
+            print("angle",key,list.count,list.min() ?? -1,list.max() ?? -1)
+            Study.require(list.count==24 && list.allSatisfy{$0>0})
+        }
+        let adult=Study.value(heights[28]),elder=Study.value(heights[74])
+        Study.require(adult.count==4 && elder.count==4)
+        Study.require(adult.indices.allSatisfy{adult[$0]>elder[$0] && elder[$0]>0})
         print("mouth poses",trials,"dental triangles",top.i.count/3,bottom.i.count/3)
     }
     // Compare the previous stride and the restricted one at the same

@@ -1,6 +1,21 @@
 import Foundation
 import simd
 
+// Keep the saved conversational pose untouched. A broad smile relaxes
+// the jaw even between syllables. Combine the excursions before driving
+// both the hinge of the lower arch and the lower facial blend shapes.
+extension ConversationPose {
+    var partedSmile:Float {
+        smooth(0.305,0.892,warmth)*(1-0.88*round*jaw)
+    }
+    func articulated(_ age:Int)->Self {
+        var result=self
+        let lower=0.201-0.057*smooth(31,76,Float(age))
+        result.jaw+=lower*partedSmile*(1-jaw)
+        return result
+    }
+}
+
 // The two arches have separate rigid frames. Four local reference points
 // take the same blend as the face for inherited proportions, looking at a
 // neighbour, and leaning towards a cup. Do not blend individual crowns.
@@ -15,14 +30,14 @@ extension Mesh {
         return start
     }
 
-    func mountMouth(_ k:Int,_ female:Bool,_ turn:ConversationPose,_ youth:Float) {
+    func mountMouth(_ k:Int,_ female:Bool,_ turn:ConversationPose,_ youth:Float,_ age:Int) {
         let o=v[k].p.xyz
         let x=(v[k+1].p.xyz-o)/0.012
         let y=(v[k+2].p.xyz-o)/0.008
         let z=(v[k+3].p.xyz-o)/0.006
         let basis=simd_float3x3(columns:(x,y,z))
         let small=(female ? 0.947:1)*(1-0.19*youth)
-        let rim=1.86*small
+        let rim=(2.12-0.84*smooth(31,76,Float(age)))*small
         let round=turn.round,wide=turn.wide
         // Fit the measured displacement of the two lower labial rows in
         // the A, O and I channels. The lip can round without the incisors

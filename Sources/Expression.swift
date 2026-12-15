@@ -339,7 +339,7 @@ private struct Expression {
     // coincident rows at the lip seam apart, including in a smile.
     struct Contact {
         let index:Int
-        let rest,smile,voice,oh,ee,shadow:Float
+        let rest,smile,voice,oh,ee,shadow,raise:Float
     }
     let lips:[Contact]
     static func seal(_ name:String,_ channel:[Delta])->[Contact] {
@@ -382,7 +382,8 @@ private struct Expression {
             let high=pressure*(1-pull)*(1-0.68*fall)
             result.append(Contact(index:j,rest:amount*(distance+0.235+0.12*corner),
                                   smile: -amount*grin,voice: -amount*(distance+0.04),
-                                  oh: -narrow*0.00458,ee:high*0.00096,shadow:recess))
+                                  oh: -narrow*0.00458,ee:high*0.00096,shadow:recess,
+                                  raise:pressure*(1-pull)*(1-0.71*fall)))
         }
         return result
     }
@@ -461,7 +462,7 @@ struct EyeMotion {
 }
 
 extension Mesh {
-    func express(_ name:String,_ origin:V,_ basis:simd_float3x3,_ turn:ConversationPose,_ t:Float,_ eyes:EyeMotion) {
+    func express(_ name:String,_ origin:V,_ basis:simd_float3x3,_ turn:ConversationPose,_ t:Float,_ eyes:EyeMotion,_ age:Int) {
         let head=Surface.get(name), strands=Surface.get(name+"Lids")
         let pose=name=="male" ? Expression.male:Expression.female
         let close=eyes.lids*(name=="male" ? 0.615:0.649)
@@ -480,9 +481,11 @@ extension Mesh {
         }
         let open=smooth(0,0.46,turn.jaw)
         let grin=smile*(0.64+0.36*smooth(0.21,0.64,smile))
+        let mature=smooth(31,76,Float(age))
+        let lift=(1-0.54*mature)*0.00114*turn.jaw*(1-0.941*turn.round-0.48*turn.wide)
         for a in pose.lips {
             let drift=(a.oh*turn.round+a.ee*turn.wide)*turn.jaw
-            let y=a.rest+a.smile*grin+a.voice*open+drift
+            let y=a.rest+a.smile*grin+a.voice*open+drift+a.raise*lift
             let k=Int(first)+a.index
             v[k].p+=F(axes.columns.1*y,0)
             v[k].c*=F(1-0.941*a.shadow,1-0.983*a.shadow,1-0.974*a.shadow,1)
