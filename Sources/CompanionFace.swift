@@ -45,45 +45,14 @@ extension Mesh {
             if j>0 {g.face(k-2,k-1,k+1,k)}
         }
     }
-    private func rhinarium(_ center:V,_ r:V,_ nose:V,_ lobe:Float,
-                           _ head:V,_ tilt:simd_float3x3,_ skull:CompanionSkull,
-                           _ size:Float,_ detail:Bool) {
-        let width = detail ? 72 : 16, height = detail ? 38 : 8
-        let k = start
-        for j in 0...height {
-            let y = sin((Float(j)/Float(height)-0.5)*Float.pi)
-            let radial = sqrt(max(0,1-y*y))
-            for l in 0...width {
-                let az=Float(l)*tau/Float(width)-Float.pi
-                let x=sin(az)*radial, z=cos(az)*radial
-                let dx=(abs(x)-0.54)/0.235, dy=(y-0.028-0.37*(abs(x)-0.54))/0.216
-                let pocket=exp(-dx*dx-dy*dy)*smooth(0.2,0.62,z)
-                let groove=exp(-x*x*72)*smooth(0.48,-0.68,y)
-                // The external nostril opens laterally through a narrow slit.
-                let slit=(y+0.045+0.44*(abs(x)-0.56))/0.088
-                let fold=smooth(0.49,0.81,abs(x))*exp(-slit*slit)*smooth(0.01,0.46,z)
-                let top=1-0.105*smooth(0.37,1,y)
-                let q=V(x*(1+lobe*y)*(1-0.058*fold),y*top-0.108*x*x,z-0.46*pocket-0.12*groove-0.113*fold)
-                let sign:Float=x<0 ? -1:1
-                let n=normalize(V(x-1.8*sign*dx*pocket,y-lobe*x*x-1.8*dy*pocket,z))
-                let col=nose*max(0.05,1-0.9*pocket-0.28*groove-0.62*fold)
-                add(((head+tilt*skull.local(center+q*r))*size),tilt*n,col,43,x,y)
-                if j>0 && l>0 {
-                    let a = k+UInt32(j*(width+1)+l), b=a-UInt32(width+1)
-                    face(b-1,b,a,a-1)
-                }
-            }
-        }
-    }
     func wildMuzzle(_ hare:Bool,_ head:V,_ tilt:simd_float3x3,_ skull:CompanionSkull,
                     _ size:Float,_ t:Float,_ detail:Bool) {
         let muzzle:Float=hare ? 0.1535:0.214
         let y:Float=hare ? -0.047:-0.061
         let sniff:Float=hare ? 0.0018*sin(t*22) : 0.00057*sin(t*11.6)
         let center=V(0,y+sniff*0.3,muzzle+sniff)
-        let extent=hare ? V(0.0112,0.0078,0.009) : V(0.0198,0.0139,0.0147)
-        let colour=hare ? rgb(0x87544c):rgb(0x332d2a)
-        rhinarium(center,extent,colour,hare ? 0.49:0.23,head,tilt,skull,size,detail)
+        let kind:Rhinarium.Kind=hare ? .hare:.fox
+        nosePad(kind,center,kind.flare(t,0),head,tilt,skull,size,detail)
         guard detail else {return}
         func mark(_ p:V)->V { (head+tilt*p)*size }
         var rng=RNG(seed:874)
@@ -123,11 +92,11 @@ extension Mesh {
         // A broad base tapers into the philtrum. The two alar folds
         // recess the leather around the nostrils instead of painting dots.
         let center = skull.nose
-        let r = cat ? V(0.0163,0.0108,0.011) : V(0.0274,0.0202,0.0206)
+        let nose:Rhinarium.Kind=cat ? .cat:.dog
         #if DETAIL_STUDY
         if measuringFace {contactMarks.append(base+rotate(mark(center)))}
         #endif
-        rhinarium(center,r,cat ? rgb(0xb46459):rgb(0x3a3130),cat ? 0.55:0.27,head,tilt,skull,size,detail)
+        nosePad(nose,center,nose.flare(t,feeding),head,tilt,skull,size,detail)
         guard detail else {return}
         // Staggered follicles. Each root sits 2–4 mm INSIDE the pad in
         // the generated bind mesh. Project through the growth transform
