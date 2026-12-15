@@ -3624,7 +3624,7 @@ final class StageClock {
                 member.born = -yearTicks*age
                 var previous:Float=0
                 for (phase,ms) in [-126,-63,-36,13,78,128,179].enumerated() {
-                    let m=Mesh(instanced:true)
+                    let m=Mesh(instanced:true,strands:chart)
                     var action=ConversationPose()
                     action.engaged=true
                     action.warmth=warmth
@@ -3718,6 +3718,24 @@ final class StageClock {
                                         }
                                     }
                                     print("contour",id,member.female,age,eye,lines.map{String($0)}.joined(separator:" "))
+                                    // Project the moving roots into that same frame.
+                                    // Heights of individual hairs may exceed this envelope.
+                                    let patch=Study.value(m.patches.first{$0.guideCount>0})
+                                    let anchors=member.female ? BrowLine.woman:BrowLine.man
+                                    Study.require(anchors.anchors.count==263)
+                                    var roots=[Float]()
+                                    for k in anchors.anchors.indices {
+                                        let g=patch.guideStart+12*k
+                                        let w=V(m.v[g].c.w,m.v[g+1].c.w,m.v[g+2].c.w)-(l.p.xyz+r.p.xyz)*0.5
+                                        let u=dot(w,side)*1000
+                                        if (u>0) != (eye==1) {continue}
+                                        let x=u+(Float(width/2)-pupil.x)/16
+                                        let y=dot(w,vertical)*1000+(Float(height/2)-pupil.y)/16
+                                        roots.append(eye==1 ? x:-x)
+                                        roots.append(y)
+                                    }
+                                    Study.require(roots.count>200 && roots.allSatisfy{$0.isFinite})
+                                    print("brow",id,member.female,age,eye,roots.map{String($0)}.joined(separator:" "))
                                 }
                             }
                         }
