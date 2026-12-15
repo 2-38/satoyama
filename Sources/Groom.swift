@@ -118,7 +118,14 @@ final class Groom {
         depth.isDepthWriteEnabled=false
         guard let state=device.makeDepthStencilState(descriptor:depth) else {throw CocoaError(.coderValueNotFound)}
         overSkin=state
-        desc.fragmentFunction=library.makeFunction(name:"gauzeFS")
+        // Preserve the HDR surface tag for the downstream lens filter.
+        // Every ribbon blends in the same order as the source guides.
+        let ink=desc.colorAttachments[0]!
+        ink.isBlendingEnabled=true
+        ink.sourceRGBBlendFactor = .sourceAlpha
+        ink.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        ink.writeMask = [.red,.green,.blue]
+        desc.fragmentFunction=library.makeFunction(name:"ribbonFS")
         desc.maxTotalThreadsPerMeshThreadgroup=16
         desc.meshFunction=library.makeFunction(name:"lashMS")
         if desc.meshFunction != nil,desc.fragmentFunction != nil {

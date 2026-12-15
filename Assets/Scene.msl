@@ -5199,23 +5199,6 @@ fragment half4 gauzeFS(Out in [[stage_in]],half4 bottom [[color(0)]],constant U&
             half3 layer=bottom.rgb*half(.426+.16*soft)+silk*half(.521);
             return half4(mix(bottom.rgb,min(layer,bottom.rgb*1.57h+.027h),half(.814*opacity)),bottom.a);
         }
-        if(in.m>143.5) {
-            // Wider primary highlight and a second, warmer, offset band.
-            // Normalised optical coverage keeps the tips visible subpixel.
-            float3 sunPos=(u.spot*float4(in.p,1.)).xyz;
-            bool local=u.penumbra.z>0. && all(abs(sunPos.xy)<.97);
-            float3 q=local ? sunPos:(u.light*float4(in.p,1.)).xyz;
-            float2 uv=q.xy*float2(.5,-.5)+.5;
-            float occlusion=local ? headMap.sample_compare(shadowS,uv,q.z-(.00037+u.penumbra.x)/180.):
-                                    lightMap.sample_compare(shadowS,uv,q.z-.00017);
-            float lit=(.143+.857*occlusion)*saturate(in.c.w)*(1.-.84*u.time.y);
-            float blue=.62+.38*saturate(in.c.w+.6);
-            float3 sun=float3(1.16,1.075,.98);
-            float glare=.56*exp2(-119.*(sheen+.095)*(sheen+.095))+.38*exp2(-47.*(sheen-.137)*(sheen-.137));
-            shade=pigment*(float3(.071,.085,.122)*(1.-day)+day*(blue*.39+sun*(.11+.62*lit*soft)));
-            shade+=day*sun*glare*(.013+.051*lit)*(.58+pigment*2.61);
-            return half4(half3(mix(float3(bottom.rgb),shade,opacity*.84)),bottom.a);
-        }
         return half4(half3(mix(float3(bottom.rgb),shade,opacity)),half(1.));
     }
     float3 r=reflect(-eye,n);
