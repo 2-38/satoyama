@@ -3150,6 +3150,9 @@ final class StageClock {
                         print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)
                         if let g=renderer.groom,g.measure {
                             let out=g.scratch.contents().bindMemory(to:UInt32.self,capacity:64)
+                            let emitted=[0,1,2,3,4,5,8,9].reduce(UInt32(0)){$0 &+ out[$1*4]}
+                            Study.require(emitted==out[60] && out[61]==out[62],"fibre IDs changed during packing")
+                            if emitted>0 {print("packed",key,emitted,out[61])}
                             for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric","neck","cornea"].enumerated() where out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }

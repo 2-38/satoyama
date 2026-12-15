@@ -30,7 +30,7 @@ struct Relief {
     var scale:Float=1
 }
 final class Groom {
-    let pipeline:MTLRenderPipelineState
+    let pipeline,locksPipeline:MTLRenderPipelineState
     let portrait:MTLRenderPipelineState?
     let cornea:MTLRenderPipelineState?
     let hands:MTLRenderPipelineState?
@@ -42,7 +42,12 @@ final class Groom {
     var measure=false
     #endif
     init(_ device:MTLDevice,_ library:MTLLibrary) throws {
-        let desc=MTLMeshRenderPipelineDescriptor()
+        var desc=MTLMeshRenderPipelineDescriptor()
+        desc.objectFunction=library.makeFunction(name:"combOS")
+        // Rounded up to a multiple of 16 from 32 prefix sums and two offsets.
+        desc.payloadMemoryLength=144
+        desc.maxTotalThreadsPerObjectThreadgroup=32
+        desc.maxTotalThreadgroupsPerMeshGrid=32
         desc.meshFunction=library.makeFunction(name:"coatMS")
         desc.fragmentFunction=library.makeFunction(name:"coatFS")
         desc.colorAttachments[0].pixelFormat = .rgba16Float
@@ -51,6 +56,16 @@ final class Groom {
         guard let b=device.makeBuffer(length:256,options:.storageModeShared) else {throw CocoaError(.coderValueNotFound)}
         scratch=b
         pipeline=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+        desc.meshFunction=library.makeFunction(name:"locksMS")
+        locksPipeline=try device.makeRenderPipelineState(descriptor:desc,options:[]).0
+        // The object and mesh scans each run in a single SIMD group.
+        guard pipeline.objectThreadExecutionWidth>=32,pipeline.meshThreadExecutionWidth>=16,
+              locksPipeline.objectThreadExecutionWidth>=32,locksPipeline.meshThreadExecutionWidth>=16 else {
+            throw CocoaError(.featureUnsupported)
+        }
+        desc=MTLMeshRenderPipelineDescriptor()
+        desc.colorAttachments[0].pixelFormat = .rgba16Float
+        desc.depthAttachmentPixelFormat = .depth32Float
         let constants=MTLFunctionConstantValues()
         var figures=true
         constants.setConstantValue(&figures,type:.bool,index:0)
@@ -205,18 +220,23 @@ final class Groom {
                 let span=view.scale*size/max(0.1,length(v)-radius)
                 if span<278 {continue}
                 if !bound {
-                    e.setRenderPipelineState(pipeline)
                     e.setMeshBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
                     e.setMeshBuffer(scratch,offset:0,index:4)
                     bound=true
                 }
+                e.setRenderPipelineState(locks ? locksPipeline:pipeline)
                 e.setMeshBuffer(batch.verts,offset:0,index:0)
                 e.setMeshBuffer(batch.indices,offset:patch.start*4,index:2)
                 let layers=locks ? (span<751 ? 1:span<1090 ? 2:3):(span<910 ? 1:span<1610 ? 2:3)
-                let data=[patch.root,patch.direction,F(Float(patch.kind),meter,0,0)]
+                let data=[patch.root,patch.direction,F(Float(patch.kind),meter,Float(patch.faces),0)]
+                e.setObjectBuffer(batch.verts,offset:0,index:0)
+                e.setObjectBuffer(scratch,offset:0,index:4)
+                e.setObjectBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                e.setObjectBuffer(batch.indices,offset:patch.start*4,index:2)
+                data.withUnsafeBytes{b in e.setObjectBytes(b.baseAddress!,length:b.count,index:3)}
                 data.withUnsafeBytes{b in e.setMeshBytes(b.baseAddress!,length:b.count,index:3)}
-                e.drawMeshThreadgroups(MTLSize(width:patch.faces,height:layers,depth:1),
-                    threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
+                e.drawMeshThreadgroups(MTLSize(width:(patch.faces+31)/32,height:layers,depth:1),
+                    threadsPerObjectThreadgroup:MTLSize(width:32,height:1,depth:1),
                     threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
             }
         }
