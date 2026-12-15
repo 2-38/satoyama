@@ -43,7 +43,9 @@ float cutaneous(float2 st,float age,float front) {
                          uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]]) {
     uint j=tile.x*3;
     V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
-    uint steps=uint(settings.x);
+    uint totalSteps=uint(settings.x);
+    uint factor=totalSteps>30u ? 3u:totalSteps>15u ? 2u:1u;
+    uint steps=totalSteps/factor;
     float3 p0=a.p.xyz,p1=b.p.xyz,p2=c.p.xyz;
     float3 n0=gentle(a.n.xyz,float3(0,1,0)),n1=gentle(b.n.xyz,n0),n2=gentle(c.n.xyz,n0);
     float4 clip=u.vp*float4((p0+p1+p2)/3.,1.);
@@ -65,17 +67,38 @@ float cutaneous(float2 st,float age,float front) {
         if(lane==0)out.set_primitive_count(0);
         return;
     }
+    // Retain the shorter edges at the first level. Use the same two
+    // posed endpoints for this decision in both incident patches.
+    bool3 large=bool3(true);
+    bool coarse=false;
+    if(factor>1u) {
+        float limit=0.00027*settings.z*float(steps);
+        float3 d0=p1-p2,d1=p2-p0,d2=p0-p1;
+        large=float3(dot(d0,d0),dot(d1,d1),dot(d2,d2))>limit*limit;
+        coarse=!any(large);
+        if(coarse && tile.y!=0u) {
+            if(lane==0)out.set_primitive_count(0);
+            return;
+        }
+    }
     if(lane==0) {
         out.set_primitive_count(steps*steps);
         if(settings.w>0.) {
             uint slot=fabric ? 48:digits ? 44:cornea ? 56:settings.w>1. ? 52:24;
-            atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
+            if(tile.y==0u)atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
             atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
         }
     }
     // Schedule consecutive vertices across the group, including the
     // short rows. Invert T(row)=row*(row+1)/2 to recover the same
     // canonical edge weights and the original triangle order.
+    // Rows contain 1, 3, 5 ... parallel and inverted triangles.
+    // Subpatches re-use the original three vertices. Translate their
+    // integer row and column into the full lattice before interpolation.
+    uint band=tile.y>=4u ? 2u:tile.y>0u ? 1u:0u;
+    uint slot=tile.y-band*band;
+    bool reverse=(slot&1u)!=0u;
+    uint2 origin=(uint2(band,slot/2u)+uint(reverse))*steps;
     uint total=(steps+1u)*(steps+2u)/2u;
     for(uint k=lane;k<total;k+=32u) {
         uint row=uint(sqrt(2.*float(k)+.25)-.499);
@@ -83,17 +106,27 @@ float cutaneous(float2 st,float age,float front) {
         // Canonical endpoint order keeps every shared edge bit-identical.
         // Without it, fused additions in neighbouring patches occasionally
         // reveal a subpixel hole in the skin at extreme magnification.
-        uint3 bary=uint3(steps-row,row-tid,tid);
+        uint2 point=reverse ? origin-uint2(row,tid):origin+uint2(row,tid);
+        if(coarse)point*=factor;
+        uint3 bary=uint3(totalSteps-point.x,point.x-point.y,point.y);
         V v0=a,v1=b,v2=c;
-        if(row==steps || tid==0 || tid==row) {
-            uint A=tid==row && row==steps ? 2u:row==steps ? 1u:0u;
-            uint B=tid==0u ? 1u:2u;
+        if(any(bary==uint3(0u))) {
+            uint A=point.x==totalSteps ? 1u:0u;
+            uint B=point.y==0u ? 1u:2u;
             if(ix[j+A]>ix[j+B]){uint K=B;B=A;A=K;}
             uint w0=bary[A];
+            // Snap the extra vertices of a fine patch to its coarse
+            // neighbour. Ties go towards the nearest end to protect
+            // the first row inside corners. At the exact midpoint
+            // both sides already use increasing base vertex IDs.
+            if(factor>1u && !coarse && !large[3u-A-B]){
+                uint bias=w0*2u>=totalSteps ? factor/2u:(factor-1u)/2u;
+                w0=(w0+bias)/factor*factor;
+            }
             v0=v[ix[j+A]];v1=v[ix[j+B]];v2=v0;
-            bary=uint3(w0,steps-w0,0);
+            bary=uint3(w0,totalSteps-w0,0);
         }
-        float3 w=float3(bary)/float(steps);
+        float3 w=float3(bary)/float(totalSteps);
         float3 q0=v0.p.xyz,q1=v1.p.xyz,q2=v2.p.xyz;
         float3 t0=gentle(v0.n.xyz,n0),t1=gentle(v1.n.xyz,n1),t2=gentle(v2.n.xyz,n2);
         float3 p=q0*w.x+q1*w.y+q2*w.z;

@@ -175,7 +175,15 @@ final class Groom {
             guard let program=cloth ? fabric:fingers ? hands:eye ? cornea:portrait else {continue}
             let resolution=cloth ? 0.55*patch.scale*view.scale/max(0.14,length(delta)-0.24*patch.width):span
             if resolution < (cloth ? 281:168) {continue}
-            let steps=min(15,max(2,Int(resolution/(cloth ? 106:fingers ? 63:73))))
+            var steps=min(15,max(2,Int(resolution/(cloth ? 106:fingers ? 63:73))))
+            var slices=1
+            if patch.kind==31 && patch.guideStart>0 && span>1640 {
+                // Only the head, with enough pixels across it for the
+                // smaller folds. Each group still fits 136 / 225.
+                let factor=span>3010 ? 3:2
+                steps=15*factor
+                slices=factor*factor
+            }
             batch.draw(e,index..<patch.range.lowerBound)
             e.setRenderPipelineState(program)
             e.setMeshBuffer(batch.verts,offset:0,index:0)
@@ -187,7 +195,7 @@ final class Groom {
             var data=F(Float(steps),blend,tag,neck ? 2*recording:recording)
             e.setMeshBytes(&data,length:MemoryLayout<F>.stride,index:3)
             e.setMeshBuffer(scratch,offset:0,index:4)
-            e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:1,depth:1),
+            e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:slices,depth:1),
                 threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                 threadsPerMeshThreadgroup:MTLSize(width:32,height:1,depth:1))
             index=patch.range.upperBound
