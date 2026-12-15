@@ -219,17 +219,19 @@ fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
 using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
-                     uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
-    bool scalp=tile.x>=534u;
-    bool brow=tile.x<263u;
-    float2 variation=strandPair(strandBits(tile.x*13u));
+                     constant uint &base [[buffer(5)]],uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint idInFan=base+group.x;
+    if(settings.w>0. && tid==0u)atomic_fetch_add_explicit(meter+43u,1u,memory_order_relaxed);
+    bool scalp=idInFan>=534u;
+    bool brow=idInFan<263u;
+    float2 variation=strandPair(strandBits(idInFan*13u));
     float t=float(tid)/15.,r=1.-t;
     float3 pos,tangent,color;
     float width;
     float sheen=-2.;
     if(scalp) {
         uint count=uint(abs(settings.w));
-        uint strand=tile.x-534u,first=uint(settings.z)+14u*(strand/count);
+        uint strand=idInFan-534u,first=uint(settings.z)+14u*(strand/count);
         // The first k strands keep the same noise when admission
         // changes with projected size. Never reuse a neighbouring seed.
         uint id=(strand/count)*32u+(strand%count);
@@ -280,8 +282,8 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             color+=float3(.218,.214,.211)*pale*(variation.y-.37);
         }
     } else {
-        bool pair=tile.x>=494u;
-        uint hair=brow ? tile.x:tile.x-(pair ? 494u:263u);
+        bool pair=idInFan>=494u;
+        uint hair=brow ? idInFan:idInFan-(pair ? 494u:263u);
         uint g=brow ? hair*12u:3156u+hair*9u;
         float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
         float3 b=rimCenter(v,brow ? g+3u:g);

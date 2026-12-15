@@ -42,6 +42,7 @@ final class Groom {
     #if DETAIL_STUDY
     var measure=false
     var replaced=0
+    var ribbonCount=0
     #endif
     init(_ device:MTLDevice,_ library:MTLLibrary) throws {
         var desc=MTLMeshRenderPipelineDescriptor()
@@ -146,6 +147,7 @@ final class Groom {
     func startFrame() {
         #if DETAIL_STUDY
         replaced=0
+        ribbonCount=0
         if measure {memset(scratch.contents(),0,Self.counters*4)}
         #endif
     }
@@ -213,9 +215,21 @@ final class Groom {
                 // must not recover an array index by rounding projected size.
                 var strand=F(patch.width/0.22,span,Float(relative),recording>0 ? Float(hairs):-Float(hairs))
                 e.setMeshBytes(&strand,length:MemoryLayout<F>.stride,index:3)
-                e.drawMeshThreadgroups(MTLSize(width:534+bundles*hairs,height:1,depth:1),
-                    threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
-                    threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+                // A close-up may need 86,340 groups. One wide draw
+                // lost the entire fan (including the lashes) on M4 Max.
+                // Split the draw without changing order, roots or seeds.
+                let total=534+bundles*hairs
+                #if DETAIL_STUDY
+                ribbonCount+=total
+                #endif
+                let spanLimit=32768
+                for start in stride(from:0,to:total,by:spanLimit) {
+                    var offset=UInt32(start)
+                    e.setMeshBytes(&offset,length:4,index:5)
+                    e.drawMeshThreadgroups(MTLSize(width:min(spanLimit,total-start),height:1,depth:1),
+                        threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
+                        threadsPerMeshThreadgroup:MTLSize(width:16,height:1,depth:1))
+                }
             }
         }
     }

@@ -1316,6 +1316,7 @@ final class StageClock {
                     if [0,1,2,3,4,5,8,9,16].contains(k) {strands &+= meter[k*4]}
                 }
                 Study.require(strands==meter[60] && meter[61]==meter[62])
+                Study.require(groom.ribbonCount==Int(meter[43]),"incomplete strand draw in ledger")
                 let indexed=m.i.count/3-groom.replaced
                 let gauze=(m.gauze?.i.count ?? 0)/3
                 let fittings=renderer.fittings.submitted.reduce(0,+)
@@ -4624,6 +4625,8 @@ final class StageClock {
                             let emitted=[0,1,2,3,4,5,8,9,16].reduce(UInt32(0)){$0 &+ out[$1*4]}
                             Study.require(emitted==out[60] && out[61]==out[62],"fibre IDs changed during packing")
                             if emitted>0 {print("packed",key,emitted,out[61])}
+                            if g.ribbonCount>0 {print("ribbons",key,"requested",g.ribbonCount,"processed",out[43])}
+                            Study.require(g.ribbonCount==Int(out[43]),"incomplete strand draw")
                             for (j,kind) in ["dog","cat","fox","hare","sparrow","locks","complexion","lashes","bat","down","babyHair","fingers","fabric","neck","cornea","control","sika"].enumerated() where j != 15 && out[j*4]>0 {
                                 print("pelt",key,kind,"strands",out[j*4],"body",out[j*4+1],"tail",out[j*4+2])
                             }
