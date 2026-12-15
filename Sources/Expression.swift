@@ -17,7 +17,7 @@ enum Eyelid {
     static let vertices=(rings+1)*sectors
     // Corneal support extends to each canthus. Keep the pigment and
     // the saccade in physical units rather than stretching the iris.
-    static func span(_ woman:Bool)->Float {woman ? 1.18:1.199}
+    static func span(_ woman:Bool)->Float {woman ? 1.313:1.356}
     static let male:[P]=[P(-2.9,-2.9),P(-3.2,-1.8),P(-3.8,0.5),P(-4.2,1.6),P(-4.5,2.2),P(-4.7,2.5),
         P(-4.7,2.7),P(-4.7,2.7),P(-4.5,2.5),P(-4.1,2),P(-3.1,1.2),P(-2.3,-0.1),P(-1.6,-1.6)]
     static let female:[P]=[P(-3,-2),P(-3.2,1),P(-3.6,2.3),P(-3.9,3.1),P(-4.2,3.5),P(-4.4,3.7),
@@ -56,8 +56,17 @@ enum Eyelid {
         let fall:Float=0.34*smooth(6.52,10.64,-x)
         let medial:Float=0.079*smooth(2,5.91,-x)*(1-smooth(5.91,8.31,-x))
         let arc=(woman ? Float(0.177):0.044)*smooth(1.22,4.44,x)*(1-smooth(6.91,9.18,x))
-        return P(rise+tilt-valley+root+tear-shade+rest,
-                 roof+tilt+peak+flare+taper+crown-soften+medial-turn-fall+arc)
+        // Follow the round of the globe. It sits a little deeper
+        // under the pupil and rises earlier towards the nose.
+        let seat=(woman ? Float(0.441):0.808)*(1-smooth(1.3,8.83,abs(x-1.31)))
+        let lowWing=(woman ? Float(0.271):0.061)*smooth(0.2,4.84,x)*(1-smooth(5.62,8.1,x))
+        let nearWing=(woman ? Float(0.218):0.048)*smooth(4.33,7.1,-x)*(1-smooth(7.7,10,-x))
+        let nasal=(woman ? Float(1.116):1.269)*smooth(3.67,8.92,-x)
+        let innerTuck=(woman ? Float(0.117):0.016)*smooth(0.3,1.34,-x)*(1-smooth(2.28,4.68,-x))
+        let lateral=(woman ? Float(0.91):1.093)*smooth(2.38,9.09,x)
+        let sill=seat+lowWing+nearWing-innerTuck
+        return P(rise+tilt-valley+root+tear-shade+rest-sill,
+                 roof+tilt+peak+flare+taper+crown-soften+medial-turn-fall+arc-nasal-lateral)
     }
     static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
         let curve=woman ? female:male
