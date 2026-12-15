@@ -17,7 +17,7 @@ enum Eyelid {
     static let vertices=(rings+1)*sectors
     // Corneal support extends to each canthus. Keep the pigment and
     // the saccade in physical units rather than stretching the iris.
-    static func span(_ woman:Bool)->Float {woman ? 1.161:1.224}
+    static func span(_ woman:Bool)->Float {woman ? 1.115:1.146}
     static let male:[P]=[P(-2.9,-2.9),P(-3.2,-1.8),P(-3.8,0.5),P(-4.2,1.6),P(-4.5,2.2),P(-4.7,2.5),
         P(-4.7,2.7),P(-4.7,2.7),P(-4.5,2.5),P(-4.1,2),P(-3.1,1.2),P(-2.3,-0.1),P(-1.6,-1.6)]
     static let female:[P]=[P(-3,-2),P(-3.2,1),P(-3.6,2.3),P(-3.9,3.1),P(-4.2,3.5),P(-4.4,3.7),
@@ -31,8 +31,22 @@ enum Eyelid {
         // Redrape the inferior edge across the inner ligament.
         // A rounded trough just medial to centre replaces an
         // angular notch tangent to the visible tear lake.
-        let valley:Float=0.39*smooth(5,10,-x)*(1-smooth(10.5,13.9,-x))
-        return P(rise+tilt-valley,roof+tilt)
+        let valley:Float=0.117*smooth(4,8,-x)*(1-smooth(9.5,12.8,-x))
+        // Rotate both arcs down into the inner commissure. A flatter
+        // lateral shoulder returns to the free edge a little above it.
+        // Offsets in the unstretched frame, before the family profile.
+        let nose=min(1.13,max(0,-x)*0.1)
+        let outer=min(1.1,max(0,x)*0.1)
+        let inner=nose*nose,temple=outer*outer
+        let bridge:Float=(woman ? 0.288:-0.153)*(1-smooth(2,10,abs(x)))
+        let peak=bridge-inner*(woman ? 4.16:3.43)-temple*(woman ? 1.727:1.971)
+            - 0.343*smooth(1.4,5.9,-x)*(1-smooth(8,11,-x))
+        let root:Float = -inner*(woman ? 0.998:1.185)-temple*(woman ? 2.216:1.829)
+        let flare=(woman ? Float(0.237):0.116)*smooth(-1.88,4.82,x)*(1-smooth(6.17,9.64,x))
+        let crown=(woman ? Float(0.31):0.19)*smooth(4,7.98,x)*(1-smooth(8,10.13,x))
+        let taper:Float=(woman ? 0.32:0.29)*smooth(6.46,9.9,-x)-(woman ? 0.384:0.403)*smooth(7.46,10.59,x)
+        let soften=(woman ? Float(0.17):0.104)*smooth(0,5,abs(x))*(1-smooth(5.71,8.46,abs(x)))
+        return P(rise+tilt-valley+root,roof+tilt+peak+flare+taper+crown-soften)
     }
     static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
         let curve=woman ? female:male
@@ -47,7 +61,7 @@ enum Eyelid {
     // Stagger the folds on the two sides of the palpebral fissure.
     // All parameters here use the rest frame in mm. The groove above
     // the lashes opens out as the upper lid descends.
-    private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->P {
+    private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->V {
         let u=x/12
         let gate=smooth(5.8,10.6,z)*(1-smooth(0.83,1.38,abs(u)))
         let upper=(woman ? Float(3.61):2.38)+0.78*u-3.57*u*u
@@ -65,12 +79,21 @@ enum Eyelid {
         // Turn the inferior rim into the same commissure as the
         // upper lid. Carry the outer fold through a full blink.
         let rim=0.79*bell(x-10.64,2.43)*bell(y+2.14,2.24)
-        return P(pouch*gate+rim*smooth(4,8,z),hood*gate)
+        // A low fold drapes over the inner corner and only catches
+        // the light near the temple. Its crease and the high fold
+        // both unroll with the blink. All widths are in mm.
+        let crescent=bell(y-hem-1.32,3.54)
+        let turn=bell(y-hem,1.97)
+        let hooded=(0.81*crescent+0.24*turn)*bell(x+2,12.64)
+        let hoodLine=(0.56*hood)*smooth(-0.197,0.957,u)
+        let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
+        let drape=0.984*bridge+hooded+hoodLine
+        return V(pouch*gate+rim*smooth(4,8,z),hood*gate,drape*gate)
     }
     struct Offset {
         let index:Int
         let spread,lifted,travel,side,open:Float
-        let ridge,turn:V
+        let ridge,turn,drape:V
     }
     fileprivate static func shape(_ name:String,_ blink:[Expression.Delta])->[Offset] {
         let vertices=Surface.get(name).vertices+Surface.get(name+"Lids").vertices
@@ -98,8 +121,9 @@ enum Eyelid {
             // with an asymmetric upper arc and a rounded medial taper.
             let line=margin(x,name=="female")
             let bottom=line.x,roof=line.y
-            let socket=front*smooth(-12,-5.5,y)*(1-smooth(4,12,y))
-            let blend=smooth(-4.2,-0.8,y)
+            let eyelid=smooth(6,11,-x)
+            let socket=smooth(4,10,z)*(1-smooth(11.1,18.4,abs(x)))*smooth(-13,-5.5,y)*(1-smooth(4.4,14,y))
+            let blend=smooth(-4.2-1.16*eyelid,-0.8+2.17*eyelid,y)
             let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
             let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
             let closed=front*low*(rim+0.43)+seal+socket*bottom
@@ -115,7 +139,8 @@ enum Eyelid {
                 let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
                 offsets.append(Offset(index:i,spread:dx*0.001,lifted:open*0.001,
                     travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),
-                    open:socket*blend*(1-smooth(3,10,abs(x))),ridge:base,turn:fold))
+                    open:socket*blend*(1-smooth(3,10,abs(x))),ridge:base,turn:fold,
+                    drape:V(a.z,b.z,m.z*0.001)))
             }
         }
         return offsets
@@ -486,6 +511,61 @@ private struct Expression {
     }
     let channels:[[Delta]]
     let eyelid:[Eyelid.Offset]
+    // A crease is almost flat in some residents, a ridge in others.
+    // Reconstruct the tangent frame on the moving surface. Preserve
+    // the softer neutral normal away from the free edge and omit the
+    // wet inner wall when a blink doubles back across the margin.
+    struct Socket {
+        struct Link {
+            let j:Int,weight:Float
+        }
+        let links:[Link],faces:[SIMD3<Int>]
+        init(_ name:String) {
+            let raw=Surface.get(name)
+            var mask=[Float](),use=[Link](),keep=[SIMD3<Int>]()
+            for (i,v) in raw.vertices.enumerated() {
+                let p=v.p.xyz
+                let x=abs(abs(p.x)-0.032)
+                let zone=(1-smooth(0.013,0.021,x))*(1-smooth(0.008,0.014,abs(p.y)))
+                let w=zone*smooth(0.003,0.010,p.z)
+                mask.append(w)
+                if w>0 {use.append(Link(j:i,weight:w))}
+            }
+            for k in stride(from:0,to:raw.indices.count,by:3) {
+                let a=Int(raw.indices[k]),b=Int(raw.indices[k+1]),c=Int(raw.indices[k+2])
+                if mask[a]+mask[b]+mask[c]>0 {keep.append(SIMD3(a,b,c))}
+            }
+            links=use
+            faces=keep
+        }
+        func drape(_ m:Mesh,_ first:Int,_ count:Int) {
+            var sum=[V](repeating:.zero,count:count)
+            m.v.withUnsafeMutableBufferPointer { points in
+                for f in faces {
+                    let a=first+f.x,b=first+f.y,c=first+f.z
+                    let q=points[a].p.xyz
+                    let n=cross(points[b].p.xyz-q,points[c].p.xyz-q)
+                    let r=length_squared(n)
+                    if r<1.0e-20 {continue}
+                    let d=n/sqrt(r)
+                    sum[f.x]+=d
+                    sum[f.y]+=d
+                    sum[f.z]+=d
+                }
+                for item in links {
+                    let a=first+item.j
+                    let prev=points[a].n
+                    let N=prev.xyz,w=sum[item.j]
+                    if length_squared(w)<1.0e-10 {continue}
+                    let normal=normalize(w)
+                    let t=0.823*item.weight*smooth(-0.12,0.48,dot(normal,N))
+                    let mix=N+(normal-N)*t
+                    if length_squared(mix)>1e-12 {points[a].n=F(normalize(mix),prev.w)}
+                }
+            }
+        }
+    }
+    let socket:Socket
     // The A channel follows the lower jaw. Use its travel to tell two
     // coincident rows at the lip seam apart, including in a smile.
     struct Contact {
@@ -621,6 +701,7 @@ private struct Expression {
             precondition(i==words.count)
             return result
         }
+        socket=Socket(name)
         eyelid=Eyelid.shape(name,channels[0])
         lips=Self.seal(name,channels[3])
         cheek=Self.relief(name)
@@ -725,11 +806,14 @@ extension Mesh {
         }
         // Keep the crease attached to the moving lid. The opening
         // relaxes fully into the same closed seam in every family.
-        let fold=(1-0.765*eyes.lids)*(0.932+0.854*eyes.shape.y)
+        let liftFold=1-0.763*eyes.lids
+        let crease=smooth(-0.508,0.346,eyes.shape.y)
+        let fold=liftFold*crease*(1.048+0.636*eyes.shape.y)
+        let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)
         let height=eyes.shape.x*(1-eyes.lids)
         for d in pose.eyelid {
             let k=Int(first)+d.index
-            let delta=d.ridge+d.turn*fold
+            let delta=d.ridge+d.turn*fold+d.drape*hood
             let y=d.lifted+d.travel*eyes.lids+height*d.open
             v[k].p+=F(axes*V(d.spread,y,delta.z),0)
             if d.index<head.vertices.count {
@@ -752,6 +836,7 @@ extension Mesh {
                 v[k].n=F(normalize(n),v[k].n.w)
             }
         }
+        pose.socket.drape(self,Int(first),head.vertices.count)
         assert(v.count==Int(first)+head.vertices.count+strands.vertices.count)
     }
 }

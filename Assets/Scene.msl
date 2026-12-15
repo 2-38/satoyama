@@ -2796,7 +2796,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float pulse=pow(saturate(.5+.5*sin(phase)),16.);
         base*=1.+fold*float3(.07,-.24,-.19)*((tonic-.26)*.27+medial*.28*pulse);
         float film=1.-smoothstep(-.09,.34,lower);
-        base*=.856+.179*edge-.062*pink;
+        base*=.879+.139*edge-.029*pink;
         base=mix(base,float3(.801,.49,.452),film*.86);
         float redness=(1.-smoothstep(1.,4.,upper+lower))*smoothstep(.96,1.59,abs(uv.x));
         base=mix(base,float3(.739,.421,.374),redness*.62);
@@ -2805,14 +2805,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         // Fold of conjunctiva and low, pink mound at the nasal end.
         // Anchor both to the socket. Looking sideways shifts only the iris.
         float above=lower-1.28;
-        float bow=nasal-.491-.006*above*above+.014*above;
-        float rose=smoothstep(-.061,.071,bow);
+        float bow=nasal-.481-.01*above*above+.03*above;
+        float rose=smoothstep(-.063,.091,bow);
         float ridge=exp(-powr(abs(bow-.038)*31.,2.));
         float hump=exp(-dotSelf(float2((bow-.118)*10.,above*.94)));
         float valley=exp(-powr(abs(bow-.087)*39.,2.));
         float glaze=noise(float2(bow*39.,lower*5.4));
-        float3 hue=float3(.786,.449,.385)+float3(.055,.191,.176)*ridge;
-        hue*=.76+.261*hump+.128*glaze-.145*valley;
+        float3 hue=float3(.878,.569,.522)+float3(.046,.156,.151)*ridge;
+        hue*=.856+.161*hump+.127*glaze-.101*valley;
         base=mix(base,hue,rose*(.475+.525*contact));
         n=normalize(n+side*lateral*(ridge*(bow-.038)*6.+hump*(bow-.118)*2.2)+vertical*above*hump*.31);
         base*=.963+.037*smoothstep(.6,5.,upper);
@@ -2858,7 +2858,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         // a narrow occluded valley and a soft front-facing roll, rather
         // than a single broad dark band from orbit to eyebrow.
         base+=warm*float3(.042,.059,.061);
-        base*=1.+localFace*(dome*.05-margin*.19-fold*.074);
+        base*=1.+localFace*(dome*.01-margin*.113-fold*.027);
         // Keep a soft base under the individual brow hairs. At distance,
         // sub-pixel eyebrow strands would otherwise look like isolated dots.
         float bx=(cheek.x-.033)*52.;
@@ -2884,10 +2884,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float redline=exp(-dotSelf(float2(seam*872.,0.)));
         float bulb=exp(-dotSelf((cheek-float2(.0207,-.0021))/float2(.00326,.00275)));
         float innerLid=eyeOpening*localFace;
-        base*=1.-innerLid*(topRim*float3(.079,.112,.096)+redline*float3(.008,.082,.062));
-        base=mix(base,float3(.77,.392,.327),.447*bulb*localFace);
+        base*=1.-innerLid*(topRim*float3(.069,.094,.083)+redline*float3(.021,.059,.045));
+        base=mix(base,float3(.767,.457,.398),.328*bulb*localFace);
         ao*=.74+.26*smoothstep(-.118,-.084,h.y);
-        ao*=1.-localFace*(fold*.11+valley*.059);
+        ao*=1.-localFace*(fold*.02+valley*.025);
         rough=.59-localFace*(.085*forehead+.104*nasal+.118*lip+.038*tip+.18*bulb+.252*redline*eyeOpening+.079*margin);
         // Age in years is constant on the skin. Space the folds in
         // neutral, metric face coordinates and fade them below a pixel.
@@ -4845,7 +4845,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 sheen=ridge*fresnel*(.716+.326*groove);
         sheen+=day*float3(.94,.93,.9)*(focus+.376*leak)*(1.58+1.12*groove)*(1.-.743*rain);
         float shell=smoothstep(-.16,.74,upper)*smoothstep(-.28,.67,lower);
-        color*=mix(float3(.394,.285,.238),float3(1.031,.962,.917),(.417+.583*skyClear)*(.65+.35*shell));
+        color*=mix(float3(.476,.387,.349),float3(1.03,.986,.965),(.451+.549*skyClear)*(.71+.29*shell));
         // The broad arc dims more gently under the lid than the
         // sharp glint. Both vanish under a closed lid.
         float arc=(1.-smoothstep(.466,.923,r.y))*smoothstep(.036,.66,upper);
