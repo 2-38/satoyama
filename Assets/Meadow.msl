@@ -1,0 +1,285 @@
+// Stable plant centres on the terrain triangles. At the lowest angle a
+// ground texture alone cannot occlude a paw or pick up a streak of light.
+struct Stolon {
+    float4 base;      // root and leaf length
+    float4 wave;      // bend, pressure and effective density
+    float4 tint;      // linear pigment and shaded foot
+    uint4 index;      // inclusive prefix, seed, last leaf width, blades per group
+};
+
+struct Trample {
+    float2 push;
+    float compression,shade;
+};
+inline Trample trample(float3 p,constant float4 *contacts) {
+    Trample r={float2(0),0.,1.};
+    int start=1;
+    for(int j=0;j<int(contacts[0].x);j++) {
+        float4 center=contacts[start++],facing=contacts[start++];
+        int count=int(facing.z);
+        float scale=max(.12,center.w);
+        float3 mid=(p-center.xyz)/scale;
+        if(dotSelf(mid.xz)<.68 && abs(mid.y)<.41) {
+            float2 z=facing.xy,x=float2(z.y,-z.x);
+            float2 foot=count==4 ? float2(.071,.094):float2(.087,.177);
+            for(int k=0;k<count;k++) {
+                float3 d=(p-contacts[start+k].xyz)/scale;
+                float2 rim=float2(dot(x,d.xz),dot(z,d.xz))/foot;
+                float impact=facing.w*(1.-smoothstep(.026,.125,-d.y))*(1.-smoothstep(.082,.162,d.y));
+                float amount=impact*(1.-smoothstep(.34,2.97,dotSelf(rim)));
+                if(amount>r.compression) {
+                    r.push=amount*(d.xz*rsqrt(.00018+dotSelf(d.xz))-.2*z);
+                    r.compression=amount;
+                }
+            }
+        }
+        start+=count;
+    }
+    r.shade=contactShadow(p,float3(0,1,0),contacts);
+    return r;
+}
+
+inline float pastureMargin(float2 q,constant float4 *sites) {
+    float r=distance(q,float2(31.,7.))-1.29;
+    for(int j=1;j<=int(sites[0].x);j++) {
+        float2 d=abs(q-sites[j].xy)-sites[j].zw;
+        r=min(r,max(d.x,d.y));
+    }
+    return r;
+}
+
+[[object]] void seedOS(object_data Stolon *patch [[payload]],
+        device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+        constant uint4 &range [[buffer(2)]],constant float4 *sites [[buffer(3)]],
+        constant float4 *contacts [[buffer(4)]],device atomic_uint *meter [[buffer(5)]],
+        texture2d<float> forest [[texture(0)]],texture2d<float> field [[texture(1)]],
+        texture2d<float> stones [[texture(2)]],texture2d<float> paths [[texture(3)]],
+        uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]],
+        mesh_grid_properties grid) {
+    uint start=range.x+tile.x%range.y+range.z*(tile.x/range.y);
+    float3 mid=mix(v[start].p.xyz,v[start+range.z+1u].p.xyz,.5);
+    float4 clip=u.vp*float4(mid,1.);
+    // Sphere including the steep bank, a lifted leaf and its full bend.
+    float2 unit=float2(u.screen.y/u.screen.x,1.)*2.14;
+    float2 guardSize=sites[0].w>0. ? float2(.53/(1024.*u.penumbra.x)):.53*sqrt(1.+unit*unit);
+    if(length_squared(mid-u.eye.xyz)>45. || clip.w<-.53 || any(abs(clip.xy)>clip.ww+guardSize)) {
+        if(lane==0u)grid.set_threadgroups_per_grid(uint3(0,1,1));
+        return;
+    }
+    // Secondary groups fill the gaps immediately around the eye.
+    if(tile.y>0u && length_squared(mid-u.eye.xyz)>(tile.y==1u ? 7.29:2.89)) {
+        if(lane==0u)grid.set_threadgroups_per_grid(uint3(0,1,1));
+        return;
+    }
+    uint id=strandBits(start*32u+lane+17837u+tile.y*5208321u);
+    float2 a=strandPair(id),b=strandPair(strandBits(id+773u));
+    // Eight by four jittered strata, sheared to avoid straight rows.
+    float2 uv=(float2(lane%8u,lane/8u)+.04+.92*a)/float2(8.,4.);
+    uv=fract(uv+float2(.37*uv.y,0.)+strandPair(strandBits(start+tile.y*213u)));
+    float2 q=v[start].p.xz+.2*uv;
+    float3 root=mid;
+    float height=0.,coverage=0.,thin=0.;
+    float3 pigment=0.;
+    Trample marks={float2(0),0.,1.};
+    float reach=distance(u.eye.xyz,float3(q.x,mid.y,q.y));
+    float margin=pastureMargin(q,sites);
+    float guardBand=smoothstep(.013,.174,margin);
+    if((range.w&1u)!=0u)guardBand*=smoothstep(-31.2,-30.23,q.y);
+    float keep=(1.-smoothstep(4.37,6.18,reach))*guardBand;
+    if(tile.y>0u)keep*=1.-smoothstep(tile.y==1u ? 1.023:.536,tile.y==1u ? 2.37:1.31,reach);
+    float2 lottery=strandPair(strandBits(id+9149u));
+    keep*=smoothstep(0.,.23,1.229-lottery.x-.998*smoothstep(1.03,5.3,reach));
+    if(keep>0.) {
+        float4 wear=roadSurface(q,u,paths);
+        if(u.lens.w==3.)wear.w=max(wear.w,1.-smoothstep(-.32,.18,wear.z));
+        keep*=1.-smoothstep(.065,.65,wear.w);
+        if(keep>0.) {
+            GroundPoint ground=earthAt(tile.x,uv,v,u,range,forest,field,stones,paths);
+            root=ground.p;
+            float2 place=root.xz;
+            float loam=noise(place*1.72);
+            float patchwork=noise(place*3.72+14.);
+            float fleck=noise(place*16.24);
+            float green=ground.coat.z*min(1.,.49+.75*noise(place*.45));
+            float level=loam*.32+patchwork*.42+fleck*.26;
+            float mass=(.532+.468*green)*smoothstep(.076,.476,level);
+            keep*=smoothstep(.053,.216,root.y)*smoothstep(.38,.81,ground.n.y);
+            keep*=smoothstep(lottery.y-.23,lottery.y+.114,mass);
+            keep*=1.-smoothstep(35.15,35.62,max(abs(q.x),abs(q.y)));
+            float lush=smoothstep(.215,.81,level);
+            float stalk=.017+(.018+.072*lush)*(.341+.991*b.y);
+            if(tile.y>0u)stalk*=.54+.3*lottery.x;
+            height=stalk*mix(.64,1.,green)*(.59+.41*keep);
+            float blond=smoothstep(.6,1.,(1.-loam)*.45+fleck*.25+b.x*.30);
+            float3 leaf=mix(float3(.048,.147,.023),float3(.235,.309,.077),patchwork*.6+.4*b.x);
+            float dry=step(.947,b.x)*smoothstep(.09,.47,lottery.y);
+            pigment=mix(leaf,float3(.331,.248,.103),max(.78*blond,.87*dry));
+            pigment*=mix(.69,1.217,b.y)*(.76+.294*green)*(1.-.216*u.time.y);
+            float depth=smoothstep(.73,4.87,reach);
+            float leaves=4.7+3.3*lush;
+            coverage=leaves*(1.-.49*depth);
+            thin=keep*(1.+.51*depth);
+            if(keep>0. && contacts[0].x>.5 && sites[0].z==0.)marks=trample(root,contacts);
+        }
+    }
+    // Each ribbon can curl around the root in any direction. Its arc
+    // length bounds the tip; include the basal fan and buried section.
+    if(thin>.009) {
+        float4 tip=u.vp*float4(root,1.);
+        float radius=.009+1.101*height;
+        if(any(abs(tip.xy)>tip.ww+guardSize*(radius/.53)))thin=0.;
+    }
+    uint count=thin>.009 ? min(8u,uint(ceil(coverage))):0u;
+    uint last=simd_prefix_inclusive_sum(count);
+    patch[lane].base=float4(root,height);
+    patch[lane].wave=float4(marks.push,marks.compression,thin);
+    patch[lane].tint=float4(pigment,marks.shade);
+    // Select finer rings as a unit. At a cell boundary every blade in
+    // the incoming group already lies on the coarse four-span shape.
+    uint pack=length_squared(mid-u.eye.xyz)<1.69 ? 8u:16u;
+    patch[lane].index=uint4(last,id,as_type<uint>(coverage-(ceil(coverage)-1.)),pack);
+    if(sites[0].y>0.) {
+        uint n=simd_sum(uint(count>0u));
+        uint moved=simd_sum(uint(count>0u && marks.compression>.01));
+        uint checksum=simd_sum(count>0u ? id:0u);
+        uint bad=simd_sum(uint(count>8u || (count>0u && (!all(isfinite(root)) || height<=0. || margin<0.))));
+        if(lane==31u) {
+            atomic_fetch_add_explicit(meter,n,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+1,last,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+2,moved,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+3,checksum,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+4,bad,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+5,last*(pack==8u ? 30u:14u),memory_order_relaxed);
+        }
+    }
+    if(lane==31u)grid.set_threadgroups_per_grid(uint3((last+pack-1u)/pack,1,1));
+}
+
+struct Sheath {
+    float4 position [[position]];
+    float3 p;
+    half3 normal,albedo;
+    half2 border;
+};
+using Sedge=metal::mesh<Sheath,void,208,240,metal::topology::triangle>;
+[[mesh]] void grassMS(Sedge out,object_data const Stolon *patch [[payload]],
+              constant U &u [[buffer(1)]],
+              uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint total=patch[31].index.x;
+    uint pack=patch[31].index.w;
+    uint rows=pack==8u ? 8u:4u;
+    uint pitch=3u*rows+1u,faces=4u*rows-2u;
+    uint slot=group.x*pack+tid;
+    if(tid==0u)out.set_primitive_count(min(pack,total-group.x*pack)*faces);
+    if(tid>=pack || slot>=total)return;
+    uint j=0u;
+    for(uint stride=16u;stride>0;stride>>=1u)
+        j+=patch[j+stride-1u].index.x<=slot ? stride:0u;
+    Stolon seed=patch[j];
+    uint turn=slot-(j==0u ? 0u:patch[j-1u].index.x);
+    uint id=strandBits(seed.index.y+941u*(turn+1u));
+    float2 variation=strandPair(id),growth=strandPair(strandBits(739u+id));
+    float3 p=seed.base.xyz;
+    float t=u.time.x;
+    float phase=6.2831853*strandPair(seed.index.y).x;
+    float bearing=phase+2.39996*float(turn)+.28*variation.y;
+    float2 ray=float2(cos(bearing),sin(bearing));
+    float flatten=seed.wave.z;
+    float len=seed.base.w*(.71+.39*variation.y)*(1.-.046*float(turn));
+    float outer=.259+.216*float(turn)+.463*growth.y;
+    float2 swash=float2(.819,.265)*sin(dot(p.xz,float2(2.4,.71))+t*1.29);
+    swash+=.32*float2(sin(t*2.07+p.z*7.1),sin(1.91*t+p.x*4.82+growth.y));
+    float2 bias=swash*(.11+.092*min(1.,u.air.z)+.12*u.time.y);
+    float2 reach=ray*outer+bias+seed.wave.xy*1.83;
+    float2 lean=length_squared(reach)>.0000001 ? normalize(reach):ray;
+    float2 side=float2(lean.y,-lean.x);
+    // Bend a strip in arcs of unchanged length. Pressure starts the
+    // tangent closer to horizontal so the tip can clear the paw.
+    float sag=min(2.31,length(reach));
+    float start=mix(.061+.18*variation.x,1.49,flatten);
+    float bend=mix(sag,.057,flatten);
+    float width=(.00088+.00116*growth.x)*seed.wave.w;
+    if(slot+1u==seed.index.x)width*=as_type<float>(seed.index.z);
+    float3 blade=seed.tint.xyz*(.74+.38*variation.x);
+    float3 dir=float3(lean.x,0.,lean.y),edge=float3(side.x,0.,side.y);
+    float3 origin=p;
+    origin.xz+=ray*.00083*float(turn);
+    float turnRate=(growth.x-.5)*1.739;
+    uint base=tid*pitch;
+    float fine=1.-smoothstep(.44,.93,distance(u.eye.xyz,p));
+    for(uint ring=0u;ring<=rows;ring++) {
+        bool middleRing=rows==8u && (ring&1u)!=0u;
+        // Odd rings unfold from the preceding even ring. The four
+        // anchors and their normals never drift with the camera.
+        float y=float(ring)/float(rows)-(middleRing ? .125*(1.-fine):0.);
+        if(!middleRing && ring>0u) {
+            float halfway=start+bend*(y-.125);
+            origin+=(len*.25)*(dir*sin(halfway)+float3(0.,cos(halfway),0.));
+        }
+        float a=start+bend*y,s=sin(a),c=cos(a);
+        float3 norm=float3(-c*lean.x,s,-c*lean.y);
+        float pitch=turnRate*y;
+        float3 right=cos(pitch)*edge+sin(pitch)*norm;
+        float3 face=norm*cos(pitch)-edge*sin(pitch);
+        float profile=width*(1.-.72*y*y)*(.83+.42*min(y,.39));
+        float3 center=origin;
+        if(middleRing) {
+            float middle=a-fine*bend*.0625;
+            center+=len*.125*fine*(dir*sin(middle)+float3(0.,cos(middle),0.));
+        }
+        center.y-=min(.0074,max(.0024,.124*len))*(1.-saturate(y*8.));
+        uint count=ring==rows ? 1u:3u;
+        for(uint k=0u;k<count;k++) {
+            float r=ring==rows ? 0.:float(k)-1.;
+            float3 point=center+profile*(r*right+abs(r)*face*(.385-.26*y));
+            float3 normal=normalize(face-r*(.58-.27*y)*right+float3(0,.166,0));
+            float3 pigment=blade*mix(float3(.337,.279,.179),float3(1.109,1.113,.834),sqrt(y));
+            pigment*=mix(seed.tint.w,1.,.71*y);
+            out.set_vertex(base+ring*3u+k,Sheath{u.vp*float4(point,1.),point,
+                    half3(normal),half3(pigment),half2(r,y)});
+        }
+    }
+    uint o=tid*faces*3u;
+    for(uint slice=0u;slice<2u*(rows-1u);slice++) {
+        uint a=base+(slice/2u)*3u+(slice&1u);
+        out.set_index(o++,a);out.set_index(o++,a+1);out.set_index(o++,a+4);
+        out.set_index(o++,a);out.set_index(o++,a+4);out.set_index(o++,a+3);
+    }
+    uint tip=base+3u*rows;
+    out.set_index(o++,tip-3u);out.set_index(o++,tip-2u);out.set_index(o++,tip);
+    out.set_index(o++,tip-2u);out.set_index(o++,tip-1u);out.set_index(o++,tip);
+}
+
+fragment half4 grassFS(Sheath in [[stage_in]],constant U& u [[buffer(1)]],
+                      depth2d<float> shade [[texture(0)]],depth2d<float> nearMap [[texture(31)]]) {
+    float3 v=normalize(u.eye.xyz-in.p),n=normalize(float3(in.normal)),l=u.sun.xyz;
+    if(dot(n,v)<0.)n=-n;
+    float day=u.sun.w,rain=u.time.y;
+    float direct=sunlight(in.p,float3(0,1,0),.007,shade,nearMap,u);
+    float mass=smoothstep(.05,4.9,u.air.x);
+    float cloud=noise(in.p.xz*.047+u.time.x*float2(.011,.002));
+    direct*=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
+    float y=float(in.border.y);
+    float r=abs(float(in.border.x));
+    float distanceFine=1.-smoothstep(.092,.526,distance(in.p,u.eye.xyz));
+    float ridges=cos(15.4*r+.87*y)+.61*cos(36.7*r+.19*y);
+    float3 albedo=float3(in.albedo)*(.962+.113*r+.246*exp(-115.*r*r)+.057*distanceFine*ridges);
+    float nl=dot(n,l);
+    float front=.32+.68*saturate(nl);
+    float back=.55*saturate(-nl)+.66*pow(saturate(dot(v,-l)),4.);
+    float3 ambient=mix(float3(.203,.218,.16),float3(.449,.537,.675),.47+.34*n.y);
+    float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));
+    float3 transmitted=(front+float3(1.12,1.,.57)*back)*direct*light;
+    float gloss=saturate(dot(n,normalize(l+v)));
+    float wet=rain+smoothstep(.81,.992,u.moisture.x)*.46;
+    float3 color=albedo*ambient*(.81+.24*rain)+albedo*transmitted*(1.-.89*rain);
+    color+=direct*light*pow(gloss,35.+48.*wet)*(.021+.085*wet)*y;
+    color=color*day+albedo*float3(.084,.139,.266)*(1.-day);
+    if(u.saver.w>0.)color+=float3(.47,.64,1.)*albedo*(1.-day)*(.27+.073*n.y);
+    color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(in.p,u.blast.xyz)*.18);
+    if(u.preview.w>0.) {
+        float d=distance(in.p.xz,u.preview.xz);
+        color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
+    }
+    return half4(half3(color),half(.59-.27*day*direct*front));
+}

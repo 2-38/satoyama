@@ -97,6 +97,7 @@ class Renderer {
     let fittings:DetailLibrary
     let groom:Groom?
     let topsoil:Topsoil
+    let meadow:Meadow?
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
@@ -308,7 +309,7 @@ class Renderer {
             throw CocoaError(.fileNoSuchFile)
         }
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
-        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl"]:[])
+        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
         func function(_ name:String) throws -> MTLFunction {
@@ -346,8 +347,10 @@ class Renderer {
         topsoil=try Topsoil(d,lib,url)
         #if DETAIL_STUDY
         groom=meshShading ? try Groom(d,lib):nil
+        meadow=meshShading ? try Meadow(d,lib):nil
         #else
         groom=meshShading ? try? Groom(d,lib):nil
+        meadow=meshShading ? try? Meadow(d,lib):nil
         #endif
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
@@ -819,6 +822,12 @@ class Renderer {
             }
             u.light=light
             fittings.cast(local,frame,all,lensView)
+            if let meadow,let batch=batches.first(where:{$0.groundGrid != nil}) {
+                var beam=u
+                beam.eye=F(lensView.eye,1)
+                beam.vp=frame.transform
+                meadow.draw(local,batch,world,paving,&beam,topsoil.ridges,footpathMask ?? maps[0],contacts,shadow:true)
+            }
             local.endEncoding()
             #if DETAIL_STUDY
             currentWindow=frame.settings
@@ -981,6 +990,9 @@ class Renderer {
                 }
                 if urban && world.era==4 && world.rain && u.cave.x==0 && compareLineage==nil {
                     pool.spray(e,splash,u.time.x,lensView,paving)
+                }
+                if compareLineage==nil,let meadow,let batch=batches.first(where:{$0.groundGrid != nil}) {
+                    meadow.draw(e,batch,world,paving,&u,topsoil.ridges,footpathMask ?? maps[0],contacts)
                 }
                 groom?.encode(e,batches,&u,lensView)
                 // Keep the colour and depth tests of the opaque scene. Only
