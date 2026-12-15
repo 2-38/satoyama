@@ -155,6 +155,38 @@ extension DetailCheck {
         return w
     }
 
+
+    static func reedSeat(_ body:Mesh,_ level:Int) {
+        let leaf=Piece.dragonReed.shape(level)
+        let size=Dragon.damsel.size
+        var minDepth:Float=10,maxDepth:Float = -10
+        for j in 0..<3 {
+            let x=2.449+Float(j)*0.247
+            let z=6.989-Float(j)*7.097
+            for side:Float in [1,-1] {
+                var foot=V(repeating:100)
+                for v in body.v {
+                    let q=v.p.xyz*1000
+                    if abs(q.x-side*x)<0.526 && abs(q.z-z)<0.73 && q.y<foot.y {foot=q}
+                }
+                let site=(foot+up*7.123)*size
+                var touch:Float?
+                for i in stride(from:0,to:leaf.i.count,by:3) {
+                    let a=leaf.v[Int(leaf.i[i])].p.xyz*1000
+                    let b=leaf.v[Int(leaf.i[i+1])].p.xyz*1000-a
+                    let c=leaf.v[Int(leaf.i[i+2])].p.xyz*1000-a
+                    let d=site-a,area=cross(b,c).y
+                    if abs(area)<1e-8 {continue}
+                    let u=cross(d,c).y/area,v=cross(b,d).y/area
+                    if min(u,v)>=0 && u+v<=1 {touch=d.y-u*b.y-v*c.y;break}
+                }
+                let h=Study.value(touch)
+                minDepth=min(h,minDepth);maxDepth=max(h,maxDepth)
+            }
+        }
+        print("reed-seat",level,"six feet min/max mm",minDepth,maxDepth)
+        if level>1 {Study.require(minDepth > -0.16 && maxDepth<0.08)}
+    }
     static func dragonFit() {
         for n in 0...3 {_=shellCheck(.dragonReed,n,0.66)}
         for bug in Dragon.allCases {
@@ -175,6 +207,7 @@ extension DetailCheck {
             var previous=0
             for level in 0...3 {
                 let torso=shellCheck(bug.piece,level,0.067)
+                if bug == .damsel {reedSeat(torso,level)}
                 var count=torso.i.count/3
                 let minZ=Study.value(torso.v.map{$0.p.z}.min())
                 let maxZ=Study.value(torso.v.map{$0.p.z}.max())

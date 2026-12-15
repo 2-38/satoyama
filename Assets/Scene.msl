@@ -2945,13 +2945,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         if(m==229) {
             // Cells laid on staggered rows; damp the facet response
             // before one ommatidium becomes smaller than a pixel.
-            float2 p=p0.xy+p0.z*float2(.74,-.806);
-            float2 q=p*float2(23.914,13.807);
-            float2 a=fract(q)-.5;
-            float2 b=fract(q+.5)-.5;
-            float2 v=length(a)<length(b) ? a:b;
+            float2 p=p0.xz+p0.y*float2(.663,-.527);
+            float2 pitch=float2(1.,1.73205);
+            float2 q=p*34.173/pitch;
+            float2 a=(fract(q)-.5)*pitch;
+            float2 b=(fract(q+.5)-.5)*pitch;
+            float2 v=dot(a,a)<dot(b,b) ? a:b;
             float lod=1.-smoothstep(.000011,.000053,grainPitch);
-            base*=1.-.314*lod*smoothstep(.326,.498,length(v));
+            base*=1.-.277*lod*smoothstep(.404,.546,length(v));
+            base*=.943+.075*sin(.583*p0.x+.536*p0.y+.419*p0.z);
             base*=.92+.138*grain*rad;
             rough=.194+.137*patches;
             float3 d=float3(v,(grain-.5)*.432);

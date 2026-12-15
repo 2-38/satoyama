@@ -110,7 +110,7 @@ struct Odonate {
     private func darnerHead() {
         let n=s.steps(8,19,43,94),span=max(5,n/2)
         let pale=rgb(0xe4ce96),lip=rgb(0x5e3825)
-        let rim=rgb(0x29182a),mouth=V(0,0.368,12.047)
+        let rim=rgb(0x29182a),mouth=V(0,0.382,11.646)
         s.lobeMM(V(0,1.4,8.025),V(4.49,4.207,3.16),rgb(0x263b1e),228,n:n)
         for side:Float in [-1,1] {
             s.shellMM(n,span,green,229,tint:{p,d in
@@ -125,33 +125,53 @@ struct Odonate {
                 let a=Float(j)*Float.pi/Float(span)
                 let t=sin(a)
                 let y=2.475+4.885*polar.y*t
-                let x=2.701+4.084*polar.x*t*side-1.426*smooth(2.831,7.598,y)
+                let x=2.727+4.047*polar.x*t*side-1.062*smooth(2.931,7.598,y)
                 let close=0.018+0.5*(x+sqrt(x*x+0.048))
                 let z=8.124-4.381*cos(a)-0.061*y
                 return V(side*close,y,z)
             }
         }
         s.shellMM(n,span,pale,228,tint:{p,d in
-            let dy=p.y+0.098*p.x*p.x
-            let row=smooth(1.107,1.421,dy)*(1-smooth(2.328,2.969,dy))
+            let dy=p.y+0.073*p.x*p.x
+            let row=smooth(1.453,1.768,dy)*(1-smooth(2.334,2.658,dy))
             let stain=0.158+0.281*smooth(0.956,1.79,abs(p.x))
             let base=self.tint(pale,rgb(0xc36e25),stain)
             let band=self.tint(base,rim,row*(1-smooth(2.494,3.04,abs(p.x))))
-            let spot=P(abs(p.x),p.y)
-            let f=min(length(spot-P(1.929,0.386)),length(spot-P(0,0.931)))
-            let c=self.tint(band,lip,1-smooth(0.134,0.442,f))
+            let spot=P(abs(p.x),p.y+0.008*p.x)
+            let f=min(length(spot-P(1.729,0.556)),length(spot-P(0.008,0.889)))
+            let c=self.tint(band,lip,(1-smooth(0.062,0.382,f))*0.782)
             return self.tint(c,black,smooth(2.712,3.31,abs(p.x)))
         }) {j,p in
             let u=Float(j)*Float.pi/Float(span)
             func square(_ v:Float)->Float {v*(1.179-0.179*v*v)/pow(max(0.001,abs(v)),0.183)}
-            let x=square(p.x)*3.312*sin(u)
-            let y=square(p.y)*3.517*sin(u)
-            let z = -cos(u)*2.197-y*0.132
+            let x=square(p.x)*3.216*sin(u)
+            let y=square(p.y)*3.186*sin(u)
+            let fold=y+0.075*x*x
+            let lip:Float=0.211*(1-smooth(0.04,0.554,abs(fold-0.866)))
+            let slope:Float=0.174*sin(fold*2.977+0.602)
+            let z = -cos(u)*2.317+(slope-lip)*smooth(1.317,1.925,u)
             return mouth+V(x,y,z)
         }
         if s.level==0 {return}
+        // Short facial setae grow out of the sides of the cheeks.
+        if s.level>1 {
+            var rng=RNG(seed:498193)
+            for side:Float in [-1,1] {
+                for _ in 0..<s.steps(0,0,19,94) {
+                    let y=rng.r(-2.181,1.362)
+                    let x=3.018-0.098*y*y
+                    let z=rng.r(11.423,12.388)
+                    let a=V(side*(x-0.331),y,z)
+                    let b=V(side*(x+0.065),y-0.084,z+0.097)
+                    let tip=b+V(side*rng.r(0.134,0.531),rng.r(-0.414,0.116),rng.r(0.013,0.426))
+                    let width=rng.r(0.01,0.027)
+                    s.spindleMM([F(a,0),F(b,width),F(b+(tip-b)*0.473,width*0.761),F(tip,0)],
+                                rgb(0x998451),228,n:s.level==2 ? 3:5,per:1)
+                }
+            }
+        }
         // Central ocellus and paired setose antennae.
-        let spot=V(0,4.063,11.421)
+        let spot=V(0,3.772,11.326)
         s.lobeMM(spot,V(1.588,0.803,1.044),rim,228,n:n/2)
         for i in -1...1 {
             let off=Float(i)
@@ -160,23 +180,23 @@ struct Odonate {
         }
         // Arched central fold, labial plate and lower jaw.
         let cream=rgb(0xead99b)
-        s.lobeMM(V(0,-1.507,13.2),V(2.571,1.119,1.087),cream,228,n:n/2) {p,d in
-            let s=1-smooth(0.024,0.232,abs(p.y+1.51+0.041*p.x*p.x))
+        s.lobeMM(V(0,-1.943,12.915),V(2.386,0.927,1.293),cream,228,n:n/2) {p,d in
+            let s=1-smooth(0.012,0.231,abs(p.y+1.993-0.032*p.x*p.x))
             return self.tint(cream,lip,s)
         }
         for row in 0...1 {
             var curve=[F]()
             for j in 0...16 {
                 let u=Float(j)/8-1
-                let y:Float=row==0 ? 0.924:-2.824
-                let z:Float=row==0 ? 14.047:13.54
-                let r:Float=row==0 ? 0.072:0.192
-                curve.append(F(u*2.719,y+u*u*(row==0 ? -0.162:0.73),z-0.976*u*u,r))
+                let y:Float=row==0 ? 1.168:-2.62
+                let z:Float=row==0 ? 13.727:13.352
+                let r:Float=row==0 ? 0.074:0.163
+                curve.append(F(u*2.719,y+u*u*(row==0 ? -0.45:0.593),z-0.90*u*u,r))
             }
             s.spindleMM(curve,row==0 ? lip:rim,228,n:s.steps(3,5,8,15),per:1)
         }
         for side:Float in [-1,1] {
-            let origin=V(1.113*side,4.177,11.873)
+            let origin=V(1.113*side,3.982,11.676)
             let lift=V(side*0.616,0.453,0.49)
             let end=origin+V(1.676*side,0.865,1.417)
             let base=origin-lift*0.62
@@ -495,7 +515,7 @@ enum Dragon:CaseIterable {
     }
     func rest(_ a:Float)->(V,Float) {
         if self == .damsel {
-            return (DragonReed.base+up*(0.007047*size),DragonReed.yaw)
+            return (DragonReed.base+up*(0.007123*size),DragonReed.yaw)
         }
         let z=10.457+0.281*sin(2*a)+0.033*cos(9*a)
         let x=stream(z)+0.195*cos(2*a)+0.047*cos(7*a)
