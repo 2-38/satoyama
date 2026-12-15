@@ -60,21 +60,11 @@ final class Game:MTKView,MTKViewDelegate {
     var watchingSite:CloseLook? {closeLook?.kind}
     var closestSite:Float? {
         guard let look=closeLook else {return nil}
-        if look.kind.turtle != nil {return look.site==1 ? 0.056:0.159}
-        if look.kind.lizard != nil {return (look.site==1 ? 0.0135:0.051)*(look.kind.lizard?.size ?? 1)}
-        if look.kind.snake != nil {return look.site==1 ? 0.045:0.127}
-        if look.kind.crab != nil {return (look.site==1 ? 0.029:0.046)*(look.kind.crab?.size ?? 1)}
-        if look.kind.snail != nil {return (look.kind.snail?.marine==true ? 0.012:0.022)}
-        if look.kind.papilio != nil {return (look.site==1 ? 0.029:0.085)*(look.kind.papilio?.scale ?? 1)}
-        if let bug=look.kind.insect {
-            return bug == .darner ? (look.site==1 ? 0.024:0.063):(look.site==1 ? 0.011:0.019)
-        }
-        if look.kind == .doe {return look.site==0 ? 0.318:0.141}
-        return 0.048
+        return look.kind.field?.minimumFocus(look.site) ?? 0.048
     }
     var inspectingSite:Bool {closeLook != nil}
     func releaseFollow() {
-        if watchingSite?.visitor==true {closeLook=nil}
+        if watchingSite?.follows==true {closeLook=nil}
         if follow != nil,let view=renderer.portraitView {renderer.camera=view}
         follow=nil
     }
@@ -290,7 +280,7 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchingSite?.visitor==true {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
+        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchingSite?.follows==true {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
         else if replay != nil {command(8)}
         else if hudHidden {command(15)}
         refresh()
@@ -325,7 +315,7 @@ final class Game:MTKView,MTKViewDelegate {
             guard !sites.isEmpty else {say("今は見つかりません");return}
             var selected=0
             if let old=closeLook,old.kind==entry {
-                if entry.visitor {selected=(old.site+1)%sites.count}
+                if entry.follows {selected=(old.site+1)%sites.count}
                 else if let at=sites.firstIndex(where:{distance_squared($0.center,old.base.center)<0.0001}) {
                     selected=(at+1)%sites.count
                 }
@@ -640,7 +630,7 @@ final class Game:MTKView,MTKViewDelegate {
         }
     }
     func centerVisitor(_ w:World) {
-        guard let old=closeLook,old.kind.visitor else {return}
+        guard let old=closeLook,old.kind.follows else {return}
         // Orbit and scroll change the present view, but should not detach
         // it. A pan or another command takes over without moving it back.
         guard follow==nil,wildlifeID==nil,!watchFerry,!watchBird,!watchTalk,creation==nil,

@@ -1,77 +1,95 @@
 import Foundation
 import simd
 
+// A moving subject can live under either menu. Its framing, close-focus
+// limit and presence test use the same species as its rendering path.
+// Position and manual orbit are never written into the simulation.
+protocol FieldSubject {
+    var plant:Bool {get}
+    func visible(_ w:World)->Bool
+    func views(_ w:World,_ f:Float)->[Camera]
+    func minimumFocus(_ site:Int)->Float
+}
+extension FieldSubject {
+    var plant:Bool {false}
+    func minimumFocus(_ site:Int)->Float {0.048}
+}
+struct DeerWatch:FieldSubject {
+    func visible(_ w:World)->Bool {Sika.present(w)}
+    func views(_ w:World,_ f:Float)->[Camera] {Sika.pose(Sika.time(w,f))?.views ?? []}
+    func minimumFocus(_ site:Int)->Float {site==0 ? 0.318:0.141}
+}
+extension FrogBank:FieldSubject {
+    func views(_ w:World,_ f:Float)->[Camera] {views}
+}
+extension Dragon:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {
+        self == .darner ? (site==1 ? 0.024:0.063):(site==1 ? 0.011:0.019)
+    }
+}
+extension RiverTurtle:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {site==1 ? 0.056:0.159}
+}
+extension SunLizard:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {(site==1 ? 0.0135:0.051)*size}
+}
+extension CoilBank:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {site==1 ? 0.045:0.127}
+}
+extension Crab:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {(site==1 ? 0.029:0.046)*size}
+}
+extension Snail:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {marine ? 0.012:0.022}
+}
+extension Papilio:FieldSubject {
+    func minimumFocus(_ site:Int)->Float {(site==1 ? 0.029:0.085)*scale}
+}
+extension BankFlower:FieldSubject {
+    var plant:Bool {true}
+    func minimumFocus(_ site:Int)->Float {iris ? 0.026:0.097}
+}
+
 // Read only the placements already used for the current frame. Choosing
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
     case waterStone=130,aquatic,pergola,wisteria,balconyPlant,tidal,thatch,doe,pondFrog,wrinkledFrog
-    case darner,damsel
-    case reeves,slider
-    var turtle:RiverTurtle? {
+    case darner,damsel,reeves,slider,skink,grassLizard,stripedSnake
+    case akate,waveHand,bubble,ezoSnail,winkle,maackii,xuthus
+    case iris,tigerLily
+
+    var field:(any FieldSubject)? {
         switch self {
-        case .reeves:return .pond
-        case .slider:return .slider
-        default:return nil
+        case .doe:return DeerWatch()
+        case .pondFrog:return FrogBank.pond
+        case .wrinkledFrog:return FrogBank.wrinkled
+        case .darner:return Dragon.darner
+        case .damsel:return Dragon.damsel
+        case .reeves:return RiverTurtle.pond
+        case .slider:return RiverTurtle.slider
+        case .skink:return SunLizard.skink
+        case .grassLizard:return SunLizard.grass
+        case .stripedSnake:return CoilBank.stripe
+        case .akate:return Crab.red
+        case .waveHand:return Crab.fiddler
+        case .bubble:return Crab.bubbler
+        case .ezoSnail:return Snail.ezo
+        case .winkle:return Snail.batillaria
+        case .maackii:return Papilio.maackii
+        case .xuthus:return Papilio.xuthus
+        case .iris:return BankFlower.iris
+        case .tigerLily:return BankFlower.tigerLily
+        case .bloom,.clover,.pool,.wood,.tiles,.window,.maple,.waterStone,
+             .aquatic,.pergola,.wisteria,.balconyPlant,.tidal,.thatch:return nil
         }
     }
-    case skink,grassLizard
-    var lizard:SunLizard? {
-        switch self {
-        case .skink:return .skink
-        case .grassLizard:return .grass
-        default:return nil
-        }
-    }
-    case stripedSnake
-    var snake:CoilBank? {
-        switch self {
-        case .stripedSnake:return .stripe
-        default:return nil
-        }
-    }
-    case akate,waveHand,bubble
-    var crab:Crab? {
-        switch self {
-        case .akate:return .red
-        case .waveHand:return .fiddler
-        case .bubble:return .bubbler
-        default:return nil
-        }
-    }
-    case ezoSnail,winkle
-    var snail:Snail? {
-        switch self {
-        case .ezoSnail:return .ezo
-        case .winkle:return .batillaria
-        default:return nil
-        }
-    }
-    case maackii,xuthus
-    var papilio:Papilio? {
-        switch self {
-        case .maackii:return .maackii
-        case .xuthus:return .xuthus
-        default:return nil
-        }
-    }
-    var insect:Dragon? {
-        switch self {
-        case .darner:return .darner
-        case .damsel:return .damsel
-        default:return nil
-        }
-    }
-    var visitor:Bool {self == .doe || frog != nil || insect != nil || papilio != nil || snail != nil || crab != nil || snake != nil || lizard != nil || turtle != nil}
-    var frog:FrogBank? {
-        switch self {
-        case .pondFrog:return .pond
-        case .wrinkledFrog:return .wrinkled
-        default:return nil
-        }
-    }
+    var visitor:Bool {field?.plant == false}
+    var follows:Bool {field != nil}
     var title:String {
         switch self {
+        case .iris:return "シャガ"
+        case .tigerLily:return "オニユリ"
         case .reeves:return "クサガメ"
         case .slider:return "アカミミガメ"
         case .skink:return "ニホントカゲ"
@@ -109,13 +127,9 @@ enum CloseLook:Int,CaseIterable {
         switch self {
         case .bloom:return .bloom
         case .clover:return .clover
-        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
-        case .maackii,.xuthus:return nil
-        case .ezoSnail,.winkle:return nil
-        case .akate,.waveHand,.bubble:return nil
-        case .stripedSnake:return nil
-        case .skink,.grassLizard:return nil
-        case .reeves,.slider:return nil
+        case .pool,.waterStone,.aquatic,.tidal:return nil
+        case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
+             .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
         case .thatch:return .reedEaves
@@ -155,13 +169,9 @@ enum CloseLook:Int,CaseIterable {
             guard abs(z.z)>0.98,z.z*start.z<0,pose.x.w==0 else {return nil}
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
-        case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
-        case .maackii,.xuthus:return nil
-        case .ezoSnail,.winkle:return nil
-        case .akate,.waveHand,.bubble:return nil
-        case .stripedSnake:return nil
-        case .skink,.grassLizard:return nil
-        case .reeves,.slider:return nil
+        case .pool,.waterStone,.aquatic,.tidal:return nil
+        case .doe,.pondFrog,.wrinkledFrog,.darner,.damsel,.reeves,.slider,.skink,.grassLizard,
+             .stripedSnake,.akate,.waveHand,.bubble,.ezoSnail,.winkle,.maackii,.xuthus,.iris,.tigerLily:return nil
         case .pergola:
             let side:Float=dot(cross(pose.y.xyz,z),pose.x.xyz)<0 ? -1:1
             return Camera(center:start+z*0.079+up*1.949,yaw:toward+side*0.324,pitch:0.14,radius:3.674)
@@ -193,18 +203,7 @@ extension Renderer {
     func closeLooks(_ w:World,_ entry:CloseLook) -> [Camera] {
         guard !w.setting.volcano else {return []}
         var results=[Camera]()
-        if let frog=entry.frog {return frog.visible(w) ? frog.views:[]}
-        if let animal=entry.turtle {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let animal=entry.lizard {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let animal=entry.snake {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let animal=entry.crab {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let animal=entry.snail {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let animal=entry.papilio {return animal.visible(w) ? animal.views(w,fraction):[]}
-        if let bug=entry.insect {return bug.visible(w) ? bug.views(w,fraction):[]}
-        if entry == .doe {
-            guard Sika.present(w),let p=Sika.pose(Sika.time(w,fraction)) else {return []}
-            return p.views
-        }
+        if let subject=entry.field {return subject.visible(w) ? subject.views(w,fraction):[]}
         if entry == .tidal {
             guard w.setting.coastline && coast != nil else {return []}
             return Strand.look.indices.map{Strand.at(Strand.look[$0],$0)}

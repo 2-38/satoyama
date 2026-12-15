@@ -135,6 +135,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
                 g.archive=Archive.natural(seed:81,setting:place,region:bay,at:Date(timeIntervalSince1970:1783416600),
                                           zone:Study.value(TimeZone(secondsFromGMT:0)))
+                if !north {g.archive.world.season?.month=3}
                 r.region(bay,81)
             }
             if terrain=="cottage" {
@@ -155,6 +156,13 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             g.menuNeedsUpdate(menu)
             g.menuNeedsUpdate(mammals)
             let choices=(menu.items+mammals.items).filter{CloseLook(rawValue:$0.tag) != nil}
+            let wildlife=Set(mammals.items.map(\.tag))
+            for choice in choices {
+                let kind=Study.value(CloseLook(rawValue:choice.tag))
+                Study.require(wildlife.contains(choice.tag)==kind.visitor)
+            }
+            Study.require(choices.contains{$0.tag==CloseLook.iris.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.tigerLily.rawValue} == (terrain=="north"))
             Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))
             for visitor in [CloseLook.pondFrog,.wrinkledFrog] {
                 Study.require(choices.contains{$0.tag==visitor.rawValue} == (terrain=="shore"))
@@ -187,13 +195,13 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 for k in 0..<min(subject == .tidal ? 5:3,sites.count) {
                     g.menuCommand(i)
                     Study.require(g.inspectingSite && r.camera.center==sites[k].center)
-                    if subject.visitor {Study.require(Study.value(g.closestSite)<=r.camera.radius)}
+                    if subject.follows {Study.require(Study.value(g.closestSite)<=r.camera.radius)}
                     if !inspected.contains(id) || (subject == .maple && terrain=="path") {
                         let label=terrain+"-"+String(id)+"-"+String(k)+".png"
                         try capture(r,g.world,label,1536,864)
                     }
                 }
-                if subject.visitor {
+                if subject.follows {
                     let yaw=r.camera.yaw+0.234,pitch=r.camera.pitch+0.081,range=r.camera.radius*1.24
                     r.camera.yaw=yaw;r.camera.pitch=pitch;r.camera.radius=range
                     var later=g.world;later.tick+=93

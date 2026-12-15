@@ -124,7 +124,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"
             return ongoing || (creation==nil && watchPanel==nil && world.tick > (archive.migration?.world.tick ?? 0))
         }
-        if let subject=CloseLook(rawValue:id),subject.visitor {
+        if let subject=CloseLook(rawValue:id),subject.follows {
             item.state=watchingSite==subject ? .on:.off
             return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow &&
                    !renderer.closeLooks(world,subject).isEmpty

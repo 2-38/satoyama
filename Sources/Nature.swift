@@ -220,7 +220,7 @@ extension Mesh {
             let logGap=distance(p,SunLizard.logCenter)
             let clearing=distance(p,CoilBank.shelf)
             let edges=max(0.024,0.926*min(logGap-0.208,clearing-0.437))
-            let flowerGap=coastal ? distance(p,Papilio.xuthus.patch):2
+            let flowerGap=coastal ? min(distance(p,Papilio.xuthus.patch),distance(p,BankFlower.site)):2
             let verge=max(0.044,(flowerGap-0.129)*1.148)
             grasses(p,min(cut,bladeHeight,edges,verge),&rng)
             if rng.r()<0.025 {

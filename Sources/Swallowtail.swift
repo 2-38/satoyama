@@ -372,7 +372,6 @@ extension Papilio {
         let z=front*cos(pitch)+up*sin(pitch)
         let normal=up*cos(pitch)-front*sin(pitch)
         let x=right*cos(roll)+normal*sin(roll)
-        let y=normal*cos(roll)-right*sin(roll)
         let wave=162*a+0.82*sin(7*a)
         let beat=0.373+0.841*sin(wave)
         let fan=0.387-0.368*cos(17*a+0.896*sin(5*a))

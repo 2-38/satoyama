@@ -3357,6 +3357,90 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m>=271 && m<=274) {
+        float2 st=in.local;
+        float v=st.y,h=st.x*2.-1.;
+        float dist=abs(h);
+        float edge=max(fwidth(h),fwidth(v));
+        float g=noise(st*float2(129.,193.));
+        if(dot(n,view)<0.) n=-n;
+        float near=1.-smoothstep(.000065,.000346,grainPitch);
+        float stria=h*(1.+.114*v)+.026*noise(float2(h*5.,v*8.));
+        if(m==271 || m==272) {
+            float fiber=noise(float2(67.321*stria,13.*v));
+            float shine=smoothstep(.771,1.,max(v,dist));
+            float dark=1.-smoothstep(.06,.253,v);
+            if(m==271) {
+                // Amber streaks lead up to a violet broken arch on
+                // each outer fall. Use the rest frame on moving petals.
+                float2 xy=float2(h*.662,1.138*(v-.218));
+                float hoop=length(xy)+.026*noise(st*float2(41.,17.));
+                float e=atan2(xy.y,xy.x);
+                float g1=noise(float2(35.*e,hoop*12.));
+                float g2=noise(float2(e*18.+4.,hoop*7.));
+                float ink=.41*g1+.59*g2;
+                float rim=abs(hoop-.553)-.033*ink-.018;
+                float dab=(1.-smoothstep(-.052,.058+edge,rim))*smoothstep(.33,.658,ink);
+                float wash=(1.-smoothstep(.006,.139,rim))*smoothstep(.373,.67,ink);
+                float2 seeds=st*float2(16.71,17.53);
+                float intensity=hash(floor(seeds));
+                float2 spot=fract(seeds)-.5;
+                float radius=length((spot+float2(.41,.11)*(intensity-.5))*float2(1.611,.92));
+                float dots=1.-smoothstep(.218,.329+edge,radius+.178*intensity);
+                float mask=(1.-smoothstep(.352,.55,hoop))*smoothstep(.088,.274,v);
+                float streak=noise(float2(19.386*h,15.483*v));
+                float dye=smoothstep(.343,.64,streak)*(1.-smoothstep(.065,.374,dist));
+                float center=(1.-smoothstep(.055,.126,dist))*smoothstep(.23,.634,v);
+                float warm=saturate(dye+.685*center+dots*.962);
+                warm*=mask*(1.-smoothstep(.235,.465,dist));
+                float cool=saturate(dab+.47*wash+.872*dots*mask*smoothstep(.193,.427,dist));
+                base=mix(base,float3(.244,.134,.632),cool*.876);
+                base=mix(base,float3(.98,.341,.006),warm);
+            } else {
+                base=mix(base,float3(.427,.386,.941),.354*smoothstep(.21,.773,dist));
+            }
+            base*=.823+.233*fiber+.071*g+.049*shine;
+            ao=.966-.514*dark;
+            rough=.609;
+        } else if(m==273) {
+            // Purple-black markings become smaller and less frequent
+            // toward the pointed tip. Shift the field for each tepal.
+            float seed=fract(in.m)*23.97;
+            float2 q=st*float2(6.217,19.416)+seed;
+            // Keep the rows broken, widen the throat and curl the
+            // markings with the long ribs. Speckle the inside face.
+            float warp=noise(q*.573+1.326);
+            q+=float2(.61*sin(q.y*.72)+warp,.124*h*q.x+noise(q*.431));
+            float2 cell=floor(q);
+            float s=hash(cell);
+            float2 p=fract(q)-.5+float2(s-.5,hash(cell+397.)-.5)*.517;
+            p.x+=p.y*(s-.5)*.453;
+            float distToDot=length(p*float2(1.539-.311*s,1.19));
+            float penumbra=.024+min(.162,length(fwidth(q))*.334);
+            float extent=.174+.144*hash(cell+43.)-.152*v;
+            float sparse=smoothstep(.087,.412,s+.279-.699*v+.253*(warp-.5));
+            float coverage=1.-smoothstep(extent-penumbra,extent+penumbra,distToDot);
+            float fade=(1.-smoothstep(.739,.997,dist))*smoothstep(.063,.173,v);
+            float mid=1.-smoothstep(.013,.106,abs(stria));
+            float rib=noise(float2(39.48*stria,7.12*v));
+            base=mix(base,float3(1.,.529,.071),.88*smoothstep(.167,.716,v));
+            base=mix(base,float3(.24,.203,.019),.7*mid*(1.-smoothstep(.054,.27,v)));
+            base=mix(base,float3(.149,.012,.024),sparse*coverage*fade);
+            base*=.896+.129*rib+.16*g-.152*mid;
+            ao=.52+.43*smoothstep(.048,.391,v);
+            rough=.612-.16*coverage;
+        } else {
+            float stripes=noise(float2(h*28.+.4*sin(v*21.),v*8.));
+            float seed=smoothstep(.829,.999,dist);
+            float mid=1.-smoothstep(.024,.091,dist);
+            base*=.822+.254*stripes+.133*g+.293*mid+.252*seed;
+            ao=.676+.247*v;
+            rough=.417+.136*g;
+        }
+        n=normalize(n+float3(.092,.076,-.13)*near*(g-.5));
+        float back=.185+.316*saturate(dot(-l,n));
+        emission+=base*base*day*back*.61;
+    }
     if(m==264 || m==268) {
         float2 q=in.local;
         float knot=noise(q*float2(1.163,.144));

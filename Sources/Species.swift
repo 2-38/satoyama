@@ -69,11 +69,15 @@ extension Mesh {
                 let stand:Nectar.Stand=north ? .orange:.azalea
                 stand.place(self,w,fraction,v)
                 for _ in 0..<(Int(v*42)*3) {_=rng.r()}
-            case "Iris japonica","Lilium lancifolium","Trifolium repens","Bellis perennis":
-                let c=rgb(["Iris japonica":0xb3a4ec,"Lilium lancifolium":0xef6b19][taxon.name] ?? 0xf3eddb)
+            case "Iris japonica","Lilium lancifolium":
+                let flowers:BankFlower=north ? .tigerLily:.iris
+                flowers.place(self,w,fraction,v)
+                for _ in 0..<(Int(v*42)*3) {_=rng.r()}
+            case "Trifolium repens","Bellis perennis":
+                let c=rgb(0xf3eddb)
                 for _ in 0..<Int(v*42) {
                     let q=p+P(rng.r(-0.5,0.5),rng.r(-0.16,0.16))
-                    pose(pos(q));let high:Float=taxon.name=="Lilium lancifolium" ? 0.81:0.32
+                    pose(pos(q));let high:Float=0.32
                     let top=up*high*rng.r(0.67,1.14)
                     rod(.zero,top,0.005,0.003,stem,4,4)
                     for k in 0..<6 {

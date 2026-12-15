@@ -813,5 +813,73 @@ extension DetailCheck {
             Study.require(travel>4 && peak<0.05 && gap<0.004 && contacts>100)
         }
     }
+
+    static let tepalScenes=["shaga","shagaSide","shagaWide","shagaBack","oni","oniSide","oniWide","oniBack"]
+    static func tepalCamera(_ name:String,_ w:World,_ f:Float)->Camera {
+        let flower:BankFlower=name.hasPrefix("shaga") ? .iris:.tigerLily
+        let v=flower.views(w,f)
+        if name.hasSuffix("Side") {return v[1]}
+        if name.hasSuffix("Wide") {return v[2]}
+        if name.hasSuffix("Back") {
+            return Camera(center:v[0].center,yaw:1.398,pitch:flower.iris ? 0.732:0.572,
+                          radius:flower.iris ? 0.183:0.312)
+        }
+        return v[0]
+    }
+    static func tepalScene(_ key:String,_ renderer:Renderer)->World {
+        let north=key.hasPrefix("oni")
+        var w=dragonWorld(north)
+        if !north {w.season?.month=3}
+        renderer.region(Region.japan(north),81)
+        renderer.camera=tepalCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func tepalFit() {
+        for kind in BankFlower.allCases {
+            var w=dragonWorld(!kind.iris)
+            for month in 0..<12 {
+                w.season?.month=month
+                let m=Mesh(instanced:true)
+                m.regional(w,0)
+                let open=kind.season.contains(month)
+                Study.require(kind.visible(w)==open)
+                Study.require(m.parts.contains{$0.shape==kind.flower}==open)
+                Study.require(m.parts.contains{$0.shape==kind.sprout}==open)
+                Study.require(m.parts.contains{$0.shape == .irisFan}==kind.iris)
+            }
+            for n in 0...3 {
+                let stem=shellCheck(kind.sprout,n,kind.iris ? 0.642:1.324)
+                let petals=shellCheck(kind.flower,n,kind.iris ? 0.028:0.089)
+                if kind.iris {_=shellCheck(.irisFan,n,0.682)}
+                print("tepal",kind,n,"stem",stem.i.count/3,"flower",petals.i.count/3)
+            }
+            w.season?.month=kind.season.lowerBound
+            var gap:Float=0
+            for tick in 0..<790 {
+                w.tick=tick
+                w.rain=tick%3==0
+                let f=Float(tick%7)/6
+                let m=Mesh(instanced:true)
+                kind.place(m,w,f,0.461)
+                let posed=m.parts.filter{$0.shape==kind.flower}
+                Study.require(posed.count==16)
+                let open=kind.plumes.filter{$0.open}
+                for (i,item) in posed.enumerated() {
+                    let stem=m.parts.filter{$0.shape==kind.sprout}[i/4].transform
+                    let joint=open[i%4]
+                    let wind=simd_float3x3(stem.x.xyz,stem.y.xyz,stem.z.xyz)
+                    let axis=wind*joint.axis
+                    let start=stem.anchor.xyz+wind*(joint.tip*0.001)
+                    let tip=item.transform
+                    let delta=distance(start,tip.anchor.xyz)
+                    gap=max(gap,delta)
+                    Study.require(distance(tip.y.xyz,axis*joint.scale)<0.0001)
+                    Study.require(abs(dot(tip.x.xyz,tip.z.xyz))<0.0001)
+                }
+            }
+            print("tepal",kind,"flower disconnection mm",gap*1000)
+            Study.require(gap<0.000005)
+        }
+    }
 }
 #endif

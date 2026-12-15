@@ -58,6 +58,7 @@ enum Piece:Int,CaseIterable {
     case stripe,snakeBank
     case ezo,winkle
     case peacock,tiger,peacockFront,peacockBack,tigerFront,tigerBack
+    case shaga,oni,shagaStem,irisFan,oniStem
     case azaleaWood,azaleaFan,azaleaFlower,hawkTuft,hawkLeaf,hawkHead,hawkBud
     case redClaw,fiddle,bubbler,redSlope,tidalHood,pellets
     case darner,damsel,dragonReed
@@ -217,6 +218,8 @@ enum Piece:Int,CaseIterable {
         case .redClaw,.fiddle,.bubbler:return V(47,163,531)
         case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
         case .ezo,.winkle:return V(54,194,527)
+        case .shaga,.oni:return V(37,136,481)
+        case .shagaStem,.irisFan,.oniStem:return V(71,241,812)
         case .azaleaWood,.hawkTuft:return V(74,291,1521)
         case .azaleaFan,.hawkLeaf:return V(54,184,571)
         case .azaleaFlower,.hawkHead,.hawkBud:return V(32,108,481)
@@ -368,6 +371,11 @@ enum Piece:Int,CaseIterable {
         case .tidalHood:Decapod(m,level,.fiddler).dune()
         case .pellets:Decapod(m,level,.bubbler).dune()
         case .ezo:Gastropod(m,level,.ezo).build()
+        case .shaga:Tepal(m,level).flag()
+        case .oni:Tepal(m,level).lily()
+        case .shagaStem:Tepal(m,level).branch(.iris)
+        case .irisFan:Tepal(m,level).foliage(.iris)
+        case .oniStem:Tepal(m,level).branch(.tigerLily)
         case .azaleaWood:Nectar(m,level).plant(.azalea)
         case .azaleaFan:Nectar(m,level).fans(.azalea)
         case .azaleaFlower:Nectar(m,level).corolla()
@@ -849,6 +857,7 @@ final class DetailLibrary {
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
                      .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
                      .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
+                     .shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
                      .darner,.damsel,.dragonReed:
