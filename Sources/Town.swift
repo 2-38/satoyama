@@ -71,6 +71,24 @@ struct MotorPose {
     static func axles(_ model:Int)->P {
         model==0 ? P(-0.808,1.097):P(-1.096,1.096)
     }
+    // Metres to shift at the hips, signed in the road's across direction.
+    // Leave the foot targets and archive coordinates intact. Approach
+    // and release depend on the mirror's position, including in reverse.
+    static let clearance:Float=0.066
+    static func room(_ a:Person,_ t:Float,_ plan:Paving.Plan?)->Float {
+        guard a.atCup==nil,a.trip==nil,a.crossing==nil,abs(a.p.x)>2.5 else {return 0}
+        let row=Int(round(a.p.y/10))
+        let curb=a.p.y-Float(row)*10
+        guard abs(row)<=3,abs(curb)>0.07,abs(curb)<1.47 else {return 0}
+        let lane=(row+3)*2+(a.p.x<0 ? 0:1)
+        guard plan?.permitsCar(lane) != false else {return 0}
+        let car=MotorPose(lane,t)
+        let handle:Float=car.model==0 ? 1.308:car.model==2 ? 1.133:0.640
+        let space=abs(car.p.x+copysign(handle,car.p.x)-a.p.x)
+        let reach=1-smooth(0.76,3.16,space)
+        let shore=smooth(0.07,0.89,abs(curb))*(1-smooth(1.282,1.47,abs(curb)))
+        return copysign(Self.clearance*reach*shore,curb)
+    }
     init(_ j:Int,_ time:Float) {
         let road=Car(j,time)
         let z=abs(road.p.x)-7.4

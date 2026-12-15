@@ -119,7 +119,8 @@ final class StageClock {
     static let grassScenes=["pasture","meadowLow","rye","tuft","hareGrass","foxGrass","levee","doorstep"]
     static let earScenes=["earEdge","earInside","panicle","panicleTip","panicleSide","wildGrass","inWind"]
     static let buildScenes=["jobsite","slabStep","skeletonStep","cladStep","finalStep","scaffold","joinPin","plank","treadTop","bracing","nettingEdge","plinths","castPier","slabEdge","capGuard","stubCore","underDeck","bars","screenClose","screenWide","screenSide","sheet"]
-    static let scenes=buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let curbScenes=["carPass","vanPass","lorryPass","sideMirror","laneLook"]
+    static let scenes=curbScenes+buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -602,6 +603,22 @@ final class StageClock {
                 }
             default:renderer.camera=Camera(center:V(0,6,0),yaw:0.824,pitch:0.655,radius:89)
             }
+            return world
+        }
+        if curbScenes.contains(name) {
+            let (seed,frame,person): (UInt64,Int,Int)=name=="vanPass" ? (13,34316,37):name=="lorryPass" ? (13,34216,18):(81,34451,2)
+            world=World(seed:seed)
+            for _ in 0..<frame {world.step()}
+            let a=world.people[person],s:Float=a.p.y>Walkway.row(a.p) ? 1:-1
+            let center=V(a.p.x,1.605,a.p.y-s*0.354)
+            let angle:Float=s>0 ? 1.666:1.397
+            switch name {
+            case "sideMirror":renderer.camera=Camera(center:center,yaw:angle,pitch:0.027,radius:0.824)
+            case "laneLook":renderer.camera=Camera(center:center+up*0.419,yaw:angle,pitch:0.374,radius:3.38)
+            default:renderer.camera=Camera(center:center,yaw:angle,pitch:0.882,radius:2.153)
+            }
+            print("pedestrian",seed,frame,a.p,a.intent,a.heading)
+            renderer.studySunHour=9.45
             return world
         }
         if buildScenes.contains(name) {
@@ -3606,6 +3623,112 @@ final class StageClock {
         print("wheel well",model,"mm",clearance*1000,"nearest",location,atMaterial)
         return clearance
     }
+    // Conservative silhouettes for the lower door, wheel tread, upper
+    // cabin and mirror. Negative numbers indicate overlap with that proxy,
+    // rather than an exact intersection with the coachwork.
+    static func curbDistance(_ point:V,_ car:MotorPose)->Float {
+        let x=(point.x-car.p.x)*sin(car.yaw)
+        let y=point.y-RoadWheel.floor
+        let z=abs(point.z-car.p.y)
+        let shell=max(abs(x)-1.686,z-0.762)
+        let low=max(shell,0.144-y,y-0.94)
+        let truck=car.model==0
+        let axles=MotorPose.axles(car.model)
+        let axis=min(abs(x-axles.x),abs(x-axles.y))
+        let ty=RoadWheel.loaded(truck)
+        let tire=max(z-0.768,sqrt(axis*axis+(y-ty)*(y-ty))-ty)
+        let end:Float=truck ? 1.69:car.model==2 ? 1.49:1
+        let start:Float=truck ? 0.204:-1.61
+        let top:Float=truck ? 1.76:car.model==2 ? 1.84:1.57
+        let high=max(start-x,x-end,z-0.72,0.94-y,y-top)
+        let mirror=max(abs(x-(truck ? 1.2:car.model==2 ? 1.06:0.638))-0.25,abs(y-1.045)-0.16,z-0.942)
+        return min(low,tire,high,mirror)
+    }
+    // Signed distance to the painted cap and its backing flange in the
+    // mirror's own tilted coordinate system. Rounded corners and bevels
+    // are still filled, so a negative value only denotes a candidate.
+    static func passingMirror(_ point:V,_ car:MotorPose)->Float {
+        let x=abs(point.z-car.p.y)-0.824
+        let y=point.y-RoadWheel.floor-(car.model==0 ? 1.079:car.model==2 ? 1.029:0.988)
+        let z=(point.x-car.p.x)*sin(car.yaw)-(car.model==0 ? 1.308:car.model==2 ? 1.133:0.640)
+        let lateral=x*0.974727+z*0.223396
+        let depth=z*0.974727-x*0.223396
+        let paint=max(abs(lateral)-0.0905,abs(y)-0.069,abs(depth)-0.063)
+        let backing=max(abs(lateral)-0.0955,abs(y)-0.0685,abs(depth+0.054)-0.0155)
+        return min(paint,backing)
+    }
+    static func passingSurvey(_ reference:Bool) {
+        for seed:UInt64 in [81,13,37] {
+            var w=World(seed:seed)
+            for _ in 0..<34200 {w.step()}
+            var samples=[0,0,0],hits=samples,danger=samples,housing=samples
+            var closeHits=0,closeTotal=0,nearest:Float=100,nearCap:Float=100
+            var closest=[Float](repeating:10,count:3)
+            let m=Mesh(instanced:true)
+            m.paving=Paving.Layout(w).map(Paving.Plan.init)
+            for _ in 0..<338 {
+                w.step()
+                if w.era != 4 {continue}
+                for (j,a) in w.people.enumerated() where a.trip==nil {
+                    let row=Int(round(a.p.y/10))
+                    if abs(row)>3 || abs(a.p.y-Float(row)*10)>1.83 {continue}
+                    let k=(row+3)*2+(a.p.x<0 ? 0:1)
+                    if m.paving?.permitsCar(k)==false {continue}
+                    let car=MotorPose(k,w.seconds)
+                    if abs(a.p.x-car.p.x)>2.72 {continue}
+                    let i=a.species
+                    if i==0 && abs(a.p.y-car.p.y)>1.61 {continue}
+                    samples[i]+=1
+                    // Reuse the same main-thread path, with no retained state.
+                    let dummy=Mesh(instanced:true)
+                    dummy.paving=m.paving
+                    dummy.pose(w.footing(a.p,m.paving),a.heading)
+                    let free = i==0 && !reference && !ConversationPose(w,a,1).engaged && ServicePose(w,a,1)==nil
+                    let giveRoom:Float=free ? MotorPose.room(a,w.seconds,m.paving):0
+                    if i==0 {
+                        dummy.human(a,a.identity ?? j,true,w.seconds,false,w.resident(a),w.familyTime,aside:giveRoom)
+                    } else {
+                        dummy.companion(a,j,w,1,false)
+                    }
+                    var margin:Float=10,part:Float=0,mirror:Float=10
+                    for v in dummy.v {
+                        let d=curbDistance(v.p.xyz,car)
+                        if d<0.18 {mirror=min(mirror,passingMirror(v.p.xyz,car))}
+                        if d<margin {margin=d;part=v.n.w}
+                    }
+                    if i==0 && abs(a.p.x-car.p.x-copysign(car.model==0 ? 1.308:car.model==2 ? 1.133:0.640,car.p.x))<0.624 && a.pace>0.005 {
+                        let portrait=Mesh(instanced:true)
+                        portrait.paving=m.paving
+                        portrait.pose(w.footing(a.p,m.paving),a.heading)
+                        portrait.human(a,a.identity ?? j,true,w.seconds,true,w.resident(a),w.familyTime,aside:giveRoom)
+                        var d:Float=10,c:Float=10
+                        for v in portrait.v where v.p.y>0.634 && v.p.y<2.502 {
+                            d=min(d,curbDistance(v.p.xyz,car))
+                            c=min(c,passingMirror(v.p.xyz,car))
+                        }
+                        if c<0 {closeHits+=1}
+                        closeTotal+=1
+                        if d<nearest || c<nearCap {print("cap",seed,w.tick,j,car.model,d,c,a.p,a.heading)}
+                        nearest=min(nearest,d);nearCap=min(nearCap,c)
+                    }
+                    if mirror<0 {housing[i]+=1}
+                    if margin<0 {hits[i]+=1}
+                    if margin<0.04 {danger[i]+=1}
+                    if margin<closest[i] {
+                        closest[i]=margin
+                        print("closest",seed,w.tick,"id",j,i,"part",part,"gap",margin,a.p,a.heading,"car",k,car.p,"atCup",a.atCup != nil)
+                    }
+                }
+            }
+            print("near",seed,closeTotal,"gap",nearest,"cap",nearCap,"hits",closeHits)
+            print("curb",seed,w.era,"sampled",samples,"overlap",hits,"within40mm",danger,"cap",housing,"min",closest)
+            Study.require(samples.allSatisfy{$0>100} && closeTotal>100)
+            if !reference {
+                Study.require(housing==[0,0,0] && closeHits==0)
+                Study.require(nearCap>0.016 && closest.allSatisfy{$0>0.015})
+            }
+        }
+    }
     static func vehicleTest() {
         wheelTest()
         var roles=[Piece:Int]()
@@ -4454,6 +4577,7 @@ final class StageClock {
         if args==["--stream-fit"] {streamTest();return}
         if args==["--spring-fit"] {springFit();return}
         if args==["--street-fit"] {try streetProof();return}
+        if args==["--curb-fit"] || args==["--curb-reference"] {passingSurvey(args[0]=="--curb-reference");return}
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
         if args==["--comb-fit"] {combTest();return}
@@ -4576,6 +4700,11 @@ final class StageClock {
         }
         for key in args {
             var base=setup(key,renderer)
+            if curbScenes.contains(key) && (CommandLine.arguments.contains("--reel")) {
+                var start=World(seed:key=="vanPass" || key=="lorryPass" ? 13:81)
+                for _ in 0..<(base.tick-15) {start.step()}
+                base=start
+            }
             if dark {renderer.studySunHour=20.5}
             if wet {base.rain=true}
             if saturated || drying {
@@ -4857,6 +4986,11 @@ final class StageClock {
                     }
                     if j>=0 {renderer.stageClock?.begin()}
                     let t=ProcessInfo.processInfo.systemUptime
+                    if j>=0 && curbScenes.contains(key) && CommandLine.arguments.contains("--reel") {
+                        if j%3==0 {prev=live;live.step()}
+                        renderer.fraction=Float(j%3)/3
+                        w=live.interpolated(from:prev,renderer.fraction)
+                    }
                     if track != nil && j>=0 {
                         if j%3==0 {prev=live;live.step()}
                         renderer.fraction=Float(j%3)/3

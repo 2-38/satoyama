@@ -148,7 +148,7 @@ extension Mesh {
         return (p,width)
     }
 
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0) {
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
         let firstBolt=bolts.count,firstPatch=patches.count
@@ -191,7 +191,9 @@ extension Mesh {
         let seatHeight:Float=j%3==1 ? 0.538:0.511
         let y=(seated ? seatHeight:0.913)+(seated ? bob*0.34:bob)-0.572*crouch, shift=sin(g)*0.03*amp
         let rest=(1-amp)*(1-crouch)
-        let body=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
+        let restPose=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
+        let weight=aside/max(0.91,renderedSize)
+        let body=restPose+V(right.z*weight,0,forward.z*weight)
         var soles = [V]()
         let lean=simd_float3x3(simd_quatf(angle:1.16*crouch,axis:east))
         for s:Float in [-1,1] {
@@ -231,9 +233,18 @@ extension Mesh {
                 V(q.x/widen,min(q.y/(1-shorten),q.y+0.9*shorten),q.z/widen)
             }
             let motion=ArmMotion(s,swing,amp,youth,identity,t,work,turn)
-            let joint=shaped(shoulder)+motion.upper*0.296
+            // The feet stay on the curb. When a mirror draws level,
+            // reduce only the part of the swing toward the roadway.
+            func clearDoor(_ d:V)->V {
+                guard aside != 0,!work else {return d}
+                let reach = -copysign(1,aside)*forward.z*d.z
+                let factor=smooth(0.02,0.394,reach)*abs(aside)/MotorPose.clearance
+                let z=d.z*(1-0.52*factor)
+                return V(d.x,copysign(sqrt(max(0,1-d.x*d.x-z*z)),d.y),z)
+            }
+            let joint=shaped(shoulder)+clearDoor(motion.upper)*0.296
             var elbow=unshaped(joint)
-            var wrist=unshaped(joint+motion.forearm*0.268)
+            var wrist=unshaped(joint+clearDoor(motion.forearm)*0.268)
             let relaxed=wrist
             var vessel:V?
             if atSource && (a.intent=="ごはん" || a.intent=="水飲み") && s>0 {
@@ -790,12 +801,13 @@ extension Mesh {
                 } else {serve=ServicePose(world,a,fraction)}
                 let mobile=figure==nil && !turn.engaged && serve==nil && a.crossing==nil
                 let (point,space)=footRoom(world,a,j,time,mobile)
+                let giveRoom=mobile && world.era==4 ? MotorPose.room(a,time,paving):0
                 if point != a.p {base=world.footing(point,paving)}
                 let id=figure?.serial ?? a.identity ?? j,member=world.resident(a)
                 let portion:Float=figure==nil ? fraction:1,working=figure?.working
                 let ready=motion?.readiness(a.identity ?? j) ?? 1,cup=dock
                 draw={m in
-                    m.human(a,id,era,time,close,member,tick,exchange,turn,portion,cup,working,serve,ready,space:space)
+                    m.human(a,id,era,time,close,member,tick,exchange,turn,portion,cup,working,serve,ready,space:space,aside:giveRoom)
                 }
                 pet=nil
             } else {
