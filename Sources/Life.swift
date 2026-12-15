@@ -448,6 +448,17 @@ extension Mesh {
                         let tint=V(0.738,0.517,0.401)
                         vertex.c+=F((tint-vertex.c.xyz)*(crown*dark*(0.083+0.792*firstCoat)),0)
                     }
+                    // The original forehead has a low painted hairline.
+                    // Bring back skin beneath the individual roots. Keep a
+                    // soft falloff at the temples, clear of eyes and brows.
+                    if age>=4 && rest.y>0.019 && rest.z > -0.054 && vertex.c.x<0.818 {
+                        let side=smooth(0.031,0.064,abs(rest.x))
+                        let fore=smooth(0.032-0.012*side,0.047-0.014*side,rest.y)
+                        let tone=V(0.826,0.607,0.482)-side*V(0.033,0.037,0.028)
+                        let reach=smooth(-0.054,-0.019,rest.z)*(1-smooth(0.078,0.094,rest.y))
+                        let dye=1-smooth(0.651,0.818,vertex.c.x)
+                        vertex.c+=F((tone-vertex.c.xyz)*(fore*reach*dye),0)
+                    }
                     // The old head's painted hair extends below the new
                     // strands behind the ears. Fade it into the nape.
                     if rest.z < -0.061 && rest.y < 0.023 && vertex.c.x < 0.762 {

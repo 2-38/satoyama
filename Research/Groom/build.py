@@ -54,7 +54,7 @@ class Scalp:
         self.radii = gaussian_filter(r.reshape(145,257), .72)
         self.radii[:,0] = self.radii[:,-1] = (self.radii[:,0]+self.radii[:,-1])/2
         self.part = .12 if self.female else -.226
-        self.gather = self.trim = False
+        self.gather = self.trim = self.fringe = False
         # The neck curves inwards behind the ear. A convex shell
         # spans the hollow instead of reaching the skin. Intersect
         # the real surface along each occipital ray, keeping ears
@@ -87,7 +87,13 @@ class Scalp:
             phi = phi + .031*np.sin(2*phi) + .057*np.sin(phi)**6
         temple = np.exp(-((abs(phi)-.889)/.27)**2)
         nape = -.126*ramp((abs(phi)-1.94)*2.41) if self.trim else 0.
-        return (self.root(abs(phi)) + nape + .022*np.sin(a*7+.8) + .012*np.cos(a*17)
+        # Set the bed back from the forehead, leaving the brow and the
+        # temple recess free. Fringe tips can still cross the skin.
+        shape = abs(phi)
+        center = .182 if self.female else .276
+        peak = -.026 if self.female else .054
+        recess = ramp((1.202-shape)/.667)*(center+peak*np.exp(-((shape-.519)/.266)**2))
+        return (self.root(shape) + recess + nape + .022*np.sin(a*7+.8) + .012*np.cos(a*17)
                 + .006*np.sin(46*a-.9) + (.069 if self.female else .094)*temple
                 + .039*np.sin(3*a-.71)*np.exp(-((phi+.06)/.84)**2))
 
@@ -541,8 +547,8 @@ class Locks(Groom):
                     slide = rng.uniform(-.066,.063)+.022*i
                     start = -.115 + side*(.085+.143*sector+slide)
                     end = side*(.362+.197*sector+.112*side+slide*2.16)
-                    lat0 = .587+.038*sector + rng.uniform(-.012,.067)
-                    lat1 = .21+.047*sector-.039*side+rng.uniform(-.108,.164)
+                    lat0 = .775+.038*sector + rng.uniform(-.012,.067)
+                    lat1 = .28+.051*sector-.04*side+rng.uniform(-.089,.174)
                     lon = start+(end-start)*t**1.54-.112*side*wave+.023*i*wave
                     lon -= side*(.028+.037*i)*np.sin(t*4.46)*t
                     lat = lat0*(1.-t)+lat1*t-.116*np.sin(t*PI)*t
