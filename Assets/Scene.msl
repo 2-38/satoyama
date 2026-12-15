@@ -710,6 +710,35 @@ float4 palmar(float2 st,float across) {
 // canopy (-2) shades both leaf arrays as foliage after masking.
 // Use -3 for ground intersecting a clip plane or the cave mouth.
 constant int fixedKind [[function_constant(1)]];
+// A pair of peaks, central tubercle and two lower pads, in the neutral
+// lip chart. The outline thins unevenly with age. The blend shapes
+// move these landmarks together with the red border during speech.
+// Return pigment, distance from the line of closure, white roll, relief.
+float4 vermilionShape(float2 st,float age) {
+    float2 mm=st*1000.;
+    float mature=smoothstep(32.,78.,age);
+    float x=abs(mm.x);
+    float side=clamp(mm.x*.21,-1.,1.);
+    float u=x/(23.54+1.29*mature);
+    float arch=exp(-dotSelf(float2((x-6.01)*.284,0.)));
+    float y=mm.y+72.5-.43*arch+.247*sin(mm.x*.321)+.233*side*u;
+    float peel=1.-smoothstep(.05,.67,mature);
+    float high=smoothstep(-.75,.86,y);
+    float bow=(1.-smoothstep(.38,1.08,u))*(5.8+1.27*arch+.26*side-.49*mature);
+    float lower=(1.-smoothstep(.07,1.128,u))*(8.56+.58*arch-.15*side-1.93*mature);
+    float border=abs(y)-mix(lower,bow,high);
+    float rim=(1.-smoothstep(.82,1.056,u));
+    float line=exp(-dotSelf(float2((border-.37)*(1.43-.46*mature),0.)));
+    float wax=high*line*(.317+.683*peel)*rim;
+    float red=(1.-smoothstep(-1.17-.82*mature,1.13+.68*mature,border))*rim;
+    float lobe=exp(-dotSelf(float2((x-6.1)*.122,(y+5.83)*.301)));
+    float tip=exp(-dotSelf(float2(x*.196,(y-2.55)*.46)));
+    float highRim=exp(-dotSelf(float2((border+1.37)*.68,u*1.32)));
+    float volume=(.37*tip+.591*lobe+.173*highRim*high)*smoothstep(.82,2.71,abs(y));
+    float root=.126*wax+volume*rim*(.43+.57*peel);
+    return float4(red,y,wax,root);
+}
+
 // Millimetres in the expression-neutral chart. Soft, asymmetric creases
 // share a height profile between the patch positions and the light response.
 // Return height in mm and the occlusion in the troughs.
@@ -2792,18 +2821,24 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float brow=exp(-dotSelf(float2((cheek.y-.019)*92.,0.))-dotSelf(float2((cheek.x-.033)*34.,0.)));
         float blood=exp(-dotSelf((cheek-float2(.046,-.031))/float2(.026,.017)));
         float tip=exp(-dotSelf((cheek-float2(.003,-.038))/float2(.012,.011)));
-        float stem=saturate(cheek.x/.024);
-        float arc=exp(-dotSelf(float2((cheek.x-.006)*207.,0.)));
-        float foldLine=h.y+.0725-.00023*arc+.00014*sin(403.*h.x);
-        float band=mix(.0073,.0067+.0013*arc,step(0.,foldLine));
-        float lip=(1.-smoothstep(.53,1.29,abs(foldLine)/band+stem*stem*.74))*(1.-smoothstep(.86,1.05,stem));
+        float4 pout=float4(.0,12.,.0,.0);
+        if(cheek.x<.031 && abs(cheek.y+.0725)<.014 && in.m>30.975)
+            pout=vermilionShape(h,in.c.w);
+        float foldLine=pout.y*.001;
+        float lip=pout.x;
         float line=smoothstep(.0004,.0026,abs(foldLine));
         float pore=noise(h*597.);
         float mid=noise(h*126.);
         float localFace=smoothstep(-.025,.005,in.m-31.);
         base*=1.+localFace*((pore-.5)*.045+(mid-.5)*.03);
-        base*=1.+localFace*((blood+tip)*float3(.032,-.018,-.009)+lip*float3(.006,-.068,-.04));
-        base*=1.-lip*localFace*((1.-line)*float3(.25,.351,.25)+float3(.019,.012,.014));
+        float lower=1.-smoothstep(-.003,.001,foldLine);
+        float lipAge=smoothstep(32.,78.,in.c.w);
+        float soften=smoothstep(.24,.74,base.x);
+        float pigment=lip*localFace*soften;
+        base*=1.+localFace*((blood+tip)*float3(.032,-.018,-.009));
+        base*=1.+pigment*(float3(-.053,.058,.084)+float3(-.091,.016,.008)*lipAge*(.47+.53*lower));
+        base*=1.+localFace*pout.z*float3(.034,.056,.067);
+        base*=1.-lip*localFace*((1.-line)*float3(.21,.289,.21)+float3(.014,.009,.008));
         ao=.985-localFace*(.108*socket+.061*brow+.22*smoothstep(.042,.068,h.y));
         float x=(cheek.x-.0316)/.012;
         float lid=cheek.y-.00306-.00081*x+.00357*x*x;
@@ -2909,8 +2944,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 float fissure=smoothstep(.121,.364,lines);
                 float creases=noise(crest*float2(2612.,317.)+5.21)-.5;
                 base*=1.-.061*vermilion*fissure*silk;
-                slope.x+=vermilion*silk*(.142*lines+.063*creases);
-                slope.y+=vermilion*silk*(.055*lines+.037*creases);
+                slope.x+=vermilion*silk*(.227*lines+.13*creases);
+                slope.y+=vermilion*silk*(.061*lines+.058*creases);
+                if(pout.w>.0001) {
+                    float2 step=float2(.000091,0.);
+                    float east=vermilionShape(h+step,in.c.w).w-vermilionShape(h-step,in.c.w).w;
+                    float north=vermilionShape(h+step.yx,in.c.w).w-vermilionShape(h-step.yx,in.c.w).w;
+                    slope-=clamp(float2(east,north)*4.39,-.41,.41)*localFace;
+                }
                 float softness=localFace*(1.-.61*infant);
                 n=normalize(n+softness*(across*slope.x+vertical*slope.y));
                 rough=clamp(rough+softness*(.115*grit.y*silk-.073*vermilion),.275,.83);
@@ -4490,15 +4531,33 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float gloss=(.047+.036*warmth)*pow(saturate(dot(reflect(-view,n),normalize(view+float3(-.317,.31,.176)))),22.);
         float damp=mix(.227,.753,exposure);
         if(m==141) {
-            color=albedo*float3(.406,.369,.341)*(.29+.71*inner)*(.223+.777*arch);
-            color*=(.48+.52*nv)*(.38+.62*(1.-smoothstep(.026,.49,row)));
-            color+=float3(.038,.056,.064)*rim;
-            color+=albedo*light*sun*nl*.083;
-            color+=gloss*.42*float3(1.,.92,.85);
+            // The sides of the arch recede into shadow. Keep a layer
+            // of scattered light in the contact between adjacent teeth
+            // and a thinner, more translucent edge at the bite.
+            float reach=smoothstep(.24,.836,base.r);
+            float through=smoothstep(.027,.16,row)*(1.-smoothstep(.28,.734,row));
+            float fleck=noise(in.local*float2(2.63,187.));
+            float fair=1.-.21*smoothstep(.14,.87,row);
+            float shade=.041+.95*reach;
+            float diffuse=(.51+.49*arch)*(.632+.368*nv)*fair;
+            float3 milk=albedo*float3(.44,.403,.373);
+            float3 amber=albedo*float3(.39,.291,.22);
+            color=mix(amber,milk,.78*inner+.22*reach)*diffuse;
+            color+=shade*float3(.017,.026,.034)*rim;
+            color+=shade*(.009+.019*through)*float3(1.,.926,.76);
+            color+=albedo*light*sun*nl*.056;
+            color+=float3(1.,.93,.84)*gloss*reach*(.48+.21*fleck);
         } else {
-            color=albedo*float3(.37,.57,.513)*(.16+.95*inner)*arch;
-            color+=gloss*.291*inner;
-            color*=.91+.171*warmth;
+            float fade=smoothstep(.014,.197,row)*(1.-smoothstep(.44,.932,row));
+            float moist=smoothstep(.19,.55,reflect(-view,n).y);
+            float channel=exp(-dotSelf(float2(in.local.x*9.1,0.)));
+            float2 uv=in.local*float2(84.,57.);
+            float grain=noise(uv+.44*noise(uv*.37));
+            float shine=pow(saturate(.6*grain+.4*warmth),6.);
+            float diffuse=(.13+.96*inner)*pow(saturate(1.-angle*angle),1.62);
+            color=albedo*float3(.302,.573,.599)*diffuse;
+            color+=(gloss*.388+.081*moist*shine)*fade*arch*float3(.92,.73,.67);
+            color*=.809+.236*grain+.17*warmth-.15*channel;
         }
         color*=day*damp;
         ao=.97;

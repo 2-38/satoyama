@@ -34,7 +34,9 @@ float cutaneous(float2 st,float age,float front) {
     float mature=smoothstep(32.,82.,age);
     float folds=0.;
     if(mature>0. && front>0.)folds=ageContour(st).x;
-    return front*(.035*q-.069*beneath-.054*groove+mature*folds)*.001;
+    float red=0.;
+    if(x<.031 && abs(y+.0725)<.014 && front>0.)red=vermilionShape(st,age).w;
+    return front*(.035*q-.069*beneath-.054*groove+mature*folds+red)*.001;
 }
 [[mesh]] void portraitMS(Cheek out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                          texture2d<float> dermis [[texture(0)]],
