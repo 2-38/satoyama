@@ -233,9 +233,11 @@ Out projectScene(V a,constant U& u){
         // interpolation nor the moving iris can shift the waterline.
         a.c.w=(length(a.n.xyz)-1.)*32.;
         a.n.xyz=normalize(a.n.xyz);
-        float chart=round(st.x/16.);
-        st.x-=16.*chart;
-        a.n.w+=chart/1024.;
+        float2 tile=round(st/16.);
+        st-=16.*tile;
+        // The high bits select the family pigment and the eye. The
+        // low ones carry age in years without shifting either UV.
+        a.n.w+=(tile.x+tile.y/256.)/1024.;
     }
     if(a.n.w>30.5 && a.n.w<31.5){
         // Keep the skin's two neutral coordinates in st. Age can now
@@ -2707,7 +2709,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float sag=r*r/(7.8+k)+.781286*(mm-r);
         float active=1.-smoothstep(.92,1.36,rho);
         float wetRim=smoothstep(.125,.51,in.c.w);
-        float chart=round((in.m-30.)*1024.);
+        float packedEye=(in.m-30.)*1024.;
+        float chart=round(packedEye);
+        float years=round(clamp((packedEye-chart)*256.,0.,96.));
         float side=(uint(chart)&4u)==0u ? 1.:-1.;
         float nasal=dot(n,lateral)*side;
         float meshSlope=.395+.09*(1.-smoothstep(.2,1.16,rho));
@@ -2725,7 +2729,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         // collarette moves with the pupil and the limbal ring stays put.
         // Projected skylight stands in for an illuminance measurement.
         float brightness=day*(.54+.46*smoothstep(.0,.67,u.time.z))*(1.-.31*rain);
-        float aperture=mix(5.43,3.18,brightness)/11.1;
+        float ageResponse=smoothstep(13.,68.,years);
+        float chamber=mix(5.78,3.48,brightness);
+        chamber-=ageResponse*mix(2.68,1.48,brightness);
+        chamber*=.817+.183*smoothstep(.0,2.,years);
+        float aperture=chamber/11.1;
         float footprintR=clamp(length(fwidth(uv)),.002,.15);
         float2 radial=uv/max(.125,irisR);
         float band=saturate((irisR-aperture)/(1.-aperture));

@@ -160,8 +160,8 @@ float cutaneous(float2 st,float age,float front) {
             // tangent planes so the tear does not skate on the cornea.
             float gap=dot(w,float3(length(v0.n.xyz),length(v1.n.xyz),length(v2.n.xyz)));
             float lower=(gap-1.)*32.,upper=(length(q.c.xyz)-1.)*32.;
-            float2 st=float2(u0-16.*round(u0/16.),q.c.w);
-            float rim=.27+.031*noise(float2(st.x*7.,.37));
+            float x=u0-16.*round(u0/16.);
+            float rim=.27+.031*noise(float2(x*7.,.37));
             float xi=saturate(1.-lower/rim);
             float mask=smoothstep(-.22,.02,lower)*smoothstep(.09,.54,upper);
             float rise=.000086*(xi*xi*mask)*(-settings.z-4.);

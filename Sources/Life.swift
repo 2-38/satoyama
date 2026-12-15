@@ -371,7 +371,7 @@ extension Mesh {
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
-        let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age)
+        let (hatBase,corneas)=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
         if let member,let headProfile {
             let genes=member.inherited
@@ -596,6 +596,7 @@ extension Mesh {
             }
         }
         rescale(first,V(repeating:renderedSize))
+        locateIrises(corneas,detail,eyes,age)
         dressFittings(firstPart,torsoParts,old+rotate(body),lean,youth,renderedSize)
         for (finger,range) in hands {
             let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
@@ -617,7 +618,7 @@ extension Mesh {
             let comb=Surface.get(key+part), lashes=Surface.get(key+"Lids")
             let skinEnd=skinStart+head.indices.count
             let scalp=skinEnd+lashes.indices.count
-            let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
+            let eye=corneas
             let diameter=0.22*(headProfile?.apparent ?? renderedSize)
             let roots=fineRoots ? comb.hairGuides:0
             let eyeLine=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5

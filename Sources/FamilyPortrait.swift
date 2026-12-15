@@ -56,7 +56,7 @@ enum FamilyPortrait {
                         // Each eye occupies a different 16-unit tile.
                         // Remove the integer offset before interpolation.
                         let code=(q0.p.w/16).rounded()
-                        let tile=P(code*16,0)
+                        let tile=P(code*16,(q0.c.w/16).rounded()*16)
                         let uv=(P(q0.p.w,q0.c.w)-tile)*a+(P(q1.p.w,q1.c.w)-tile)*b+(P(q2.p.w,q2.c.w)-tile)*c
                         let radius=length(uv)
                         #if DETAIL_STUDY

@@ -120,7 +120,7 @@ extension Mesh {
         }
         faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int)->Kasa.Mount? {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int)->(Kasa.Mount?,Int) {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
@@ -149,6 +149,7 @@ extension Mesh {
         let strokes=fineRoots && close && strands ? hair.hairGuides:0
         let finish=hair.indices.count-36*strokes
         faces(hair.indices.prefix(finish),offset,mirror)
+        let corneas=v.count
         for s:Float in [-1,1] {
             let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,(female ? 0.00119:0.00219)-eyes.retraction)
             let gaze=eyes.gaze
@@ -198,10 +199,35 @@ extension Mesh {
             let o=origin+nod*V(0,line-0.002-turn.jaw*0.005,-0.029)
             oval(o,V(0.036,0.019,0.019),rgb(0x4a1820),143,32)
         }
-        guard hat else {return nil}
+        guard hat else {return (nil,corneas)}
         let shell=v.count
         let cord=sedgeHat(close,nod,origin)
-        return Kasa.Mount(shell:shell,knot:cord)
+        return (Kasa.Mount(shell:shell,knot:cord),corneas)
+    }
+    // Keep the shaded iris circular in the tangent plane of the
+    // fitted socket. The height of a child's face and the family eye
+    // spacing are different scales. Neither measures a cornea.
+    func locateIrises(_ start:Int,_ near:Bool,_ motion:EyeMotion,_ age:Int) {
+        let ring=near ? Eyelid.vertices:7*16
+        let years=Float(min(96,max(0,age)))
+        let radius=Eyelid.pigmentRadius(years)
+        let move=(motion.gaze+P(0,0.00028))*(radius/0.00555)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in [start,start+ring] {
+                let pole=points[j].p.xyz
+                let axis=normalize(points[j].c.xyz)
+                let side=normalize(cross(up,axis))
+                let vertical=cross(axis,side)
+                let sheet=P(16*(points[j].p.w/16).rounded(),years*16)
+                for k in j..<(j+ring) {
+                    let d=points[k].p.xyz-pole
+                    let uv=(P(dot(side,d),dot(vertical,d))-move)/radius
+                    let tile=uv+sheet
+                    points[k].p.w=tile.x
+                    points[k].c.w=tile.y
+                }
+            }
+        }
     }
     // The crown, bound edge and underside share a single profile. Coordinates
     // follow the straw around the head, even as the wearer turns.

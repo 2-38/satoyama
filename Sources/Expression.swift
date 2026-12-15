@@ -7,6 +7,12 @@ import simd
 // lid and the cornea at 2 mm stations, starting 12 mm nasal to the pupil.
 // They remain in the eye socket when the pigment moves in a saccade.
 enum Eyelid {
+    // The clear zone grows rapidly in infancy, well ahead of the
+    // surrounding face. The pigment disc sits behind the refracting
+    // surface, so it is a little smaller than the visible ring.
+    static func pigmentRadius(_ age:Float)->Float {
+        0.004784+0.000734*smooth(0,2,age)+0.000012*smooth(2,14,age)
+    }
     static let rings=26,sectors=72
     static let vertices=(rings+1)*sectors
     // Corneal support extends to each canthus. Keep the pigment and

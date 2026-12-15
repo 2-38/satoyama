@@ -3036,13 +3036,19 @@ final class StageClock {
                             Study.require(code/8==pigment && ((code >> 2)&1)==eye)
                             for j in 0..<sectors*(rings+1) {
                                 let v=m.v[first+j]
-                                let angle=tau*Float(j%sectors)/Float(sectors)
-                                let radius=sin(1.49*Float(j/sectors)/Float(rings))
-                                let width=near ? Eyelid.span(member.female):1
-                                let expected=(cos(angle)*radius*width*0.014-motion.gaze.x)/0.00555
-                                let local=v.p.w-16*Float(code)
-                                Study.require(v.n.w==30 && abs(local)<4 && local.isFinite)
-                                worst=max(worst,abs(local-expected))
+                                let delta=v.p.xyz-m.v[first].p.xyz
+                                let axis=normalize(m.v[first].c.xyz)
+                                let side=normalize(cross(up,axis))
+                                let unit=Eyelid.pigmentRadius(Float(age))
+                                let horizontal=dot(delta,side)/unit-motion.gaze.x/0.00555
+                                let height=dot(delta,cross(axis,side))
+                                let vertical=height/unit-(motion.gaze.y+0.00028)/0.00555
+                                let local=P(v.p.w,v.c.w)-16*P(Float(code),Float(age))
+                                let error=abs(local-P(horizontal,vertical))
+                                Study.require(v.n.w==30 && abs(local.x)<5 && abs(local.y)<5)
+                                let tile=(v.c.w/16).rounded()
+                                Study.require(tile==Float(age) && (v.p.w/16).rounded()==Float(code))
+                                worst=max(worst,max(error.x,error.y))
                                 pairs+=1
                             }
                         }
