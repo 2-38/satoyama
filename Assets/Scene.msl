@@ -1163,7 +1163,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // triangles. Fold out all unrelated room, skin and plant work.
     // On a submerged lens, sand and gravel together fill most of the
     // primary and reflected views. Keep their exact models and response.
-    if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,292);
+    if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,296);
     if(fixedKind == -5)m=m==7 ? 7:(m==56 ? 56:61);
     if(fixedKind == -4)m=m<=66 ? (m==65 ? 65:66):(m==67 ? 67:68);
     float ao=in.c.w, rough=.74, day=u.sun.w, rain=u.time.y, t=u.time.x;
@@ -3377,6 +3377,50 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m==293 || m==294) {
+        float2 q=in.local;
+        float warmth=noise(q*8.);
+        float flake=noise(q*87.+warmth);
+        float patina=noise(q*24.73+.317*flake);
+        float salt=noise(q*381.);
+        if(m==293) {
+            float hair=noise(q*1057.);
+            float patch=smoothstep(.483,.767,patina*.49+.374*warmth+.219*flake);
+            float brush=smoothstep(.56,.981,noise(q*46.871+.817*flake));
+            float shell=smoothstep(.551,.724,.626*warmth+.29*flake+.138*salt);
+            float3 moss=mix(float3(.23,.224,.069),float3(.453,.481,.15),brush);
+            base*=.713+.284*salt+.289*hair;
+            base=mix(base,moss,patch*.85);
+            base=mix(base,float3(.586,.314,.28),shell*.74);
+            ao=.41+.47*smoothstep(.002,.121,in.c.w);
+            rough=.667;
+            n=normalize(n+float3(.174*salt-.086,.41*flake-.243,.278*(hair-.556)));
+        } else {
+            base*=.649+.514*salt+.089*flake+.167*warmth;
+            rough=.367;ao=.821;
+        }
+    }
+    if(m==295 || m==296) {
+        float x=in.local.x,y=in.local.y;
+        bool blade=m==296;
+        float2 metric=in.local*float2(blade ? 53.:3.812,411.);
+        float strands=noise(metric*float2(.681,.170));
+        float coat=noise(metric*.171+.589*strands);
+        float line=x*(blade ? 13.:2.);
+        float rib=pow(saturate(.483+.517*cos(line*6.283)),3.4);
+        float width=grainPitch*(blade ? 306.:670.);
+        float vein=mix(rib,.36,smoothstep(.117,.411,width));
+        float under=.841+.074*vein+.148*strands;
+        if(blade)under+=.132*(1.-smoothstep(.193,.387,abs(x)));
+        float spots=noise(metric*1.343);
+        float fleck=smoothstep(.751,.894,coat*.38+spots*.69);
+        float exposed=smoothstep(.78,.99,y+.167*coat-.069*strands);
+        base=mix(base,float3(.473,.391,.149),.512*exposed);
+        base=base*under+float3(.194,.188,.096)*fleck;
+        n=dot(n,view)<0. ? -n:n;
+        rough=blade ? .416:.482;
+        ao=.508+.479*smoothstep(.057,.706,y);
+    }
     if(m>=286 && m<=292) {
         float2 q=in.local;
         float value=abs(in.c.w);
@@ -4165,6 +4209,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==181) {
         float sunlit=saturate(.57-.63*dot(l,n));
         color+=albedo*day*(.117+.54*sun*sunlit);
+    }
+    if(m==295 || m==296) {
+        float back=.387+.46*max(-dot(n,l),0.)*sun;
+        color+=day*back*albedo*float3(.769,1.086,.716);
     }
     if(m>=286 && m<=292) {
         float3 bounce=reflect(-view,n);

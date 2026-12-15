@@ -15,7 +15,7 @@ enum Piece:Int,CaseIterable {
     case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
     case pane,sitting,suite,lobby,workroom,drape,curtain
     case valve
-    case ribbonWeed,gravelBar,baySand,eagleRay
+    case ribbonWeed,gravelBar,baySand,eagleRay,intertidal,eelgrass,kombu
     case dace,finRays,murasoi,isoFins,chigodara,moridFins
     case hewnBowl,kakehi,springWater,streamlet
     case accessCover
@@ -80,6 +80,7 @@ enum Piece:Int,CaseIterable {
         default:return false
         }
     }
+    var bayHabitat:Bool {self == .intertidal || self == .eelgrass || self == .kombu}
     var finWeb:Bool {self == .finRays || self == .isoFins || self == .moridFins}
     var swimming:Bool {self == .dace || self == .murasoi || self == .chigodara || self == .eagleRay || finWeb}
     var glazing:Bool { self == .pane || finWeb || transparentWater || wingFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
@@ -124,6 +125,8 @@ enum Piece:Int,CaseIterable {
         case .valve:return V(25,102,357)
         case .ribbonWeed:return V(92,277,874)
         case .eagleRay:return V(52,187,581)
+        case .intertidal:return V(61,183,689)
+        case .eelgrass,.kombu:return V(82,317,746)
         case .baySand:return V(129,516,1981)
         case .gravelBar:return V(76,207,591)
         case .murasoi,.isoFins,.chigodara,.moridFins:return V(79,216,598)
@@ -285,6 +288,8 @@ enum Piece:Int,CaseIterable {
         case .valve:m.valve(level)
         case .ribbonWeed:m.ribbonWeed(level)
         case .eagleRay:EagleRay(m,level).build()
+        case .intertidal:KelpBed(m,level).rock()
+        case .eelgrass,.kombu:KelpBed(m,level).canopy(self == .kombu)
         case .baySand:BayFloor.grain(m,level)
         case .gravelBar:m.gravelBar(level)
         case .murasoi,.chigodara:BayFish(m,level,cod:self == .chigodara).solid()
@@ -775,7 +780,7 @@ final class DetailLibrary {
             v.n.w==7 || v.n.w==56 || v.n.w==61
         }) {roofDraws.insert(index)}
         if !model.v.isEmpty && model.v.allSatisfy({v in
-            v.n.w==182 || (v.n.w>=281 && v.n.w<=292)
+            v.n.w==182 || (v.n.w>=281 && v.n.w<=296)
         }) {submergedDraws.insert(index)}
         let b=Batch(model,device,template:true)
         template[index]=b
@@ -828,6 +833,7 @@ final class DetailLibrary {
                     // beyond the close stream lens. Submerged rosettes
                     // retain a small silhouette from above.
                     if item.shape == .gravelBar && z>4 {continue}
+                    if item.shape.bayHabitat && z>7.85 {continue}
                     // A branch may extend a whole metre toward the lens.
                     // Its terminal growth gets the same detail as its stem.
                     let along:Float
@@ -857,7 +863,7 @@ final class DetailLibrary {
             submitted[j]=item.count/3*n
         }
     }
-    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool) {
+    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool,_ view:ViewCone) {
         e.setRenderPipelineState(shadow)
         // The camera frustum is the wrong volume here. A roof, tree or
         // moving sail outside the lens can still shade the subject.
@@ -877,6 +883,25 @@ final class DetailLibrary {
                 let item=parts.items[bin.start],kind=item.shape
                 if offshore(kind) || kind.transparentWater || kind.wingFilm || kind == .gravelBar || kind == .baySand {continue}
                 let lod=kind.limits
+                // Clusters span several metres. For a shell in front of
+                // the lens even a one-texel offset in the shadow mesh
+                // looks like a chip of missing stone. Use the actual
+                // receiver level, even when the next rock is much larger.
+                if kind.bayHabitat {
+                    for k in bin.start..<bin.end {
+                        let r=parts.items[k],p=r.transform.anchor.xyz
+                        if !all && !frame.sees(p,r.radius) {continue}
+                        let d=p-view.eye
+                        let pixels=view.scale*r.size/max(0.05,dot(d,view.direction))
+                        let level=pixels<lod.x ? 0:pixels<lod.y ? 1:pixels<lod.z ? 2:3
+                        let j=kind.rawValue*4+level
+                        if last != k || index != j {
+                            issue();first=k;index=j
+                        }
+                        last=k+1
+                    }
+                    continue
+                }
                 let pixels=item.size/frame.settings.x
                 let level:Int
                 switch kind {
@@ -955,6 +980,7 @@ final class DetailLibrary {
                         let shape=p.items[bin.start].shape
                         if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && offshore(shape)) {continue}
                         if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
+                        if shape.bayHabitat && !dive {continue}
                         if lens.vessel && shape == .basinWater {continue}
                         let fish=shape.swimming
                         let j=shape.rawValue*4+(dive && fish ? 1:0)
@@ -972,6 +998,7 @@ final class DetailLibrary {
                     if shape.indoors || shape.transparentWater || shape.wingFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
                     let fish=shape.swimming
+                    if shape.bayHabitat && !depth && !dive {continue}
                     let index=shape.rawValue*4+(dive && fish ? 1:0)
                     let b=model(index)
                     if !depth {

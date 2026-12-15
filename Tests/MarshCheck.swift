@@ -1199,5 +1199,66 @@ extension DetailCheck {
             Study.require(water>0.047 && floor>0.051 && gap>0.032)
         }
     }
+
+    static let benthosScenes=["eelSeeds","eelFlow","eelBed","kelpBlade","kelpShell","kelpBed"]
+    static func benthosCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let north=key.hasPrefix("kelp"),p=north ? BayFloor.isoya:BayFloor.naruto
+        let center=V(p.x,BayFloor.y,p.y)
+        switch key {
+        case "kelpBlade":return Camera(center:center+up*0.162,yaw:1.253,pitch:0.13,radius:0.282)
+        case "kelpShell":return Camera(center:center+V(0.089,0.062,0.067),yaw:0.835,pitch:0.312,radius:0.154)
+        case "eelSeeds":return Camera(center:center+V(0.131,0.156,0.031),yaw:2.758,pitch:0.037,radius:0.419)
+        case "eelFlow":return Camera(center:center+V(0.293,0.223,-0.121),yaw:1.988,pitch:0.046,radius:0.437)
+        default:return Camera(center:center+up*0.167,yaw:1.221,pitch:-0.074,radius:0.522)
+        }
+    }
+    static func benthosScene(_ key:String,_ renderer:Renderer)->World {
+        let north=key.hasPrefix("kelp")
+        let w=dragonWorld(north)
+        renderer.region(Region.japan(north),81)
+        renderer.camera=benthosCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func benthosFit() {
+        var properties=[Piece:(Float,Float,Float)]()
+        for shape:Piece in [.intertidal,.kombu,.eelgrass] {
+            var h:Float=0,r:Float=0,lo:Float=1
+            for l in 0...3 {
+                let m=shellCheck(shape,l,shape == .intertidal ? 0.258:0.602)
+                for v in m.v {
+                    let p=v.p.xyz
+                    let turn:Float=shape == .intertidal ? 0:0.10521*v.c.w
+                    h=max(h,p.y+turn*abs(p.z))
+                    lo=min(lo,p.y)
+                    r=max(r,length(P(p.x,abs(p.z)+turn*abs(p.y))))
+                }
+            }
+            print("blade bounds mm",shape,V(lo,h,r)*1000)
+            properties[shape]=(lo,h,r)
+        }
+        for north in [false,true] {
+            let site=north ? BayFloor.isoya:BayFloor.naruto
+            let margin:Float=north ? 0.052:0.267
+            var air:Float=1,clearance:Float=1,interval:Float=1
+            for seed:UInt64 in [81,13,17,1023,738,5231,0,UInt64.max] {
+                let m=Mesh(instanced:true)
+                KelpBed.place(m,seed,north)
+                for item in m.parts {
+                    let t=item.transform
+                    let p=t.anchor.xyz
+                    let g=Study.value(properties[item.shape])
+                    let reach=length(t.x.xyz)*g.2
+                    let radius=length(P(p.x,p.z)-site)
+                    let lane=north ? min(abs(radius-0.813),abs(radius-1.874)):abs(radius-1.45)
+                    let maxY=length(t.y.xyz)*g.1+p.y
+                    interval=min(interval,item.radius-sqrt(pow(length(t.y.xyz)*max(-g.0,g.1),2)+reach*reach))
+                    air=min(air,-0.181-maxY)
+                    clearance=min(clearance,lane-reach-margin)
+                }
+            }
+            print("lane",north ? "north":"south","air,side,box margins mm",V(air,clearance,interval)*1000)
+            Study.require(air>0.014 && clearance>0.001 && interval>0)
+        }
+    }
 }
 #endif

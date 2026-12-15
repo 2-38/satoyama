@@ -803,7 +803,7 @@ class Renderer {
                 batch.cast(local,frame,all,relief)
             }
             u.light=light
-            fittings.cast(local,frame,all)
+            fittings.cast(local,frame,all,lensView)
             local.endEncoding()
             #if DETAIL_STUDY
             currentWindow=frame.settings

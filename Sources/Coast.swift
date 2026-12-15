@@ -14,8 +14,13 @@ struct BayRelief {
     let elevation:[Float]
     let cover:[UInt8]
     private static let northGrid=Region.japan(true).heights
+    private static let southGrid=Region.japan(false).heights
+    let kelp:Bool?
     let centerZ,span:Float
     init(_ region:Region) {
+        if region.heights==Self.northGrid {kelp=true}
+        else if region.heights==Self.southGrid {kelp=false}
+        else {kelp=nil}
         if region.hasHiroshimaHinterland,
            let file=satoyamaBundle.url(forResource:"hiroshima",withExtension:"coast",subdirectory:"Assets"),
            let data=try? Data(contentsOf:file),data.count==1152*864*4 {
@@ -69,6 +74,7 @@ extension Mesh {
         let surface=Shelf(region)
         surface.tile(self,seed)
         BayFloor.draw(self,seed)
+        if let kelp=region.kelp {KelpBed.place(self,seed,kelp)}
         return surface
     }
     func marine(_ w:World,_ t:Float) {
