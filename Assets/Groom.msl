@@ -37,6 +37,7 @@ float cutaneous(float2 st,float age,float front) {
     return front*(.035*q-.069*beneath-.054*groove+mature*folds)*.001;
 }
 [[mesh]] void portraitMS(Cheek out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                         texture2d<float> dermis [[texture(0)]],
                          device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
                          device atomic_uint *meter [[buffer(4)]],
                          uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]]) {
@@ -159,6 +160,12 @@ float cutaneous(float2 st,float age,float front) {
             // undisturbed. The eye must stay under the lid even at mid-blink.
             float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
             float blend=mix(.072,.566,smoothstep(.5,1.06,canthus));
+            if(settings.x>=10. && fade>0.) {
+                float lift=skinGrain(dermis,st,max(.48,2.11-.097*settings.x)).x;
+                float relief=.247*smoothstep(9.,15.,settings.x)*smoothstep(.32,.91,canthus);
+                relief*=.387+.613*smoothstep(3.,30.,age);
+                detail+=fade*lift*relief;
+            }
             if(st.y<-.096) {
                 float neck=collarMask(st,q.n.w-31.);
                 float lines=collarCrease(st);

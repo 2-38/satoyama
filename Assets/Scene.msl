@@ -20,6 +20,37 @@ struct Out {
 };
 constexpr sampler repeatS(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));
 constexpr sampler linearS(filter::linear,address::clamp_to_edge);
+
+// Each texel holds height in the first channel, and its signed,
+// dimensionless slopes. Transform the two components back from the
+// tile to the face. Angles below refer to the neutral frontal chart.
+float3 skinGrain(texture2d<float> tile,float2 p,float lod) {
+    float2 c=float2(abs(p.x),p.y);
+    float2 UV=p/.024;
+    float chin=smoothstep(.065,.097,-p.y);
+    float sy=p.x<0. ? -.82:.82;
+    float side=smoothstep(.004,.022,c.x)*(1.-smoothstep(.001,.016,p.y));
+    // Keep the two slanting charts off the midline. Forehead and
+    // lower jaw have horizontal and vertical grain respectively.
+    const float3 zero=float3(.71,.5,.5);
+    float3 relief=0.;
+    if(chin<1.) {
+        if(side<1.)relief=tile.sample(repeatS,UV,level(lod)).xyz-zero;
+        if(side>0.) {
+            float2 ib=float2(.57236,sy),jb=float2(-sy,.57236);
+            float2 tilt=float2(dot(ib,UV),dot(jb,UV));
+            float3 b=tile.sample(repeatS,tilt*.953+float2(.175,.372),level(lod)).xyz-zero;
+            b.yz=(b.y*ib+b.z*jb)*.953;
+            relief=mix(relief,b,side);
+        }
+    }
+    if(chin>0.) {
+        float3 d=tile.sample(repeatS,float2(UV.y,-UV.x)*1.1+float2(.641,.293),level(lod)).xyz-zero;
+        d.yz=float2(-d.z,d.y)*1.1;
+        relief=mix(relief,d,chin);
+    }
+    return relief*float3(.00019,2.,2.);
+}
 constexpr sampler shadowS(filter::linear,compare_func::less_equal,address::clamp_to_edge);
 float dotSelf(float2 p){return dot(p,p);}
 float hash(float2 p) { float3 q=fract(p.xyx*float3(.1031,.103,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -1166,7 +1197,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
   texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]],
   depth2d<float> fineShade [[texture(31)]],array<texture2d<float>,3> aggregate [[texture(32)]],
-  texture3d<float> roomLight [[texture(36)]],texture2d<float> atlas [[texture(37)]]) {
+  texture3d<float> roomLight [[texture(36)]],texture2d<float> atlas [[texture(37)]],
+  texture2d<float> dermis [[texture(38)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2 || fixedKind == -3) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
@@ -2854,7 +2886,20 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 float pits=smoothstep(.63,.97,grit.x+.5);
                 float2 poreSlope=grit*(.039+.033*tip)*silk;
                 float2 fine=float2(noise(h*777.+11.1),noise(h*728.))-.5;
-                float2 slope=poreSlope+.029*fine;
+                float2 slope=.59*poreSlope+.017*fine;
+                float lod=max(0.,log2(max(1.,span*(1024./.024)))-.39);
+                float3 skin=skinGrain(dermis,h,lod);
+                float eyelids=exp(-underEye*underEye);
+                float amount=(.251+.102*nasal+.051*blood-.128*eyelids)*(1.-.86*lip);
+                amount*=.387+.613*smoothstep(3.,30.,in.c.w);
+                float relief=max(0.,-skin.x*11010.);
+                slope-=skin.yz*(amount*poresNear);
+                float pores=relief*amount*poresNear*localFace;
+                float papilla=(1.-smoothstep(-.025,.011,skin.x*1000.))*.14;
+                base*=1.-pores*float3(.109,.146,.135);
+                rough+=localFace*(.139*pores+.24*papilla-.045*poresNear);
+                float stain=noise(177.*h+.347*mid)-.5;
+                base*=1.+localFace*poresNear*(.023*stain+.019*(pore-.5));
                 float vermilion=lip*localFace*(1.-blood);
                 float2 crest=float2(h.x*(1.-foldLine*10.)+.00018*sin(h.y*1012.+h.x*1541.),foldLine);
                 float lines=noise(crest*float2(1605.,189.))-.5;
@@ -4606,6 +4651,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=day*(.22+.78*back)*ear*float3(.053,.009,.0035);
             float moist=pow(saturate(dot(reflect(-view,n),normalize(view+float3(-.26,.55,-.03)))),16.);
             color+=day*ao*float3(.027,.026,.025)*moist*pow(saturate(1.05-rough),1.3);
+            // Sharp and broad lobes from oily zones over the fine
+            // relief. Occlude this film in the mouth and the nostrils.
+            float poreOil=smoothstep(-.089,-.017,in.m-31.)*smoothstep(.29,.66,base.x)*(1.-smoothstep(.395,.64,rough));
+            float3 shineDir=normalize(view*.71+float3(-.325,.58,.018)+l*.24);
+            float oil=pow(saturate(dot(reflect(-view,n),shineDir)),148.);
+            float3 sky=normalize(float3(-.28,.88,.42)+.44*l);
+            float streak=pow(saturate(dot(reflect(-view,n),sky)),32.);
+            color+=day*ao*poreOil*(oil*.099+streak*.223+.064*moist)*float3(.351,.348,.335);
             float buried=(1.-smoothstep(.078,.335,in.c.x))*(1.-smoothstep(.016,.026,abs(in.local.y+.0725)));
             color=mix(color,day*float3(.015,.003,.005),buried*(1.-smoothstep(.036,.046,abs(in.local.x))));
         }

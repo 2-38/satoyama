@@ -88,7 +88,7 @@ class Renderer {
     var broadPass=false,alwaysClip=false,wholeScene=false
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
-    let leaves,needles,airVolume,flatVolume:MTLTexture
+    let leaves,needles,airVolume,flatVolume,dermis:MTLTexture
     let soil,soilClip:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less,readDepth:MTLDepthStencilState
@@ -388,6 +388,8 @@ class Renderer {
         readDepth=test
         particles=try pipeline("planktonVS","planktonFS")
         let load=MTKTextureLoader(device:d)
+        dermis=try load.newTexture(URL:url.appendingPathComponent("dermis.png"),
+                                   options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true])
         airVolume=try Self.daylight(d)
         flatVolume=try Self.windowLight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
@@ -880,6 +882,7 @@ class Renderer {
             e.setFragmentTexture(airVolume,index:28)
             e.setFragmentTexture(flatVolume,index:36)
             e.setFragmentTexture(patches.atlas ?? maps[0],index:37)
+            e.setFragmentTexture(dermis,index:38)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
@@ -930,6 +933,7 @@ class Renderer {
                 if batch.parcels.isEmpty || full {
                     setShader(batch.figures,full || !main || batch.masked)
                     if main,!batch.patches.isEmpty,let groom {
+                        e.setMeshTexture(dermis,index:0)
                         groom.faces(e,batch,&u,lensView,current)
                     } else if window != nil {ordinary(0..<batch.count)} else {batch.draw(e)}
                     continue
