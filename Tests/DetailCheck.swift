@@ -5272,10 +5272,10 @@ final class StageClock {
         print("fringe",frames,"samples",samples,"contacts",contacts,"min mm",minDepth)
         Study.require(frames==240 && samples>1000000 && contacts==0)
     }
-    static func profileStudy(_ write:Bool,_ chart:Bool=false)throws {
+    static func profileStudy(_ write:Bool,_ chart:Bool=false,_ survey:Bool=false)throws {
         let now=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
-        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        for _ in 0..<(survey ? 32:12) {_=family.register(now,0,"来訪")}
         for id in family.members.indices {
             let person=Person(species:0,p:.zero,goal:.zero,identity:id)
             var member=family.members[id]
@@ -5284,7 +5284,7 @@ final class StageClock {
             let neutral=member.inherited
             let series=id<2 ? growing.map{"age"+String($0)}:[String]()
             let poses=id<2 ? ["rest","mean","child","senior","smile","sleep","hover","speech"]:["rest"]
-            for kind in (chart ? series:poses) {
+            for kind in (survey ? ["rest"]:(chart ? series:poses)) {
                 let age=Int(kind.dropFirst(3)) ?? (kind=="child" ? 5:kind=="senior" ? 72:29)
                 member.born=now-yearTicks*age
                 member.inherited=neutral
@@ -5327,7 +5327,7 @@ final class StageClock {
                     if a.z > -16 {small=min(small,p.y)}
                     if write {points.append(F(p,0));points.append(F(n,0))}
                 }
-                if chart {
+                if chart || survey {
                     // Four closest vertices in the neutral scan, weighted
                     // by inverse squared distance. Approximate landmarks
                     // only: measure in the same tilted eye frame at every
@@ -5357,7 +5357,16 @@ final class StageClock {
                         Study.require((12...16).contains(philtrum))
                     }
                     if age==3 {Study.require((32...39).contains(mouth))}
-                    if age>=18 {Study.require((40...55).contains(mouth))}
+                    if survey {
+                        let al=f ? V(16.55,-40,22):V(17.35,-43,24.5)
+                        let ala=sample(al).x-sample(al*V(-1,1,1)).x
+                        let low=sample(f ? V(0,-96,18):V(0,-107,21))
+                        let tip=sample(f ? V(0,-2,18.4):V(0,-3,20))
+                        print("face-mm",id,name,"al-al",ala,"root-chin",distance(tip,low),
+                              "tip-lip",prn.z-st.z,"lip-chin",st.z-low.z)
+                        Study.require((33...62).contains(mouth) && (26...51).contains(ala))
+                        Study.require(distance(tip,low)>77 && distance(tip,low)<130 && tip.z.isFinite)
+                    } else if age>=18 {Study.require((40...55).contains(mouth))}
                 }
                 print("profile",id,name,kind,"poles",distance(left.p.xyz,right.p.xyz)*1000,
                       "tip",top,"lip",lip,"projection",top-lip,"chin",small)
@@ -5372,6 +5381,7 @@ final class StageClock {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
         if args.first=="--album" {try albumTest(args.contains("--write"));return}
         if args.first=="--growth-chart" {try profileStudy(args.contains("--write"),true);return}
+        if args.first=="--profile-family" {try profileStudy(args.contains("--write"),false,true);return}
         if args.first=="--profile-fit" {try profileStudy(args.contains("--write"));return}
         if args.first=="--room-fit" {roomTest(args.contains("--write"));return}
         if args==["--channel-fit"] {channelTest();return}
