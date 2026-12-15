@@ -6,7 +6,7 @@ import Foundation
 private struct FacePoints: @unchecked Sendable {
     let points:UnsafeMutableBufferPointer<Vertex>
     let range:Range<Int>
-    func shape(_ change:@Sendable (Int,Vertex)->Vertex) {
+    @inline(__always) func shape(_ change:@Sendable (Int,Vertex)->Vertex) {
         let count=range.count
         let chunks=count>16000 ? min(6,count/7600):1
         @Sendable func part(_ j:Int) {
@@ -403,8 +403,14 @@ extension Mesh {
             let ageing=0.32*smooth(36,61,Float(age))*(1-grey)
             let dye=V(1.28,1.137,1.062)+V(0.76,0.54,0.38)*(genes[3]-0.5)
             let right=self.right,forward=self.forward,base=self.base
-            @Sendable func rotate(_ q:V)->V {right*q.x+up*q.y+forward*q.z}
-            @Sendable func reshape(_ k:Int,_ source:Vertex)->Vertex {
+            @inline(__always) @Sendable func smooth4(_ start:F,_ end:F,_ x:F)->F {
+                let t=simd_clamp((x-start)/(end-start),.zero,F(repeating:1))
+                return t*t*(3-2*t)
+            }
+            let comb=0.004*youth+0.005*genes[1]
+            let ends=0.002*(genes[4]-0.36)
+            @inline(__always) @Sendable func rotate(_ q:V)->V {right*q.x+up*q.y+forward*q.z}
+            @inline(__always) @Sendable func reshape(_ k:Int,_ source:Vertex)->Vertex {
                 var vertex=source
                 let q=vertex.p.xyz-base
                 var p=V(dot(q,right),q.y,dot(q,forward))-lens
@@ -451,29 +457,39 @@ extension Mesh {
                     }
                 }
                 let a=abs(p.x),front=smooth(-0.067,0,p.z)
-                let eyes=smooth(0.01,0.024,a)*(1-smooth(0.044,0.068,a))*front
                 let y=p.y
-                let s:Float=p.x>0 ? 1:-1
-                p.x+=s*gap*eyes*(1-smooth(0.012,0.033,abs(y)))
-                p.y+=(brow+(detail ? 0:turn.brow))*eyes*(1-smooth(0,0.015,abs(y-0.019)))
-                p.z+=nose*front*(1-smooth(0.003,0.02,a))*(1-smooth(0,0.036,abs(y+0.033)))
-                p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-smooth(0.001,0.075,abs(y+0.034)))+jaw*smooth(0.048,0.1,-y)*smooth(-0.120,-0.035,p.z)
-                if age>32 && front>0 {
-                    let mid=front*smooth(0.005,0.021,a)*(1-smooth(0.044,0.074,a))
-                    let sag=mid*(1-smooth(0.007,0.047,abs(y+0.049)))
-                    p.y-=0.0013*sag*maturity
-                    p.z-=0.0017*mid*(1-smooth(0.006,0.038,abs(y+0.034)))*maturity
-                    p.x+=0.0014*s*sag*maturity*smooth(0.032,0.079,-y)
-                    p.y-=0.0017*maturity*eyes*(1-smooth(0.001,0.012,abs(y-0.014)))
-                }
-                let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
-                p.y*=1+0.081*youth*lids
-                if !detail {
-                    p.y*=1-0.91*blink*lids
-                    p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
-                    p.y-=speech*smooth(0.06,0.077,-y)*front
-                    p.x*=1-turn.jaw*0.08*front*(1-smooth(0.016,0.045,a))*(1-smooth(0.006,0.021,abs(y+0.067)))
-                    p.y+=speech*eyes*smooth(0,0.021,y)*0.37
+                // Jaw and cheek envelopes end below the cap. A talking
+                // figure at walking distance still raises the brows.
+                if (y<0.055 && p.z > -0.13) || (!detail && speech>0) {
+                    // Evaluate independent cubic envelopes in sets of
+                    // four. The cheek uses the newly projected nose.
+                    let around=smooth4(F(0.01,0.044,0.012,0),F(0.024,0.068,0.033,0.015),
+                                       F(a,a,abs(y),abs(y-0.019)))
+                    let scale=smooth4(F(0.003,0,0.001,0.048),F(0.02,0.036,0.075,0.1),
+                                      F(a,abs(y+0.033),abs(y+0.034),-y))
+                    let eyes=around.x*(1-around.y)*front
+                    let s:Float=p.x>0 ? 1:-1
+                    p.x+=s*gap*eyes*(1-around.z)
+                    p.y+=(brow+(detail ? 0:turn.brow))*eyes*(1-around.w)
+                    p.z+=nose*front*(1-scale.x)*(1-scale.y)
+                    p.x*=1+smooth(-0.13,-0.015,p.z)*cheek*(1-scale.z)+jaw*scale.w*smooth(-0.120,-0.035,p.z)
+                    if age>32 && front>0 {
+                        let mid=front*smooth(0.005,0.021,a)*(1-smooth(0.044,0.074,a))
+                        let sag=mid*(1-smooth(0.007,0.047,abs(y+0.049)))
+                        p.y-=0.0013*sag*maturity
+                        p.z-=0.0017*mid*(1-smooth(0.006,0.038,abs(y+0.034)))*maturity
+                        p.x+=0.0014*s*sag*maturity*smooth(0.032,0.079,-y)
+                        p.y-=0.0017*maturity*eyes*(1-smooth(0.001,0.012,abs(y-0.014)))
+                    }
+                    let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
+                    p.y*=1+0.081*youth*lids
+                    if !detail {
+                        p.y*=1-0.91*blink*lids
+                        p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
+                        p.y-=speech*smooth(0.06,0.077,-y)*front
+                        p.x*=1-turn.jaw*0.08*front*(1-smooth(0.016,0.045,a))*(1-smooth(0.006,0.021,abs(y+0.067)))
+                        p.y+=speech*eyes*smooth(0,0.021,y)*0.37
+                    }
                 }
                 p.y-=nod*(p.z+0.074)
                 p.z-=0.0039*youth*front*smooth(0.05,0.1,-y)
@@ -488,13 +504,13 @@ extension Mesh {
                     let release=vertex.p.w>0.30 ? 0:fall*fall
                     // The cap, its rounded locks and all guide points share
                     // this velocity field. Let the tips lag behind the roots.
-                    let veil=smooth(0.028,0.055,y)*(0.004*youth+0.005*genes[1])*(1-smooth(0.059,0.12,y))
+                    let veil=smooth(0.028,0.055,y)*comb*(1-smooth(0.059,0.12,y))
                     p.y-=veil
                     let breeze=windX*(1+0.53*sin(39*p.x+23*y+t*0.63))+windZ*(0.41-p.x*5.7)
                     let offset=(age<4 ? 0.27:1)*breeze*(1.3*sideburn+0.76*windswept+0.47*crown)*release
                     p.x+=(age<4 ? 0.32:1)*(crown*crest+windswept*release*side*fringe)+offset
                     p.y+=release*(windswept*swept-0.0016*sideburn)+0.31*offset
-                    p.z+=0.47*offset+0.002*(genes[4]-0.36)*windswept*release
+                    p.z+=0.47*offset+ends*windswept*release
                     // Vary the chestnut tones with inherited pigment. Grey
                     // begins at the temples in a mottled band and spreads.
                     let silver=sat(grey+ageing*sideburn+ageing*0.22*smooth(0.054,0.081,a))

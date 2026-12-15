@@ -2,6 +2,7 @@
 import Foundation
 import Metal
 import CoreImage
+import CryptoKit
 import simd
 
 // Standalone, deterministic test camera. No application delegate, preferences,
@@ -2857,6 +2858,44 @@ final class StageClock {
     // Measure the finished close surface in metres, after all family,
     // age and stature transforms. Use the same unturned rest landmarks
     // for every age, excluding loose hair, neck, ear tips and clothing.
+    // A repeatable CPU study, single figure and single thread. The digest
+    // compares two builds made with the same architecture and SDK; it is
+    // deliberately not a cross-platform golden file. Exclude hashing from
+    // each duration, but count all vertices, including clothing and props.
+    static func headBenchmark() {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        for detail in [false,true] {
+            var count=0
+            var digest=CryptoKit.SHA256()
+            for age in [0,4,9,15,19,47,72] {
+                var durations=[Double]()
+                for n in 0..<(detail ? 25:54) {
+                    let j=n%12
+                    var a=family.members[j]
+                    a.born=now-age*yearTicks
+                    var turn=ConversationPose()
+                    turn.engaged=n%2==0
+                    if turn.engaged {turn.yaw=sin(Float(n))*0.205;turn.jaw=sin(Float(n)*0.28)*0.422+0.422}
+                    var p=Person(species:0,p:.zero,goal:.zero,heading:Float(n)*0.54,gait:Float(n)*0.484,pace:0.7,identity:j)
+                    if !turn.engaged {p.intent=["聞く","返事","散歩"][(n/2)%3]}
+                    let m=Mesh(instanced:true,strands:true)
+                    m.fineRoots=true
+                    m.serialFace=true
+                    m.pose(V(6.92,0.588,1.23),p.heading)
+                    let start=ProcessInfo.processInfo.systemUptime
+                    m.human(p,j,n%3==1,Float(n)/26+8,detail,a,now,nil,turn)
+                    let result=ProcessInfo.processInfo.systemUptime-start
+                    if n>1 {durations.append(result*1000)}
+                    m.v.withUnsafeBytes{digest.update(bufferPointer:$0)}
+                    count+=m.v.count
+                }
+                print("median-ms",detail,age,durations.sorted()[durations.count/2])
+            }
+            print("geometry",detail,count,digest.finalize())
+        }
+    }
     static func headScaleTest() {
         let visit=World(),now=visit.familyTime
         var family=Lineage(rng:RNG(seed:3522))
@@ -4603,6 +4642,7 @@ final class StageClock {
         if args==["--building-fit"] {constructionProof();return}
         if args==["--ear-fit"] {earsTest();return}
         if args==["--iris-fit"] {irisTest();return}
+        if args==["--head-bench"] {headBenchmark();return}
         if args==["--head-fit"] {headScaleTest();return}
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}

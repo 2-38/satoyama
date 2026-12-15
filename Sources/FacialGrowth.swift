@@ -21,7 +21,7 @@ struct FacialGrowth:Sendable {
     // field even as a highlighted cheek passes over a cell edge.
     private struct Slope {
         let x,y,z:V
-        static func blend(_ a:Slope,_ b:Slope,_ t:Float)->Slope {
+        @inline(__always) static func blend(_ a:Slope,_ b:Slope,_ t:Float)->Slope {
             Slope(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t)
         }
     }
@@ -48,14 +48,14 @@ struct FacialGrowth:Sendable {
 
     struct Sample {
         let offset,dx,dy,dz:V
-        func transform(_ n:V)->V {
+        @inline(__always) func transform(_ n:V)->V {
             let x=east+dx,y=up+dy,z=south+dz
             let q=cross(y,z)*n.x+cross(z,x)*n.y+cross(x,y)*n.z
             return length_squared(q)>1e-12 ? normalize(q):n
         }
     }
 
-    func sample(_ p:V,_ needNormal:Bool)->Sample? {
+    @inline(__always) func sample(_ p:V,_ needNormal:Bool)->Sample? {
         let r=V(abs(p.x),p.y,p.z)*200+V(0,27,14)
         guard r.x<20,r.y>=0,r.y<36,r.z>=0,r.z<25 else {return nil}
         let x=Int(r.x),y=Int(r.y),z=Int(r.z)
@@ -64,7 +64,7 @@ struct FacialGrowth:Sendable {
         let side:Float=p.x<0 ? -1:1
         let amount=V(side,1,1)*gain
         let xy=Self.plane
-        func position(_ i:Int)->V {
+        @inline(__always) func position(_ i:Int)->V {
             let a=Self.field[i],b=Self.field[i+Self.row]
             let low=a+(Self.field[i+1]-a)*fx
             let high=b+(Self.field[i+Self.row+1]-b)*fx
@@ -73,7 +73,7 @@ struct FacialGrowth:Sendable {
         let lo=position(k)
         let d=amount*(lo+(position(k+xy)-lo)*fz)
         if !needNormal {return Sample(offset:d,dx:.zero,dy:.zero,dz:.zero)}
-        func derivative(_ i:Int)->Slope {
+        @inline(__always) func derivative(_ i:Int)->Slope {
             let low=Slope.blend(Self.slopes[i],Self.slopes[i+1],fx)
             let high=Slope.blend(Self.slopes[i+Self.row],Self.slopes[i+Self.row+1],fx)
             return Slope.blend(low,high,fy)
@@ -162,15 +162,38 @@ struct HeadProfile:Sendable {
             return Self(a.value+value*d,a.gradient+(b.gradient-a.gradient)*value+gradient*d)
         }
     }
+    // Pack four cubic windows for the same vertex. In the brow band
+    // we need all eight values and all eight slopes for each normal.
+    private struct Envelope {
+        let t,dt:F
+        init(_ a:F,_ b:F,_ x:F) {
+            let z=simd_clamp((x-a)/(b-a),F.zero,F(repeating:1))
+            t=z*z*(3-2*z)
+            dt=6*z*(1-z)/(b-a)
+        }
+    }
     func fit(_ p:inout V,_ surface:V?)->V? {
+        // Above the expression masks we only need the two vault
+        // scales and the transition across the back of the skull.
+        if p.y>=0.055 || (p.y>=0.024 && p.z <= -0.084) {
+            let x=Weight(p.x*skull,east*skull)
+            let y=Weight(p.y*forehead+lift,up*forehead)
+            let rear=Weight(-0.018,-0.112,p.z,south)
+            let z=Weight(p.z,south)*rear.mix(Weight(front),Weight(back))
+            return orient(&p,surface,x,y,z)
+        }
         let s:Float=p.x<0 ? -1:1
-        let side=Weight(0.073,0.038,abs(p.x),east*s)
-        let mask=Weight(-0.084,-0.009,p.z,south)
-        let cheek=mask*Weight(0.053,-0.027,p.y,up)
-        let middle=side*mask*Weight(0.055,0.017,abs(p.y),p.y<0 ? -up:up)
-        let throat=Weight(-0.045,-0.119,p.y,up)*Weight(-0.013,-0.074,p.z,south)
-        let jaw=Weight(0.024,-0.045,p.y,up)
-        let rear=Weight(-0.018,-0.112,p.z,south)
+        let a=Envelope(F(0.053,0.055,-0.045,0.024),F(-0.027,0.017,-0.119,-0.045),
+                       F(p.y,abs(p.y),p.y,p.y))
+        let b=Envelope(F(0.073,-0.084,-0.013,-0.018),F(0.038,-0.009,-0.074,-0.112),
+                       F(abs(p.x),p.z,p.z,p.z))
+        let side=Weight(b.t.x,east*(s*b.dt.x))
+        let mask=Weight(b.t.y,south*b.dt.y)
+        let cheek=mask*Weight(a.t.x,up*a.dt.x)
+        let middle=side*mask*Weight(a.t.y,(p.y<0 ? -up:up)*a.dt.y)
+        let throat=Weight(a.t.z,up*a.dt.z)*Weight(b.t.z,south*b.dt.z)
+        let jaw=Weight(a.t.w,up*a.dt.w)
+        let rear=Weight(b.t.w,south*b.dt.w)
         let width=middle.mix(cheek.mix(Weight(skull),Weight(cheeks)),Weight(orbit))
         var x=Weight(p.x,east)*throat.mix(width,Weight(1))
         let y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
@@ -196,6 +219,10 @@ struct HeadProfile:Sendable {
             let muzzle=lips*forward*Weight(-0.00325)
             z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
         }
+        return orient(&p,surface,x,y,z)
+    }
+
+    @inline(__always) private func orient(_ p:inout V,_ surface:V?,_ x:Weight,_ y:Weight,_ z:Weight)->V? {
         p=V(x.value,y.value,z.value)
         guard let n=surface else {return nil}
         let a=x.gradient*widening,b=y.gradient,c=z.gradient*widening
