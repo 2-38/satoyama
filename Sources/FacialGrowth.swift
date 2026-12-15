@@ -130,7 +130,7 @@ struct HeadProfile:Sendable {
     private let tail:V
     let upperLid:P
     private let woman:Bool
-    private let force:Float
+    private let force,adult,perioral:Float
     init(_ member:Resident,_ tick:Int,_ youth:Float,_ size:Float) {
         let age=max(0,Float(tick-member.born)/Float(yearTicks))
         let f=member.female
@@ -142,6 +142,8 @@ struct HeadProfile:Sendable {
         suckling=1-smooth(-0.6,4.6,age)
         tender=1-smooth(5,17.5,age)
         let mature=smooth(35,78,age)
+        adult=smooth(6,19,age)
+        perioral=0.7*smooth(24,58,age)+0.3*smooth(42,81,age)
         let cant:Float=(f ? 0.00026:-0.00017)+0.00129*traits.cant-0.00037*mature
         let spanWidth:Float=(f ? 0.00037:0.00048)+0.00157*traits.width-0.00027*mature
         tail=V(spanWidth*force+0.00088*tender,cant*force,0.000163*traits.pad*force)
@@ -373,6 +375,26 @@ struct HeadProfile:Sendable {
             x=x+gain*Weight(s)*(width+lower+fullness*Weight(0.78*roll))
             y=y+gain*(angle*Weight(-0.00185*style.angle)+tip*Weight(-0.0029*style.point))
             z=z+gain*(malar*Weight(roll)+tip*Weight(0.0043*style.point))
+            // The nasolabial fold is the boundary between two volumes.
+            // Let the cheek pad descend onto the firmer tissue at the
+            // side of the lip. Small wrinkles sit on top of this form.
+            if perioral>0 && p.y < -0.025 && p.y > -0.107 && p.z > -0.030 && u<0.065 {
+                let line:Float=woman ? 0.049:0.054
+                let t=Weight(-p.y-line,-up)
+                let curve=t*(Weight(0.437)+t*Weight(-6.73))
+                let d=Weight(u-0.0234,lateral)+curve*Weight(-1)
+                func ramp(_ a:Float,_ b:Float)->Weight {Weight(a,b,d.value,d.gradient)}
+                let crest=ramp(-0.0023,0.0059)*ramp(0.026,0.008)
+                let dip=ramp(-0.008,-0.0007)*ramp(0.004,-0.0007)
+                let band=Weight(0.065,0.044,u,lateral)*Weight(0.004,0.013,u,lateral)
+                let deep=band*Weight(-0.030,0.006,p.z,south)
+                let zone=Weight(-0.025,-line,p.y,up)*Weight(-0.107,-line-0.013,p.y,up)
+                let cheek=deep*zone*Weight(perioral)
+                let round=Weight(woman ? 0.00137:0.00076)
+                let sulcus=Weight(woman ? -0.00039:-0.00019)
+                z=z+cheek*(round*crest+sulcus*dip)
+                y=y+cheek*ramp(-0.001,0.014)*Weight(-0.00169)
+            }
         }
         if p.z > -0.012 && abs(p.y)<0.026 && abs(p.x)>0.006 && abs(p.x)<0.058 {
             // Roll the opening in its socket. Rotate the iris rigidly
@@ -449,6 +471,23 @@ struct HeadProfile:Sendable {
             }
             let depth=Weight(0.00096*style.arc)+roll*balance*split
             z=z+gain*(centre*depth+corners*Weight(0.00077*style.span))
+            if adult>0 {
+                // The outer lip becomes less everted. More of the span
+                // below the columella belongs to the cutaneous lip.
+                // Translate the seam before narrowing the visible bands.
+                // A gentle convexity develops in the upper third.
+                let full=Weight((woman ? 0.15:0.062)-perioral*(woman ? 0.213:0.106))
+                let relax=Weight((woman ? -0.00157:0)-perioral*(woman ? 0.00182:0.00126))
+                let crown=Weight(0.022,0.012,rise,up)*Weight(0.002,0.012,rise,up)
+                let pout=Weight(0.002,0.007,rise,up)*Weight(0.017,0.006,rise,up)
+                let height=roll*Weight(rise,up)*full
+                let turn=Weight(perioral*(woman ? 0.00106:0.00043))*crown
+                let edge=pout*Weight((woman ? 0.00064:0.00014)-perioral*0.00088)
+                let shape=gain*Weight(adult)
+                x=x+shape*corners*Weight(p.x,east)*Weight(woman ? -0.066:-0.023)
+                y=y+shape*(corners*relax+centre*height)
+                z=z+shape*centre*(turn+edge)
+            }
         }
         return orient(&p,surface,x,y,z)
     }
