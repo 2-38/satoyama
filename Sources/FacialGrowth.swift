@@ -91,9 +91,46 @@ struct HeadProfile:Sendable {
     private let skull,cheeks,orbit,forehead,chin,front,back:Float
     private let widening,lift,early:Float
     let apparent:Float
+    // This is a visual reading of the existing five facial loci. Give
+    // each allele a broad and a curved response, then combine the pair
+    // symmetrically. A child can inherit the shape of a lip without
+    // also inheriting the whole jaw. No new draws in the family clock.
+    private struct Features:Sendable {
+        let height,angle,pad,point,bridge,alar,span,lip:Float
+        let skew,edge,arc:Float
+        init(_ genes:Inheritance) {
+            func traits(_ index:Int)->V {
+                let a=genes.genes[index*2]*2-1,b=genes.genes[index*2+1]*2-1
+                func bend(_ v:Float)->V {
+                    V(v,sin(v*4.65),cos(v*tau)-cos(v*Float.pi))
+                }
+                return (bend(a)+bend(b))*0.5
+            }
+            func limit(_ x:Float)->Float {min(1,max(-1,x))}
+            let e=traits(0),b=traits(1),n=traits(2),c=traits(3),j=traits(4)
+            height=limit(-0.66*b.x-0.43*c.x+0.45*j.z-0.23*e.y)
+            angle=limit(0.68*j.x-0.55*b.y+0.27*c.z)
+            pad=limit(0.63*c.x-0.69*j.y-0.33*b.z)
+            point=limit(0.71*n.y+0.41*j.x+0.26*b.z)
+            bridge=limit(0.48*n.x+0.78*e.y-0.24*c.z)
+            alar=limit(0.43*e.x-0.71*b.y-0.28*n.z)
+            span=limit(-0.61*c.y+0.54*j.x+0.32*e.z)
+            lip=limit(-0.61*j.y+0.26*n.z-0.53*n.x)
+            skew=limit(0.74*c.y-0.44*b.y+0.26*e.z)
+            edge=limit(0.67*j.y+0.68*e.y-0.39*c.x)
+            arc=limit(0.74*e.x-0.58*c.z+0.31*b.y)
+        }
+    }
+    private let style:Features
+    private let woman:Bool
+    private let force:Float
     init(_ member:Resident,_ tick:Int,_ youth:Float,_ size:Float) {
         let age=max(0,Float(tick-member.born)/Float(yearTicks))
         let f=member.female
+        woman=f
+        let traits=Features(member.inherited)
+        style=traits
+        force=0.35+0.65*smooth(0.5,15,age)
         early=1-smooth(0.35,8.7,age)
         // Artist's guides in mm. Breadth excluding ears, back to nose,
         // brow line to vertex, and eye centres to chin. Vary the vault
@@ -119,7 +156,7 @@ struct HeadProfile:Sendable {
         cheeks=span.x/((f ? 142:143)*horizontal)
         orbit=span.y/((f ? 63:63.4)*horizontal)
         forehead=guide.z/((f ? 105.5:110.7)*size)
-        chin=guide.w/((f ? 108.6:123.1)*size)
+        chin=guide.w*(1+0.063*traits.height*force)/((f ? 108.6:123.1)*size)
         // Back and front halves are scaled about the eye plane, not
         // about the chin. Keep some projection at the lips in profile.
         front=span.x/((f ? 136:144)*horizontal)
@@ -196,7 +233,7 @@ struct HeadProfile:Sendable {
         let rear=Weight(b.t.w,south*b.dt.w)
         let width=middle.mix(cheek.mix(Weight(skull),Weight(cheeks)),Weight(orbit))
         var x=Weight(p.x,east)*throat.mix(width,Weight(1))
-        let y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
+        var y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
                          Weight(p.y,up))
         var z=throat.mix(Weight(p.z,south)*rear.mix(Weight(front),Weight(back)),
                          Weight(p.z+0.006,south))
@@ -218,6 +255,79 @@ struct HeadProfile:Sendable {
             let relief=bridge*prominence*Weight(-0.0023)+plump*Weight(0.0036)
             let muzzle=lips*forward*Weight(-0.00325)
             z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
+        }
+        if p.y < -0.008 && p.z > -0.094 {
+            // Rise of the zygoma, fullness either side of the mouth,
+            // flare at the gonial angle, roll and projection of the chin.
+            // These are continuous, in the same space as the cup anchor.
+            let u=abs(p.x),lateral=east*s
+            let gain=Weight(force)
+            let side=Weight(0.010,0.037,u,lateral)
+            let frontBand=Weight(-0.094,-0.040,p.z,south)
+            let edge=Weight(0.001,-0.052,p.z,south)
+            let taper=Weight(-0.139,-0.087,p.y,up)
+            let angle=Weight(-0.029,-0.070,p.y,up)*frontBand*taper*side
+            let curveIn=Weight(-0.049,-0.099,p.y,up)
+            let curve=Weight(-0.008,-0.049,p.y,up)*Weight(-0.101,-0.058,p.y,up)
+            let fullness=curve*Weight(-0.056,0.002,p.z,south)*side
+            let malar=fullness*Weight(0.069,0.039,u,lateral)
+            let tip=Weight(-0.082,-0.112,p.y,up)*Weight(-0.051,0.012,p.z,south)
+            let round=tip*Weight(0.016,0.038,u,lateral)
+            // Blend the jaw hinge into the lower cheek. A long face
+            // tapers sooner, before reaching the chin.
+            let flare=(woman ? 0.0013:0.00023)+0.00336*style.angle
+            let inward=(woman ? 0.00235:0.0019)+0.00184*style.height
+            let roll=(woman ? 0.00235:0.00127)+0.0032*style.pad
+            let width=angle*(Weight(flare)+edge*Weight(0.0022*style.angle)+curveIn*Weight(-inward))
+            let lower=round*Weight(0.00143*style.angle-0.0009*style.point)
+            x=x+gain*Weight(s)*(width+lower+fullness*Weight(0.78*roll))
+            y=y+gain*(angle*Weight(-0.00185*style.angle)+tip*Weight(-0.0029*style.point))
+            z=z+gain*(malar*Weight(roll)+tip*Weight(0.0043*style.point))
+        }
+        if p.z>0.002 && abs(p.x)<0.036 && p.y < 0.013 && p.y > -0.071 {
+            // Keep the bridge between the sockets and let the alar
+            // cartilage grow away from it. A slight sideways deviation
+            // continues through the columella into the philtrum.
+            let u=abs(p.x),lateral=east*s
+            let top=Weight(0.013,-0.017,p.y,up)
+            let end:Float=woman ? -0.064:-0.071
+            let gain=Weight(force)*Weight(0.002,0.015,p.z,south)
+            let keel=top*Weight(end,-0.041,p.y,up)*Weight(0.016,0.006,u,lateral)
+            let bridge=keel*Weight(-0.042,-0.021,p.y,up)
+            let cart=Weight(-0.015,-0.038,p.y,up)*Weight(end,-0.047,p.y,up)
+            let wing=cart*Weight(0.036,0.019,u,lateral)
+            let dome=cart*Weight(0.021,0.009,u,lateral)*Weight(0.016,0.030,p.z,south)
+            let sideways=Weight(p.x,east)*Weight(0.108*style.alar-(woman ? 0.028:0))
+            let drift=Weight(0.0019*style.skew)
+            x=x+gain*(wing*(sideways+drift)+bridge*Weight(0.00066*style.skew))
+            let arch=Weight(0.0024*style.arc+0.0007*style.alar)
+            y=y+gain*(dome*arch+wing*Weight(0.0011*style.arc))
+            let ridge=Weight(0.00242*style.bridge)
+            z=z+gain*(bridge*ridge+keel*Weight(0.00082*style.bridge)
+               + dome*Weight(0.0011*style.edge)+wing*Weight(0.00129*style.alar))
+        }
+        if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.116 {
+            // Vary the breadth and eversion separately. Warp the entire
+            // seam, including its underside, so the two lips still meet.
+            let u=abs(p.x),lateral=east*s
+            let line:Float=woman ? 0.06854:0.07678
+            let rise=p.y+line
+            let gain=Weight(force)*Weight(0,0.016,p.z,south)
+            let strip=Weight(0.023,0.008,rise,up)*Weight(-0.038,-0.015,rise,up)
+            let corners=Weight(0.051,0.026,u,lateral)*strip
+            let centre=Weight(0.033,0.011,u,lateral)*strip
+            let lip=Weight(-0.007,0.005,rise,up)
+            let roll=Weight(-0.024,-0.009,rise,up)*Weight(0.019,0.008,rise,up)
+            let balance=Weight(0.00184*style.lip-0.00062)
+            let length=Weight(0.16*style.span+(woman ? 0.052:0.04))
+            let offset=Weight(p.x,east)*length+Weight(0.00083*style.skew)
+            let corner=Weight(0.006,0.024,u,lateral)*Weight(0.00175*style.edge)
+            x=x+gain*corners*offset
+            y=y+gain*(centre*Weight(rise,up)*Weight(0.149*style.lip)
+                      + corners*(corner+Weight(0.00091*style.arc)))
+            let split=Weight(-0.67)+lip*Weight(1.67)
+            let depth=Weight(0.00096*style.arc)+roll*balance*split
+            z=z+gain*(centre*depth+corners*Weight(0.00077*style.span))
         }
         return orient(&p,surface,x,y,z)
     }

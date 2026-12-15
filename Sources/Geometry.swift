@@ -42,6 +42,7 @@ class Mesh {
     var faceLean:Float=0
     #if DETAIL_STUDY
     var contactMarks=[V]()
+    var unscaledRims:[P]?
     var priorFooting=false
     var serialFace=false
     var serialCast=false

@@ -122,7 +122,8 @@ final class StageClock {
     static let buildScenes=["jobsite","slabStep","skeletonStep","cladStep","finalStep","scaffold","joinPin","plank","treadTop","bracing","nettingEdge","plinths","castPier","slabEdge","capGuard","stubCore","underDeck","bars","screenClose","screenWide","screenSide","sheet"]
     static let curbScenes=["carPass","vanPass","lorryPass","sideMirror","laneLook"]
     static let sitterScenes=["frameM","angleM","sideM","frameF","angleF","sideF","matronF","patronM","vellumM","vellumF","lightRimM","lightRimF","nearM","nearF"]
-    static let scenes=sitterScenes+curbScenes+buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let kinScenes=(0..<12).map{"kin"+String($0)}
+    static let scenes=kinScenes+sitterScenes+curbScenes+buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -817,11 +818,17 @@ final class StageClock {
             case "wings":renderer.camera=Camera(center:o,yaw:0.36,pitch:1.14,radius:0.137)
             default:renderer.camera=Camera(center:o,yaw:1.09,pitch:0.19,radius:0.169)
             }
+        case _ where kinScenes.contains(name):fallthrough
         case "frameM","angleM","sideM","frameF","angleF","sideF","matronF","patronM","vellumM","vellumF","lightRimM","lightRimF","nearM","nearF","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF":
             var family=Lineage(rng:RNG(seed:3522))
-            for _ in 0..<2 {_=family.register(world.familyTime,0,"来訪")}
-            let id=name.hasPrefix("plum") || name.hasPrefix("willow") || name.hasSuffix("F") ? 1:0
-            let plate=sitterScenes.contains(name)
+            let sitter=kinScenes.firstIndex(of:name)
+            let id=sitter ?? (name.hasPrefix("plum") || name.hasPrefix("willow") || name.hasSuffix("F") ? 1:0)
+            for _ in 0..<max(id+1,2) {_=family.register(world.familyTime,0,"来訪")}
+            let plate=sitterScenes.contains(name) || sitter != nil
+            if let j=sitter {
+                let m=family.members[id]
+                print("sitter",j,m.female,m.inherited.genes.prefix(10))
+            }
             let age=plate && !(name=="matronF" || name=="patronM") ? 29:Int(name.filter{$0.isNumber}) ?? 78
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
@@ -841,7 +848,7 @@ final class StageClock {
                 let angle:Float=side ? 1.571:name.hasPrefix("angle") ? 0.785:0
                 let offset=V(0,-0.012,-0.060)
                 renderer.camera=Camera(center:target+offset,yaw:angle,pitch:0,radius:0.94)
-                if name.hasPrefix("near") {
+                if name.hasPrefix("near") || sitter != nil {
                     renderer.camera=Camera(center:target+offset,yaw:0,pitch:0,radius:0.392)
                 }
                 if name.hasPrefix("vellum") || name.hasPrefix("lightRim") {
@@ -2995,7 +3002,7 @@ final class StageClock {
         let visit=World(),now=visit.familyTime
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<12 {_=family.register(now,0,"来訪")}
-        var poses=0
+        var poses=0,worst:Float=0
         for id in family.members.indices {
             var member=family.members[id]
             let skin=Surface.get(member.female ? "female":"male")
@@ -3007,6 +3014,7 @@ final class StageClock {
             for age in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,25,46,75,86] {
                 member.born=now-yearTicks*age
                 let mesh=Mesh(instanced:true)
+                mesh.unscaledRims=[]
                 mesh.human(person,id,true,0,true,member,now,nil,turn)
                 let first=Study.value(mesh.v.firstIndex{abs($0.n.w-31)<0.24})
                 let eye=Study.value(mesh.v.firstIndex{$0.n.w==30})
@@ -3036,18 +3044,93 @@ final class StageClock {
                 previous=mm
                 if age==6 {Study.require(mm[0]>135 && mm[0]<156)}
                 if age==18 {Study.require(mm[0]>143 && mm[0]<170)}
-                let lids=EyeMotion(0,id,turn,nil).lids
-                let gap=Eyelid.gap(.zero,member.female,lids)
-                for slot in [eye,eye+Eyelid.vertices] {
-                    let v=mesh.v[slot]
+                // Measure the lid silhouette before applying inherited
+                // proportions. The coarse open-eye curve no longer
+                // describes close skin, especially on a moving cheek.
+                let raw=Study.value(mesh.unscaledRims)
+                Study.require(raw.count==2*Eyelid.vertices)
+                for (j,gap) in raw.enumerated() {
+                    let v=mesh.v[eye+j]
+                    Study.require(v.n.w==30)
                     let stored=P(length(v.c.xyz)-1,length(v.n.xyz)-1)*32
-                    Study.require(length(gap-stored)<0.0001)
+                    let error=length(gap-stored)
+                    worst=max(worst,error)
+                    Study.require(error<0.0001)
                 }
                 poses+=1
                 Study.require(mm.allSatisfy{$0>0 && $0<340})
             }
         }
-        print("head",poses,"poses, both lid margins intact")
+        print("head",poses,"poses, both lid margins intact, max drift mm",worst)
+    }
+    // A different sibling is not evidence of inherited relief. Check
+    // the map with just the order of the two alleles reversed, and
+    // with disposition alone changed. Exercise convex and concave
+    // patches of the field, including outside the comparison portraits.
+    static func inheritedTest() {
+        var family=Lineage(rng:RNG(seed:3522))
+        let now=World().familyTime
+        for _ in 0..<48 {_=family.register(now,0,"来訪")}
+        let ages=[2,9,17,43,81]
+        var low:Float=1000,high:Float=0,swaps:Float=0
+        var poses=0,points=0
+        var span=[F]()
+        for id in family.members.indices {
+            var person=family.members[id]
+            if id>=16 {
+                // The 32 corners of the five-dimensional box.
+                for locus in 0..<5 {
+                    let v:Float=(((id-16)>>locus)&1)==0 ? 0:1
+                    person.inherited.genes[locus*2]=v
+                    person.inherited.genes[locus*2+1]=v
+                }
+            }
+            for age in ages {
+                person.born=now-yearTicks*age
+                let young=1-smooth(0,16,Float(age))
+                let size=person.stature(now)
+                let field=HeadProfile(person,now,young,size)
+                var other=person
+                for j in 0..<5 {other.inherited.genes.swapAt(2*j,2*j+1)}
+                for j in 10..<16 {other.inherited.genes[j]=1-other.inherited.genes[j]}
+                let twin=HeadProfile(other,now,young,size)
+                @inline(__always) func sample(_ a:V,_ f:HeadProfile)->V {
+                    var b=a
+                    _=f.fit(&b,nil)
+                    return b
+                }
+                for y in stride(from:-117,through:23,by:7) {
+                    for x in stride(from:-67,through:67,by:6) {
+                        for z in stride(from:-17,through:35,by:7) {
+                            let p=V(Float(x),Float(y),Float(z))*0.001
+                            let a=sample(p,field)
+                            swaps=max(swaps,length(a-sample(p,twin)))
+                            let h:Float=0.0000625
+                            let s=size/h
+                            let u=(sample(p+east*h,field)-a)*s
+                            let v=(sample(p+up*h,field)-a)*s
+                            let w=(sample(p+south*h,field)-a)*s
+                            let volume=dot(u,cross(v,w))
+                            Study.require(volume.isFinite)
+                            low=min(low,volume);high=max(high,volume)
+                            points+=1
+                        }
+                    }
+                }
+                if id<16 && age==43 {
+                    let nose=sample(V(0,-0.038,0.035),field)*size
+                    let corner=sample(V(0.024,-0.072,0.021),field)*size
+                    let jaw=sample(V(0.049,-0.077,-0.026),field)*size
+                    let chin=sample(V(0,-0.11,0.021),field)*size
+                    span.append(1000*F(nose.x,corner.x,jaw.x,chin.y))
+                }
+                poses+=1
+            }
+        }
+        let spread=span.reduce(span[0],simd_max)-span.reduce(span[0],simd_min)
+        print("inheritance",poses,points,"min/max Jacobian",low,high,"order drift",swaps,"extent mm",spread)
+        Study.require(poses==240 && points>800000 && swaps==0 && low>0.08 && high<4.5)
+        Study.require(spread.x>1 && spread.y>2 && spread.z>3 && spread.w>5)
     }
     static func growthTest() {
         var checks=0,triangles=0,border:Float=0,anchor:Float=0
@@ -4886,6 +4969,7 @@ final class StageClock {
         if args==["--iris-fit"] {irisTest();return}
         if args==["--head-bench"] {headBenchmark();return}
         if args==["--head-fit"] {headScaleTest();return}
+        if args==["--inherited-fit"] {inheritedTest();return}
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}

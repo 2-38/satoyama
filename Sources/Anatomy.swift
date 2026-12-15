@@ -179,6 +179,9 @@ extension Mesh {
                     let gap=close ? LacrimalRim.clearance(mm,margin):Eyelid.gap(mm,female,eyes.lids)
                     // Store the two lid clearances in the lengths of the
                     // normal and gaze axis. Both undergo rigid rotations.
+                    #if DETAIL_STUDY
+                    unscaledRims?.append(gap)
+                    #endif
                     let axis=rotate(nod*south)*(1+gap.x/32)
                     add(p+nod*(coord*V(stretch,1,1)),nod*normal*(1+gap.y/32),axis,30,iris.x+band,iris.y)
                     if ring>0 {
