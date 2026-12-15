@@ -2642,6 +2642,39 @@ final class StageClock {
         Study.require(worst==0)
         print("closure",checked,"directions, max residual mm²",worst)
     }
+    // Integrate each plane over its inner 2.13 m. Exclude the few
+    // centimetres by the border where rays leave the window.
+    static func verifyLight(_ r:Renderer,_ key:String) {
+        Study.require(r.patches.active)
+        let t=Study.value(r.patches.atlas)
+        let side=t.width/2,stride=((t.width*2+255)/256)*256
+        let out=Study.value(r.device.makeBuffer(length:stride*t.height,options:.storageModeShared))
+        let cmd=Study.value(r.queue.makeCommandBuffer())
+        let blit=Study.value(cmd.makeBlitCommandEncoder())
+        blit.copy(from:t,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:0,y:0,z:0),
+                  sourceSize:MTLSize(width:t.width,height:t.height,depth:1),to:out,destinationOffset:0,
+                  destinationBytesPerRow:stride,destinationBytesPerImage:stride*t.height)
+        blit.endEncoding();cmd.commit();cmd.waitUntilCompleted()
+        Study.require(cmd.status == .completed)
+        let samples=out.contents().bindMemory(to:Float16.self,capacity:out.length/2)
+        let inner=(side/6)..<(side-side/6)
+        for k in 0..<4 {
+            var total:Double=0,sq:Double=0,high:Double=0,dark=0
+            for y in inner {
+                let base=(y+k/2*side)*(stride/2)+(k%2)*side
+                for x in inner {
+                    let value=Double(samples[base+x])
+                    Study.require(value.isFinite && value>=0)
+                    if value==0 {dark+=1}
+                    total+=value;sq+=value*value;high=max(high,value)
+                }
+            }
+            let count=Double(inner.count*inner.count),avg=total/count
+            let spread=sqrt(max(0,sq/count-avg*avg))
+            print("sunpatch",key,k,"mean",avg,"std",spread,"max",high,"zero",dark)
+            Study.require(abs(avg-1)<0.1 && Double(dark)<0.001*count)
+        }
+    }
     static func bufferDepth(_ r:Renderer) -> MTLBuffer {
         let t=Study.value(r.depth)
         let width=t.width,height=t.height
@@ -3978,6 +4011,7 @@ final class StageClock {
         let count=args.contains("--long") ? 180:args.contains("--short") ? 24:args.contains("--reel") ? 132:90
         let width=tiny ? 960:hd ? 1920:args.contains("--5k") ? 5120:3840,height=width*9/16
         args.removeAll{$0.hasPrefix("--")}
+        let lightGrid=CommandLine.arguments.contains("--sun-grid")
         let receipts=CommandLine.arguments.contains("--ledger")
         let catalog=receipts ? subjects:scenes
         Study.require(Set(catalog).count==catalog.count,"duplicate scene or model key")
@@ -4333,6 +4367,7 @@ final class StageClock {
                     if let e=cmd.error {throw e}
                     Study.require(cmd.status == .completed)
                     if j==0 {
+                        if lightGrid {verifyLight(renderer,key)}
                         print("pools",key,renderer.poolSites.count,"submitted",renderer.poolSites.count*RainPool.count/3,"wetTop",w.reservoir.wetTop,"fast",w.reservoir.fast)
                         let bed=renderer.topsoil.summary
                         print("soil",key,bed.patches,"source",bed.original,"estimated",bed.estimated,"max-edge",bed.maximum)

@@ -22,7 +22,7 @@ struct Uniforms {
     var wash=F.zero
     var spot=matrix_identity_float4x4,penumbra=F.zero
     var cars=M(diagonal:.zero)
-    var dive=F.zero,pane=F.zero
+    var dive=F.zero,pane=F.zero,sunGrid=F.zero
 }
 struct Batch {
     var verts:MTLBuffer
@@ -91,7 +91,8 @@ class Renderer {
     let leaves,needles,airVolume,flatVolume:MTLTexture
     let soil,soilClip:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
-    let less:MTLDepthStencilState
+    let less,readDepth:MTLDepthStencilState
+    private let particles:MTLRenderPipelineState
     var worldBatch:Batch
     let fittings:DetailLibrary
     let groom:Groom?
@@ -99,6 +100,7 @@ class Renderer {
     private var poses=PoseHistory()
     private var animalWorld:UInt64?
     private var previousTick:Int?
+    let patches:SunPatches
     let water:WaterSheet, currents,gauze,dewdrop,fin,windshield:MTLRenderPipelineState
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
@@ -351,6 +353,7 @@ class Renderer {
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
                                    pipeline("instanceVS","sceneFS",kind:-2),pipeline("instanceVS","sceneFS",kind:-4),
                                    pipeline("instanceVS","sceneFS",kind:-5),pipeline("instanceVS","sceneFS",kind:-6))
+        patches=try SunPatches(d,lib)
         currents=try pipeline("streamVS","streamFS")
         pool=try RainPool(d)
         film=try pipeline("poolVS","poolFS")
@@ -376,6 +379,10 @@ class Renderer {
         state.depthCompareFunction = .less; state.isDepthWriteEnabled=true
         guard let depthState=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
         less=depthState
+        state.isDepthWriteEnabled=false
+        guard let test=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
+        readDepth=test
+        particles=try pipeline("planktonVS","planktonFS")
         let load=MTKTextureLoader(device:d)
         airVolume=try Self.daylight(d)
         flatVolume=try Self.windowLight(d)
@@ -669,6 +676,14 @@ class Renderer {
             }
         }
         let cmd=queue.makeCommandBuffer()!
+        if let p=patches.pass(device,camera.eye,&u) {
+            #if DETAIL_STUDY
+            stageClock?.mark("sunpatch",p)
+            #endif
+            if let pass=cmd.makeRenderCommandEncoder(descriptor:p) {
+                patches.draw(pass,&u,water.rapids);pass.endEncoding()
+            } else {u.sunGrid = .zero}
+        }
         if captureTransition,let color,let copy=cmd.makeBlitCommandEncoder() {
             if outgoing==nil {outgoing=texture(w,h,.rgba16Float)}
             copy.copy(from:color,to:outgoing!)
@@ -854,6 +869,7 @@ class Renderer {
             e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
             e.setFragmentTexture(flatVolume,index:36)
+            e.setFragmentTexture(patches.atlas ?? maps[0],index:37)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
@@ -995,6 +1011,17 @@ class Renderer {
                     Batch(a,device,template:true).draw(e)
                 }
                 groom?.lashes(e,batches,&u,lensView)
+                if u.dive.x>0 {
+                    // Occlude particles with the scene. Preserve depth
+                    // for the lens blur so a speck cannot punch a hole
+                    // in the silhouette of a fish.
+                    var cycle=(Float(world.tick%5120)+fraction-1)/5120
+                    e.setVertexBytes(&cycle,length:MemoryLayout<Float>.stride,index:2)
+                    e.setRenderPipelineState(particles)
+                    e.setDepthStencilState(readDepth)
+                    e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                    e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:32*16*32)
+                }
                 if underground.mode != 0 {
                     e.setDepthStencilState(nil)
                     e.setRenderPipelineState(section)

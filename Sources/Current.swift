@@ -371,3 +371,77 @@ final class Capillary {
         return true
     }
 }
+
+
+// Four receiving planes share one R16F surface. Each incident square is
+// submitted as a pair of triangles. The fragment derivative gives the
+// reciprocal projected area even where a fold reverses the winding.
+final class SunPatches {
+    #if DETAIL_STUDY
+    private(set) var active=false
+    #endif
+    private(set) var atlas:MTLTexture?
+    private var order:MTLBuffer?
+    private let pipeline:MTLRenderPipelineState
+    private let side=224
+    private let texels=288
+
+    init(_ d:MTLDevice,_ lib:MTLLibrary) throws {
+        let p=MTLRenderPipelineDescriptor()
+        p.vertexFunction=lib.makeFunction(name:"sunPatchVS")
+        p.fragmentFunction=lib.makeFunction(name:"sunPatchFS")
+        let out=p.colorAttachments[0]!
+        out.pixelFormat = .r16Float
+        out.isBlendingEnabled=true
+        out.sourceRGBBlendFactor = .one
+        out.destinationRGBBlendFactor = .one
+        pipeline=try d.makeRenderPipelineState(descriptor:p)
+    }
+    func pass(_ d:MTLDevice,_ eye:V,_ u:inout Uniforms)->MTLRenderPassDescriptor? {
+        #if DETAIL_STUDY
+        active=false
+        #endif
+        guard u.dive.x>0,u.time.y==0,u.sun.w>0.01,u.dive.z<=0 else {return nil}
+        if order==nil {
+            let stride=UInt16(side+1)
+            var indices=[UInt16]()
+            indices.reserveCapacity(side*side*6)
+            for y in 0..<side {
+                for x in 0..<side {
+                    let j=UInt16(x)+UInt16(y)*stride
+                    indices.append(j);indices.append(j+1);indices.append(j+stride)
+                    indices.append(j+1);indices.append(j+1+stride);indices.append(j+stride)
+                }
+            }
+            order=d.makeBuffer(bytes:indices,length:indices.count*2)
+        }
+        if atlas==nil {
+            let descriptor=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r16Float,
+                width:texels*2,height:texels*2,mipmapped:false)
+            descriptor.storageMode = .private
+            descriptor.usage=[.shaderRead,.renderTarget]
+            atlas=d.makeTexture(descriptor:descriptor)
+        }
+        guard order != nil,let atlas else {return nil}
+        // Snap the origin to complete source and destination texels.
+        // A one-pixel camera move must not change the caustic pattern.
+        u.sunGrid=F(round(eye.x*10)*0.1,round(eye.z*10)*0.1,Float(side),Float(texels))
+        let p=MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture=atlas
+        p.colorAttachments[0].loadAction = .clear
+        p.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,0)
+        p.colorAttachments[0].storeAction = .store
+        return p
+    }
+    func draw(_ e:MTLRenderCommandEncoder,_ u:inout Uniforms,_ current:MTLTexture) {
+        guard let order else {return}
+        #if DETAIL_STUDY
+        active=true
+        #endif
+        e.setRenderPipelineState(pipeline)
+        e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+        e.setVertexTexture(current,index:0)
+        e.drawIndexedPrimitives(type:.triangle,indexCount:side*side*6,indexType:.uint16,
+            indexBuffer:order,indexBufferOffset:0,instanceCount:4)
+    }
+}
