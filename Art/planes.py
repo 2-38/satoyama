@@ -18,6 +18,41 @@ def hill(x, width):
     return np.exp(-np.square(x/width))
 
 
+def auricle(p, f):
+    # Lift the upper helix towards the brow. Roll the lobe inwards
+    # and leave a narrower attachment below the concha. Preserve the
+    # thin shell by carrying both faces with the same field.
+    x = abs(p[:, 0])+(3. if f else 0.)
+    y = p[:, 1]+(1. if f else 0.)
+    s = (p[:, 2]+(73. if f else 84.))/(.915 if f else 1.)
+    scale = .917 if f else 1.
+    h = (y+20.)/scale
+    skin = (ramp(53., 67., x)*ramp(43., 19., abs(s-3.))
+            *ramp(64., 23., h)*ramp(-59., -27., h))
+    ear = ramp(66., 81., x)*ramp(29., 15., abs(s-3.))
+    lobe = hill(h+22., 9.6)*hill(s-5., 10.)
+    border = hill(h+29.6, 4.9)*hill(s-10., 9.9)
+    root = hill(h+5., 16.)*hill(s-16., 5.)
+    rim = hill(h-14., 11.)*hill(s+8.5, 5.)
+    # The antihelix forks into a rounded upper and a pointed lower limb.
+    bend = -.96+.014*(h-1.2)**2
+    ridge = hill(s-bend, 3.2)*hill(h-3.5, 12.)
+    cut = hill(s-bend+3.67, 2.24)*hill(h-.4, 12.4)
+    tragus = hill(s-13.4, 3.12)*hill(h+5.57, 4.14)
+    neck = hill(h+13.9, 2.8)*hill(s-10.7, 3.85)
+    swell = hill(h+11.48-.17*s, 3.46)*hill(s-6., 3.)
+    fold = hill(h-5.83-.17*s, 2.69)*hill(s-4., 6.1)
+    bowl = hill(h-2.33-.17*s, 2.32)*hill(s-6., 5.3)
+    radial = ((1.16 if f else 2.06) + 1.06*rim - (3.32 if f else 2.35)*lobe
+              - 2.3*border+1.06*ridge-1.23*cut+1.49*swell-.76*neck)
+    width = (radial*ear+1.88*tragus+.74*fold-.62*bowl+.37*root)
+    lift = (6.92 if f else 7.5)+.168*h
+    lift += 1.36*border + 1.12*lobe - 2.24*hill(h+26., 7.5)*hill(s-5., 6.2)
+    back = (.08-.116*h-.067*(s-3.)-.63*rim-1.56*lobe+.96*border)*ear
+    back += .74*tragus-.85*neck+1.12*swell
+    return np.stack((np.sign(p[:, 0])*width, lift, back), 1)*(skin*scale)[:, None]
+
+
 def shape(p, f):
     # The two meshes share a topology in the central mask, but their lip
     # commissures, orbits and angles of the mandible are at different levels.
@@ -116,7 +151,8 @@ def shape(p, f):
     # neck. A zero slope at the centre keeps the commissures continuous.
     cap = face*ramp(77., 57., x)*ramp(47., 27., y)
     width *= ramp(0., 4.5, x)
-    return np.stack((sign*width, lift, depth), axis=1)*cap[:, None]
+    plane = np.stack((sign*width, lift, depth), axis=1)*cap[:, None]
+    return plane+auricle(p, f)
 
 def bake(name):
     data = Path('Assets', name+'.mesh').read_bytes()
