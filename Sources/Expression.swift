@@ -112,6 +112,80 @@ enum Eyelid {
 }
 
 
+// An eyelid masks the globe even where the front of the lid has
+// already left the sphere. Find its projected lip after each pose.
+// The old coarse clearance still serves the low-resolution head.
+struct LacrimalRim {
+    private struct Edge { let a,b:Int, lower:Bool }
+    private let edges:[Edge]
+    static let male=LacrimalRim("male"),female=LacrimalRim("female")
+    private init(_ name:String) {
+        let skin=Surface.get(name)
+        var strokes=[Edge]()
+        for j in stride(from:0,to:skin.indices.count,by:3) {
+            for k in 0..<3 {
+                let i=Int(skin.indices[j+k]),h=Int(skin.indices[j+(k+1)%3])
+                if h<=i {continue}
+                let a=skin.vertices[i],b=skin.vertices[h]
+                if abs(a.p.y)>0.009 || abs(abs(a.p.x)-0.032)>0.016 || a.p.z<0.004 {continue}
+                let tilt=a.n.y+b.n.y
+                if abs(tilt)<0.68 {continue}
+                strokes.append(Edge(a:i,b:h,lower:tilt>0))
+            }
+        }
+        edges=strokes
+    }
+    // 0.5 mm sampling across the free margin. Both coordinates in
+    // the resulting section are in the same unstretched mm as gap().
+    func profile(_ mesh:Mesh,_ start:Int,_ center:V,_ side:Float,
+                 _ right:V,_ up:V,_ front:V,_ woman:Bool,_ eyes:EyeMotion)->[P] {
+        let count=49,stretch=Eyelid.span(woman)
+        let lateral=right*(side/stretch)
+        let pole=mesh.base+mesh.rotate(center)
+        var bounds=[P](repeating:P(-18,18),count:count)
+        let glance=eyes.gaze*1000+P(0,0.28)
+        for e in edges {
+            let v=(mesh.v[start+e.a].p.xyz-pole)*1000
+            let x0=dot(v,lateral)
+            if abs(x0)>15 {continue}
+            let w=(mesh.v[start+e.b].p.xyz-pole)*1000
+            let x1=dot(w,lateral)
+            let dx=x1-x0
+            if abs(dx)<0.0001 {continue}
+            let lo=max(0,Int(ceil(24+2*min(x0,x1))))
+            let hi=min(count-1,Int(floor(24+2*max(x0,x1))))
+            if hi<lo {continue}
+            for j in lo...hi {
+                let x=Float(j)*0.5-12
+                let p=v+(w-v)*((x-x0)/dx)
+                let y=dot(p,up)
+                let a=P(x/14.2,y/13.9)
+                let local=P(x*(side*stretch),y)-glance
+                let sag=sqrt(max(0,1-dot(a,a)))*14.1
+                let bulge=(1-smooth(1.11,6.438,length(local)))*0.32
+                if dot(p,front)<sag+bulge-0.078 {continue}
+                if e.lower {bounds[j].x=max(bounds[j].x,y)}
+                else {bounds[j].y=min(bounds[j].y,y)}
+            }
+        }
+        for j in 0..<count {
+            let x=Float(j)*0.5-12
+            let g=Eyelid.gap(P(x,0),woman,eyes.lids)
+            let fallback=P(-g.y,g.x)
+            for i in 0...1 {
+                let diff=abs(bounds[j][i]-fallback[i])
+                if diff>1.85 {bounds[j][i]=fallback[i]}
+            }
+        }
+        return bounds
+    }
+    static func clearance(_ local:P,_ margin:[P])->P {
+        let x=min(48,max(0,local.x*2+24)), i=min(47,Int(x))
+        let p=margin[i]+(margin[i+1]-margin[i])*(x-Float(i))
+        return P(p.y-local.y,local.y-p.x)
+    }
+}
+
 // Locate each of the 263 eyebrow guides on the neutral forehead once.
 // The two derivatives refer to the same triangles as the root, including
 // during eye closure, inherited head growth and the last lean of the body.

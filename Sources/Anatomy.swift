@@ -125,6 +125,7 @@ extension Mesh {
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
+        let headStart=v.count
         if close {express(name,origin,nod,turn,t,eyes)}
         else {asset(name+lod,origin,nod)}
         let hair=Surface.get(name+part+lod)
@@ -158,6 +159,11 @@ extension Mesh {
             let pattern=Int((3*sat(traits?[1] ?? 0.5)).rounded())
             let band=16*Float(tint*8+pattern+(s>0 ? 4:0))
             let stretch=close ? Eyelid.span(female):1
+            var margin=[P]()
+            if close {
+                let line=female ? LacrimalRim.female:LacrimalRim.male
+                margin=line.profile(self,headStart,p,s,rotate(nod*east),rotate(nod*up),rotate(nod*south),female,eyes)
+            }
             let rings=close ? Eyelid.rings:6,segments=close ? Eyelid.sectors:16
             let start=v.count
             for ring in 0...rings {
@@ -169,7 +175,8 @@ extension Mesh {
                     let lens=1-smooth(0.2,1.16,length(iris))
                     let coord=V(offset.x*0.0142,offset.y*0.0139,0.0141*cos(theta)+lens*0.00032)
                     let normal=normalize(V(offset.x/stretch+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
-                    let gap=Eyelid.gap(P(coord.x*s,coord.y)*1000,female,eyes.lids)
+                    let mm=P(coord.x*s,coord.y)*1000
+                    let gap=close ? LacrimalRim.clearance(mm,margin):Eyelid.gap(mm,female,eyes.lids)
                     // Store the two lid clearances in the lengths of the
                     // normal and gaze axis. Both undergo rigid rotations.
                     let axis=rotate(nod*south)*(1+gap.x/32)

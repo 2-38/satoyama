@@ -1907,12 +1907,18 @@ final class StageClock {
     struct FaceProjection {
         let wide,high:Int
         var depth:[Float],layer:[Int]
+        var rim=[P]()
         init(_ w:Int,_ h:Int) {
             wide=w;high=h
             depth=[Float](repeating:-1,count:w*h)
             layer=[Int](repeating:0,count:w*h)
         }
-        mutating func draw(_ mesh:Mesh,_ vertices:[V],_ accepted:Set<Int>) {
+        mutating func draw(_ mesh:Mesh,_ vertices:[V],_ accepted:Set<Int>,lids:Bool=false) {
+            if lids {rim=Array(repeating:.zero,count:wide*high)}
+            func gaps(_ index:UInt32)->P {
+                let v=mesh.v[Int(index)]
+                return (P(length(v.n.xyz),length(v.c.xyz))-1)*32
+            }
             for k in stride(from:0,to:mesh.i.count,by:3) {
                 let index=Int(mesh.i[k])
                 let mat=Int(mesh.v[index].n.w.rounded())
@@ -1931,7 +1937,13 @@ final class StageClock {
                         let j=(px*v.y-py*v.x)/det,h=(py*u.x-px*u.y)/det
                         if h<0 || j<0 || j+h>1 {continue}
                         let z=p.z+j*u.z+h*v.z,idx=y*wide+x
-                        if z>depth[idx] {depth[idx]=z;layer[idx]=mat}
+                        if z>depth[idx] {
+                            depth[idx]=z;layer[idx]=mat
+                            if lids && mat==30 {
+                                let a=gaps(mesh.i[k]),b=gaps(mesh.i[k+1]),c=gaps(mesh.i[k+2])
+                                rim[idx]=a+j*(b-a)+h*(c-a)
+                            }
+                        }
                     }
                 }
             }
@@ -3225,6 +3237,7 @@ final class StageClock {
         for _ in 0..<8 {_=family.register(0,0,"来訪")}
         let width=1740,height=352
         var open=0,shut=0
+        var rims=[P](),dries=0
         var smallest=P(100,100),largest=P.zero
         var leak:Float=0,drift:Float=0
         for id in family.members.indices {
@@ -3250,7 +3263,23 @@ final class StageClock {
                         return V(dot(p,side)*16000+Float(width/2),dot(p,vertical)*16000+Float(height/2),dot(p,axis))
                     }
                     var image=FaceProjection(width,height)
-                    image.draw(m,vertices,[20,30,31])
+                    image.draw(m,vertices,[20,30,31],lids:true)
+                    if phase==0 || phase==6 {
+                        for root in [i,i+Eyelid.vertices] {
+                            for step in -7...7 {
+                                // The first/last visible sample at 1 mm stations.
+                                // Only the skin and cornea participate in this pass.
+                                let x=Int(vertices[root].x)+16*step
+                                if x<0 || x>=width {continue}
+                                let rows=stride(from:x,to:image.layer.count,by:width)
+                                let samples=rows.filter{image.layer[$0]==30}
+                                guard let a=samples.first,let b=samples.last,samples.count>18 else {continue}
+                                let error=P(image.rim[a].x,image.rim[b].y)-1/32
+                                rims.append(abs(error))
+                                if error.x>0.26 {dries+=1}
+                            }
+                        }
+                    }
                     var low=[P](repeating:P(1900,1900),count:2),high=[P.zero,P.zero]
                     var area:Float=0
                     for k in image.layer.indices where image.layer[k]==30 {
@@ -3273,6 +3302,13 @@ final class StageClock {
                     previous=area
                 }
             }
+        }
+        let lower=rims.map{$0.x}.sorted(),upper=rims.map{$0.y}.sorted()
+        let n=lower.count
+        Study.require(n>1250)
+        Study.require(lower[n*95/100]<0.15 && upper[n*95/100]<0.09 && dries==0)
+        for i in [n/2,n*95/100,n-1] {
+            print("margin",i,n,"error mm",lower[i],upper[i],"off edge",dries)
         }
         print("orbit",open,"eyes mm",smallest,largest,"closed pairs",shut,"leak mm2",leak,"reversal mm2",drift)
         Study.require(open==96 && shut==24 && leak==0 && drift<1)
