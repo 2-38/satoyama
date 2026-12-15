@@ -851,22 +851,6 @@ extension Mesh {
             v[k].p+=F(axes.columns.1*y,0)
             v[k].c*=F(1-0.941*a.shadow,1-0.983*a.shadow,1-0.974*a.shadow,1)
         }
-        // Keep the lash line outside a spherical cornea. Applying a full
-        // unit of the source blink moves the upper lid past the lower one.
-        // Limit the travel and bend it around the globe instead.
-        for d in pose.channels[0] where d.position.y < -0.001 {
-            let k=Int(first)+d.index
-            let q=v[k].p.xyz-(base+rotate(origin))
-            let local=axes.transpose*q
-            let x=abs(local.x)-(name=="male" ? 0.0317:0.0315)
-            let y=local.y-0.00015
-            let pad:Float=0.01499
-            let cover=pad*pad-x*x-y*y
-            if cover>0 && local.z>0.008 {
-                let rim=sqrt(cover)+(name=="male" ? 0.00219:0.00119)
-                v[k].p+=F(axes.columns.2*max(0,rim-local.z),0)
-            }
-        }
         // Keep the crease attached to the moving lid. The opening
         // relaxes fully into the same closed seam in every family.
         let liftFold=1-0.763*eyes.lids
