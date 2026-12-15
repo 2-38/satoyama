@@ -5,7 +5,7 @@ import simd
 // another subject must be reversible in both a live and a replayed garden.
 enum CloseLook:Int,CaseIterable {
     case bloom=53,clover,pool,wood,tiles,window,maple
-    case waterStone=130,aquatic,pergola,wisteria,balconyPlant,tidal
+    case waterStone=130,aquatic,pergola,wisteria,balconyPlant,tidal,thatch
     var title:String {
         switch self {
         case .bloom:return "草花"
@@ -13,6 +13,7 @@ enum CloseLook:Int,CaseIterable {
         case .pool:return "水たまり"
         case .wood:return "薪の木口"
         case .tiles:return "軒の瓦"
+        case .thatch:return "茅葺きの軒先"
         case .window:return "窓辺"
         case .maple:return "川辺のモミジ"
         case .waterStone:return "橋の手水鉢"
@@ -30,6 +31,7 @@ enum CloseLook:Int,CaseIterable {
         case .pool,.waterStone,.aquatic,.tidal:return nil
         case .wood:return .firewood
         case .tiles:return .eaveTile
+        case .thatch:return .reedEaves
         case .window:return .pane
         case .maple:return .spray
         case .pergola:return .roofArbor
@@ -54,7 +56,12 @@ enum CloseLook:Int,CaseIterable {
         case .wood:
             return Camera(center:start+pose.z.xyz*0.985,yaw:toward+0.312,pitch:0.19,radius:0.86)
         case .tiles:
-            return Camera(center:start+pose.z.xyz*0.092,yaw:toward+Float.pi+0.86,pitch:0.49,radius:1.1)
+            // Look at the actual boss, including parcels on the far bank.
+            let centre=start+pose.x.xyz*0.223+pose.y.xyz*0.057-pose.z.xyz*0.022
+            return Camera(center:centre,yaw:toward+Float.pi+0.365,pitch:0.062,radius:0.655)
+        case .thatch:
+            let edge=start-pose.y.xyz*0.035-pose.z.xyz*0.121
+            return Camera(center:edge,yaw:toward+Float.pi+0.841,pitch:0.106,radius:1.183)
         case .window:
             // A side alley can be less than three metres across. Use
             // the street side, looking in above the balcony rail.
@@ -136,6 +143,12 @@ extension Renderer {
                         let group=candidates.filter {($0.center.x<0)==(p.x<0) && abs($0.center.z-p.y)<3.7}
                         if let end=group.max(by:{dot($0.center,axis)<dot($1.center,axis)}) {results.append(end)}
                     }
+                } else if entry == .tiles || entry == .thatch {
+                    // Pick a central bundle, avoiding the verge boards and
+                    // facing into the open street even if the roof is rotated.
+                    let side=candidates.filter{cos($0.yaw)*$0.center.z<=0}
+                    let row=side.isEmpty ? candidates:side
+                    if !row.isEmpty {results.append(row[row.count/2])}
                 } else if !candidates.isEmpty {results.append(candidates[candidates.count/2])}
             }
             if entry == .clover {gather(currentGarden)}

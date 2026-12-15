@@ -319,7 +319,7 @@ extension Mesh {
                         let point=foot+n*(0.296+0.097*u+dither)
                         let reedTint=shade*bedding.r(0.948,1.056)*(1.0-u*0.162)
                         fit(k==0 ? .reedEaves:.reedBundle,point,east*(w/0.284*(j%2==0 ? 1:-1)),n,
-                            axis*(z/0.456),reedTint,size:0.345,bounds:0.733,phase:seed)
+                            axis*(z/0.456),reedTint,size:0.345,bounds:0.733,phase:seed,info:k==0 ? 1:0)
                     }
                 }
                 let first=v.count

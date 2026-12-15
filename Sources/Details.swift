@@ -497,11 +497,12 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw,leaf,growth:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth,roof:MTLRenderPipelineState
     #if DETAIL_STUDY
     var rawLeaves=false
     #endif
     private var growthDraws=Set<Int>()
+    private var roofDraws=Set<Int>()
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
@@ -647,9 +648,9 @@ final class DetailLibrary {
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
-         _ growth:MTLRenderPipelineState) {
+         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth
+        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
@@ -664,6 +665,9 @@ final class DetailLibrary {
         if !model.v.isEmpty && model.v.allSatisfy({$0.n.w>=65 && $0.n.w<=68}) {
             growthDraws.insert(index)
         }
+        if !model.v.isEmpty && model.v.allSatisfy({v in
+            v.n.w==7 || v.n.w==56 || v.n.w==61
+        }) {roofDraws.insert(index)}
         let b=Batch(model,device,template:true)
         template[index]=b
         return b
@@ -767,6 +771,13 @@ final class DetailLibrary {
                 let pixels=item.size/frame.settings.x
                 let level:Int
                 switch kind {
+                case .eaveTile,.pantile,.crownTile:
+                    // A coarse cross-section can cut across a fine one
+                    // by several mm. A sub-mm shadow texel can resolve
+                    // that difference as a triangle on the glaze.
+                    level=pixels>lod.z ? 3:pixels>lod.y ? 2:pixels>lod.x ? 1:0
+                case .reedBundle,.reedEaves:
+                    level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
                 case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.newel,.handrail,.hewnBowl,.kakehi:
                     level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
                 default:level=pixels>lod.x ? 1:0
@@ -797,7 +808,8 @@ final class DetailLibrary {
             var current=surface
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
-                          growthDraws.contains(index) ? growth:(index/4==Piece.kasa.rawValue ? straw:solid)
+                          growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
+                          (index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)

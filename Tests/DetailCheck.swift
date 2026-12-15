@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -863,6 +863,29 @@ final class StageClock {
             renderer.camera=Camera(center:V(1.055,1.49,1.18),yaw:1.027,pitch:0.26,radius:0.66)
         case "house":
             renderer.camera=Camera(center:V(8,2.55,-5),yaw:-0.71,pitch:0.31,radius:11.8)
+        case "crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar":
+            let woven=name.hasPrefix("thatch")
+            let pieces=Mesh(instanced:true)
+            if woven {
+                world=early()
+                pieces.build(0,world)
+            } else {pieces.plot(0,Lot(use:.home))}
+            let edge=pieces.parts.filter{$0.shape==(woven ? Piece.reedEaves:.eaveTile) && $0.transform.z.z<0}
+            let index=max(0,edge.count/2-4)
+            let a=Study.value(edge.indices.contains(index) ? edge[index].transform:nil)
+            let target=woven ? V(0,-0.026,-0.123):V(0.223,0.057,-0.022)
+            let head=a.anchor.xyz+a.x.xyz*target.x+a.y.xyz*target.y+a.z.xyz*target.z
+            let near=atan2(-a.z.x,-a.z.z)
+            let down=asin(-normalize(a.z.xyz).y)
+            switch name {
+            case "crestTile":renderer.camera=Camera(center:head,yaw:near-0.12,pitch:down+0.02,radius:0.241)
+            case "noseTile":renderer.camera=Camera(center:head+up*0.02,yaw:near+0.47,pitch:0.12,radius:0.578)
+            case "tileSeam":renderer.camera=Camera(center:head+a.z.xyz*0.56,yaw:near-0.72,pitch:0.72,radius:0.637)
+            case "tileGroup":renderer.camera=Camera(center:head+a.z.xyz*0.5,yaw:near+1.01,pitch:0.49,radius:1.493)
+            case "thatchFace":renderer.camera=Camera(center:head,yaw:near+0.16,pitch:down+0.11,radius:0.295)
+            case "thatchSeam":renderer.camera=Camera(center:head+up*0.193,yaw:near-0.535,pitch:0.42,radius:0.722)
+            default:renderer.camera=Camera(center:head,yaw:near+1.03,pitch:0.047,radius:1.325)
+            }
         case "tile":
             renderer.camera=Camera(center:V(6.27,4.15,-2.8),yaw:-0.68,pitch:0.41,radius:3.04)
         case "door":
@@ -2139,6 +2162,61 @@ final class StageClock {
         print("hair poses",poses,"paired points",n,"max mm",delta,"fallback mm",bend)
         Study.require(poses==48 && delta<0.04 && bend<0.005)
     }
+    static func eaveTest() {
+        let shapes:[Piece]=[.pantile,.eaveTile,.crownTile,.reedBundle,.reedEaves]
+        var reach=[Piece:V]()
+        for s in shapes {
+            var radius=V.zero
+            for level in 0...3 {
+                let m=s.shape(level)
+                validate(m)
+                for vertex in m.v {
+                    Study.require(abs(1-length(vertex.n.xyz))<1e-4)
+                    radius=max(radius,abs(vertex.p.xyz))
+                }
+                print("eave",s,level,m.v.count,m.i.count/3,radius)
+            }
+            reach[s]=radius
+        }
+        var count=0
+        var spare:Float=1
+        for key in ["cabin","home"] {
+            let m=sampleModel(key,true)
+            for p in m.parts {
+                guard let r=reach[p.shape] else {continue}
+                count+=1
+                let a=p.transform
+                let bend:Float=(p.shape == .reedBundle || p.shape == .reedEaves) ? 0.034:0
+                let scale=V(length(a.x.xyz),length(a.y.xyz),length(a.z.xyz))
+                let extra=p.radius-(length(r*scale)+bend)
+                spare=min(spare,extra)
+            }
+        }
+        Study.require(count>650 && spare>=0)
+        var low:Float=100,high:Float=0,forward:Float=1,relief:Float=0
+        for level in 1...3 {
+            let m=Mesh()
+            m.tomoe(level,.zero)
+            validate(m)
+            for p in m.v {
+                low=min(low,-1000*p.p.z)
+                high=max(high,-1000*p.p.z)
+                forward=min(forward,-p.n.z)
+            }
+            for k in stride(from:0,to:m.i.count,by:3) {
+                let a=m.v[Int(m.i[k])].p.xyz
+                let b=m.v[Int(m.i[k+1])].p.xyz
+                let c=m.v[Int(m.i[k+2])].p.xyz
+                let n=cross(b-a,c-a)
+                Study.require(n.z<0)
+                relief-=n.z*0.5
+            }
+        }
+        Study.require(low<0 && high>5 && forward>0)
+        print("roofs",count,"minimum margin",spare,"stamp mm",low,high,"forward",forward,"projected",relief)
+        Study.require(abs(relief/(.pi*0.027*0.027*3)-1)<0.006)
+    }
+
     static func littoralTest() {
         var shapes=[Mesh]()
         for level in 0...3 {
@@ -3688,6 +3766,7 @@ final class StageClock {
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
+        if args==["--eave-fit"] {eaveTest();return}
         if args==["--littoral-fit"] {littoralTest();return}
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}

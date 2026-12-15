@@ -124,7 +124,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         let menu=NSMenu(title:"小さな景色")
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         var inspected=Set<Int>()
-        for terrain in ["wild","path","city","shore"] {
+        for terrain in ["wild","path","city","shore","cottage"] {
             g.command(9)
             g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
             if terrain=="shore" {
@@ -132,6 +132,13 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                 let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:1)
                 g.archive=Archive.natural(seed:81,setting:place,region:bay)
                 r.region(bay,81)
+            }
+            if terrain=="cottage" {
+                r.region(nil,81)
+                g.archive=Archive.natural(seed:81,at:Date(timeIntervalSince1970:1797224400),zone:Study.value(TimeZone(secondsFromGMT:32400)))
+                g.archive.world.season?.camp=0
+                g.archive.world.season?.settled=35
+                g.archive.world.lots[0]=Lot(use:.home)
             }
             if terrain=="path" {g.archive.world.rain=true}
             if terrain=="city" {
@@ -145,6 +152,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let choices=menu.items.filter{CloseLook(rawValue:$0.tag) != nil}
             print("choices",terrain,choices.map{$0.tag})
             Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == (terrain=="shore"))
+            if terrain=="cottage" {
+                Study.require(choices.contains{$0.tag==CloseLook.thatch.rawValue})
+            }
             for i in choices {
                 let id=i.tag
                 Study.require(g.validateMenuItem(i))

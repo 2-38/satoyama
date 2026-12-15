@@ -235,10 +235,16 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         p+=float3(1.,-.086,.34)*(gust*b.x.w*(1.+.74*u.time.y)*h*h);
     }
     if(a.n.w==61.) {
-        float wave=sin(a.p.w*23.71+b.anchor.w);
-        float taper=1.-a.c.w;
-        p+=b.x.xyz*(.0074*taper*wave)+b.y.xyz*(.004*taper*wave);
-        p+=b.z.xyz*(.033*taper*cos(b.anchor.w+12.*a.p.w));
+        // The walls, lips and cores of a stem have distinct UVs. Bend
+        // them in physical coordinates so coincident rims stay closed.
+        float phase=a.p.x*23.71+b.anchor.w;
+        float taper=1.-smoothstep(-.18,.34,a.p.z);
+        float move=sin(phase)*taper;
+        float wind=sin(2.38*u.time.x+phase+dot(b.anchor.xz,float2(.45,.16)));
+        float fibre=(.0011+.00064*u.time.y)*wind*taper*taper;
+        fibre*=smoothstep(-.056,.014,a.p.y);
+        p+=b.x.xyz*(.0041*move+fibre)+b.y.xyz*(.0034*move+fibre*.38);
+        p+=b.z.xyz*(mix(.026,.0051,b.z.w)*taper*cos(b.anchor.w+12.*a.p.x));
     }
     if(a.n.w==57.) {
         float2 q=float2(a.p.w,a.c.w);
