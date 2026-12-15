@@ -417,5 +417,67 @@ extension DetailCheck {
             Study.require(shut>0 && open>1980 && noseStep<0.00044 && furthest<0.08)
         }
     }
+
+    static let coilScenes=["snake","snakeFace","snakeBack","snakeTop","snakeWide","snakeFlick"]
+    static func coilCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let snake=CoilBank.stripe
+        let views=snake.views(w,f)
+        if key=="snakeFace" || key=="snakeFlick" {return views[1]}
+        if key=="snakeBack" {return views[2]}
+        if key=="snakeWide" {return Camera(center:snake.at-up*0.087,yaw:1.54,pitch:0.35,radius:1.219)}
+        if key=="snakeTop" {return Camera(center:snake.at,yaw:0.52,pitch:1.412,radius:0.499)}
+        return views[0]
+    }
+    static func coilScene(_ key:String,_ renderer:Renderer)->World {
+        var w=dragonWorld(false)
+        if key=="snakeFlick" {w.tick=8}
+        renderer.region(Region.japan(false),81)
+        renderer.camera=coilCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func coilFit() {
+        let snake=CoilBank.stripe
+        var w=dragonWorld(false)
+        var hidden=w
+        hidden.community.values=hidden.community.values.map{_ in 0}
+        print("stripe available",snake.visible(w),snake.visible(hidden),snake.visible(dragonWorld(true)))
+        Study.require(snake.visible(w) && !snake.visible(hidden) && !snake.visible(dragonWorld(true)))
+        let clear=Mesh(instanced:true),full=Mesh(instanced:true)
+        clear.regional(hidden,0)
+        full.regional(w,0)
+        Study.require(full.parts.filter{$0.shape == .stripe}.count==1)
+        Study.require(!clear.parts.contains{$0.shape == .stripe})
+        for n in 0...3 {
+            let bank=shellCheck(.snakeBank,n,0.75)
+            let top=bank.v.filter{length(P($0.p.x,$0.p.z))<0.231 && $0.p.y > -0.042}
+            let deviation=top.map{abs($0.p.y)}.max() ?? 0
+            let body=shellCheck(.stripe,n,0.292)
+            let bottom=body.v.filter{$0.n.w==244}.map{$0.p.y}.min() ?? 1
+            print("substrate mm",n,deviation*1000,bottom*1000)
+            Study.require(deviation<0.001 && abs(bottom)<0.00083)
+        }
+        var arrival:Float=0,lowest:Float=1,highest:Float=0
+        var error:Float=0
+        for frame in 0..<540 {
+            w.tick=frame/3
+            let f=Float(frame%3)/3
+            let pose=snake.pose(w,f),target=snake.views(w,f)[1].center
+            var a=V(0,0.008483,0)
+            var sum:Float=0
+            for i in 1...168 {
+                let next=snake.point(pose,V(0,0.008483,Float(i)*0.001))
+                sum+=length(next-a)
+                a=next
+            }
+            error=max(error,abs(sum-0.168))
+            arrival=max(arrival,pose.z)
+            let height=target.y-snake.at.y
+            highest=max(height,highest)
+            lowest=min(height,lowest)
+            Study.require(length(target).isFinite && height>0.012 && height<0.094)
+        }
+        print("nose range mm",lowest*1000,highest*1000,"flick",arrival,"length error mm",error*1000)
+        Study.require(error<0.000031 && arrival>0.991)
+    }
 }
 #endif

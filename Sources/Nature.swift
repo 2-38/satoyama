@@ -218,11 +218,12 @@ extension Mesh {
             // At the split log the long oat heads lean toward the centre.
             // Keep the grass short on the two edges without deleting it.
             let logGap=distance(p,SunLizard.logCenter)
-            let edges=max(0.024,0.926*(logGap-0.208))
+            let clearing=distance(p,CoilBank.shelf)
+            let edges=max(0.024,0.926*min(logGap-0.208,clearing-0.437))
             grasses(p,min(cut,bladeHeight,edges),&rng)
             if rng.r()<0.025 {
                 let bed=clip ? min(1,max(0.035,(gap-0.326)*1.24)):1
-                let span=min(bed,max(0.035,(logGap-0.243)*1.293))
+                let span=min(bed,max(0.035,min(logGap-0.243,clearing-0.413)*1.293))
                 foliage(pos(p)+up*(0.34*span),V(0.65,0.44,0.65)*span,rgb(0x648631),26,&rng)
             }
         }

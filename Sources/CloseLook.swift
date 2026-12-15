@@ -23,6 +23,13 @@ enum CloseLook:Int,CaseIterable {
         default:return nil
         }
     }
+    case stripedSnake
+    var snake:CoilBank? {
+        switch self {
+        case .stripedSnake:return .stripe
+        default:return nil
+        }
+    }
     var insect:Dragon? {
         switch self {
         case .darner:return .darner
@@ -30,7 +37,7 @@ enum CloseLook:Int,CaseIterable {
         default:return nil
         }
     }
-    var visitor:Bool {self == .doe || frog != nil || insect != nil || lizard != nil || turtle != nil}
+    var visitor:Bool {self == .doe || frog != nil || insect != nil || snake != nil || lizard != nil || turtle != nil}
     var frog:FrogBank? {
         switch self {
         case .pondFrog:return .pond
@@ -44,6 +51,7 @@ enum CloseLook:Int,CaseIterable {
         case .slider:return "アカミミガメ"
         case .skink:return "ニホントカゲ"
         case .grassLizard:return "ニホンカナヘビ"
+        case .stripedSnake:return "シマヘビ"
         case .doe:return "ニホンジカ"
         case .darner:return "ギンヤンマ"
         case .damsel:return "クロイトトンボ"
@@ -70,6 +78,7 @@ enum CloseLook:Int,CaseIterable {
         case .bloom:return .bloom
         case .clover:return .clover
         case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
+        case .stripedSnake:return nil
         case .skink,.grassLizard:return nil
         case .reeves,.slider:return nil
         case .wood:return .firewood
@@ -112,6 +121,7 @@ enum CloseLook:Int,CaseIterable {
             let side:Float=pose.y.w<0 ? -1:1
             return Camera(center:start-z*0.191-up*0.047,yaw:toward+side*0.206,pitch:0.073,radius:1.435)
         case .pool,.waterStone,.aquatic,.tidal,.doe,.pondFrog,.wrinkledFrog,.darner,.damsel:return nil
+        case .stripedSnake:return nil
         case .skink,.grassLizard:return nil
         case .reeves,.slider:return nil
         case .pergola:
@@ -148,6 +158,7 @@ extension Renderer {
         if let frog=entry.frog {return frog.visible(w) ? frog.views:[]}
         if let animal=entry.turtle {return animal.visible(w) ? animal.views(w,fraction):[]}
         if let animal=entry.lizard {return animal.visible(w) ? animal.views(w,fraction):[]}
+        if let animal=entry.snake {return animal.visible(w) ? animal.views(w,fraction):[]}
         if let bug=entry.insect {return bug.visible(w) ? bug.views(w,fraction):[]}
         if entry == .doe {
             guard Sika.present(w),let p=Sika.pose(Sika.time(w,fraction)) else {return []}

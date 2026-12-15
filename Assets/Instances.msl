@@ -143,7 +143,41 @@ inline float3 lizardPose(float3 v,float z,Placement b) {
     float f=v.z*cos(pitch)-v.y*sin(pitch);
     return float3(v.x*cos(yaw)+f*sin(yaw),y,f*cos(yaw)-v.x*sin(yaw));
 }
+// Offset from the tangent point of the two resting loops. A negative
+// station stays on the bank even where the rear loop crosses +Z.
+inline float3 snakePoint(V a,Placement b,thread float3& normal) {
+    float3 p=a.p.xyz;
+    if(a.n.w==244. && a.c.w<=0.)return p;
+    if(a.n.w==246.) {
+        p.z-=.037*(1.-b.y.w);
+        float flick=b.z.w*smoothstep(.168,.194,p.z);
+        p.y+=.00351*flick;
+        p.x+=.00141*flick;
+    }
+    float2 aim=float2(b.anchor.w,b.x.w);
+    float bend=max(1.e-5,length(aim));
+    float3 delta=float3(aim,0.)/bend;
+    float r=.081/bend;
+    float t=min(p.z,.081)/r;
+    float3 center=float3(0.,.008483,0.)+r*(delta*(1.-cos(t))+float3(0.,0.,sin(t)));
+    float3 tangent=delta*sin(t)+float3(0.,0.,cos(t));
+    float3 right=normalize(float3(tangent.z,0.,-tangent.x));
+    float3 f=float3(-right.z,0.,right.x);
+    float start=asin(tangent.y);
+    float radius=.042/max(.00001,start);
+    float beta=start-clamp(p.z-.081,0.,.042)/radius;
+    if(p.z>.081) {
+        center+=f*radius*(sin(start)-sin(beta));
+        center.y+=radius*(cos(beta)-cos(start));
+    }
+    center+=f*max(0.,p.z-.123);
+    float3 vertical=float3(0.,cos(beta),0.)-f*sin(beta);
+    float3 forward=f*cos(beta)+float3(0.,sin(beta),0.);
+    normal=right*normal.x+vertical*normal.y+forward*normal.z;
+    return center+right*p.x+vertical*(p.y-.008483);
+}
 inline float3 ranidAxis(V a) {
+    if(a.n.w==245.)return normalize(float3(copysign(.936,a.p.x),.256,.247));
     if(a.n.w>=239.)return normalize(float3(copysign(.913,a.p.x),.317,.327));
     if(a.n.w>=235.)return normalize(float3(copysign(.893,a.p.x),.167,.461));
     return normalize(float3(copysign(.804,a.p.x),.12,.591));
@@ -183,6 +217,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=244. && a.n.w<=246.) {
+        float3 normal=a.n.xyz,local=snakePoint(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
     if(a.n.w>=237. && a.n.w<=240.) {
         float3 local=a.p.xyz;
         float3 pivot=a.p.z<0. ? float3(0.,0.,-.005):float3(0.,.008,.043);
@@ -528,6 +566,20 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         float3 d=ranidLid(a,b.anchor.w);
         n=normalize(x*(d.x/dot(x,x))+y*(d.y/dot(y,y))+z*(d.z/dot(z,z)));
         c.w=1.;
+    }
+    if(mat>=244. && mat<=246.) {
+        float3 axis=a.n.xyz;
+        snakePoint(a,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        if(mat==245.) {
+            float3 face=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),face));
+            st=float2(dot(a.n.xyz,right),dot(a.n.xyz,cross(face,right)));
+        }
+        c.w=a.p.y*1000.;
+    }
+    if(mat==247.) {
+        c.w=b.anchor.w*a.p.w;
+        st=a.p.xz*1000.;
     }
     if(mat>=237. && mat<=240.) {
         float3 axis=mat==240. ? ranidLid(a,b.z.w):a.n.xyz;

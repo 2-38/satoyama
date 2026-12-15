@@ -55,6 +55,7 @@ enum Piece:Int,CaseIterable {
     case pondFrog,wrinkledFrog,graniteShelf
     case pondTurtle,sliderTurtle,pondSnout,sliderSnout
     case skink,grassLizard,driftwood
+    case stripe,snakeBank
     case darner,damsel,dragonReed
     case darnerFront,darnerBack,damselFront,damselBack
     case darnerPane,darnerFan,damselPane,damselFan
@@ -209,6 +210,8 @@ enum Piece:Int,CaseIterable {
         case .pondSnout,.sliderSnout:return V(28,104,338)
         case .skink,.grassLizard:return V(66,234,708)
         case .driftwood:return V(108,377,894)
+        case .stripe:return V(57,197,615)
+        case .snakeBank:return V(115,469,1274)
         case .dragonReed:return V(33,151,431)
         case .graniteShelf:return V(82,245,612)
         }
@@ -346,6 +349,8 @@ enum Piece:Int,CaseIterable {
         case .graniteShelf:FrogBank.rock(m,level)
         case .skink,.grassLizard:Lacertid(m,level,self == .skink).build()
         case .driftwood:Driftwood.log(m,level)
+        case .stripe:StripedSnake(m,level).build()
+        case .snakeBank:StripedSnake(m,level).bank()
         case .pondTurtle,.sliderTurtle:Terrapin(m,level,self == .sliderTurtle).body()
         case .pondSnout,.sliderSnout:Terrapin(m,level,self == .sliderSnout).head()
         case .darner,.damsel:Odonate(m,level,self == .damsel).build()
@@ -809,7 +814,7 @@ final class DetailLibrary {
                 switch kind {
                 case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf,
                      .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
-                     .skink,.grassLizard,.driftwood,
+                     .skink,.grassLizard,.driftwood,.stripe,.snakeBank,
                      .darner,.damsel,.dragonReed:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve

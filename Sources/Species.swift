@@ -31,6 +31,10 @@ extension Mesh {
                 lizard.place(self,w,fraction,v>=0.072)
                 continue
             }
+            if taxon.name==CoilBank.stripe.taxon {
+                CoilBank.stripe.place(self,w,fraction,v>=0.072)
+                continue
+            }
             if v<0.072 {continue}
             let index=Float(j)
             let x=5+index.truncatingRemainder(dividingBy:5)*1.04
@@ -44,15 +48,6 @@ extension Mesh {
                 sika(w,Sika.time(w,fraction))
                 // Keep the old draw stream stable for later taxa.
                 for _ in 0..<88 {_=rng.r()}
-            case "Elaphe quadrivirgata":
-                let q=P(5.4+1.4*sin(t*0.29),1.39+0.13*cos(index))
-                pose(pos(q)+up*0.024,1.57)
-                let c=north ? rgb(0x609a45):rgb(0x67513a)
-                for k in 0..<15 {
-                    let u=Float(k)*0.0667
-                    let p=V(0.036*sin(phase*3+u*8),0,u*0.81)
-                    oval(p,V(0.022,0.017,0.052)*(0.35+u*0.72),c)
-                }
             case "Chiromantes haematocheir","Scopimera globosa","Austruca lactea","Batillaria multiformis","Karaftohelix gainesi":
                 let q=P(3.2+0.27*sin(phase),-34+Float(j%3)*0.16)
                 pose(pos(q)+up*0.041)
