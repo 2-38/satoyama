@@ -89,7 +89,7 @@ struct FacialGrowth:Sendable {
 // All landmarks live in the neutral eye frame used by the growth field.
 struct HeadProfile:Sendable {
     private let skull,cheeks,orbit,forehead,chin,front,back:Float
-    private let widening,lift,early,tender:Float
+    private let widening,lift,early,tender,suckling:Float
     let apparent:Float
     // This is a visual reading of the existing five facial loci. Give
     // each allele a broad and a curved response, then combine the pair
@@ -139,6 +139,7 @@ struct HeadProfile:Sendable {
         style=traits
         force=0.35+0.65*smooth(0.5,15,age)
         early=1-smooth(0.35,8.7,age)
+        suckling=1-smooth(-0.6,4.6,age)
         tender=1-smooth(5,17.5,age)
         let mature=smooth(35,78,age)
         let cant:Float=(f ? 0.00026:-0.00017)+0.00129*traits.cant-0.00037*mature
@@ -260,14 +261,21 @@ struct HeadProfile:Sendable {
             let cheek=Weight(0.014,0.046,a,right)*Weight(0.080,0.061,a,right)
             let low=Weight(-0.014,-0.064,p.y,up)*Weight(-0.128,-0.061,p.y,up)
             let plump=cheek*forward*low
-            let lips=Weight(0.041,0.023,a,right)*Weight(-0.045,-0.069,p.y,up)
+            let lips=Weight(0.049,0.023,a,right)*Weight(-0.037,-0.067,p.y,up)
+            let width=lips*Weight(-0.116,-0.084,p.y,up)
+            let root=Weight(-0.009,-0.035,p.y,up)*Weight(-0.062,-0.041,p.y,up)
+            let flare=root*Weight(0.035,0.021,a,right)*Weight(0.001,0.015,p.z,south)
             let inner=Weight(0.022,0.006,a,right)
             let bridge=inner*Weight(0.017,-0.013,p.y,up)*Weight(-0.066,-0.041,p.y,up)
             let prominence=Weight(0.006,0.038,p.z,south)
             let soft=Weight(0.010,-0.059,p.y,up)*Weight(0.052,0.025,a,right)
-            x=x+x*Weight(early)*(plump*Weight(0.014)+lips*forward*Weight(-0.109))
-            let relief=bridge*prominence*Weight(-0.00299)+plump*Weight(0.00337)
-            let muzzle=lips*forward*Weight(-0.00325)
+            // A short nose still has a wing. Keep the corners of
+            // the mouth apart as the jaw shortens in profile.
+            let cheeks=plump*Weight(0.014)+width*forward*Weight(woman ? 0.087:0.065)
+            x=x+x*Weight(early)*(cheeks+flare*Weight(0.093))
+            let dome=bridge*Weight(0.019,0.037,p.z,south)
+            let relief=bridge*prominence*Weight(-0.00216)+plump*Weight(0.00312)+dome*Weight(0.00214)
+            let muzzle=lips*forward*Weight(-0.00147)
             z=z+Weight(early*front)*(relief+muzzle+soft*forward*Weight(-0.0023))
             // The infant buccal pad continues into the mandibular
             // border. Lower the maximum roundness gradually away from
@@ -328,7 +336,7 @@ struct HeadProfile:Sendable {
                 let around=Weight(-0.043,-lip+0.005,p.y,up)*Weight(-0.112,-lip-0.006,p.y,up)
                 let mouth=around*Weight(0.052,0.026,h,axis)*fore
                 let ridge=Weight(-0.044,-0.026,p.y,up)
-                let narrow:Float=(woman ? 0.171:0.121)-0.038*early
+                let narrow:Float=(woman ? 0.171:0.121)-0.029*early
                 let breadth=Weight(p.x,east)*Weight(tender)*Weight(0,0.009,p.z,south)
                 x=x+breadth*(nose*Weight(woman ? 0.107:0.005)+mouth*Weight(-narrow))
                 let turn=Weight(0.024,0.037,p.z,south)
@@ -405,7 +413,7 @@ struct HeadProfile:Sendable {
             z=z+gain*(bridge*ridge+keel*Weight(0.00082*style.bridge)
                + dome*Weight(0.0011*style.edge)+wing*Weight(0.00129*style.alar))
         }
-        if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.116 {
+        if p.z>0 && abs(p.x)<0.051 && p.y < -0.045 && p.y > -0.122 {
             // Vary the breadth and eversion separately. Warp the entire
             // seam, including its underside, so the two lips still meet.
             let u=abs(p.x),lateral=east*s
@@ -425,6 +433,20 @@ struct HeadProfile:Sendable {
             y=y+gain*(centre*Weight(rise,up)*Weight(0.149*style.lip)
                       + corners*(corner+Weight(0.00091*style.arc)))
             let split=Weight(-0.67)+lip*Weight(1.67)
+            if suckling>0 {
+                // Scale the red of the lip about its own seam. A little
+                // more cutaneous upper lip keeps the vermilion clear
+                // of the nose as the lower face shortens.
+                let lineDrop=Weight(-0.00535*chin)
+                let part=Weight(-0.044,-0.008,rise,up)*Weight(0.021,0.003,rise,up)
+                let core=Weight(-0.022,-0.006,rise,up)*Weight(0.023,0.005,rise,up)
+                let side=Weight(0.047,0.026,u,lateral)
+                let wet=Weight(0.001,0.012,p.z,south)*side*Weight(suckling)
+                let fill=Weight((woman ? 0.0007:0.0013)*front)
+                let thickness=Weight((woman ? 0.111:0.226)*chin)
+                y=y+wet*(part*lineDrop+core*Weight(rise,up)*thickness)
+                z=z+wet*core*Weight(0.028,0.004,u,lateral)*fill*Weight(0.007,-0.003,rise,up)
+            }
             let depth=Weight(0.00096*style.arc)+roll*balance*split
             z=z+gain*(centre*depth+corners*Weight(0.00077*style.span))
         }
