@@ -3207,7 +3207,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             rough+=.087*head*plate.x;
             n=normalize(n+float3(.082,-.026,.099)*plate.x*near*head);
         }
-        ao=.751+.231*n.y;
+        ao=.791+.191*n.y;
     }
     if(m==238 || m==240 || m==242) {
         float2 local=in.local+in.c.w*float2(.718,.461);
@@ -3215,7 +3215,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float scute=noise(local*2.353);
         float scar=noise(in.local*float2(.732,.617)+in.c.w);
         float fine=1.-smoothstep(.000028,.00026,grainPitch);
-        base*=.958+(.228*(pore-.5)+.194*(scute-.5)+.124*scar)*fine;
+        base*=1.059+(.228*(pore-.5)+.194*(scute-.5)+.124*scar)*fine;
         rough=.413+.137*scute;
         ao=.734+.257*n.y;
     }

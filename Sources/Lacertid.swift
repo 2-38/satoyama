@@ -295,10 +295,9 @@ enum SunLizard:CaseIterable {
     var piece:Piece {self == .skink ? .skink:.grassLizard}
     var size:Float {self == .skink ? 0.642:1}
     var yaw:Float {self == .skink ? 3.453:0.26}
-    var at:V {
-        // Rest near the edge of the gravel bank, away from the field path.
-        pos(P(-2.783,12.518))+up*0.312
-    }
+    static let logCenter=P(-2.783,12.518)
+    // Rest near the edge of the gravel bank, away from the field path.
+    var at:V {pos(Self.logCenter)+up*0.312}
     func visible(_ w:World)->Bool {
         guard let j=w.community.taxa.firstIndex(where:{$0.name==taxon}),
               w.community.values.indices.contains(j) else {return false}
