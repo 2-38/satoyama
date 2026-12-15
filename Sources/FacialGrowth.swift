@@ -82,3 +82,104 @@ struct FacialGrowth:Sendable {
         return Sample(offset:d,dx:m.x*amount*side,dy:m.y*amount,dz:m.z*amount)
     }
 }
+
+// Physical dimensions for the crown, lower face and orbits. The body
+// grows on a separate curve: scaling the head a second time with an
+// age multiplier made a five-year-old's skull larger than an adult's.
+// All landmarks live in the neutral eye frame used by the growth field.
+struct HeadProfile:Sendable {
+    private let skull,cheeks,orbit,forehead,chin,front,back:Float
+    private let widening,lift:Float
+    let apparent:Float
+    init(_ member:Resident,_ tick:Int,_ youth:Float,_ size:Float) {
+        let age=max(0,Float(tick-member.born)/Float(yearTicks))
+        let f=member.female
+        // Artist's guides in mm. Breadth excluding ears, back to nose,
+        // brow line to vertex, and eye centres to chin. Vary the vault
+        // with the family independently of jaw and cheek expression.
+        let ages:[Float]=[0,1,3,6,10,14,18]
+        let roof:[F]=[
+            F(112,141,71,59),F(129,161,84,71),F(140,177,92,83),
+            F(146,187,99,94),F(149,194,103,101),
+            f ? F(152,202,106,108):F(155,206,108,111),
+            f ? F(153,206,107,111):F(159,218,111,120)]
+        let spans:[P]=[P(95,40),P(107,46),P(116,49),P(124,53),P(130,57),
+                       f ? P(135,60):P(138,61),f ? P(138,62):P(144,64)]
+        var k=0
+        while k<ages.count-2 && age>ages[k+1] {k+=1}
+        let t=sat((age-ages[k])/(ages[k+1]-ages[k]))
+        let guide=roof[k]+(roof[k+1]-roof[k])*t
+        let span=spans[k]+(spans[k+1]-spans[k])*t
+        let width=guide.x*(1+0.066*(member.inherited[3]-0.5))
+        let depth=guide.y*(1+0.041*(member.inherited[2]-0.5))
+        widening=1+0.084*youth
+        let horizontal=size*widening
+        skull=width/((f ? 147.1:149.6)*horizontal)
+        cheeks=span.x/((f ? 142:143)*horizontal)
+        orbit=span.y/((f ? 63:63.4)*horizontal)
+        forehead=guide.z/((f ? 105.5:110.7)*size)
+        chin=guide.w/((f ? 108.6:123.1)*size)
+        // Back and front halves are scaled about the eye plane, not
+        // about the chin. Keep some projection at the lips in profile.
+        front=span.x/((f ? 136:144)*horizontal)
+        back=(depth/horizontal-front*(f ? 35.4:37.1))/(f ? 160.9:182.2)
+        lift=0.009*youth
+        apparent=(guide.z+guide.w)/230
+    }
+
+    // Centre of the protruding part of the lower lip in a resting
+    // expression. Transform it with the same nod, age field and chin
+    // proportions as the face. Do not sample meshes at walking distance.
+    func drinkingPoint(_ female:Bool,_ age:Int,_ youth:Float,_ t:Float)->V {
+        let yaw=0.053*sin(t*1.4)
+        let rest:V=female ? V(0,-0.074,0.02434):V(0,-0.0814,0.02704)
+        var p=simd_quatf(angle:yaw,axis:up).act(rest)
+        if let a=FacialGrowth(female,age)?.sample(p,false) {p+=a.offset}
+        p.z-=0.0039*youth*smooth(0.05,0.1,-p.y)
+        _=fit(&p,nil)
+        return p+V(0,0.72,0.087)
+    }
+
+    // Differentiable weights. Along with a scalar value carry its
+    // gradient in the neutral frame. This keeps the normals consistent
+    // through the round of the cheek, the temple and the neck seam.
+    private struct Weight {
+        var value:Float
+        var gradient:V
+        init(_ start:Float,_ end:Float,_ x:Float,_ axis:V) {
+            let t=sat((x-start)/(end-start))
+            value=t*t*(3-2*t)
+            gradient=axis*((6*t*(1-t))/(end-start))
+        }
+        init(_ v:Float,_ d:V = .zero) {value=v;gradient=d}
+        static func + (_ a:Self,_ b:Self)->Self {Self(a.value+b.value,a.gradient+b.gradient)}
+        static func * (_ a:Self,_ b:Self)->Self {
+            Self(a.value*b.value,a.gradient*b.value+b.gradient*a.value)
+        }
+        func mix(_ a:Self,_ b:Self)->Self {
+            let d=b.value-a.value
+            return Self(a.value+value*d,a.gradient+(b.gradient-a.gradient)*value+gradient*d)
+        }
+    }
+    func fit(_ p:inout V,_ surface:V?)->V? {
+        let s:Float=p.x<0 ? -1:1
+        let side=Weight(0.073,0.038,abs(p.x),east*s)
+        let mask=Weight(-0.084,-0.009,p.z,south)
+        let cheek=mask*Weight(0.053,-0.027,p.y,up)
+        let middle=side*mask*Weight(0.055,0.017,abs(p.y),p.y<0 ? -up:up)
+        let throat=Weight(-0.045,-0.119,p.y,up)*Weight(-0.013,-0.074,p.z,south)
+        let jaw=Weight(0.024,-0.045,p.y,up)
+        let rear=Weight(-0.018,-0.112,p.z,south)
+        let width=middle.mix(cheek.mix(Weight(skull),Weight(cheeks)),Weight(orbit))
+        let x=Weight(p.x,east)*throat.mix(width,Weight(1))
+        let y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
+                         Weight(p.y,up))
+        let z=throat.mix(Weight(p.z,south)*rear.mix(Weight(front),Weight(back)),
+                         Weight(p.z+0.006,south))
+        p=V(x.value,y.value,z.value)
+        guard let n=surface else {return nil}
+        let a=x.gradient*widening,b=y.gradient,c=z.gradient*widening
+        let q=V(dot(n,cross(b,c)),dot(n,cross(c,a)),dot(n,cross(a,b)))
+        return length_squared(q)>1e-12 ? normalize(q):n
+    }
+}

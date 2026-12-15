@@ -94,7 +94,8 @@ extension FamilyChart {
         var z=[Float](repeating:-10,count:n*n)
         var pixels=[UInt8](repeating:0,count:4*n*n)
         let growth=person.stature(t),young=1-smooth(0,16,Float(person.age(t)))
-        let scale=390/(growth*(1+0.77*young))
+        let frame=HeadProfile(person,t,young,growth)
+        let scale=390/frame.apparent
         let origin=growth*(1.63-0.14*young)
         let light=normalize(V(-0.54,0.71,0.9))
         let points=m.v.map { q in V(q.p.x*scale+56,56-(q.p.y-origin)*scale,q.p.z) }

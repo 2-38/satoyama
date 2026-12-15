@@ -32,7 +32,7 @@ func handStudy(_ frames:[World]) {
                 arms.append((side,final(a),final(b),final(c)))
                 cup=v;tilt=t;body=base
             }
-            mesh.human(a,resident.id,false,w.seconds+(fraction-1)*0.1,true,resident,w.tick,nil,ConversationPose(),fraction)
+            mesh.human(a,resident.id,false,w.seconds+(fraction-1)*0.1,true,resident,w.familyTime,nil,ConversationPose(),fraction)
             let hands=mesh.patches.filter{$0.kind==118}
             Study.require(hands.count==2 && arms.count==2)
             for (hand,arm) in zip(hands,arms) {
@@ -50,8 +50,11 @@ func handStudy(_ frames:[World]) {
             }
             guard let center=cup else {continue}
             let axis=normalize(V(0,1,-0.70*tilt))
-            let rim=final(center+axis*0.044-cross(east,axis)*0.050)
-            let mouth=final(body+V(0,0.653-0.033*youth,0.099))
+            let rim=final(center+axis*0.04451-cross(east,axis)*0.05089)
+            // Sample the finished lower lip. This is the central vertex
+            // of both CC0 heads; it follows speech, age and inherited traits.
+            let head=Study.value(mesh.v.firstIndex{abs($0.n.w-31)<0.24})
+            let mouth=mesh.v[head+513].p.xyz
             let brim=final(body+up*0.796)
             let clearance=brim.y-final(center+axis*0.044+cross(east,axis)*0.051).y
             if (visit.hold<=8 && visit.leaving==nil) || (visit.leaving ?? -1)>=11 {

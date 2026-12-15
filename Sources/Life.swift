@@ -161,6 +161,7 @@ extension Mesh {
         let identity=Float(j)*4.71
         let female=member?.female ?? (j%3==1)
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
+        let headProfile=member.map{HeadProfile($0,tick,youth,renderedSize)}
         let amp=sat(a.pace*1.25)*space, g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24+(0.016*cos(g*2-0.26)-0.017)*amp
         // A new intent may already be present on the first frame out of
@@ -243,7 +244,15 @@ extension Mesh {
                     let dockLocation=cupDock ?? (base+forward*0.46+up*(rim+0.022))
                     let point=(dockLocation-base)/size
                     let dock=V(dot(point,right),point.y,dot(point,forward))/V(1+youth*0.084,1-youth*0.155,1+youth*0.084)
-                    let lip=V(body.x,y+0.645-youth*0.029,0.164)
+                    // Aim the near, rounded edge at the lower lip.
+                    // Both are still in the same unscaled body frame.
+                    var lip=V(body.x,y+0.645-youth*0.029,0.164)
+                    if a.atCup != nil,let headProfile {
+                        let chin=headProfile.drinkingPoint(female,age,youth,t+identity)
+                        let axis=normalize(V(0,1,-0.70*tilt))
+                        let edge=axis*0.04451-cross(east,axis)*0.05089
+                        lip=body+chin-edge+south*0.00055
+                    }
                     let amount:Float=a.atCup==nil ? 1:raiseCup
                     let held:Float=a.atCup==nil ? 1:take
                     let transit=amount*(1-amount)
@@ -352,18 +361,18 @@ extension Mesh {
         let part=((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
         let hatBase=portrait(female,detail,t+identity,!modern && !female && age>20,youth,turn,eyes,(j & 2) != 0,part)
         let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
-        if let member {
+        if let member,let headProfile {
             let genes=member.inherited
             let grey=smooth(48,87,Float(age))
             let maturity=smooth(32,83,Float(age))
             let facialGrowth=FacialGrowth(female,age)
             let ageBand=Float(min(age,110))*0.25
             let lens=V(0,0.72,0.087)
-            let gap=(genes[0]-0.5)*0.010
+            let gap=(genes[0]-0.5)*0.0046
             let brow=(genes[1]-0.5)*0.008
-            let nose=(genes[2]-0.5)*0.018-0.009*youth
-            let cheek=(genes[3]-0.5)*0.14+0.049*youth
-            let jaw=(genes[4]-0.5)*0.25+(female ? -0.045:0.045)
+            let nose=(genes[2]-0.5)*0.015-0.0074*youth
+            let cheek=(genes[3]-0.5)*0.086-0.016*youth
+            let jaw=(genes[4]-0.5)*0.164+(female ? 0.017:0.031)+0.026*youth
             let blink=eyes.blink
             let neutral=detail ? Surface.get(female ? "female":"male").vertices:[]
             let smile=0.5+0.5*sin(identity+t*1.33)
@@ -440,7 +449,7 @@ extension Mesh {
                     p.y-=0.0017*maturity*eyes*(1-smooth(0.001,0.012,abs(y-0.014)))
                 }
                 let lids=eyes*(1-smooth(0.004,0.018,abs(y)))
-                p.y*=1+0.16*youth*lids
+                p.y*=1+0.081*youth*lids
                 if !detail {
                     p.y*=1-0.91*blink*lids
                     p.y+=front*smooth(0,0.022,a)*(1-smooth(0.022,0.049,a))*(1-smooth(0.004,0.026,abs(y+0.068)))*smile*0.003
@@ -449,9 +458,7 @@ extension Mesh {
                     p.y+=speech*eyes*smooth(0,0.021,y)*0.37
                 }
                 p.y-=nod*(p.z+0.074)
-                if y<0 {p.y*=1-0.23*youth}
-                p.x*=1+(female ? -0.041:0.034)+youth*0.05
-                p.z-=0.009*youth*front*smooth(0.05,0.1,-y)
+                p.z-=0.0039*youth*front*smooth(0.05,0.1,-y)
                 if vertex.n.w==38 {
                     let crown=smooth(0.028,0.119,y)
                     let windswept=smooth(-0.041,0.013,p.z)*(1-smooth(0.065,0.115,y))
@@ -479,11 +486,14 @@ extension Mesh {
                 // A child's skull grows around the atlas. Do not enlarge
                 // the nape and the throat as if they were part of the jaw.
                 let under=smooth(0.038,0.112,-y)*smooth(0.018,0.070,-p.z)
-                let growth=0.77*youth*(1-under)
-                p.x*=1+0.77*youth*(1-under*smooth(0.062,0.11,-y))
-                p.z+=(p.z+0.040*smooth(0.0,0.116,-p.z))*growth
-                p.y+=p.y*growth+0.007*youth*(1-under)
-                p.z+=under*0.006
+                let guide=vertex.n.xyz
+                let axis=skin || vertex.n.w==38 || vertex.n.w==30 || vertex.n.w==21
+                if let corrected=headProfile.fit(&p,axis ? V(dot(guide,right),guide.y,dot(guide,forward)):nil) {
+                    // The lower eyelid clearance is encoded in the
+                    // radius of the corneal normal, including at a blink.
+                    let gain=vertex.n.w==30 ? length(guide):1
+                    vertex.n=F(rotate(corrected)*gain,vertex.n.w)
+                }
                 if vertex.n.w==21 {vertex.c+=F(0.11,0.103,0.096,0)*grey}
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
@@ -564,7 +574,7 @@ extension Mesh {
             let skinEnd=skinStart+head.indices.count
             let scalp=skinEnd+lashes.indices.count
             let eye=facial+head.vertices.count+lashes.vertices.count+comb.vertices.count
-            let diameter=0.22*renderedSize*(1+0.77*youth)
+            let diameter=0.22*(headProfile?.apparent ?? renderedSize)
             let roots=fineRoots ? comb.hairGuides:0
             let eyeLine=(v[eye].p.xyz+v[eye+Eyelid.vertices].p.xyz)*0.5
             // Follow the socket so cameras never pulse with a blink.
