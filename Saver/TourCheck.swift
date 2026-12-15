@@ -35,7 +35,13 @@ class SaverSurface: NSObject {
 
     static func measure() throws {
         checkResolution()
-        let args=CommandLine.arguments.dropFirst()
+        var args=Array(CommandLine.arguments.dropFirst())
+        var seed:UInt64=81
+        if let i=args.firstIndex(of:"--seed") {
+            Study.require(i+1<args.count,"missing --seed value")
+            seed=Study.value(UInt64(args[i+1]),"unsigned seed")
+            args.removeSubrange(i...i+1)
+        }
         let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let storeStills=args.contains("--stills")
@@ -80,7 +86,7 @@ class SaverSurface: NSObject {
             let date=Date(timeIntervalSince1970:1_797_224_400+(args.contains("--night") ? 7*3600:0))
             setting.origin=CivilOrigin(date,TimeZone(secondsFromGMT:32400)!)
         }
-        var world=World(seed:81,setting:setting)
+        var world=World(seed:seed,setting:setting)
         if args.contains("--year") || args.contains("--settled") {
             world.season?.span=Season.pulse
             for _ in 0..<((args.contains("--year") ? 382:70)*80) {world.step()}

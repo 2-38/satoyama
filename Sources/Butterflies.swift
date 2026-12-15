@@ -140,25 +140,10 @@ extension Critter {
 #if !SAVER
 extension Renderer {
     func wildlifeLens(_ a:Critter,_ w:World)->Camera {
-        let mid=a.focus(w.seconds,in:w)
         var objects=[F]()
         let range:Float=a.species == .fox || a.species == .heron ? 2.1:1.0
         if a.species == .fox || a.species == .hare || a.species == .sparrow || a.species == .heron {
-            for j in w.lots.indices where distance_squared(w.site(j),a.p)<121 {
-                guard let parts=tiles[j]?.1.parts else {continue}
-                for section in parts.chunks where distance(mid,section.center)<section.radius+range {
-                    for i in section.start..<section.end {
-                        let item=parts.items[i],p=item.transform.anchor.xyz
-                        guard distance(p,mid)<item.radius+range else {continue}
-                        switch item.shape {
-                        case .pebble:objects.append(F(p,item.radius*0.81))
-                        case .bough,.sugi,.spray:
-                            objects.append(F(p+item.transform.z.xyz*0.5,item.size*0.53))
-                        default:break
-                        }
-                    }
-                }
-            }
+            objects=wildlifeCover(w,a.focus(w.seconds,in:w),range)
         }
         return a.inspection(w,w.seconds,groveRoots,objects)
     }

@@ -154,6 +154,41 @@ class Renderer {
     var groveRoots:[P] {
         Mesh.riverMaples.map{$0.0} + (0..<36).flatMap{parcelRoots[$0] ?? []}
     }
+    // Current geometry, including the shrub layer between trunks. Called
+    // when choosing a shot only. Use the same placement basis as piecePoint.
+    func wildlifeCover(_ w:World,_ mid:V,_ range:Float)->[F] {
+        var objects=[F]()
+        func collect(_ list:Parts?) {
+            guard let list else {return}
+            for chunk in list.chunks where distance(mid,chunk.center)<chunk.radius+range {
+                for i in chunk.start..<chunk.end {
+                    let item=list.items[i],p=item.transform.anchor.xyz
+                    guard distance(p,mid)<item.radius+range else {continue}
+                    let center:V,r:Float
+                    switch item.shape {
+                    case .pebble:center=p;r=item.radius*0.81
+                    case .sward,.oat:
+                        guard item.size>0.144 else {continue}
+                        center=p+item.transform.y.xyz*0.54
+                        r=item.size*0.38
+                    case .limb,.bough,.sugi,.spray:
+                        let step=item.transform.z.xyz
+                        center=p+step*0.5
+                        r=length(step)*(item.shape == .limb ? 0.36:0.53)
+                    default:continue
+                    }
+                    if distance(center,mid)<r+range {objects.append(F(center,r))}
+                }
+            }
+        }
+        for j in w.lots.indices where distance_squared(w.site(j),P(mid.x,mid.z))<169 {
+            collect(tiles[j]?.1.parts)
+        }
+        if w.setting.volcano {collect(volcano?.parts)}
+        else if !w.hasBridge {collect(woodlandFloor?.parts)}
+        else {collect((coast==nil ? worldBatch:(coastalGround ?? worldBatch)).parts)}
+        return objects
+    }
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     private var waterMirror,waterDepth,solarDepth,bedImage:MTLTexture?

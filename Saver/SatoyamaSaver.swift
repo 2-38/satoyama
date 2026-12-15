@@ -57,7 +57,6 @@ final class SatoyamaSaver:SaverSurface {
     private var nextRead=0.0, changedAt=0.0
     private var lastShot = -1
     private var cameraStart=overview
-    private var trunks=[P]()
     private struct Obstacle {
         let center,half:V
         var margin:Float=0
@@ -113,7 +112,7 @@ final class SatoyamaSaver:SaverSurface {
             state?.setting.coastline != w.setting.coastline || terrain != picture?.heights ||
             r.picture?.extendedCoast != picture?.extendedCoast
         if switched {
-            previousActor.removeAll();previousYaw.removeAll()
+            previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
             terrain=picture?.heights
             r.region(scene==nil ? nil:picture?.region,w.setting.seed)
             r.volcanicView=w.setting.volcano
@@ -144,7 +143,7 @@ final class SatoyamaSaver:SaverSurface {
         for j in w.lots.indices where w.lots[j].use == .farm && w.lots[j].damage==0 {
             foreground.append(Obstacle(center:pos(w.site(j))+up*0.69,half:V(3.31,0.75,3.21)))
         }
-        if state != nil && discontinuity {r.captureTransition=true;changedAt=clock;cameraStart=shot(max(0,lastShot),w)}
+        if state != nil && discontinuity {r.captureTransition=true;changedAt=clock;cameraStart=shot(max(0,lastShot),w,r)}
         state=w;source=data;loadedAt=clock
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
     }
@@ -322,21 +321,71 @@ final class SatoyamaSaver:SaverSurface {
     }
     // When a pet is lost in a crowd, seek a different living subject
     // before falling back to the bridge. Never spawn, move or hide animals.
-    private func wildView(_ w:World,_ pet:Int,_ pass:Int)->Camera? {
+    private var lastWild=[Species:Int]()
+    // Sweep the actual pan, dolly and small rise. Distinguish a shoot
+    // meeting the animal from one just behind the animal or over the lens.
+    private func undergrowth(_ frame:Camera,_ cover:[F],_ face:V,_ radius:Float)->Float {
+        if cover.isEmpty {return 0}
+        let amount:Float=slow ? 0.26:1
+        let side=V(cos(frame.yaw),0,-sin(frame.yaw))
+        var result:Float=0
+        for u:Float in [-0.5,0,0.5] {
+            let t=Float(lastShot)*12+6+12*u
+            let f=u*amount
+            var c=frame
+            c.center+=side*(f*c.radius*0.19)+up*(c.radius*0.036*sin(t*0.32)*amount)
+            c.yaw+=f*0.16
+            c.radius*=1-0.12*f
+            let eye=c.eye
+            func penalty(_ start:V,_ r:Float)->Float {
+                let ray=eye-start
+                let inv=1/max(0.0001,length_squared(ray))
+                var peak:Float=0,sum:Float=0
+                for b in cover {
+                    let d=b.xyz-start
+                    let t=dot(d,ray)*inv
+                    if t < -b.w/frame.radius || t>1+b.w/frame.radius {continue}
+                    let edge=length(d-ray*sat(t))-b.w
+                    let shade=(1-smooth(-0.009,r*(1-sat(t))+0.057,edge))
+                    peak=max(peak,shade)
+                    sum+=shade
+                }
+                return peak+min(1.7,sum*0.21)
+            }
+            result=max(result,penalty(face,radius)*4.2+penalty(frame.center,radius*1.5)*1.7)
+        }
+        return result
+    }
+    private func wildView(_ w:World,_ pet:Int,_ pass:Int,_ r:Renderer)->Camera? {
         if w.season==nil && (pet==0 || slow) {return nil}
         let kind:Species = pet==0 ? (pass%2==0 ? .hare:.fox):pet==1 ? .heron:(pass%2==0 ? .fox:.hare)
         let locals=w.ecology.animals.filter{$0.species==kind && $0.size(w.wildTime)>0.73}
         var best=Float.infinity,chosen:Camera?
+        let trunks=w.season==nil ? []:r.groveRoots
         for (i,a) in locals.enumerated() {
             if kind == .heron && (abs(a.p.y)<3.4 || abs(a.p.y)>28) {continue}
             let p=a.focus(w.seconds,in:w)
             let radius:Float=kind == .heron ? 2.16:kind == .hare ? 1.24:2.12
             let bearings:[Float] = kind == .heron ? [1.52,1.02,2.04]:[1.06,-1.06,1.52,-1.52]
             let candidates=w.season==nil ? bearings : bearings + [0.54,-0.54,2.57,-2.57,0.03,3.09]
-            for yaw in candidates {
-                let viewRadius=radius*(slow ? 1.46:1)
+            let viewRadius=radius*(slow ? 1.46:1)
+            let scale=a.size(w.wildTime)
+            let face:V, span:Float
+            let feeding=(a.state=="採食" || a.state=="捕食") && a.pace<0.3
+            switch kind {
+            case .fox:
+                let offset=feeding ? dir(a.heading)*0.385-up*0.173:dir(a.heading)*0.319+up*0.126
+                face=p+offset*scale;span=0.14*scale
+            case .hare:
+                let offset=feeding ? dir(a.heading)*0.185-up*0.08:dir(a.heading)*0.137+up*0.087
+                face=p+offset*scale;span=0.096*scale
+            default:face=p+(dir(a.heading)*0.167+up*0.304)*scale;span=0.15*scale
+            }
+            let cover=w.season==nil ? []:r.wildlifeCover(w,p,viewRadius*1.41+0.16)
+            let turns=w.season==nil ? candidates:candidates+[a.heading+0.93,a.heading-0.96,a.heading+0.43,a.heading-0.44]
+            for yaw in turns {
                 // Follow the river's low horizon with a view into the grass.
-                let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:0.33
+                let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:feeding ? 0.48:0.33
                 let c=Camera(center:p,yaw:yaw,pitch:tilt,radius:viewRadius)
                 let framed=actorFrame(c)
                 if blocked(framed,by:lanes) || blocked(framed,by:foreground) || distance(framed.eye,framed.unobstructed(w).eye)>0.12 || framed.eye.z>35.87 {continue}
@@ -359,6 +408,11 @@ final class SatoyamaSaver:SaverSurface {
                         cost+=(1-smooth(0.31,0.72,clearance))*20
                     }
                 }
+                if w.season != nil {
+                    if lastWild[kind]==a.id {cost+=1.85}
+                    if cost>=best {continue}
+                    cost+=undergrowth(framed,cover,face,span)
+                }
                 for k in locals where k.id != a.id {
                     let d=c.eye-p
                     let delta=k.focus(w.seconds)-p
@@ -367,10 +421,17 @@ final class SatoyamaSaver:SaverSurface {
                 if cost<best {chosen=c;wild=a.id;best=cost}
             }
         }
-        if probe != nil,let wild {print("wild subject",pass,kind.rawValue,wild)}
+        if let wild {
+            lastWild[kind]=wild
+            #if OFFSCREEN_TOUR
+            print("wild",pass,kind.rawValue,wild,"view",chosen?.yaw ?? 0,"cost",best)
+            #else
+            if probe != nil {print("wild subject",pass,kind.rawValue,wild)}
+            #endif
+        }
         return chosen
     }
-    private func shot(_ index:Int,_ w:World)->Camera {
+    private func shot(_ index:Int,_ w:World,_ r:Renderer)->Camera {
         subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;lastCheck=clock
         let pass=index/9
         let side:Float=pass%2==0 ? 1:-1
@@ -405,7 +466,7 @@ final class SatoyamaSaver:SaverSurface {
                     best=candidate.cost+repeatCost;subject=j;serial=key;view=candidate.camera
                 }
             }
-            if best>5.85,let alternative=wildView(w,species,pass) {
+            if best>5.85,let alternative=wildView(w,species,pass,r) {
                 subject=nil;serial=nil
                 return alternative
             }
@@ -435,6 +496,11 @@ final class SatoyamaSaver:SaverSurface {
                 // Look down the length of the harbour on tall displays. The
                 // wider view otherwise leaves bare backdrop above the inlet.
                 if bounds.height>bounds.width {
+                    if w.isWilderness {
+                        // Keep the tide line and dune together; a bare bay
+                        // has no jetty or boats at the usual harbour centre.
+                        return Camera(center:V(-13.6+5.8*side,0.16,-33.4),yaw:side*1.24+0.44,pitch:0.74,radius:6.9)
+                    }
                     return Camera(center:V(-4.8,0,-49.4),yaw:0.31*side,pitch:1.035,radius:38)
                 }
                 return Camera(center:V(0,0,-57),yaw:0.3*side,pitch:0.61,radius:47)
@@ -514,32 +580,31 @@ final class SatoyamaSaver:SaverSurface {
     private func tour(_ r:Renderer,_ w:World){
         let index=Int(clock/12)
         if index != lastShot {
-            trunks=w.season==nil ? []:r.groveRoots
             if lastShot>=0 {r.captureTransition=true;changedAt=clock}
             lastShot=index
-            cameraStart=shot(index,w)
+            cameraStart=shot(index,w,r)
             if probe != nil {print("shot",index,"t",clock,"radius",cameraStart.radius);fflush(stdout)}
         }
         if let slot=bird {
             if Watch.slots(w).contains(slot) {
                 cameraStart=birdView(w,slot,w.seconds+(r.fraction-1)*0.1)
             } else {
-                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w)
+                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w,r)
             }
         }
         if let wild {
             if let animal=w.ecology.animals.first(where:{$0.id==wild}),
-               distance(animal.focus(w.seconds),cameraStart.center)<1.7 {
-                cameraStart.center+=(animal.focus(w.seconds)-cameraStart.center)*0.39
+               distance(animal.focus(w.seconds,in:w),cameraStart.center)<1.7 {
+                cameraStart.center+=(animal.focus(w.seconds,in:w)-cameraStart.center)*0.39
             } else {
-                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w)
+                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w,r)
             }
         }
         if let old=subject {
             let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
             if !w.people.indices.contains(j) {
                 subject=nil;r.captureTransition=true;changedAt=clock
-                cameraStart=shot(1,w)
+                cameraStart=shot(1,w,r)
             } else {
                 let p=focus(w,j)
                 cameraStart.center+=(p-cameraStart.center)*0.36
@@ -549,7 +614,7 @@ final class SatoyamaSaver:SaverSurface {
                     if coverage(frame,w,j)<2 || distance(checked.eye,frame.eye)>0.18 {
                         if clock-changedAt>2.6 {
                             r.captureTransition=true;changedAt=clock
-                            cameraStart=shot(1,w)
+                            cameraStart=shot(1,w,r)
                         }
                     }
                 }
@@ -573,7 +638,7 @@ final class SatoyamaSaver:SaverSurface {
         let tracking=subject != nil || wild != nil
         if c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground))) {
             r.captureTransition=true;changedAt=clock
-            cameraStart=shot(1,w)
+            cameraStart=shot(1,w,r)
             c=cameraStart
         }
         r.camera=c
@@ -622,7 +687,7 @@ final class SatoyamaSaver:SaverSurface {
         addSubview(surface);view=surface;renderer=r
         trace=probe==nil ? nil:FrameTrace();frameID=0
         r.showScale=false
-        last=0;clock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll()
+        last=0;clock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
         updateSource(r)
         if probe != nil {print("reduced",slow)}
         animateOneFrame()
