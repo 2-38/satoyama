@@ -442,6 +442,33 @@ struct HeadProfile:Sendable {
                 y=y+cheek*ramp(-0.001,0.014)*Weight(-0.00169)
             }
         }
+        // Bend the lower lid and the groove below it around the medial
+        // orbit. The pad ends above the broader cheek volume. Shape
+        // reference: J. Soc. Cosmet. Chem. Jpn. 50 (2016), Figs. 2–5.
+        if adult>0 && p.y < -0.005 && p.y > -0.037 && p.z > -0.021 && abs(p.x)>0.008 && abs(p.x)<0.062 {
+            let t=abs(p.x)-0.032
+            let xAxis=east*s
+            let u=Weight(t,xAxis)
+            let nose=Weight(-0.024,-0.008,t,xAxis)
+            let temple=Weight(0.030,0.004,t,xAxis)
+            let pass=Weight(-0.021,0.003,p.z,south)*Weight(-0.005,-0.011,p.y,up)
+            let active=nose*temple*pass*Weight(-0.037,-0.029,p.y,up)
+            let baseline=Weight(p.y,up)+u*Weight(0.387)+u*u*Weight(-16.8)
+            let late=perioral*(1.66-0.66*perioral)
+            let strength=0.917+0.346*style.pad+0.216*style.raise
+            let height=0.0166+0.00121*style.cant+0.00216*late
+            let crest=baseline+Weight(height-0.00508)
+            let channel=baseline+Weight(height)
+            func band(_ a:Weight,_ r:Float)->Weight {
+                Weight(-r,0,a.value,a.gradient)*Weight(r,0,a.value,a.gradient)
+            }
+            let pad=band(crest,0.00927)
+            let hollow=band(channel,0.00526)
+            let relief:Float=woman ? 0.000264+0.001161*late:0.000034+0.000989*late
+            let protrusion=Weight(relief*strength)
+            let depth=Weight((-0.00008-0.00066*late)*strength)
+            z=z+active*Weight(adult)*(protrusion*pad+depth*hollow)
+        }
         if p.z > -0.012 && abs(p.y)<0.026 && abs(p.x)>0.006 && abs(p.x)<0.058 {
             // Roll the opening in its socket. Rotate the iris rigidly
             // about the pole with the lids. Vary the width at the two

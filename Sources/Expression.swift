@@ -746,8 +746,11 @@ private struct Expression {
             let orbital=bell(y+7.8,9.2)*push
             let lift=(0.63+0.58*away)*orbital
             let twist=bell(outer-10,7)*bell(y-0.41,4.2)
-            let groove=bell(outer-3.8,13.8)*bell(y+11.96+0.21*outer,1.56)
-            let pad=bell(outer-1.67,13.7)*bell(y+8.16+0.019*outer,3.69)
+            // The muscular roll is close to the lashes. Keep its crease
+            // separate from the lower, slower curve over the cheek.
+            let lid=y+0.086*outer-0.024*outer*outer
+            let groove=bell(outer-1.38,12.89)*bell(lid+11.86,1.97)
+            let pad=bell(outer-2.64,14.6)*bell(lid+8.44,3.64)
             let cheek=bell(x-38,18.3)*bell(below-27.1,17.94)
             let wing=bell(x-48,16.1)*bell(below-11.1,16.5)
             let at=below-(female ? 39:43)
@@ -763,7 +766,7 @@ private struct Expression {
             let dx=0.336*cheek+0.763*roll-0.29*furrow+0.465*corner
             let dy=lift*(1-high)+0.36*twist-0.37*hood+1.56*cheek+0.61*wing+0.341*wall
             let dz=2.07*cheek+0.64*wall+1.06*roll-0.782*furrow
-                  + 0.641*pad-0.258*groove-1.16*dimple
+                  + (female ? 1.015:0.796)*pad-0.334*groove-1.16*dimple
             let gate=smooth(-23,1,point.z)*smooth(6,13,x)*(1-smooth(56,70,x))
             return V(side*dx,dy,dz)*gate*(1-smooth(12,22,y))*(1-smooth(88,99,below))
         }
