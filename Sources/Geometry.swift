@@ -30,6 +30,7 @@ class Mesh {
     var parts=[Fitting]()
     var pelts=[Pelt]()
     var gauze:Mesh?
+    var lapCenters=[V]()
     var patches=[Relief]()
     var bolts=[(i:Range<Int>,v:Range<Int>)]()
     var fineRoots=false

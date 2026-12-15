@@ -107,7 +107,7 @@ final class StageClock {
         }
         return turn
     }
-    static let scenes=["porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=["dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","bud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -415,8 +415,8 @@ final class StageClock {
         let p=P(6.3,0.04)
         let site=world.footing(p)
         let actor=Person(species:name.hasPrefix("cat") ? 2:1,p:p,goal:p)
-        if ["tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten"].contains(name) {
-            let pet=name=="kitten" ? 2:name=="lap" ? 1:0
+        if ["dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten"].contains(name) {
+            let pet=name=="kitten" || name.hasPrefix("cat") ? 2:name=="lap" || name.hasPrefix("dog") ? 1:0
             var family=Lineage(rng:RNG(seed:3522))
             for _ in 0..<4 {_=family.register(world.familyTime,0,"来訪")}
             family.members[0].born=world.familyTime-yearTicks*27
@@ -441,6 +441,13 @@ final class StageClock {
                 mesh.life(world,1,site+up)
             }
             switch name {
+            case "dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp":
+                let g=LapStroke(pet==2,person.animalScale(world.petTime))
+                let front=name.hasSuffix("Lick")
+                let wide=name.hasSuffix("Slurp")
+                let aim=center+up*(wide ? 0.054:0.012)-south*(wide ? 0.087:0.095-g.foot)
+                renderer.camera=Camera(center:aim,yaw:wide ? 0.82:front ? -0.467:1.30,
+                    pitch:wide ? 0.165:front ? 0.148:0.159,radius:wide ? 0.309:pet==2 ? 0.071:0.087)
             case "tea":renderer.camera=Camera(center:center,yaw:0.16,pitch:0.16,radius:0.204)
             case "drink":renderer.camera=Camera(center:center,yaw:1.14,pitch:0.046,radius:0.352)
             case "thumb":renderer.camera=Camera(center:center,yaw:-1.14,pitch:0.16,radius:0.35)
@@ -2012,6 +2019,96 @@ final class StageClock {
         print("hair poses",poses,"paired points",n,"max mm",delta,"fallback mm",bend)
         Study.require(poses==48 && delta<0.04 && bend<0.005)
     }
+    static func lapFit() {
+        var cases=0,lower=0,upper=0,drops=0,translucent=0
+        var gap:Float=0,tipError:Float=0,peak=0
+        for cat in [false,true] {
+            let adult:Float=cat ? 0.56:0.72
+            var deepest:Float=0,volume:Float=0
+            for size:Float in [0.351,0.461,adult] {
+                let g=LapStroke(cat,size)
+                for close in [false,true] {
+                    for j in -44...98 {
+                        let phase=tau*Float(j)*0.01
+                        let lip=V(0,0.075+(cat ? 0.016:0.018)+0.002*sin(phase),0)
+                        let m=Mesh()
+                        let cycle=0.5+0.5*cos(phase)
+                        m.lapWater(cat,size,lip,0.075,1,cycle,phase,close)
+                        validate(m)
+                        let wet=g.geometry(lip,0.075,g.position(phase),phase:phase).wet
+                        let row=close ? 64:12
+                        let index=2*(close ? 24:4)*row+row/4
+                        let actual=m.v[index].p.xyz
+                        tipError=max(tipError,distance(actual,wet))
+                        var floor=Float.infinity,liquid=0,airborne=0
+                        var highest = -Float.infinity
+                        for p in m.v {
+                            Study.require(abs(length(p.n.xyz)-1)<0.0001)
+                            if p.n.w==216 {floor=min(floor,p.p.y)}
+                            if p.n.w==217 {
+                                highest=max(highest,p.p.y)
+                                liquid+=1
+                            }
+                            if p.n.w==218 {airborne+=1}
+                        }
+                        Study.require(m.v.allSatisfy{$0.n.w==216 || $0.n.w==217 || $0.n.w==218})
+                        if cat || j<=0 {Study.require(airborne==0)}
+                        if j<=0 {Study.require(liquid==0)}
+                        if j==0 {
+                            gap=max(gap,abs(actual.z-g.foot))
+                            Study.require(abs(floor-0.075+g.depth)<0.00021)
+                        }
+                        if j==21 {
+                            Study.require(liquid>0)
+                            Study.require(highest>=actual.y && highest<actual.y+0.006)
+                        }
+                        if j>=47 && j<=88 {Study.require(liquid+airborne==0)}
+                        // Rebuild through the game's transform and verify the
+                        // late, refractive pass against the combined reference.
+                        if liquid>0 || airborne>0 {
+                            let glass=Mesh(instanced:true)
+                            glass.pose(V(-4.2,0.13,6.7),0.429)
+                            glass.lapWater(cat,size,lip,0.075,1,cycle,phase,close)
+                            let pass=Study.value(glass.gauze)
+                            validate(pass)
+                            Study.require(pass.v.count==liquid+airborne && glass.i.count+pass.i.count==m.i.count)
+                            Study.require(glass.lapCenters==[glass.base+glass.rotate(lip)])
+                            for (k,a) in pass.v.enumerated() {
+                                let b=m.v[glass.v.count+k]
+                                Study.require(a.n.w==b.n.w && distance(a.p.xyz,glass.base+glass.rotate(b.p.xyz))<0.000002)
+                                if a.n.w==217 {
+                                    Study.require(a.c.w>0 && abs(length(a.c.xyz)-1)<0.0002)
+                                } else {Study.require(a.n.w==218 && a.c.x>0)}
+                            }
+                            translucent+=1
+                        }
+                        if liquid>0 {
+                            if phase/g.rate<g.separation {
+                                let around=close ? 32:8
+                                let ring=(close ? 21:5)*around
+                                let first=m.v.count-liquid-airborne
+                                for k in 0..<around {
+                                    let v=m.v[first+ring+k], w=m.v[first+ring+around+k]
+                                    Study.require(distance(v.p.xyz,w.p.xyz)<0.000001)
+                                }
+                                lower+=1
+                            } else {upper+=1}
+                        }
+                        if airborne>0 {drops+=1}
+                        deepest=max(deepest,0.075-floor)
+                        volume=max(volume,highest-0.075)
+                        peak=max(peak,m.i.count/3)
+                        cases+=1
+                    }
+                }
+            }
+            print(cat ? "cat":"dog","immersion mm",deepest*1000,"crown mm",volume*1000)
+            if cat {Study.require(deepest<0.0011)} else {Study.require(deepest>0.005 && deepest<0.007)}
+        }
+        print("lap samples",cases,"tip and foot error mm",tipError*1000,gap*1000,
+              "joined",lower,"separated",upper,"spray",drops,"late pass",translucent,"max triangles",peak)
+        Study.require(lower>0 && upper>0 && drops>0 && tipError<0.000001 && gap<0.000001)
+    }
     static func lensTest() {
         var cases=0,closed=0,uncovered=0,filaments=0
         var residual:Float=0,drift:Float=0
@@ -3330,6 +3427,7 @@ final class StageClock {
         if args.contains("--shoe-test"){shoeTest();if args.count==1{return}}
         if args.contains("--cuff"){cuffTest();if args.count==1{return}}
         if args.contains("--grasp") {graspTest();if args.count==1{return}}
+        if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
@@ -3352,7 +3450,8 @@ final class StageClock {
         let portrait=args.contains("--faces") || track != nil
         let angles=args.contains("--lid-sweep")
         let animalBlink=args.contains("--pet-blink")
-        let blinkTest=args.contains("--blink") || angles || animalBlink,crawl=args.contains("--crawl")
+        let lapSheet=args.contains("--lap-line"),lapSlow=args.contains("--lap-slow")
+        let blinkTest=args.contains("--blink") || angles || animalBlink || lapSheet,crawl=args.contains("--crawl")
         let reference=args.contains("--reference"),plate=args.contains("--plate")
         let shoeStep=args.contains("--shoe-step")
         let strideTest=args.contains("--trail"),lapping=args.contains("--lapping")
@@ -3442,7 +3541,11 @@ final class StageClock {
                 try autoreleasepool {
                     var w=base
                     portraitPose=speech(key,movie ? j:nil)
-                    if animalBlink && !movie && !measure {
+                    if lapSheet && !movie && !measure {
+                        Study.require(w.people.count==1 && w.people[0].atCup != nil)
+                        w.people[0].atCup?.hold=8
+                        renderer.fraction=[0,0.27,0.41,0.54,0.63,0.75,0.91][j]
+                    } else if animalBlink && !movie && !measure {
                         Study.require(key.hasPrefix("cat") || key.hasPrefix("dog"))
                         let cat=key.hasPrefix("cat")
                         let phase=Float((w.people[0].pet?.id ?? 0)&127)*0.9314
@@ -3601,6 +3704,14 @@ final class StageClock {
                                 w.ecology.animals[index].phase=gait
                             }
                         }
+                    }
+                    if lapSlow && (movie || measure) {
+                        let frame=max(0,j)
+                        let f=Float(frame)/24
+                        w.tick=base.tick+Int(f)
+                        w.people[0].atCup?.hold=7+Int(f)
+                        renderer.fraction=f-floor(f)
+                        renderer.camera=cam
                     }
                     if j>=0 {renderer.stageClock?.begin()}
                     let t=ProcessInfo.processInfo.systemUptime

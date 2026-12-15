@@ -200,12 +200,12 @@ extension Mesh {
         }
         if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
     }
-    func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
+    func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,lapPhase:Float?=nil,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
         let assetName = type + (detail ? "Near" : "Far")
         let surface=Surface.get(assetName)
         if let rig = QuadRig.get(assetName),rig.skin.count==surface.vertices.count {
             mammalRigged(type, rig, surface, bodySize, gait, pace, eat, t, detail,
-                         waterHeight, lap: lap, paved: paved, daylight: daylight, identity: identity, genes: genes)
+                         waterHeight, lap: lap, lapPhase:lapPhase, paved: paved, daylight: daylight, identity: identity, genes: genes)
             return
         }
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
@@ -348,15 +348,7 @@ extension Mesh {
         }
         if pet {
             if let height=waterHeight, feeding>0.86 {
-                let lip=mark(lowerLip)
-                let dip=smooth(0.86,1,feeding)*lap
-                let y=(lip.y-height+0.0015)*dip
-                let tip=lip+V(0,-y,0.005+0.016*dip)
-                let root=lip+V(0,0.005,-0.012)
-                let middle=(root+tip)*0.5+V(0,0.001,0.003)
-                let w:Float=cat ? 0.005 : 0.007
-                sweep([(root,w,w*0.47),(middle,w*1.26,w*0.45),(tip,w*0.77,w*0.42),
-                       (tip+V(0,0.0009,0.0016),w*0.22,w*0.18)],rgb(0xbc7269),22,9)
+                lapWater(cat,bodySize,mark(lowerLip),height,feeding,lap,lapPhase,detail)
             }
             let first=i.count
             companionTail(cat,coat,size,h,t+phase,detail,drive,gait)
@@ -394,7 +386,7 @@ extension Mesh {
     private func mammalRigged(
         _ type: String, _ rig: QuadRig, _ surface: Surface,
         _ bodySize: Float, _ gait: Float, _ pace: Float, _ eat: Float, _ t: Float, _ detail: Bool,
-        _ waterHeight: Float?, lap: Float, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
+        _ waterHeight: Float?, lap: Float, lapPhase:Float?, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
     ) {
         let isDog = type == "dog"
         let isCat = type == "cat"
@@ -561,15 +553,7 @@ extension Mesh {
             if jaw.angle>0 {panting(jaw,skull,pose.headPos,pose.headRot,size)}
             let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
-                let lip = mark(lowerLip)
-                let dip = smooth(0.86, 1, feeding) * lap
-                let y = (lip.y - height + 0.0015) * dip
-                let tip = lip + V(0, -y, 0.005 + 0.016 * dip)
-                let root = lip + V(0, 0.005, -0.012)
-                let middle = (root + tip) * 0.5 + V(0, 0.001, 0.003)
-                let w: Float = isCat ? 0.005 : 0.007
-                sweep([(root, w, w * 0.47), (middle, w * 1.26, w * 0.45), (tip, w * 0.77, w * 0.42),
-                       (tip + V(0, 0.0009, 0.0016), w * 0.22, w * 0.18)], rgb(0xbc7269), 22, 9)
+                lapWater(isCat,bodySize,mark(lowerLip),height,feeding,lap,lapPhase,detail)
             }
             let firstTail = i.count
             companionTailRigged(isCat, coat, pose, size, detail)

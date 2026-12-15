@@ -130,7 +130,7 @@ private struct MuzzleMeasurement {
             let p = v.p.xyz - bowl
             let radial = length(P(p.x,p.z))
             switch v.n.w.rounded() {
-            case 22:
+            case 216:
                 if p.y < tongue {tongue=p.y;reach=radial}
             case 43: nose=min(nose,p.y)
             case 39,40:

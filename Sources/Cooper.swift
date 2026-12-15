@@ -101,9 +101,10 @@ extension Mesh {
         if let a=guest,let visit=a.atCup {
             if a.species>0 {
                 let motion=a.drinkingMotion(fraction)
-                source=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.076)
+                let tongue=LapStroke(a.species==2,a.animalScale(tick))
+                source=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.095+tongue.foot)
                 phase=motion.phase
-                weight=motion.ripple
+                weight=motion.ripple*(a.species==2 ? 0.57:1)
             } else if let item=parts.last(where:{$0.shape == .yunomi && distance($0.transform.anchor.xyz,place)<0.20}) {
                 let p=item.transform.anchor.xyz-place
                 source=P(p.x,p.z)

@@ -212,9 +212,10 @@ extension Mesh {
         var m:Float=45
         if let a=guest, a.species>0 {
             let motion=a.drinkingMotion(fraction)
-            let lip=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.076)
+            let tongue=LapStroke(a.species==2,a.animalScale(tick))
+            let lip=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.095+tongue.foot)
             signal=V(lip.x,lip.y,motion.phase)
-            m+=0.25*motion.ripple
+            m+=0.25*motion.ripple*(a.species==2 ? 0.57:1)
         }
         let disk=start
         let plane=o+up*0.075

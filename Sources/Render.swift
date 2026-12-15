@@ -591,7 +591,10 @@ class Renderer {
         #if DETAIL_STUDY
         if noRefraction {u.dive.w=0}
         #endif
-        if u.dive.w>0 {
+        // Retain the HDR scene for the whole near drinking stroke. Avoid
+        // creating a new 4K texture every time the column pinches off.
+        let throughLap=dynamic.lapCenters.contains{distance_squared($0,camera.eye)<1.44}
+        if u.dive.w>0 || throughLap {
             if bedImage?.width != w || bedImage?.height != h {
                 bedImage=texture(w,h,.rgba16Float)
             }
@@ -894,7 +897,7 @@ class Renderer {
                 }
                 groom?.encode(e,batches,&u,lensView)
                 // Keep the colour and depth tests of the opaque scene. Only
-                // a river close-up needs access to neighbouring pixels.
+                // close water, including a pet's sip, needs adjacent pixels.
                 if let bedImage {
                     e.endEncoding()
                     let copy=cmd.makeBlitCommandEncoder()!

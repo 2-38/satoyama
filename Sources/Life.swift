@@ -76,6 +76,7 @@ private extension Mesh {
         }
         parts.append(contentsOf:m.parts)
         footprints.append(contentsOf:m.footprints)
+        lapCenters.append(contentsOf:m.lapCenters)
         for p in m.pelts {
             pelts.append(Pelt(start:p.start+index,faces:p.faces,root:p.root,direction:p.direction,kind:p.kind))
         }
@@ -753,7 +754,7 @@ extension Mesh {
                 if guest?.species==0 && !occupied.contains(index) {
                     teaCup(o+up*0.097,0,0)
                 }
-                waterBasin(o,guest,world.tick,fraction,distance(eye,o)<5)
+                waterBasin(o,guest,world.petTime,fraction,distance(eye,o)<5)
                 continue
             }
             rod(o,o+up*0.093,0.21,0.26,bark,2,20)
@@ -776,7 +777,7 @@ extension Mesh {
         }
         let motion = a.drinkingMotion(fraction)
         mammal(a.species==1 ? "dog":"cat",a.animalScale(world.petTime),a.gait,a.pace,
-               a.atCup==nil ? eating:motion.dip,time,close,water,lap:motion.lap,paved:world.era>=3,
+               a.atCup==nil ? eating:motion.dip,time,close,water,lap:motion.lap,lapPhase:motion.phase,paved:world.era>=3,
                daylight:smooth(5.5,8,world.hour)*smooth(19.2,16,world.hour)*(world.rain ? 0.56 : 1),
                identity:a.pet?.id ?? j,genes:a.pet?.genes)
     }
