@@ -565,5 +565,105 @@ extension DetailCheck {
             Study.require((peak>0.79)==(k == .fiddler))
         }
     }
+
+    static let helixScenes=["snail","snailFace","snailWhorl","snailTop","snailSide","snailHabitat","winkle","winkleFace","winkleWhorl","winkleTop","winkleSide","winkleHabitat"]
+    static func helixCamera(_ key:String,_ w:World,_ f:Float)->Camera {
+        let k:Snail=key.hasPrefix("winkle") ? .batillaria:.ezo
+        let sites=k.views(w,f)
+        if key.hasSuffix("Face") {return sites[1]}
+        if key.hasSuffix("Whorl") {return sites[2]}
+        if key.hasSuffix("Top") {return Camera(center:sites[0].center,yaw:1.63,pitch:1.473,radius:k.marine ? 0.042:0.074)}
+        if key.hasSuffix("Side") {return Camera(center:sites[0].center,yaw:sites[0].yaw+Float.pi,pitch:0.214,radius:sites[0].radius)}
+        if key.hasSuffix("Habitat") {return Camera(center:k.bed.origin,yaw:0.94,pitch:0.651,radius:k.marine ? 0.318:0.945)}
+        return sites[0]
+    }
+    static func helixScene(_ key:String,_ renderer:Renderer)->World {
+        let north=key.hasPrefix("snail")
+        let w=dragonWorld(north)
+        renderer.region(Region.japan(north),81)
+        renderer.camera=helixCamera(key,w,renderer.fraction)
+        return w
+    }
+    static func helixFit() {
+        for k in Snail.allCases {
+            var w=dragonWorld(!k.marine)
+            var hidden=w
+            hidden.community.values=hidden.community.values.map{_ in 0}
+            let full=Mesh(instanced:true),clear=Mesh(instanced:true)
+            full.regional(w,0)
+            clear.regional(hidden,0)
+            print("helix",k,k.bed.origin,k.visible(w),k.visible(hidden),k.visible(dragonWorld(k.marine)))
+            Study.require(k.visible(w) && !k.visible(hidden) && !k.visible(dragonWorld(k.marine)))
+            Study.require(full.parts.filter{$0.shape==k.shape}.count==1)
+            Study.require(!clear.parts.contains{$0.shape==k.shape})
+            let axis=normalize(k.marine ? V(0.086,-0.147,-1):V(0.696,0.673,-0.311))
+            let side=normalize(cross(axis,up)),top=cross(axis,side)
+            for n in 0...3 {
+                let body=shellCheck(k.shape,n,k.marine ? 0.031:0.053)
+                var span=[Float](repeating:0,count:36)
+                var bottom:Float=1,minZ:Float=1,maxZ:Float = -1
+                var minShell:Float=1
+                let coils=body.v.filter{$0.n.w<255}.map{$0.p.xyz}
+                for p in coils {
+                    minShell=min(minShell,p.y)
+                    minZ=min(minZ,dot(p,axis))
+                    maxZ=max(maxZ,dot(p,axis))
+                }
+                for j in 0..<span.count {
+                    let angle=Float(j)*Float.pi/Float(span.count)
+                    let a=side*cos(angle)+top*sin(angle)
+                    var lo:Float=1,hi:Float = -1
+                    for p in coils {
+                        let d=dot(a,p)
+                        lo=min(lo,d);hi=max(hi,d)
+                    }
+                    span[j]=hi-lo
+                }
+                for v in body.v {bottom=min(bottom,v.p.y)}
+                let across=(span.max() ?? 0)*1000,lengthMM=(maxZ-minZ)*1000
+                print("helix mm",k,n,lengthMM,across,"bottom",bottom*1000,"shell",minShell*1000)
+                Study.require(bottom >= -0.000081 && bottom<=0.00025 && minShell>0)
+                if n==3 {
+                    Study.require(k.marine ? abs(across-13.2)<0.15 && abs(lengthMM-31)<0.235:abs(across-34.3)<0.51)
+                }
+            }
+            let base=k.bed
+            var past:V?
+            var nearWater:Float=1,movement:Float=0,edge:Float=0
+            for j in 0...3*k.duration {
+                w.tick=j/3
+                let f=Float(j%3)/3
+                let b=k.pose(w,f)
+                let (p,x,z)=base.site(k.angle(w,f),k.radius)
+                if let prev=past {
+                    let d=length(p-prev)
+                    movement+=d
+                    Study.require(d<0.000111)
+                }
+                if k.marine {nearWater=min(nearWater,p.y-w.tide)}
+                // Follow both tentacles through a complete orbit, including the
+                // slope of the sand bar. Test the 16:9 framing and near plane.
+                let focus=k.views(w,f)[1]
+                let vp=focus.vp(16.0/9.0)*look(focus.eye,focus.center)
+                for d:Float in [-1,1] {
+                    let a=k.marine ? V(d*4.991,4.821,16.427):V(d*9.263,20.453,36.278)
+                    let pivot:Float=k.marine ? 5:12
+                    let u=cos(b.x),v=sin(b.x),reach=b.y*0.62+b.z*d*0.366
+                    let t=V(u*a.x+v*(a.z-pivot),a.y,u*(a.z-pivot)-v*a.x+pivot)
+                    let g=t+V(0.7*b.z-0.24*d*reach,reach,-0.718*reach)*(k.marine ? 1.04:3.29)
+                    let point=p+(x*g.x+base.y*g.y+z*g.z)*0.001
+                    let clip=vp*F(point,1)
+                    Study.require(clip.z>0 && clip.z<clip.w)
+                    edge=max(edge,max(abs(clip.x),abs(clip.y))/clip.w)
+                }
+                past=p
+                Study.require(dot(z,cross(x,base.y))>0.9999 && b.x.isFinite)
+                Study.require(k.views(w,f).allSatisfy{length($0.center).isFinite && $0.radius>0.011})
+            }
+            print("orbit",k,"mm",1000*movement,"min mean water mm",1000*nearWater,"max projected tip",edge)
+            Study.require(edge<0.919)
+            Study.require(movement>k.radius*5.99 && movement<k.radius*6.53 && nearWater>0)
+        }
+    }
 }
 #endif

@@ -60,6 +60,27 @@ float lizardPrint(float2 q,bool blue) {
 }
 // A distorted staggered mosaic for the enlarged plates on a reptile's
 // head. Return the inter-plate groove and a seed for slight colour drift.
+// Submillimetre tubercles sit on all sides of a folded, moving
+// body. Sample in its undeformed volume to avoid a projection seam.
+// Test both interleaved lattices (one shifted half a cell along xyz).
+float3 mantleGrain(float3 pt) {
+    float small=11.,second=11.,value=0.;
+    for(int h=0;h<2;++h) {
+        float3 u=pt-.5*float(h),q=floor(u),local=fract(u);
+        for(int k=0;k<8;++k) {
+            float3 offset=float3(k&1,(k>>1)&1,(k>>2)&1);
+            float3 t=fract((q+offset+.5*float(h))*float3(.1031,.103,.0973));
+            t+=dot(t,t.yxz+33.33);
+            float3 scatter=fract((t.xxy+t.yzz)*t.zyx);
+            float3 delta=offset-local+.579*(scatter-.5);
+            float d=dot(delta,delta);
+            if(d<small) {second=small;small=d;value=scatter.y;}
+            else second=min(second,d);
+        }
+    }
+    float border=smoothstep(.002,.212,second-small);
+    return float3(mix(border,1.-smoothstep(.0,.314,small),.619),border,value);
+}
 float2 cranialPlates(float2 uv) {
     float2 cell=floor(uv);
     float d=8.,next=8.,tint=0.;
@@ -3208,6 +3229,72 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         n=normalize(n+stroke*(relief*.883));
     }
+    if(m==254) {
+        bool tower=in.m>254.05;
+        float turn=in.local.x,h=in.local.y;
+        float band=turn*313.173+h*.59;
+        float2 q=float2(turn*117.653,h*13.437);
+        float shell=noise(q+2.4);
+        float green=noise(q*.126+11.64);
+        float fine=1.-smoothstep(.000046,.000361,grainPitch);
+        float2 cell=float2(turn*111.831,h*51.746);
+        float aged=noise(cell*2.53+.28*shell);
+        float flare=1.-smoothstep(.006,.042,turn);
+        float growth=.476*cos(band+.57*sin(h*3.734)+1.1*green)
+                    +.328*cos(2.032*band+1.274*aged)+.196*cos(3.936*band+2.34*green);
+        float chip=1.-smoothstep(.241,.574,shell+.314*aged);
+        if(tower) {
+            float raised=.5+.5*cos(13.*asin(clamp(h,-.999,.999)));
+            float seaweed=smoothstep(.614,.919,green+.318*(shell-.5));
+            base*=.816+.416*aged+.143*shell+.173*raised-.417*chip;
+            base*=mix(float3(1.),float3(.62,.814,.421),seaweed);
+            rough=.393+.238*shell;
+        } else {
+            float fade=.19+.67*smoothstep(.52,3.13,turn);
+            base=mix(base,base*float3(.64,.468,.341),fade*chip);
+            float ridge=1.-smoothstep(.026,.197,abs(h+.31+.047*green));
+            base*=.962+.137*shell+.033*fine*growth-.115*ridge;
+            rough=.211+.097*green+.071*aged;
+        }
+        base*=1.+(tower ? .115:.061)*growth*fine+.072*flare;
+        n=normalize(n+float3(.071,.043,-.082)*growth*fine);
+        ao=.816+.142*n.y;
+    }
+    if(m==255 || m==256 || m==257) {
+        bool sea=fract(in.m)>.05;
+        float3 body=float3(in.local.x,in.c.w,in.local.y);
+        float rim=1.-smoothstep(.16,1.163,in.c.w*(sea ? 2.32:1.));
+        float2 q=body.xz+body.y*float2(.747,.418);
+        float twist=noise(q*float2(.611,.137));
+        float grain=noise(q*8.74)+noise(body.yz*7.24)-.5;
+        float fleck=noise(q*2.11);
+        float fine=1.-smoothstep(.000116,.000384,grainPitch*(sea ? 1.75:1.));
+        float wet=.794+.205*twist+.103*grain+.124*fleck;
+        if(m==255 || m==256) {
+            float scale=m==255 ? 1.:.245;
+            float3 uv=body*float3(1.46,1.38,.92)*(sea ? 2.32:1.);
+            uv+=float3(.43*twist+.13*fleck,.151*fleck,.378*twist);
+            float3 pattern=mantleGrain(uv);
+            float live=scale*fine*(1.-rim*.78);
+            base*=wet+live*(.163*(pattern.z-.5)+.172*(pattern.x-.431));
+            float blend=pow(saturate(1.-abs(n.y)),2.);
+            base+=float3(.191,.141,.078)*rim*blend;
+            base*=.937+.088*fine*grain;
+            rough=.191+.071*fleck+.096*(1.-pattern.y)*live;
+            float h=live*pattern.x*(sea ? .000026:.000052);
+            float3 dx=dfdx(p),dy=dfdy(p),rx=cross(dy,n),ry=cross(n,dx);
+            float det=dot(dx,rx);
+            float3 slope=rx*dfdx(h)+ry*dfdy(h);
+            float3 fall=slope*(sign(det)/max(1.e-15,abs(det)));
+            n=normalize(n-fall*rsqrt(1.+dot(fall,fall)*1.47)
+                +float3(.033,-.052,.051)*fine*(grain-.5));
+            ao=.764+.167*n.y+.117*rim-.061*(1.-pattern.y)*live;
+        } else {
+            base*=wet*.437;
+            rough=.143;
+            ao=.818;
+        }
+    }
     if(m==244) {
         float phi=in.local.x,s=in.local.y;
         float skull=smoothstep(117.,132.,s);
@@ -3254,7 +3341,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base=mix(base,stone,.684)*(.691+.22*dust+.35*patina+.14*veins);
         n=normalize(n+float3(relief.x,.441*(dust-.48),relief.y)*.87);
         rough=.712+.194*patina;
-        ao=.916-.516*in.c.w;
+        float shadowWeight=in.c.w;
+        if(shadowWeight<0.) {
+            float2 q=in.local*float2(.096,.0367);
+            shadowWeight=1.-smoothstep(.679,1.349,length(q));
+        }
+        ao=.916-.516*shadowWeight;
     }
     if(m==237) {
         bool blue=in.m<237.05;
@@ -3533,7 +3625,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             n=normalize(mix(n,face,sand*(.44+.56*d.y)));
             ao=mix(ao,.917+.051*g+.031*band+6.71*reliefGain*ripples.y,sand);
             rough=mix(rough,mix(.81-.194*wet,.225+.14*g,glazed)-.13*spark,sand);
-            if(m==252)ao*=1.-.782*in.c.w;
+            if(m==252) {
+                float crab=in.c.w;
+                if(crab<0.)crab=.719*(1.-smoothstep(.648,1.316,length((in.local-float2(0.,2.))*float2(.216,.092))));
+                ao*=1.-.782*crab;
+            }
         }
     }
     float sun=sunlight(p,n,.018,shadow,fineShade,u);
@@ -3661,13 +3757,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=float3(.79,.913,1.071)*(1.174*peak+.76*spark)*day;
         }
     }
-    if(m==251) {
+    if(m==251 || m==257) {
         float3 ray=reflect(-view,n);
         float3 beam=normalize(view*.62+float3(-.41,.643,.129)+.13*l);
         float glint=pow(saturate(dot(beam,ray)),91.);
         float spot=pow(saturate(dot(beam,ray)),273.);
         float sky=smoothstep(.12,.83,ray.y+noise(ray.xz*7.)*.31);
         color+=day*float3(.689,.822,.938)*(.107*sky+.49*glint+.99*spot);
+    }
+    if(m==254 || m==255 || m==256) {
+        float3 ray=reflect(-view,n);
+        float opening=smoothstep(.29,.92,ray.y+.316*noise(ray.xz*4.311));
+        float film=pow(1.-nv,4.);
+        color+=float3(.634,.792,1.)*opening*day*(.041+film*.179);
     }
     if(m==143)color=day*albedo*.201;
     if(m==137)color+=day*albedo*(.16+.09*sun)*(1.-nv*.67);

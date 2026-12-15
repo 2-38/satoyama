@@ -163,6 +163,8 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == marine)
             Study.require(choices.contains{$0.tag==CloseLook.darner.rawValue} == (terrain=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.damsel.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.ezoSnail.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.winkle.rawValue} == (terrain=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.akate.rawValue} == (terrain=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.waveHand.rawValue} == (terrain=="shore"))
             Study.require(choices.contains{$0.tag==CloseLook.bubble.rawValue} == (terrain=="shore"))

@@ -39,6 +39,10 @@ extension Mesh {
                 crab.place(self,w,fraction,v>=0.072)
                 continue
             }
+            if let snail=Snail.allCases.first(where:{$0.taxon==taxon.name}) {
+                snail.place(self,w,fraction,v>=0.072)
+                continue
+            }
             if v<0.072 {continue}
             let index=Float(j)
             let x=5+index.truncatingRemainder(dividingBy:5)*1.04
@@ -52,10 +56,6 @@ extension Mesh {
                 sika(w,Sika.time(w,fraction))
                 // Keep the old draw stream stable for later taxa.
                 for _ in 0..<88 {_=rng.r()}
-            case "Batillaria multiformis","Karaftohelix gainesi":
-                let q=P(3.2+0.27*sin(phase),-34+Float(j%3)*0.16)
-                pose(pos(q)+up*0.041)
-                for k in 0..<6 { oval(up*Float(k)*0.012,V(repeating:0.037-Float(k)*0.005),shell*(k%2==0 ? 1:0.7),3) }
             case "Papilio maackii","Papilio xuthus":
                 if w.rain || w.hour<6 || w.hour>18 {continue}
                 pose(pos(p)+V(sin(phase)*0.52,0.72+sin(t*4)*0.24,cos(phase)*0.35),phase)
@@ -97,7 +97,6 @@ extension Mesh {
             }
             let factor:Float
             switch taxon.name {
-                case "Batillaria multiformis","Karaftohelix gainesi":factor=0.36
                 case "Papilio maackii","Papilio xuthus":factor=0.64
                 default:continue
             }

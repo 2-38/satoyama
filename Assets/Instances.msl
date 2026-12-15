@@ -197,6 +197,33 @@ inline float3 cheliped(V a,Placement b,thread float3 &n) {
     n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
     return q*.001;
 }
+// Waves stay on the soft mantle. A shared rigid transform carries the
+// shell and the collar; the two feelers can reach different heights.
+inline float3 snailPoint(V a,Placement b,thread float3 &n) {
+    float3 q=a.p.xyz;
+    bool small=fract(a.n.w)>.05;
+    float z=small ? q.z*2.32:q.z;
+    float height=small ? q.y*2.32:q.y;
+    float neck=smoothstep(.009,.023,z)*smoothstep(.0005,.0034,height);
+    float y=b.anchor.w*neck;
+    float sine=sin(y),c=cos(y);
+    float axis=small ? .005:.012;
+    q.xz=float2(c*q.x+sine*(q.z-axis),c*(q.z-axis)-sine*q.x+axis);
+    n.xz=float2(c*n.x+sine*n.z,c*n.z-sine*n.x);
+    if(a.n.w>=256.) {
+        float side=a.c.w;
+        float reach=b.x.w*.62+b.y.w*side*.366;
+        float w=a.p.w*(small ? .00104:.00329);
+        q+=w*float3(.7*b.y.w-.24*side*reach,reach,-.718*reach);
+    } else {
+        float front=smoothstep(.004,.009,abs(q.x)*(small ? 2.32:1.));
+        float skirt=front*(1.-smoothstep(.001,.0038,height));
+        float ripple=sin(z*1029.-b.z.w);
+        q.x+=skirt*ripple*sign(q.x)*(small ? .00017:.00035);
+        n.z+=skirt*.136*ripple;
+    }
+    return q;
+}
 inline float3 ranidAxis(V a) {
     if(a.n.w==245.)return normalize(float3(copysign(.936,a.p.x),.256,.247));
     if(a.n.w>=239.)return normalize(float3(copysign(.913,a.p.x),.317,.327));
@@ -238,6 +265,10 @@ float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
         return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
     }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w>=255. && a.n.w<258.) {
+        float3 normal=a.n.xyz,q=snailPoint(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     if(a.n.w==250.) {
         float3 normal=a.n.xyz,local=cheliped(a,b,normal);
         return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
@@ -601,6 +632,13 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
         }
         if(mat==252.)c.w=max(1.-a.c.w,b.anchor.w*a.p.w);
     }
+    if(mat>=255. && mat<258.) {
+        float3 norm=a.n.xyz;
+        snailPoint(a,b,norm);
+        n=normalize(x*norm.x+y*norm.y+z*norm.z);
+        st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
     if(mat>=244. && mat<=246.) {
         float3 axis=a.n.xyz;
         snakePoint(a,b,axis);
@@ -628,6 +666,12 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(mat==241. || mat==242.) {
         st=a.p.xz*1000.;
         c.w=mat==241. ? b.anchor.w:a.p.y*1000.;
+    }
+    if((mat==252. || mat==247.) && b.anchor.w<0.) {
+        float2 axis=float2(cos(b.z.w),sin(b.z.w));
+        float2 q=a.p.xz*b.y.w-axis*b.x.w;
+        st=float2(dot(axis,q),axis.x*q.y-axis.y*q.x)*1000.;
+        c.w=-1.;
     }
     if(mat==227.) {
         st=a.p.xz*(1000./abs(b.z.w));
