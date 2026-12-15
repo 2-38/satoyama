@@ -2865,7 +2865,8 @@ final class StageClock {
                                 let v=m.v[first+j]
                                 let angle=tau*Float(j%sectors)/Float(sectors)
                                 let radius=sin(1.49*Float(j/sectors)/Float(rings))
-                                let expected=(cos(angle)*radius*0.014-motion.gaze.x)/0.00555
+                                let width=near ? Eyelid.span(member.female):1
+                                let expected=(cos(angle)*radius*width*0.014-motion.gaze.x)/0.00555
                                 let local=v.p.w-16*Float(code)
                                 Study.require(v.n.w==30 && abs(local)<4 && local.isFinite)
                                 worst=max(worst,abs(local-expected))
@@ -3200,6 +3201,66 @@ final class StageClock {
         print("lens fit",cases,"closed",closed,"open",uncovered,"max angular chord",worst,
               "margin gap mm",drift*1000,"exposed mm2",residual*1e6,"fibres",filaments)
         Study.require(drift==0 && residual==0)
+    }
+    // Orthographic exposure of the frontal eyeball, in mm. Rasterize
+    // skin and globes together after expression, family and age changes.
+    static func orbitTest() {
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<8 {_=family.register(0,0,"来訪")}
+        let width=1740,height=352
+        var open=0,shut=0
+        var smallest=P(100,100),largest=P.zero
+        var leak:Float=0,drift:Float=0
+        for id in family.members.indices {
+            let a=Person(species:0,p:.zero,goal:.zero,identity:id)
+            let start=Study.value((0...6600).first {EyeMotion(Float($0)*0.001,id,ConversationPose(),nil).blink>=0.9999})
+            for age in [5,29,74] {
+                var member=family.members[id]
+                member.born = -yearTicks*age
+                var previous:Float=0
+                for (phase,ms) in [-126,-63,-36,13,78,128,179].enumerated() {
+                    let m=Mesh(instanced:true)
+                    var action=ConversationPose()
+                    action.engaged=true
+                    let time=Float(start+ms)*0.001
+                    m.human(a,id,true,time,true,member,0,nil,action)
+                    let i=Study.value(m.v.firstIndex{$0.n.w==30})
+                    let l=m.v[i],r=m.v[i+Eyelid.vertices]
+                    let center=(l.p.xyz+r.p.xyz)*0.5
+                    let side=normalize(r.p.xyz-l.p.xyz),axis=normalize(l.c.xyz)
+                    let vertical=normalize(cross(axis,side))
+                    let vertices=m.v.map {v -> V in
+                        let p=v.p.xyz-center
+                        return V(dot(p,side)*16000+Float(width/2),dot(p,vertical)*16000+Float(height/2),dot(p,axis))
+                    }
+                    var image=FaceProjection(width,height)
+                    image.draw(m,vertices,[20,30,31])
+                    var low=[P](repeating:P(1900,1900),count:2),high=[P.zero,P.zero]
+                    var area:Float=0
+                    for k in image.layer.indices where image.layer[k]==30 {
+                        let x=k%width,eye=x<width/2 ? 0:1
+                        let p=P(Float(x),Float(k/width))
+                        low[eye]=simd_min(low[eye],p);high[eye]=simd_max(high[eye],p)
+                        area+=1
+                    }
+                    area/=256
+                    if phase==0 || phase==6 {
+                        let pair=(0...1).map{(high[$0]-low[$0]+P(1,1))/16}
+                        for extent in pair {
+                            smallest=simd_min(smallest,extent);largest=simd_max(largest,extent)
+                            open+=1
+                        }
+                        if phase==0 && age==29 {print("orbit",id,pair[0],pair[1],"area",area)}
+                    }
+                    if phase==3 {leak=max(leak,area);shut+=1}
+                    if phase>0 {drift=max(drift,phase<=3 ? area-previous:previous-area)}
+                    previous=area
+                }
+            }
+        }
+        print("orbit",open,"eyes mm",smallest,largest,"closed pairs",shut,"leak mm2",leak,"reversal mm2",drift)
+        Study.require(open==96 && shut==24 && leak==0 && drift<1)
+        Study.require(smallest.x>15 && smallest.y>3 && largest.x<36 && largest.y<12.5)
     }
     static func shutterTest() {
         var family=Lineage(rng:RNG(seed:3522))
@@ -4734,6 +4795,7 @@ final class StageClock {
         if args==["--growth-fit"] {growthTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}
+        if args==["--orbit-fit"] {orbitTest();return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}

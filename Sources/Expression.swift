@@ -9,22 +9,58 @@ import simd
 enum Eyelid {
     static let rings=26,sectors=72
     static let vertices=(rings+1)*sectors
+    // Corneal support extends to each canthus. Keep the pigment and
+    // the saccade in physical units rather than stretching the iris.
+    static func span(_ woman:Bool)->Float {woman ? 1.161:1.224}
     static let male:[P]=[P(-2.9,-2.9),P(-3.2,-1.8),P(-3.8,0.5),P(-4.2,1.6),P(-4.5,2.2),P(-4.7,2.5),
         P(-4.7,2.7),P(-4.7,2.7),P(-4.5,2.5),P(-4.1,2),P(-3.1,1.2),P(-2.3,-0.1),P(-1.6,-1.6)]
     static let female:[P]=[P(-3,-2),P(-3.2,1),P(-3.6,2.3),P(-3.9,3.1),P(-4.2,3.5),P(-4.4,3.7),
         P(-4.4,3.8),P(-4.4,3.8),P(-4.3,3.5),P(-3.7,2.9),P(-3,2),P(-2.1,-0.8),P(-1.68,-1.68)]
+    // The lower arc is deepest just inside centre. The upper fold
+    // recedes toward both corners, more steeply at the outside.
+    static func margin(_ x:Float,_ woman:Bool)->P {
+        let rise:Float = -0.33+0.88*smooth(0,10,-x)+1.27*smooth(0.5,11,x)
+        let roof:Float=(woman ? 0.79:1.45)+0.19*smooth(0,8,-x)-0.52*smooth(2,10,x)
+        let tilt:Float=0.86*smooth(1,11,x)-0.38*smooth(2,10,-x)
+        return P(rise+tilt,roof+tilt)
+    }
     static func gap(_ local:P,_ woman:Bool,_ blink:Float)->P {
         let curve=woman ? female:male
         let h=min(12,max(0,local.x*0.5+6))
         let i=min(11,Int(h))
         let p=curve[i]+(curve[i+1]-curve[i])*(h-Float(i))
-        let lower=p.x+blink*(0.43-0.74*smooth(6,10,local.x))
-        let upper=p.y+(lower-p.y)*min(1,1.077*blink)
+        let line=margin(local.x,woman)
+        let lower=p.x+line.x+blink*(0.43-0.74*smooth(6,10,local.x))
+        let upper=p.y+line.y+(lower-p.y-line.y)*min(1,1.077*blink)
         return P(upper-local.y,local.y-lower)
+    }
+    // Stagger the folds on the two sides of the palpebral fissure.
+    // All parameters here use the rest frame in mm. The groove above
+    // the lashes opens out as the upper lid descends.
+    private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->P {
+        let u=x/12
+        let gate=smooth(5.8,10.6,z)*(1-smooth(0.83,1.38,abs(u)))
+        let upper=(woman ? Float(3.61):2.38)+0.78*u-3.57*u*u
+        let lower=(woman ? Float(-4.34):-4.82)+0.17*u+3.99*max(0,u)*max(0,u)
+        func bell(_ t:Float,_ radius:Float)->Float {
+            let r=t/radius
+            return exp(-r*r)
+        }
+        let hem=upper+(woman ? 3.58:3.27)+0.92*u
+        let shelf=0.29*bell(y-hem+1.71,1.18)+0.28*bell(y-hem-2.61,2.34)
+        let hood=(shelf-0.422*bell(y-hem,0.96))*smooth(-1.21,-0.228,u)
+        let height=lower-2.66+0.15*u
+        let bag=0.478-0.188*max(0,-u)
+        let pouch=bag*bell(y-height,2.47)-0.157*bell(y-height+2.51,1.38)
+        // Turn the inferior rim into the same commissure as the
+        // upper lid. Carry the outer fold through a full blink.
+        let rim=0.79*bell(x-10.64,2.43)*bell(y+2.14,2.24)
+        return P(pouch*gate+rim*smooth(4,8,z),hood*gate)
     }
     struct Offset {
         let index:Int
-        let lifted,travel:Float
+        let spread,lifted,travel,side:Float
+        let ridge,turn:V
     }
     fileprivate static func shape(_ name:String,_ blink:[Expression.Delta])->[Offset] {
         let vertices=Surface.get(name).vertices+Surface.get(name+"Lids").vertices
@@ -39,14 +75,36 @@ enum Eyelid {
             let x=abs(v.p.x)*1000-(name=="male" ? 31.7:31.5)
             let y=v.p.y*1000-0.15,z=v.p.z*1000-(name=="male" ? 2.19:1.19)
             let front=smooth(5,11,z)*(1-smooth(10.5,14.5,abs(x)))
-            if front<=0 || y < -14 || y>10 {continue}
+            if z<=0 || abs(y)>18 || abs(x)>26 {continue}
+            let horizontal=smooth(0,6,z)*(1-smooth(11,26,abs(x)))*(1-smooth(6,18,abs(y)))
+            let outer=smooth(6.2,10.1,x)*(1-smooth(11.2,15.8,x))
+            let gather:Float=0.76*outer*smooth(-2.7,-0.1,y)*(1-smooth(0.3,3.7,y))
+            let dx=((span(name=="female")-1)*x+gather)*horizontal*(v.p.x<0 ? -1:1)
             let low=(1-smooth(-5,-2,y))*smooth(-13,-7,y)
             let rim:Float=0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x)
             let aperture=(1-low)*smooth(-3,-1.4,y)*(1-smooth(3,9,y))*(0.59-0.29*smooth(1,9,x))
             let seal=smooth(0.35,1.7,closing[i])*smooth(5,11,z)*(0.9*smooth(0,7,x)-0.4*smooth(0,10,-x))
-            let open=front*(low*rim+aperture),closed=front*low*(rim+0.43)+seal
-            if abs(open)+abs(closed)>0.001 {
-                offsets.append(Offset(index:i,lifted:open*0.001,travel:(closed-open)*0.001))
+            // Tuck the inferior margin up toward the lateral corner,
+            // with an asymmetric upper arc and a rounded medial taper.
+            let line=margin(x,name=="female")
+            let bottom=line.x,roof=line.y
+            let socket=front*smooth(-12,-5.5,y)*(1-smooth(4,12,y))
+            let blend=smooth(-4.2,-0.8,y)
+            let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
+            let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
+            let closed=front*low*(rim+0.43)+seal+socket*bottom
+            if abs(open)+abs(closed)+abs(dx)>0.001 {
+                let f=name=="female"
+                let h:Float=0.16
+                let m=ridges(x,y,z,f)
+                let sx:Float=v.p.x<0 ? -1:1
+                let a=(ridges(x+h,y,z,f)-ridges(x-h,y,z,f))*(sx/(2*h))
+                let b=(ridges(x,y+h,z,f)-ridges(x,y-h,z,f))/(2*h)
+                // Normal tilt and depth are a single profile. The lower
+                // lid keeps its shape through the upper lid's travel.
+                let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
+                offsets.append(Offset(index:i,spread:dx*0.001,lifted:open*0.001,
+                    travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),ridge:base+fold,turn:fold*(-0.765)))
             }
         }
         return offsets
@@ -92,7 +150,7 @@ struct LashLine {
                 let gap=(left.p.xyz+u*d-p)*1000
                 let n=left.n.xyz*(1-u)+right.n.xyz*u
                 let distance=abs(gap.y-(lower ? 1.02:0.06))*0.44+abs(gap.z-(lower ? 0.76:1.54))*0.38
-                let direction=abs(n.y-(lower ? 0.536:-0.665))*1.56+abs(n.z-0.77)*1.14
+                let direction=abs(n.y-(lower ? 0.623:-0.851))*1.56+abs(n.z-(lower ? 0.74:0.517))*1.14
                 if distance+direction<minimum {
                     minimum=distance+direction
                     best=Binding(a:a,b:b,u:u)
@@ -116,7 +174,7 @@ extension Mesh {
             let n=normalize(a.n.xyz*(1-bind.u)+b.n.xyz*bind.u)
             let target=a.p.xyz*(1-bind.u)+b.p.xyz*bind.u-0.000135*n
             let offset=target-before
-            let trim:Float=(j<40 ? 0.925:0.811)*(1-0.14*young)
+            let trim:Float=(j<40 ? 0.925:0.856)*(1-0.14*young)
             for i in k..<k+3 {v[i].p+=F(offset,0)}
             let key=start+3156+9*j
             for i in key..<key+9 {
@@ -253,7 +311,7 @@ struct EyeMotion {
         }
         whereTo.y-=0.00062+0.00348*down
         gaze=whereTo
-        let rest:Float=0.036+max(0,-gaze.y)*28+0.022*turn.warmth
+        let rest:Float=0.034+max(0,-gaze.y)*48+0.076*turn.warmth
         lids=rest+(1-rest)*blink
     }
 }
@@ -302,7 +360,14 @@ extension Mesh {
             }
         }
         for d in pose.eyelid {
-            v[Int(first)+d.index].p+=F(axes.columns.1*(d.lifted+d.travel*eyes.lids),0)
+            let k=Int(first)+d.index
+            let delta=d.ridge+d.turn*eyes.lids
+            v[k].p+=F(axes*V(d.spread,d.lifted+d.travel*eyes.lids,delta.z),0)
+            if d.index<head.vertices.count {
+                let n=axes.transpose*v[k].n.xyz
+                let normal=V((n.x-n.z*delta.x)/d.side,n.y-n.z*delta.y,n.z)
+                v[k].n=F(axes*normalize(normal),v[k].n.w)
+            }
         }
         assert(v.count==Int(first)+head.vertices.count+strands.vertices.count)
     }

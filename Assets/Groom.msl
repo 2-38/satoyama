@@ -131,7 +131,16 @@ float cutaneous(float2 st,float age,float front) {
             float rise=.000086*(xi*xi*mask)*(-settings.z-4.);
             float3 pole=gentle(q.c.xyz,n);
             float3 y=gentle(float3(0,1,0)-pole*pole.y,float3(0,1,0));
-            float3 normal=gentle(n+y*(.43*xi*mask*settings.y),n);
+            // Two raised surfaces fixed to the nasal corner. Lower is
+            // the height in mm above the curved, moving lid margin.
+            float side=(uint(round(u0/16.))&4u)==0u ? 1.:-1.;
+            float nasal=dot(n,cross(y,pole))*side;
+            float above=lower-1.28;
+            float bow=nasal-.491-.006*above*above+.014*above;
+            float ridge=exp(-powr(abs(bow-.038)*31.,2.));
+            float hump=exp(-dotSelf(float2((bow-.118)*10.,above*.94)));
+            rise+=(.000147*ridge+.000498*hump)*smoothstep(-.2,.28,lower)*smoothstep(.05,.48,upper)*(-settings.z-4.);
+            float3 normal=gentle(n+y*(.21*xi*mask*settings.y),n);
             q.n=float4(normal*gap,30.);
             q.p=float4(p+settings.y*(offset*.476+n*rise),u0);
         } else if(digits) {
@@ -444,17 +453,20 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             float L=length(chord);
             bool lower=hair<40u;
             float3 rise=gentle(float3(0,1,0)-chord*(chord.y/max(1.e-9,dot(chord,chord))),float3(0,1,0));
-            float roll=lower ? -.083-.138*variation.y:.049+.105*variation.y;
-            d+=rise*(L*roll);
-            b=mix(b,mix(a,d,.307),lower ? .47:.25);
-            c=mix(c,mix(a,d,.642),lower ? .585:.379);
-            c-=rise*(L*roll*.14);
+            float3 side=gentle(cross(rise,chord),float3(1,0,0));
+            float3 fan=side*(L*(variation.x-.5)*(lower ? .39:.216));
+            float roll=lower ? -.065-.127*variation.y:-.133+.146*variation.y;
+            d=mix(a,d,.793+.191*variation.y)+rise*(L*roll)+fan;
+            b=mix(b,mix(a,d,.307),lower ? .47:.415);
+            c=mix(c,mix(a,d,.642),lower ? .585:.53);
+            b-=rise*(L*(lower ? .019:.036));
+            c-=rise*(L*(lower ? -.015:.048));
         }
         pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
         tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
         float sub=clamp(700./settings.y,.18,1.);
-        width=settings.x*(brow ? .000057:hair<40u ? (pair ? .000019:.00003):.000038)*(.83+.61*variation.y)*(1.-.92*t*t);
-        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:hair<40u ? .094:.043)+.026*sub;
+        width=settings.x*(brow ? .000057:hair<40u ? (pair ? .000015:.000021):.000034)*(.83+.61*variation.y)*(1.-.92*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+(brow ? .062:hair<40u ? .195:.078)+.026*sub;
     }
     color=pow(max(color,float3(.01)),float3(2.2));
     float4 center=u.vp*float4(pos,1.);
