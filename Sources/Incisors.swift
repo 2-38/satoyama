@@ -7,7 +7,7 @@ import simd
 extension Mesh {
     func mouthAxes(_ female:Bool,_ turn:ConversationPose,_ t:Float) -> Int {
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
-        let center=V(0,female ? -0.06865:-0.07676,female ? 0.01626:0.01877)
+        let center=V(0,female ? -0.06865:-0.07676,female ? 0.01426:0.01737)
         let start=v.count
         for d in [V.zero,east*0.012,up*0.008,south*0.006] {
             add(V(0,0.72,0.087)+nod*(center+d),nod*south,.zero,143)

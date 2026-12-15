@@ -382,9 +382,9 @@ extension Mesh {
             let lens=V(0,0.72,0.087)
             let gap=(genes[0]-0.5)*0.0046
             let brow=(genes[1]-0.5)*0.008
-            let nose=(genes[2]-0.5)*(0.015-0.0093*youth)-0.0028*youth
+            let nose=(genes[2]-0.5)*(0.0084-0.0049*youth)-0.0022*youth
             let cheek=(genes[3]-0.5)*0.086-0.016*youth
-            let jaw=(genes[4]-0.5)*0.164+(female ? 0.017:0.031)+0.026*youth
+            let jaw=(genes[4]-0.5)*0.109+(female ? 0.027:0.016)+0.022*youth
             let blink=eyes.blink
             let neutral=detail ? Surface.get(female ? "female":"male").vertices:[]
             let smile=0.5+0.5*sin(identity+t*1.33)

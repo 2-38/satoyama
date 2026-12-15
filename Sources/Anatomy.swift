@@ -4,6 +4,31 @@ import simd
 struct Surface {
     let vertices:[Vertex], indices:[UInt32]
     let hairGuides:Int
+    let modelled:[Vertex]?
+
+    // Keep the neutral coordinates intact for lip adhesion, lashes, skin
+    // pigment and growth. Load a second set only for the sculpted surfaces.
+    // Each row stores index, xyz micrometres and a signed unit normal.
+    private static func relief(_ name:String,_ rest:[Vertex])->[Vertex]? {
+        guard name=="male" || name=="female" || name=="maleLow" || name=="femaleLow"
+              || name=="maleLids" || name=="femaleLids",
+              let file=satoyamaBundle.url(forResource:name,withExtension:"form",subdirectory:"Assets"),
+              let data=try? Data(contentsOf:file),data.count>=4,(data.count-4)%14==0 else {return nil}
+        return data.withUnsafeBytes { raw in
+            let words=raw.bindMemory(to:Int16.self)
+            guard Int(words[0])==rest.count,Int(words[1])==(words.count-2)/7 else {return nil}
+            var posed=rest
+            for i in stride(from:2,to:words.count,by:7) {
+                let j=Int(words[i])
+                guard rest.indices.contains(j) else {return nil}
+                let d=V(Float(words[i+1]),Float(words[i+2]),Float(words[i+3]))
+                let n=V(Float(words[i+4]),Float(words[i+5]),Float(words[i+6]))
+                posed[j].p+=F(d*0.000001,0)
+                if length_squared(n)>0 {posed[j].n=F(normalize(n),rest[j].n.w)}
+            }
+            return posed
+        }
+    }
     private static let surfaceLock=NSLock()
     private static var cache=[String:Surface]()
     static func get(_ name:String)->Surface {
@@ -43,7 +68,7 @@ struct Surface {
                    indices.suffix(faces).allSatisfy({$0>=root && $0<vertices.count}) {guides=n}
             }
         }
-        let result=Surface(vertices:vertices,indices:indices,hairGuides:guides)
+        let result=Surface(vertices:vertices,indices:indices,hairGuides:guides,modelled:relief(name,vertices))
         cache[name]=result
         return result
     }
@@ -73,7 +98,7 @@ extension Mesh {
     }
     func asset(_ name:String,_ origin:V,_ basis:simd_float3x3=matrix_identity_float3x3,_ scale:Float=1){
         let surface=Surface.get(name), k=start
-        v.append(contentsOf:surface.vertices)
+        v.append(contentsOf:surface.modelled ?? surface.vertices)
         v.withUnsafeMutableBufferPointer { points in
             for j in Int(k)..<points.count {
                 let a=points[j]

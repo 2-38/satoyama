@@ -133,7 +133,7 @@ struct HeadProfile:Sendable {
     // proportions as the face. Do not sample meshes at walking distance.
     func drinkingPoint(_ female:Bool,_ age:Int,_ youth:Float,_ t:Float)->V {
         let yaw=0.053*sin(t*1.4)
-        let rest:V=female ? V(0,-0.074,0.02434):V(0,-0.0814,0.02704)
+        let rest:V=female ? V(0,-0.074,0.02299):V(0,-0.0814,0.02614)
         var p=simd_quatf(angle:yaw,axis:up).act(rest)
         if let a=FacialGrowth(female,age)?.sample(p,false) {p+=a.offset}
         p.z-=0.0039*youth*smooth(0.05,0.1,-p.y)
