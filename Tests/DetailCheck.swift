@@ -3145,6 +3145,47 @@ final class StageClock {
     }
     // The eye has to match on both sides of the detail threshold,
     // throughout saccades and after a new generation inherits its pigment.
+    static func complexionTest() {
+        let encoder=PropertyListEncoder(),decoder=PropertyListDecoder()
+        let now=World().familyTime
+        var line=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<128 {_=line.register(now,0,"来訪")}
+        var charts=Set<Int>(),hands=0,faces=0
+        var low=V(repeating:100),high=V.zero
+        let neutral=Complexion(nil).patch
+        Study.require(neutral==F(1,1,1,0))
+        for id in line.members.indices {
+            let original=line.members[id]
+            let bytes=Study.value(try? encoder.encode(original))
+            var twin=Study.value(try? decoder.decode(Resident.self,from:bytes))
+            for j in 0..<5 {twin.inherited.genes.swapAt(j*2,j*2+1)}
+            for j in 10..<16 {twin.inherited.genes[j]=1-twin.inherited.genes[j]}
+            let dye=Complexion(original.inherited)
+            Study.require(Complexion(twin.inherited).patch==dye.patch)
+            low=simd_min(low,dye.tint);high=simd_max(high,dye.tint)
+            charts.insert(Int(dye.key))
+            for age in [0,4,30,57,89,109] {
+                let packed=Float(age)+dye.key/4096
+                Study.require(packed.rounded()==Float(age))
+                Study.require(((packed-packed.rounded())*4096).rounded()==dye.key)
+                if id>=10 {continue}
+                twin.born=now-age*yearTicks
+                let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+                for t:Float in [0,1.353] {
+                    let m=Mesh(instanced:true,strands:true)
+                    m.fineRoots=true
+                    m.human(p,id,true,t,true,twin,now)
+                    let patches=m.patches.filter{$0.kind==31 || $0.kind==118}
+                    let head=patches.filter{$0.kind==31}
+                    Study.require(head.count==2 && patches.allSatisfy{$0.colour==dye.patch})
+                    hands+=patches.count-head.count
+                    faces+=1
+                }
+            }
+        }
+        print("complexion",line.members.count,"residents",charts.count,"charts",faces,"faces",hands,"hands, tint",low,high)
+        Study.require(charts.count>=100 && hands==2*faces && low.min()>0.55 && high.max()<1.29)
+    }
     static func irisTest() {
         let idle=ConversationPose()
         let encoder=PropertyListEncoder(),decoder=PropertyListDecoder()
@@ -5468,6 +5509,7 @@ final class StageClock {
         if args==["--lip-fit"] {lipTest();return}
         if args==["--building-fit"] {constructionProof();return}
         if args==["--ear-fit"] {earsTest();return}
+        if args==["--pigment-fit"] {complexionTest();return}
         if args==["--iris-fit"] {irisTest();return}
         if args==["--head-bench"] {headBenchmark();return}
         if args==["--head-fit"] {headScaleTest();return}

@@ -42,6 +42,7 @@ float cutaneous(float2 st,float age,float front) {
                          texture2d<float> dermis [[texture(0)]],
                          device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
                          device atomic_uint *meter [[buffer(4)]],
+                         constant float4 &complexion [[buffer(5)]],
                          uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]]) {
     uint j=tile.x*3;
     V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
@@ -210,7 +211,11 @@ float cutaneous(float2 st,float age,float front) {
             }
             q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
         }
-        out.set_vertex(k,projectScene(q,u));
+        Out target=projectScene(q,u);
+        // Reserve two high fractional bits so rounding recovers age.
+        if(!digits && !fabric && !cornea)target.c.w+=complexion.w/4096.;
+        if(digits)target.c.w=mix(1.,complexion.y,settings.y);
+        out.set_vertex(k,target);
         if(row==steps)continue;
         uint i=(row*row+2*tid)*3;
         out.set_index(i,k);out.set_index(i+1,k+row+1);out.set_index(i+2,k+row+2);

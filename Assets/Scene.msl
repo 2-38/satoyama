@@ -227,7 +227,7 @@ Out projectScene(V a,constant U& u){
         a.n.xyz=normalize(a.n.xyz);
         a.n.w-=a.n.w>=221.5 ? 2.:a.n.w<213.5 ? 173.:163.;
     }
-    if(a.n.w==21.)a.c.w=1.;
+    if(a.n.w==21. || (a.n.w>117.5 && a.n.w<118.5))a.c.w=1.;
     if(a.n.w==30.) {
         // Decode the lid clearance at the vertex so that neither normal
         // interpolation nor the moving iris can shift the waterline.
@@ -1230,7 +1230,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]],
   depth2d<float> fineShade [[texture(31)]],array<texture2d<float>,3> aggregate [[texture(32)]],
   texture3d<float> roomLight [[texture(36)]],texture2d<float> atlas [[texture(37)]],
-  texture2d<float> dermis [[texture(38)]]) {
+  texture2d<float> dermis [[texture(38)]],
+  texture2d<float> undertone [[texture(39)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2 || fixedKind == -3) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
@@ -2820,6 +2821,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         ao=.739+.261*edge;
     }
     if(figures && (m==31)){
+        float years=round(in.c.w);
+        float skinKey=round((in.c.w-years)*4096.);
         float2 h=in.local;
         float2 cheek=float2(abs(h.x),h.y);
         float forehead=smoothstep(.018,.055,h.y);
@@ -2831,7 +2834,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float tip=exp(-dotSelf((cheek-float2(.003,-.038))/float2(.012,.011)));
         float4 pout=float4(.0,12.,.0,.0);
         if(cheek.x<.031 && abs(cheek.y+.0725)<.014 && in.m>30.975)
-            pout=vermilionShape(h,in.c.w);
+            pout=vermilionShape(h,years);
         float foldLine=pout.y*.001;
         float lip=pout.x;
         float line=smoothstep(.0004,.0026,abs(foldLine));
@@ -2840,7 +2843,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float localFace=smoothstep(-.025,.005,in.m-31.);
         base*=1.+localFace*((pore-.5)*.045+(mid-.5)*.03);
         float lower=1.-smoothstep(-.003,.001,foldLine);
-        float lipAge=smoothstep(32.,78.,in.c.w);
+        float lipAge=smoothstep(32.,78.,years);
         float soften=smoothstep(.24,.74,base.x);
         float pigment=lip*localFace*soften;
         base*=1.+localFace*((blood+tip)*float3(.032,-.018,-.009));
@@ -2877,7 +2880,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float tail=1.-smoothstep(.69,1.055,abs(bx));
         float thickness=.00166+.00181*saturate((.77-bx)*.65);
         float core=1.-smoothstep(.06,1.12,abs(by)/thickness);
-        float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,in.c.w));
+        float browInk=localFace*core*tail*(.31+.28*density)*(1.-.33*smoothstep(42.,88.,years));
         float pitchBrow=max(length(dfdx(p)),length(dfdy(p)));
         float detailBrow=1.-smoothstep(.000241,.000829,pitchBrow);
         base*=1.-browInk*(1.-.441*detailBrow);
@@ -2900,17 +2903,48 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.59-localFace*(.085*forehead+.104*nasal+.084*lip+.038*tip+.18*bulb+.252*redline*eyeOpening+.079*margin);
         // Age in years is constant on the skin. Space the folds in
         // neutral, metric face coordinates and fade them below a pixel.
-        float mature=smoothstep(32.,83.,in.c.w)*localFace;
-        float infant=(1.-smoothstep(3.,16.,in.c.w))*localFace;
+        float mature=smoothstep(32.,83.,years)*localFace;
+        float infant=(1.-smoothstep(3.,16.,years))*localFace;
         float span=max(fwidth(h.x),fwidth(h.y));
         float poresNear=1.-smoothstep(.00055,.0022,span);
+        // In a neutral photograph the high outer cheek tends to lose
+        // lightness before the middle of the cheek does. Lay the ridge
+        // on the zygoma and keep blood colour lower and more medial.
+        float cheekFront=smoothstep(-.046,.001,in.m-31.);
+        float reach=smoothstep(.011,.024,cheek.x);
+        float ageBand=smoothstep(22.,51.,years);
+        float slant=.019+.52*(.045-cheek.x);
+        float high=exp(-dotSelf(float2((cheek.x-.052)*44.,(h.y+slant)*61.)));
+        float direct=exp(-dotSelf((cheek-float2(.037,-.041))/float2(.025,.023)));
+        float palette=reach*cheekFront*(1.-warm)*(1.-.94*lip);
+        float late=ageBand*.65+.35*mature;
+        float3 crest=high*late*float3(.082,.101,.116);
+        float3 rosy=direct*float3(.036-.041*mature,-.019-.036*mature,-.011-.046*mature);
+        base*=1.+palette*(rosy-crest);
+        rough+=.043*late*high*palette;
+        // A 192 mm neutral tile. Two broad chromophores vary
+        // independently of the much finer surface relief. Avoid
+        // duplicating spots on opposite sides of the nose.
+        float patina=poresNear*cheekFront*(1.-.81*lip)*(1.-.74*warm);
+        if(patina>.001) {
+            float2 origin=float2(fmod(skinKey,32.),floor(skinKey/32.))/32.;
+            float2 tile=h/.192;
+            float2 uv=origin+float2(tile.x*.96-tile.y*.28,tile.x*.28+tile.y*.96);
+            float3 depth=undertone.sample(repeatS,uv).rgb;
+            float flush=(depth.g-.512)*(.42+.68*blood+.65*tip+.233*socket);
+            float exposed=smoothstep(5.,36.,years);
+            float tan=(depth.r-.51)*(.29+.71*exposed);
+            float top=exp(-dotSelf((cheek-float2(.048,-.022-.011*mature))/float2(.024,.014+.017*mature)));
+            float outside=saturate(.877*top+.32*blood+.47*tip+.246*forehead);
+            float concentrate=depth.b*outside*(.012+.166*exposed+.273*mature);
+            float3 scatter=float3(.051,-.169,-.109)*flush-float3(.116,.174,.231)*tan;
+            float3 stain=float3(.688,.95,1.09)*concentrate;
+            base*=1.+patina*(scatter-stain);
+            rough+=patina*(.057*tan-.037*flush+.072*concentrate);
+        }
         if(mature>.001){
             float2 folds=ageContour(h);
-            float pigment=noise(h*231.+float2(1.34,4.2));
-            float marks=smoothstep(.69,.95,pigment)*blood;
-            float spotting=smoothstep(.69,.89,noise(h*96.+.62*(pore-.5)))*blood;
-            float ageShade=(.098*marks+.113*spotting)*poresNear;
-            ageShade+=folds.y*(.29+.71*poresNear)+.033*(.5-pore)*poresNear;
+            float ageShade=folds.y*(.29+.71*poresNear)+.033*(.5-pore)*poresNear;
             base*=1.-mature*(ageShade+float3(.025,.014,-.003));
             rough+=mature*.071;
             // The retreated side of each roll should darken or brighten
@@ -2924,7 +2958,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             bump*=min(1.,.49*rsqrt(max(1.e-9,dot(bump,bump))));
             n=normalize(n-mature*poresNear*bump);
         }
-        float newborn=1.-smoothstep(.0,6.,in.c.w);
+        float newborn=1.-smoothstep(.0,6.,years);
         float small=.59*newborn+.41*infant;
         // A hazier film around the orbit and a warm patch low on
         // each cheek. Keep the lid margin and the nostrils distinct.
@@ -2960,7 +2994,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 float3 skin=skinGrain(dermis,h,lod);
                 float eyelids=exp(-underEye*underEye);
                 float amount=(.251+.102*nasal+.051*blood-.128*eyelids)*(1.-.86*lip);
-                amount*=.387+.613*smoothstep(3.,30.,in.c.w);
+                amount*=.387+.613*smoothstep(3.,30.,years);
                 float relief=max(0.,-skin.x*11010.);
                 slope-=skin.yz*(amount*poresNear);
                 float pores=relief*amount*poresNear*localFace;
@@ -2979,8 +3013,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 slope.y+=vermilion*silk*(.061*lines+.058*creases);
                 if(pout.w>.0001) {
                     float2 step=float2(.000091,0.);
-                    float east=vermilionShape(h+step,in.c.w).w-vermilionShape(h-step,in.c.w).w;
-                    float north=vermilionShape(h+step.yx,in.c.w).w-vermilionShape(h-step.yx,in.c.w).w;
+                    float east=vermilionShape(h+step,years).w-vermilionShape(h-step,years).w;
+                    float north=vermilionShape(h+step.yx,years).w-vermilionShape(h-step.yx,years).w;
                     slope-=clamp(float2(east,north)*4.39,-.41,.41)*localFace;
                 }
                 float softness=localFace*(1.-.61*infant);
@@ -2991,9 +3025,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         }
         if(h.y<-.096 && in.m<31.) {
             float neck=collarMask(h,in.m-31.)*(1.-smoothstep(-.03,-.018,in.m-31.));
-            float maturity=smoothstep(24.,81.,in.c.w);
+            float maturity=smoothstep(24.,81.,years);
             float rise=collarCrease(h);
-            float adult=smoothstep(3.,16.,in.c.w);
+            float adult=smoothstep(3.,16.,years);
             float pit=exp(-dotSelf((h-float2(0.,-.147))/float2(.018,.027)));
             float edge=noise(h*float2(102.,71.)+float2(1.1,4.6))-.5;
             float hair=smoothstep(.714,.87,noise(h*1210.));
@@ -3222,7 +3256,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float3 keratin=mix(float3(.846,.584,.522),float3(.93,.772,.69),max(pale*.79,rim));
         float grain=noise(float2(2984.*(st.y+x*folds.w)+22.*st.x,128.*st.x))-.5;
         keratin*=1.+.026*loose*grain+.014*dry;
-        base=mix(skin,keratin,plate);
+        base=mix(skin,keratin,plate)*(1.+(in.c.w-1.)*float3(.76,1.,1.07));
         ao=.994-.18*outline-.042*folds.y*clarity;
         rough=mix(.568,.304+.058*pale,plate);
     }
@@ -4783,8 +4817,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float3 skyDir=normalize(float3(-.28,.88,.42)+.44*l);
             float skylight=dot(skyDir,n);
             color+=day*albedo*(1.-sun)*ao*(skylight-n.y*.66)*.114;
-            float soften=1.-.57*(1.-smoothstep(.0,13.,in.c.w));
-            color*=1.-weight*soften*(.18*noseShadow+.042*nasolabial+.135*lowerLip);
+            float soften=1.-.57*(1.-smoothstep(.0,13.,round(in.c.w)));
+            color*=1.-weight*soften*(.184*noseShadow+.038*nasolabial+.084*lowerLip);
         }
         color+=float3(.084,.019,.009)*pow(1.-nv,3.)*day*ao*(1.-sun*.7);
         if(m==31){

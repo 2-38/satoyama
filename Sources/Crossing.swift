@@ -99,7 +99,7 @@ extension Mesh {
             let patch=patches[j]
             patches[j]=Relief(range:patch.range,center:position(patch.center),width:patch.width,
                               guideStart:patch.guideStart,guideCount:patch.guideCount,roots:patch.roots,
-                              kind:patch.kind,scale:patch.scale,whiskers:patch.whiskers,cilia:patch.cilia)
+                              kind:patch.kind,scale:patch.scale,whiskers:patch.whiskers,cilia:patch.cilia,colour:patch.colour)
         }
     }
 }

@@ -18,6 +18,31 @@ extension Mesh {
                           direction:F(forward,tail ? 1:0),kind:kind))
     }
 }
+// Keep the broad colour in vertex RGB at every distance. Only the
+// offset of the fine skin pattern travels with the relief draw. A face
+// and its neck get one chart, independent of camera, pose and age.
+struct Complexion {
+    let tint:V
+    let key:Float
+    var patch:F {F(tint,key)}
+    init(_ source:Inheritance?) {
+        guard let g=source else {tint=V(repeating:1);key=0;return}
+        let light=max(-0.264,min(0.132,-0.025-0.213*(g[3]-0.5)-0.18*(g[1]-0.5)))
+        let rose=0.073*(g[0]-0.5)+0.047*(g[2]-0.5)
+        let gold=0.093*(g[4]-0.5)
+        let ground=V(0.973,0.971,0.988)+V(0.89,1,1.14)*light
+        tint=ground+V(0.52,-0.53,-0.32)*rose+V(0.23,0.14,-1)*gold
+        // Same two copies in either order. Don't consume the world
+        // generator or mix in the three behavioural loci.
+        var state:UInt32=0x811C9DC5
+        for i in 0..<5 {
+            let a=g.genes[2*i].bitPattern,b=g.genes[2*i+1].bitPattern
+            state=(state ^ min(a,b)) &* 0x01000193
+            state=(state ^ max(a,b)) &* 0x01000193
+        }
+        key=Float((state ^ (state>>16)) & 1023)
+    }
+}
 // A closed surface uses a common step on both sides of every edge.
 // The position buffer already includes age, expression and head pose.
 struct Relief {
@@ -30,6 +55,7 @@ struct Relief {
     var scale:Float=1
     var whiskers:Float=0
     var cilia:Range<Int>=0..<0
+    var colour:F=F(1,1,1,0)
 }
 final class Groom {
     static let counters=72 // Packing at 60, sika at 64, facial down at 68.
@@ -218,6 +244,8 @@ final class Groom {
             var data=F(Float(steps),blend,tag,neck ? 2*recording:recording)
             e.setMeshBytes(&data,length:MemoryLayout<F>.stride,index:3)
             e.setMeshBuffer(scratch,offset:0,index:4)
+            var colour=patch.colour
+            e.setMeshBytes(&colour,length:MemoryLayout<F>.stride,index:5)
             e.drawMeshThreadgroups(MTLSize(width:patch.range.count/3,height:slices,depth:1),
                 threadsPerObjectThreadgroup:MTLSize(width:1,height:1,depth:1),
                 threadsPerMeshThreadgroup:MTLSize(width:32,height:1,depth:1))

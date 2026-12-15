@@ -66,9 +66,9 @@ struct Neckline {
 }
 
 extension Mesh {
-    func neckline(_ first:Int,_ female:Bool,_ near:Bool,_ facial:Bool,_ youth:Float,_ age:Int,_ yaw:Float) {
+    func neckline(_ first:Int,_ female:Bool,_ near:Bool,_ facial:Bool,_ youth:Float,_ age:Int,_ yaw:Float,_ tint:V) {
         let profile=Neckline.shape(female,near)
-        let skin=V(0.82,0.602,0.474)
+        let skin=V(0.82,0.602,0.474)*tint
         let width:Float=(female ? 0.052:0.056)*(1+0.06*youth)
         let depth:Float=female ? 0.047:0.052
         let ageBand=0.25*Float(min(age,110))

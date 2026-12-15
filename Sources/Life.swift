@@ -85,7 +85,7 @@ private extension Mesh {
             let roots=p.guideStart==0 ? p.roots:(p.roots.lowerBound+vertex)..<(p.roots.upperBound+vertex)
             patches.append(Relief(range:range,center:p.center,width:p.width,
                     guideStart:p.guideStart==0 ? 0:p.guideStart+vertex,guideCount:p.guideCount,
-                    roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers,cilia:p.cilia))
+                    roots:roots,kind:p.kind,scale:p.scale,whiskers:p.whiskers,cilia:p.cilia,colour:p.colour))
         }
         if m.measuringFace {faceCenter=m.faceCenter;faceLean=m.faceLean}
         #if DETAIL_STUDY
@@ -152,7 +152,8 @@ extension Mesh {
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
         let firstBolt=bolts.count,firstPatch=patches.count
-        let skin=rgb(0xc78e70)*(0.9+0.14*(member?.inherited[3] ?? 0.5)), hair=rgb(0x241b17)
+        let complexion=Complexion(member?.inherited)
+        let skin=rgb(0xc78e70)*complexion.tint, hair=rgb(0x241b17)
 
         let linen=rgb(0xebe2c8)
         let age=member?.age(tick) ?? 30
@@ -473,6 +474,7 @@ extension Mesh {
                         let nape=V(0.741,0.533,0.409)
                         vertex.c=F(vertex.c.xyz*(1-blend)+nape*blend,vertex.c.w)
                     }
+                    vertex.c *= F(complexion.tint,1)
                 } else if vertex.n.w==21 {
                     vertex.p.w=p.x;vertex.c.w=p.y
                 }
@@ -641,7 +643,7 @@ extension Mesh {
         }
         if detail {lashes(facial,female,youth)}
         let neckStart=i.count
-        neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw)
+        neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw,complexion.tint)
         if crouch>0 {
             for k in torso..<v.count {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz
@@ -673,7 +675,7 @@ extension Mesh {
         for (finger,range) in hands {
             let center=(v[finger+372].p.xyz+v[finger+756].p.xyz+v[finger+878].p.xyz+v[finger+1625].p.xyz)*0.25
             patches.append(Relief(range:range,center:center,width:0.177*renderedSize,
-                                  guideStart:0,guideCount:0,roots:0..<0,kind:118))
+                                  guideStart:0,guideCount:0,roots:0..<0,kind:118,colour:complexion.patch))
         }
         if detail && strands {
             settleFabric(firstBolt,bolts.count,renderedSize)
@@ -710,7 +712,7 @@ extension Mesh {
                 patches.append(Relief(range:skinStart..<skinEnd,center:focus,width:diameter,
                                       guideStart:facial+head.vertices.count,
                                       guideCount:lashes.vertices.count==5928 ? lashes.indices.count:0,
-                                      roots:(eye-14*roots)..<eye,whiskers:beard,cilia:row))
+                                      roots:(eye-14*roots)..<eye,whiskers:beard,cilia:row,colour:complexion.patch))
                 // Both eyes follow the brow and the face. Keep the pupil
                 // coordinates and signed clearances as independent fields.
                 let limbus=scalp+comb.indices.count-36*roots
@@ -720,7 +722,7 @@ extension Mesh {
                 // Matching focus and diameter keep the tessellation
                 // factor equal across the shared row below the jaw.
                 patches.append(Relief(range:neckStart..<i.count,center:focus,width:diameter,
-                                      guideStart:0,guideCount:0,roots:0..<0))
+                                      guideStart:0,guideCount:0,roots:0..<0,colour:complexion.patch))
                 // Full-length, coverage-filtered strands replace the
                 // short opaque fibres over the whole head. Keep the
                 // short coat only as a fallback for an older pipeline.
