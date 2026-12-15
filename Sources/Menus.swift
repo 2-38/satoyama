@@ -11,10 +11,18 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
                 let item=menu.addItem(withTitle:kind.name+reason,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.target=self;item.tag=120+kind.rawValue
             }
+            // Regional visitors have no persistent individual ID. Keep
+            // them separate from the counted groups above.
+            var first=true
+            for subject in CloseLook.allCases where subject.visitor && !renderer.closeLooks(world,subject).isEmpty {
+                if first {menu.addItem(.separator());first=false}
+                let item=menu.addItem(withTitle:subject.title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.target=self;item.tag=subject.rawValue
+            }
             return
         }
         if menu.title=="小さな景色" {
-            for subject in CloseLook.allCases where !renderer.closeLooks(world,subject).isEmpty {
+            for subject in CloseLook.allCases where !subject.visitor && !renderer.closeLooks(world,subject).isEmpty {
                 let item=menu.addItem(withTitle:subject.title,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.tag=subject.rawValue;item.target=self
             }
@@ -115,6 +123,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             let ongoing = activeMovie?.job != nil
             item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"
             return ongoing || (creation==nil && watchPanel==nil && world.tick > (archive.migration?.world.tick ?? 0))
+        }
+        if let subject=CloseLook(rawValue:id),subject.visitor {
+            item.state=watchingSite==subject ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow &&
+                   !renderer.closeLooks(world,subject).isEmpty
         }
         if let kind=Species(rawValue:id-120) {
             let a=world.ecology.animals.filter{$0.species==kind && $0.canObserve}

@@ -122,6 +122,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true
         let menu=NSMenu(title:"小さな景色")
+        let mammals=NSMenu(title:"野生動物を選ぶ")
         let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
         var inspected=Set<Int>()
         for terrain in ["wild","path","city","shore","cottage"] {
@@ -149,7 +150,9 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
             let before=try enc.encode(g.archive)
             try capture(r,g.world,terrain+"-start.png",640,360)
             g.menuNeedsUpdate(menu)
-            let choices=menu.items.filter{CloseLook(rawValue:$0.tag) != nil}
+            g.menuNeedsUpdate(mammals)
+            let choices=(menu.items+mammals.items).filter{CloseLook(rawValue:$0.tag) != nil}
+            Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))
             print("choices",terrain,choices.map{$0.tag})
             Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == (terrain=="shore"))
             if terrain=="cottage" {
@@ -168,6 +171,24 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
                         let label=terrain+"-"+String(id)+"-"+String(k)+".png"
                         try capture(r,g.world,label,1536,864)
                     }
+                }
+                if subject.visitor {
+                    let yaw=r.camera.yaw+0.234,pitch=r.camera.pitch+0.081,range=r.camera.radius*1.24
+                    r.camera.yaw=yaw;r.camera.pitch=pitch;r.camera.radius=range
+                    var later=g.world;later.tick+=93
+                    g.centerVisitor(later)
+                    let last=Study.value(r.closeLooks(later,subject).last)
+                    Study.require(distance(last.center,r.camera.center)<0.0001)
+                    Study.require(r.camera.pitch==pitch && r.camera.radius==range)
+                    Study.require(distance(dir(r.camera.yaw),dir(last.yaw+0.234))<0.0001)
+                    g.back();Study.require(!g.inspectingSite)
+                    g.menuCommand(i);r.camera.center+=east
+                    let shifted=r.camera.center;g.centerVisitor(later)
+                    Study.require(!g.inspectingSite && r.camera.center==shifted)
+                    g.menuCommand(i)
+                    later.community.values=later.community.values.map{_ in 0}
+                    g.centerVisitor(later)
+                    Study.require(!g.inspectingSite && r.camera.radius>=2)
                 }
                 inspected.insert(id)
                 g.command(9)

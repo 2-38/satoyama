@@ -342,3 +342,14 @@ extension Mesh {
         }
     }
 }
+
+extension Sika {
+    var views:[Camera] {
+        let body=world(V(0,0.673,0.102))
+        let face=world(self.face(V(0,0.015,0.022)))
+        // Looking from inside the bend leaves the trees behind the subject.
+        return [
+            Camera(center:body,yaw:route.yaw+1.244,pitch:0.095,radius:1.881),
+            Camera(center:face,yaw:route.yaw+0.79,pitch:0.113,radius:0.463)]
+    }
+}

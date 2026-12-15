@@ -56,9 +56,16 @@ final class Game:MTKView,MTKViewDelegate {
     }
     var world:World { replay?.world ?? archive.world }
     private(set) var portraitMode=false
-    private var closeLook:(CloseLook,V)?
+    private var closeLook:(kind:CloseLook,site:Int,base:Camera)?
+    var watchingSite:CloseLook? {closeLook?.kind}
+    var closestSite:Float? {
+        guard let look=closeLook else {return nil}
+        if look.kind == .doe {return look.site==0 ? 0.318:0.141}
+        return 0.048
+    }
     var inspectingSite:Bool {closeLook != nil}
     func releaseFollow() {
+        if watchingSite?.visitor==true {closeLook=nil}
         if follow != nil,let view=renderer.portraitView {renderer.camera=view}
         follow=nil
     }
@@ -274,7 +281,7 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird || watchFerry {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
+        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchingSite?.visitor==true {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
         else if replay != nil {command(8)}
         else if hudHidden {command(15)}
         refresh()
@@ -308,13 +315,15 @@ final class Game:MTKView,MTKViewDelegate {
             let sites=renderer.closeLooks(world,entry)
             guard !sites.isEmpty else {say("今は見つかりません");return}
             var selected=0
-            if let (kind,target)=closeLook,kind==entry,
-               let at=sites.firstIndex(where:{distance_squared($0.center,target)<0.0001}) {
-                selected=(at+1)%sites.count
+            if let old=closeLook,old.kind==entry {
+                if entry.visitor {selected=(old.site+1)%sites.count}
+                else if let at=sites.firstIndex(where:{distance_squared($0.center,old.base.center)<0.0001}) {
+                    selected=(at+1)%sites.count
+                }
             }
             let view=sites[selected]
             command(10);until=0
-            renderer.camera=view;closeLook=(entry,view.center)
+            renderer.camera=view;closeLook=(entry,selected,view)
         case 50,51:
             guard world.setting.coastline && world.hasHarbour,
                   j==50 || !world.setting.volcano else {return}
@@ -621,6 +630,25 @@ final class Game:MTKView,MTKViewDelegate {
         case .catchUp: break
         }
     }
+    func centerVisitor(_ w:World) {
+        guard let old=closeLook,old.kind.visitor else {return}
+        // Orbit and scroll change the present view, but should not detach
+        // it. A pan or another command takes over without moving it back.
+        guard follow==nil,wildlifeID==nil,!watchFerry,!watchBird,!watchTalk,creation==nil,
+              renderer.underground.mode==0,renderer.camera.center==old.base.center else {
+            closeLook=nil;return
+        }
+        let sites=renderer.closeLooks(w,old.kind)
+        guard sites.indices.contains(old.site) else {
+            closeLook=nil;renderer.camera.radius=max(2,renderer.camera.radius)
+            say(old.kind.title+"が視界から離れました");return
+        }
+        let view=sites[old.site]
+        let change=view.yaw-old.base.yaw
+        renderer.camera.center=view.center
+        renderer.camera.yaw+=atan2(sin(change),cos(change))
+        closeLook=(old.kind,old.site,view)
+    }
     func centerFerry(_ w:World,_ fraction:Float) {
         guard w.setting.coastline && w.hasHarbour else {
             watchFerry=false;renderer.camera=defaultCamera;return
@@ -669,6 +697,7 @@ final class Game:MTKView,MTKViewDelegate {
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
         if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
+        centerVisitor(w)
         if watchFerry {centerFerry(w,t)}
         if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
         if watchBird {

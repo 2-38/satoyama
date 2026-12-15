@@ -17,7 +17,7 @@ final class Overlay:NSView {
 }
 extension Game {
     private var closestLens:Float {
-        if inspectingSite {return 0.048}
+        if let closestSite {return closestSite}
         guard let id=wildlifeID else {return 0.24}
         return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
     }
