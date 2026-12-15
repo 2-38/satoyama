@@ -2754,7 +2754,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float rings=confine*(.42+.58*cloud)*fine*sin((band+curve)*118.);
         float irisV=clamp(.232+.349*threads+.168*layer+.414*(cloud-.46)
                           +.147*seam-.266*pit+.097*rings-.1*confine,.0,1.);
-        float3 iris=mix(float3(.138,.075,.045),float3(.358,.218,.129),irisV);
+        float3 iris=mix(float3(.177,.108,.067),float3(.397,.277,.185),irisV);
         iris*=mix(float3(.747,.706,.721),float3(1.159,1.254,1.133),brown);
         float2 source=normalize(float2(dot(l,lateral)+.001,.493+dot(l,vertical)));
         // Light entering from above is gathered along the opposite arc.
@@ -2772,7 +2772,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float contact=smoothstep(-.52,1.24,min(upper,lower));
         float edge=contact*(.39+.61*smoothstep(.13,5.2,upper));
         float pink=max(smoothstep(1.19,2.55,abs(uv.x)),.72*(1.-smoothstep(2.11,3.8,upper+lower)));
-        base=mix(iris,mix(float3(.747,.705,.676),float3(.74,.521,.483),pink),white);
+        base=mix(iris,mix(float3(.791,.782,.769),float3(.781,.599,.549),pink),white);
         float capillary=abs(sin(uv.y*23.+sin(uv.x*12.+uv.y*9.)+noise(uv*11.)));
         float vein=white*pink*(1.-smoothstep(.035,.164+min(.092,fwidth(uv.y)*7.),capillary));
         base*=1.-vein*float3(.012,.068,.049);
@@ -2788,7 +2788,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float pulse=pow(saturate(.5+.5*sin(phase)),16.);
         base*=1.+fold*float3(.07,-.24,-.19)*((tonic-.26)*.27+medial*.28*pulse);
         float film=1.-smoothstep(-.09,.34,lower);
-        base*=.756+.231*edge-.071*pink;
+        base*=.856+.179*edge-.062*pink;
         base=mix(base,float3(.801,.49,.452),film*.86);
         float redness=(1.-smoothstep(1.,4.,upper+lower))*smoothstep(.96,1.59,abs(uv.x));
         base=mix(base,float3(.739,.421,.374),redness*.62);
@@ -2807,9 +2807,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         hue*=.76+.261*hump+.128*glaze-.145*valley;
         base=mix(base,hue,rose*(.475+.525*contact));
         n=normalize(n+side*lateral*(ridge*(bow-.038)*6.+hump*(bow-.118)*2.2)+vertical*above*hump*.31);
-        base*=.907+.094*smoothstep(.6,6.,upper);
+        base*=.963+.037*smoothstep(.6,5.,upper);
         rough=.284-.029*edge;
-        ao=.453+.487*edge;
+        ao=.739+.261*edge;
     }
     if(figures && (m==31)){
         float2 h=in.local;
@@ -4427,7 +4427,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && m==30 && day>0.) {
         float gap=smoothstep(.02,3.1,(length(in.c.xyz)-1.)*32.);
         float scatter=dermal(p,n,sun,fineShade,u).r;
-        sun=(.084+gap*.319)*mix(scatter,sun,.114);
+        sun=(.115+gap*.438)*mix(scatter,sun,.114);
     }
     float3 scattering=0.;
     if(figures && (m==31 || m==118) && dot(n,l)>-.28 && day>0. && rain<1.) {
@@ -4791,7 +4791,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float upper=(length(in.c.xyz)-1.)*32.,lower=in.c.w;
         float skyClear=smoothstep(-.31,.67,upper)*(.24+.76*smoothstep(.2,4.23,upper));
         float clear=skyClear*smoothstep(.036,.47,lower);
-        // A filtered view of the same sky and banks as the house windows.
+        // The banks and sky share the lighting of the house windows.
         // A narrow break in the grove follows the light in world space.
         float span=min(.39,.5*(length(dfdx(r))+length(dfdy(r))));
         float3 sunward=normalize(float3(l.x,.001,l.z));
@@ -4807,13 +4807,28 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float footprint=.000222+.142*span*span;
         float leak=exp(-.5*dot(rim,rim)/footprint)*.000222/footprint*pass;
         float groove=noise(float2(r.x*12.+r.z*14.,r.y*15.));
-        float3 scene=laneDome(p,r,u,.097+.54*span);
-        float fresnel=.0196+.089*pow(1.-nv,3.);
+        // Reflected trees break up the sky near the horizon. Soften
+        // the small gaps as the eye shrinks below portrait size.
+        float2 grove=r.xz*float2(3.9,4.3)+.54*p.xz;
+        float sparse=1.-smoothstep(.034,.181,span);
+        float crown=.42*noise(grove)+.148*noise(3.63*grove);
+        crown+=.141*(noise(8.32*grove)-.5)*sparse;
+        float rimWidth=.056+.89*span;
+        float cut=smoothstep(crown-rimWidth,crown+rimWidth,r.y);
+        float3 under=float3(.093,.104,.096)*(.21+.59*day)*groove;
+        float3 scene=mix(under,sky(r,u),cut);
+        float fresnel=.0211+.102*pow(1.-nv,3.);
         float3 ridge=mix(scene,float3(dot(scene,float3(.211,.72,.069))),.47);
-        float3 sheen=ridge*fresnel*(.436+.371*groove);
+        float3 sheen=ridge*fresnel*(.716+.326*groove);
         sheen+=day*float3(.94,.93,.9)*(focus+.376*leak)*(1.58+1.12*groove)*(1.-.743*rain);
         float shell=smoothstep(-.16,.74,upper)*smoothstep(-.28,.67,lower);
-        color*=mix(float3(.236,.153,.117),float3(.892,.801,.733),(.19+.81*skyClear)*(.49+.51*shell));
+        color*=mix(float3(.394,.285,.238),float3(1.031,.962,.917),(.417+.583*skyClear)*(.65+.35*shell));
+        // The broad arc dims more gently under the lid than the
+        // sharp glint. Both vanish under a closed lid.
+        float arc=(1.-smoothstep(.466,.923,r.y))*smoothstep(.036,.66,upper);
+        float broken=noise(12.75*r.xz+2.71*r.y);
+        float mantle=arc*(.387+.713*broken)*shell;
+        color+=ridge*fresnel*mantle*day*(1.071-.571*rain);
         color+=sheen*sqrt(clear);
         // The concave lower tear meniscus picks up a second, broken
         // arc. Account for the width of a pixel as it narrows.
