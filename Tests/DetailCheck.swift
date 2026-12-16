@@ -862,7 +862,12 @@ final class StageClock {
                 let m=family.members[id]
                 print("sitter",j,m.female,m.inherited.genes.prefix(10))
             }
-            let age=plate && !(name=="matronF" || name=="patronM") ? 29:Int(name.filter{$0.isNumber}) ?? 78
+            var age=plate && !(name=="matronF" || name=="patronM") ? 29:Int(name.filter{$0.isNumber}) ?? 78
+            if sitter != nil, let option=CommandLine.arguments.first(where:{$0.hasPrefix("--sitter-age=")}) {
+                age=Study.value(Int(option.dropFirst("--sitter-age=".count)))
+                Study.require((0...96).contains(age))
+                print("sitter age",age)
+            }
             family.members[id].born=world.familyTime-yearTicks*age
             world.lineage=family
             world.people=[Person(species:0,p:p,goal:p,identity:id)]
@@ -2870,7 +2875,7 @@ final class StageClock {
         }
     }
 
-    static func pinnaTest() {
+    static func pinnaTest(_ yaw:Float?=nil) {
         let now=World().familyTime
         var family=Lineage(rng:RNG(seed:3522))
         for _ in 0..<12 {_=family.register(now,0,"来訪")}
@@ -2911,16 +2916,25 @@ final class StageClock {
                         var ear=[Float](repeating:0,count:width*width)
                         var cover=ear
                         let mirror=V(sign,1,1)
+                        let s=sin(yaw ?? 0),c=cos(yaw ?? 0)
+                        // The existing ear test casts strictly from the
+                        // side. A projecting lobe also needs a frontal
+                        // and oblique coverage test. Keep half-mm cells.
+                        func project(_ a:V)->V {
+                            if yaw==nil {return a}
+                            let z=(a.z-302)*0.5
+                            return V(156+s*a.x+c*z,a.y,16+2*(c*a.x-s*z))
+                        }
                         for i in stride(from:0,to:raw.indices.count,by:3) {
                             let a=Int(raw.indices[i]),b=Int(raw.indices[i+1]),c=Int(raw.indices[i+2])
                             if min(sign*raw.vertices[a].p.x,sign*raw.vertices[b].p.x,sign*raw.vertices[c].p.x)<=0.070 {continue}
-                            depth(&ear,mirror*local(base+a),mirror*local(base+b),mirror*local(base+c),width)
+                            depth(&ear,project(mirror*local(base+a)),project(mirror*local(base+b)),project(mirror*local(base+c)),width)
                         }
                         for i in stride(from:0,to:count,by:3) {
                             let a=vertices[Int(hair.indices[i])]*mirror
                             if a.x<41 {continue}
                             let b=vertices[Int(hair.indices[i+1])]*mirror,c=vertices[Int(hair.indices[i+2])]*mirror
-                            depth(&cover,a,b,c,width)
+                            depth(&cover,project(a),project(b),project(c),width)
                         }
                         var n=0,clear:Float=999
                         for i in ear.indices where ear[i]>1 {
@@ -2929,7 +2943,10 @@ final class StageClock {
                             n+=1
                             if gap<=0 {
                                 bad+=1
-                                if bad<50 {print("exposed",id,age,k,sign,ear[i],Float(i%width-164)/2,Float(i/width-302)/2,cover[i])}
+                                if bad<50 {
+                                    let z0=yaw==nil ? 302:16
+                                    print("exposed",id,age,k,sign,ear[i],Float(i%width-164)/2,Float(i/width-z0)/2,cover[i])
+                                }
                             }
                         }
                         if clear<=0 || n<100 {print("ear",id,sign,age,k,n,clear)}
@@ -2941,6 +2958,11 @@ final class StageClock {
             }
         }
         print("bob",frames,"ear projections at 0.5 mm",total,"rays",bad,"visible, clearance mm",worst)
+        if let yaw {
+            print("front",yaw,frames,total,bad,worst)
+            Study.require(frames==240 && total>750000 && bad==0 && worst>1)
+            return
+        }
         Study.require(frames==240 && total>2200000 && bad==0 && worst>1)
     }
     // All solid locks have the same centreline at both distances.
@@ -2965,6 +2987,12 @@ final class StageClock {
             let a=36*192+(tied ? 97*67:0),b=10*57+(tied ? 43*25:0)
             // The bob has an additional underlying layer after the crown.
             let partition=person.female && !spring ? crown+fringe:count
+            // Only the chignon scales into a knot at younger ages.
+            let solid=near.vertices.dropLast(near.hairGuides*14)
+            let guides=near.vertices.suffix(near.hairGuides*14)
+            Study.require(solid.filter(Surface.coil).count==(tied ? 97*67:0))
+            Study.require(guides.filter(Surface.coil).count==(tied ? 228*14:0))
+            Study.require(far.vertices.filter(Surface.coil).count==(tied ? 43*25:0))
             Study.require(near.hairGuides>2000 && far.hairGuides==0)
             Study.require(far.vertices.count==b+count*21+(partition<count ? 19*51:0))
             for age in [4,12,27,74] {
@@ -5814,6 +5842,10 @@ final class StageClock {
         if args==["--motor-fit"] {vehicleTest();return}
         if args==["--wheels"] {wheelTest();return}
         if args==["--pinna"] {pinnaTest();return}
+        if args==["--ear-window"] {
+            for yaw:Float in [0,0.245,0.72,1.16] {pinnaTest(yaw)}
+            return
+        }
         if args.first=="--loom" {try silkStudy(args.contains("--write"));return}
         if args==["--comb-fit"] {combTest();return}
         if args.first=="--cilia-fit" {

@@ -745,6 +745,35 @@ class Locks(Groom):
         p[...,1] += 9.65*inside
         return self.pinna(p)
 
+    @staticmethod
+    def frame(p, angle, lining=False, phase=0.):
+        # Let a few pieces fall in front of each ear. The front passes
+        # the cheek before swinging back to the inward roll at the jaw.
+        # This is separate from the radial clearance around the pinna.
+        x, y, z = np.moveaxis(p, -1, 0)
+        sign = np.sign(x)
+        arc = abs(np.arctan2(np.sin(angle), np.cos(angle)))
+        left = np.maximum(-sign, 0.)
+        face = ramp((1.346-arc)/(.243 if lining else .303))
+        arc0 = 1.103 if lining else 1.026
+        row = (arc-arc0)/.048
+        loose = np.sin(13.*arc+1.72+left*.61)
+        movement = 0. if lining else np.cos(2.49*row + left)*2.8 + 1.43*phase
+        along = ramp((63.-y)/73.)
+        approach = np.exp(-((y+19.)/47.)**2)
+        jaw = ramp((-y-36.)/53.)
+        wave = 1.76*np.sin(y/21.-.73+left*.81)*loose
+        targetX = 61.88+3.83*row+3.55*approach-8.28*jaw+wave+movement
+        targetZ = -5.53-4.57*row + 5.1*jaw + 2.65*left - .532*movement
+        if lining:
+            targetX -= 2.81
+            targetZ += 1.13
+        scale = face*along*ramp((z+65.)/26.)
+        x += sign*(targetX-abs(x))*scale
+        z += (targetZ-z)*scale
+        y += (6.32*loose+1.24*movement+1.91*left)*scale*jaw
+        return p
+
     def tail(self):
         # Curved layers down to the nape with a tucked lower edge.
         # The lateral clearance accounts for the pinna, excluded by
@@ -764,7 +793,7 @@ class Locks(Groom):
         p[...,0] += l*(hem[...,0]-p[...,0]-2*u**6*np.sin(theta))
         p[...,2] += l*(hem[...,2]-p[...,2]+3*u**6)
         p[...,1] += (-79-16*ramp((np.cos(theta)+.76)/1.247)+2.8*np.sin(8*theta)+3.8*np.sin(42*theta)-p[...,1])*u**2
-        self.patch(self.wrap_chin(p,theta),d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
+        self.patch(self.frame(self.wrap_chin(p,theta),theta,True),d,70*theta,-71+48*u,.778+.097*np.cos(theta*33))
         for i in range(87):
             a=1.026+(TAU-2.052)*(i+.5+rng.uniform(-.46,.46))/87
             side = np.sin(a)
@@ -782,7 +811,36 @@ class Locks(Groom):
             p[:,2]+=(edge[2]-p[:,2]+8*roll+5*np.cos(4*a))*flare
             p[:,1]+=(-94+rng.uniform(-3.8,4.8)-12.*ramp((np.cos(a)+.76)/1.247)-p[:,1])*t**3
             n = unit(d+np.array([0,1,0])*(np.maximum(-lat,0)*.79)[:,None])
-            self.lock(self.wrap_chin(p,a),n,rng.uniform(5.4,9.75),rng.uniform(1.03,1.38),10,1.38,.79)
+            self.lock(self.frame(self.wrap_chin(p,a),a,phase=phase),n,rng.uniform(5.4,9.75),rng.uniform(1.03,1.38),10,1.38,.79)
+            # Keep the mass behind the cheek. Comb a subset of the
+            # strands forward from the temple, tapering into the air.
+            edge = min(i,86-i)
+            if edge < 5:
+                left = i>43
+                sign = -1. if left else 1.
+                strand = np.linspace(0.,1.,7)
+                for j in range(4):
+                    tress = 2.7*edge+.76*j+left*.51
+                    hair = self.strips[-10+2*j][0]
+                    root = hair.mean(axis=1)
+                    start = root[0]
+                    axis = unit(hair[:,1]-root)
+                    key = edge+(.3 if left else 0.)
+                    x0 = 52.33+key*3.31+np.cos(tress)*2.51
+                    z0 = 16.16-key*3.96+1.14*np.sin(tress)
+                    end = -43.-11.81*edge+7.63*np.sin(2.38*tress)+8.21*left
+                    t0 = strand
+                    flight = np.sin(PI*t0)
+                    lift = -.82*np.cos(4.77*t0+.63*key)+.37*np.sin(tress)
+                    x = x0+4.13*flight+2.11*lift-1.8*t0+1.73*np.sin(6.*t0+.41*edge)
+                    y = start[1]+(end-start[1])*(.81*t0+.19*ramp(t0))
+                    z = z0-1.14*t0+1.8*np.sin(tress)+2.*np.sin(t0*5.72+1.16*key)
+                    gain = ramp((t0-.058)/.49)
+                    target = np.stack([sign*x,y,z],axis=1)
+                    pos = root+(target-root)*gain[:,None]
+                    width = .136+.253*flight
+                    hair[:,0] = pos-axis*width[:,None]
+                    hair[:,1] = pos+axis*width[:,None]
 
     def build(self, name):
         self.cap()

@@ -565,7 +565,7 @@ extension Mesh {
                     let tip=vertex.c.w
                     let fall:Float=tip > -0.074 && tip < -0.020 ? (tip+0.072)/0.049:
                         tip > -0.105 && tip < -0.075 ? (tip+0.104)/0.026:0
-                    let release=vertex.p.w>0.30 ? 0:fall*fall
+                    let release=Surface.coil(vertex) ? 0:fall*fall
                     // The cap, its rounded locks and all guide points share
                     // this velocity field. Let the tips lag behind the roots.
                     let veil=smooth(0.028,0.055,y)*comb*(1-smooth(0.059,0.12,y))
@@ -592,7 +592,10 @@ extension Mesh {
                             wing=2.544+u*(-37.58+15.788*u)
                             slope = -30.751+8.518*u
                         }
-                        let offset=(forehead+k*(wing+k*slope)+4.88)*0.001-p.z
+                        // The temple is rounder than the central forehead fit.
+                        // Leave room for the loose ends above the outer brow.
+                        let temple=smooth(0.041,0.056,abs(p.x))*smooth(0.029,0.008,p.y)
+                        let offset=(forehead+k*(wing+k*slope)+4.88+temple*2.1)*0.001-p.z
                         if offset > -0.002 {
                             let falloff=smooth(0.069,0.049,p.y)*smooth(-0.009,0.005,p.y)
                             let edge=smooth(0.070,0.058,abs(p.x))*smooth(-0.048,-0.022,p.z)

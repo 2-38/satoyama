@@ -6,6 +6,13 @@ struct Surface {
     let hairGuides:Int
     let modelled:[Vertex]?
 
+    // Before repacking for the strand shader, only the chignon starts
+    // above 0.399 on U (guides) or V (solid coils). The bob lining and
+    // loose hair around the nape extend all the way to 0.363.
+    static func coil(_ vertex:Vertex)->Bool {
+        vertex.c.w>0.38 || vertex.p.w>0.38
+    }
+
     // Keep the neutral coordinates intact for lip adhesion, lashes, skin
     // pigment and growth. Load a second set only for the sculpted surfaces.
     // Each row stores index, xyz micrometres and a signed unit normal.
@@ -145,7 +152,7 @@ extension Mesh {
                 }
                 // The coil uses the high V island. Its fine guides have
                 // their own high U island and move with the same knot.
-                if youth>0 && (x.c.w>0.30 || x.p.w>0.30) {
+                if youth>0 && Surface.coil(x) {
                     let anchor=V(-0.006,0.036,-0.173)
                     p+=(anchor-p)*(0.46*youth)
                 }
