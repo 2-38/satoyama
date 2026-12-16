@@ -316,10 +316,10 @@ float2 skinLobes(float2 cheek,float forehead,float socket,float brow,float tip,f
     float bridge=exp(-dotSelf((cheek-float2(.002,-.024))/float2(.013,.027)));
     float zone=min(1.,.79*bridge+.64*tip);
     float2 regions=mix(float2(.272,.236),float2(.293,.232),smoothstep(-.029,-.013,cheek.y)*socket);
-    regions=mix(regions,float2(.269,.272),forehead);
-    regions=mix(regions,float2(.276,.295),brow);
+    regions=mix(regions,float2(.278,.254),forehead);
+    regions=mix(regions,float2(.288,.262),brow);
     regions=mix(regions,float2(.315,.205),lidOil);
-    regions=mix(regions,float2(.234,.304),zone);
+    regions=mix(regions,float2(.266,.264),zone);
     regions=mix(regions,float2(.304,.247),1.-smoothstep(-.062,-.045,cheek.y));
     regions=mix(regions,float2(.288,.227),1.-smoothstep(-.09,-.073,cheek.y));
     regions=mix(regions,float2(.284,.288),lip);
@@ -2995,13 +2995,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float cushion=exp(-dotSelf(float2((cheek.x-.005)*112.,(foldLine+.005)*283.)));
         float corner=exp(-dotSelf(float2((cheek.x-.018)*169.,foldLine*278.)));
         tone+=(.033*band+.019*warmLip)*float3(.56,-.55,.29);
-        tone+=float3(.041,.046,.051)*cushion-.067*corner;
+        tone+=float3(.041,.046,.051)*cushion-.044*corner;
         tone*=1.-.172*lipAge-.105*(1.-smoothstep(6.,17.,years));
         base*=1.+pigment*(tone+float3(-.062,.013,.011)*lipAge*(.47+.53*lower));
         base*=1.+localFace*pout.z*float3(.018,.029,.032);
-        base*=1.-lip*localFace*((1.-line)*float3(.191,.235,.218)+float3(.008,.009,.008));
+        base*=1.-lip*localFace*((1.-line)*(1.-.38*commissure)*float3(.191,.235,.218)+float3(.008,.009,.008));
         float bounce=lip*(1.-lower)*localFace*(1.-commissure)*smoothstep(.335,.68,base.x);
-        base+=bounce*float3(.038,.024,.015);
+        base+=bounce*float3(.044,.028,.018);
         ao=.985-localFace*((.086-.036*ageSoft)*socket+.054*brow+.22*smoothstep(.042,.068,h.y));
         float x=(cheek.x-.0316)/.012;
         float lid=cheek.y-.00306-.00081*x+.00357*x*x;
@@ -3035,12 +3035,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float seam=h.y+.00463-.00352*max(x,0.)*max(x,0.)-.00022*x;
         float roll=exp(-dotSelf(float2((seam+.0027)*490.,x*.91)));
         float valley=exp(-dotSelf(float2((seam+.00496-.0006*x)*620.,(x-.076)*1.36)))*(1.-.62*ageSoft);
-        base*=1.+localFace*(roll*float3(.036,.024,.021)-valley*float3(.032,.044,.028));
+        base*=1.+localFace*(roll*float3(.036,.024,.021)-valley*float3(.024,.034,.022));
         float redline=exp(-dotSelf(float2(seam*420.,0.)));
         float bulb=exp(-dotSelf((cheek-float2(.0207,-.0021))/float2(.00326,.00275)));
         float innerLid=eyeOpening*localFace;
-        base*=1.-innerLid*topRim*(1.-.44*ageSoft)*float3(.028,.042,.038);
-        base=mix(base,float3(.822,.602,.522),.10*innerLid*redline);
+        base*=1.-innerLid*topRim*(1.-.44*ageSoft)*float3(.024,.036,.032);
+        base=mix(base,float3(.832,.622,.545),.11*innerLid*redline);
         base=mix(base,float3(.767,.457,.398),.328*bulb*localFace);
         ao*=.74+.26*smoothstep(-.118,-.084,h.y);
         ao*=1.-localFace*(fold*.014+valley*.018);
@@ -3175,7 +3175,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 float inner=vermilion*rim;
                 float fineWet=warmLip*(.4+.6*fissure)*silk;
                 base*=1.+.216*inner*float3(.217,-.061,.019);
-                float oil=.037*vermilion+.076*inner+.062*vermilion*fineWet;
+                float oil=.044*vermilion+.082*inner+.068*vermilion*fineWet;
                 rough=clamp(rough+softness*(.112*grit.y*silk-oil),.274,.83);
                 base*=1.+silk*softness*(.09*vermilion*lines+.033*fine.x-.025*pits);
             }
@@ -5011,7 +5011,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 +(.38+.22*early)*downNose+(.42+.24*early)*downLid;
             color+=day*albedo*weight*bounceMask*reflectance*float3(.225,.176,.146)*(.62+.38*ao)*softGain;
             float ageShadow=smoothstep(5.,22.,age);
-            color*=1.-weight*ageShadow*(.030*noseShadow+.012*nasolabial+.036*lowerLip);
+            color*=1.-weight*ageShadow*(.026*noseShadow+.008*nasolabial+.024*lowerLip);
         }
         color+=float3(.084,.019,.009)*pow(1.-nv,3.)*day*ao*(1.-sun*.7)*(m==31 ? .51:1.);
         if(m==31){

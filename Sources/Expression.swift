@@ -83,7 +83,7 @@ enum Eyelid {
     // the lashes opens out as the upper lid descends.
     private static func ridges(_ x:Float,_ y:Float,_ z:Float,_ woman:Bool)->(F,P) {
         let u=x/12
-        let gate=smooth(5.8,10.6,z)*(1-smooth(0.83,1.38,abs(u)))
+        let gate=smooth(4.8,10.6,z)*(1-smooth(0.76,1.48,abs(u)))
         let upper=(woman ? Float(3.61):2.38)+0.78*u-3.57*u*u
         let lower=(woman ? Float(-4.34):-4.82)+0.17*u+3.99*max(0,u)*max(0,u)
         func bell(_ t:Float,_ radius:Float)->Float {
@@ -114,13 +114,13 @@ enum Eyelid {
         let q=y+(woman ? 0:1.218)+0.09*(x-12)
         let tailEnd=smooth(8.8,13.0,x)*(1-smooth(14.5,20.8,x))*smooth(1.5,6.8,z)
         let canthus=(woman ? Float(0.32):0.38)*tailEnd*bell(q,2.65)
-        // A low fold drapes over the inner corner and only catches
-        // the light near the temple. Its crease and the high fold
-        // both unroll with the blink. All widths are in mm.
-        let crescent=bell(y-hem-1.32,3.85)
-        let turn=bell(y-hem,2.35)
-        let hooded=(0.24*crescent+0.14*turn)*bell(x+1.2,9.8)
-        let hoodLine=0.26*joined.x*smooth(-0.073,0.843,u)
+        // A low fold drapes over the inner corner and fades smoothly
+        // into the lateral brow and temple without forming a step.
+        // Its crease and the high fold both unroll with the blink.
+        let crescent=bell(y-hem-1.32,4.15)
+        let turn=bell(y-hem,2.65)
+        let hooded=(0.20*crescent+0.11*turn)*bell(x+0.4,11.2)
+        let hoodLine=0.14*joined.x*smooth(-0.073,0.843,u)*(1-smooth(0.55,1.08,u))
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
         let drape=0.577*bridge+hooded+hoodLine
         let cover=bell(x+10.17,3.24)*bell(y+0.45,5.16)
@@ -137,11 +137,13 @@ enum Eyelid {
         }
         let soft=(woman ? Float(0.834):0.431)*bell(x+10.76,4.2)*bell(y-7.47,4.85)
         let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
-        // Follow the backward curve of the lateral orbital rim where
-        // the widened eye opening stretches upper-lid skin toward the temple.
-        let templeCurve=smooth(7.5,14.5,x)*(1-smooth(16.5,24.0,x))*smooth(-1.5,6.5,y)
-            * (1-smooth(12.5,18.5,y))*smooth(0.5,7.2,z)
-        let lateralTuck = -(woman ? Float(0.48):0.25)*templeCurve
+        // Soften the outer upper-lid lateral bulge above the canthus and
+        // bridge smoothly into the lateral orbital rim without a step.
+        let outerBulge=smooth(2.5,8.5,x)*(1-smooth(11.5,16.8,x))*smooth(2.8,7.2,y)
+            * (1-smooth(12.2,17.5,y))*smooth(3.0,8.2,z)
+        let templeBridge=smooth(10.5,15.2,x)*(1-smooth(19.0,26.5,x))*smooth(0.8,6.2,y)
+            * (1-smooth(13.2,19.5,y))*smooth(-2.5,5.5,z)
+        let lateralTuck = -(woman ? Float(1.18):0.98)*outerBulge+(woman ? Float(0.62):0.52)*templeBridge
         let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus+lateralTuck
         return (F(common,free.x*gate,(drape+0.17*cover)*gate,joined.x*gate),P(free.y,joined.y)*gate)
     }
@@ -764,17 +766,17 @@ private struct Expression {
             let at=below-(female ? 39:43)
             let t=x-(16.67+0.59*at-0.0063*at*at)
             let length=smooth(-7.61,3.8,at)*(1-smooth(19,42,at))
-            let furrow=bell(t,2.04)*length,roll=bell(t-5.5,4.72)*length
-            let along=bell(below-mouth+1.3,5.39)
-            let dimple=bell(x-24.12,2.44)*along
+            let furrow=bell(t,2.95)*length,roll=bell(t-5.8,5.10)*length
+            let along=bell(below-mouth+1.3,5.85)
+            let dimple=bell(x-24.12,3.35)*along
             let corner=bell(x-24,6.47)*bell(below-mouth+0.24,7.52)
             let wall=bell(x-30.5,12.4)*bell(below-52.8,17.8)
             let high=smooth(-4.4,1.6,y)
             let hood=bell(outer,13.1)*bell(y-3.2,4.49)
-            let dx=0.336*cheek+0.763*roll-0.29*furrow+0.465*corner
+            let dx=0.336*cheek+0.763*roll-0.20*furrow+0.465*corner
             let dy=lift*(1-high)+0.36*twist-0.37*hood+1.56*cheek+0.61*wing+0.341*wall
-            let dz=2.07*cheek+0.64*wall+1.06*roll-0.782*furrow
-                  + (female ? 1.015:0.796)*pad-0.334*groove-1.16*dimple
+            let dz=2.07*cheek+0.64*wall+1.06*roll-0.56*furrow
+                  + (female ? 1.015:0.796)*pad-0.334*groove-0.78*dimple
             let gate=smooth(-23,1,point.z)*smooth(6,13,x)*(1-smooth(56,70,x))
             return V(side*dx,dy,dz)*gate*(1-smooth(12,22,y))*(1-smooth(88,99,below))
         }
@@ -1011,7 +1013,8 @@ extension Mesh {
         let high=smooth(-0.056,0.541,eyes.shape.y)
         let fold=liftFold*high*crease
         let buckle=liftFold*(1-high)*(crease+0.812*(1-crease)*pull)
-        let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)*(1-0.36*pull)
+        let youngHood:Float=0.76+0.24*smooth(4,16,Float(age))
+        let hood=liftFold*(1-crease)*(0.99-0.21*eyes.shape.y)*(1-0.36*pull)*youngHood
         let height=eyes.lift
         let slide=eyes.glide
         // In the moving frame, advance along the meridian of the

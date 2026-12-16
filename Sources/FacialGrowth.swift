@@ -321,13 +321,24 @@ struct HeadProfile:Sendable {
             let lower=Weight(-0.045,-0.076,p.y,up)*Weight(-0.134,-0.087,p.y,up)
             let hollow=Weight(-0.018,-0.055,p.y,up)*Weight(-0.098,-0.06,p.y,up)
             let top=Weight(0.042,0.024,p.y,up)*Weight(0.004,0.017,p.y,up)
-            let brow=Weight(0.076,0.044,h,axis)*top
+            let brow=Weight(0.082,0.048,h,axis)*top
             let cheek=Weight(0.00219+0.00164*early)
             let cheekSide=Weight(0.00203-0.00024*early)
             let hinge=Weight(0.022,0.053,h,axis)
             x=x+gain*fore*Weight(s)*(side*round*cheek+hinge*lower*cheekSide)
             let pads=round*side*Weight(0.00164)+hollow*apples*Weight(0.00123)
             z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00103-0.00067*early))
+            // Smooth the child outer upper-eyelid hood into the lateral
+            // orbital rim: gently relax the lateral puff and fill the
+            // temple transition without touching the lid margin.
+            let lidPuffX=Weight(0.034,0.041,h,axis)*Weight(0.049,0.043,h,axis)
+            let lidPuffY=Weight(0.0025,0.0075,p.y,up)*Weight(0.0185,0.012,p.y,up)
+            let lidPuffZ=Weight(0.000,0.007,p.z,south)
+            let rimFillX=Weight(0.0415,0.049,h,axis)*Weight(0.064,0.054,h,axis)
+            let rimFillY=Weight(0.0005,0.0065,p.y,up)*Weight(0.0205,0.013,p.y,up)
+            let rimFillZ=Weight(-0.018,0.001,p.z,south)
+            z=z+gain*(lidPuffX*lidPuffY*lidPuffZ*Weight(woman ? -0.00145:-0.00130)
+                      + rimFillX*rimFillY*rimFillZ*Weight(woman ? 0.00115:0.00100))
             // Fullness starts below the lower eyelid and peaks well
             // below the zygoma. Keep the softer roll into the mouth
             // independent of the inherited bony breadth.
@@ -339,7 +350,7 @@ struct HeadProfile:Sendable {
             let fill=Weight(woman ? 0.00174:0.00146)*cheekPad
             z=z+soft*(upper*rim*Weight(woman ? 0.00189:0.00184)+volume*fill)
             let rounding=volume*Weight(0.040,0.060,h,axis)*Weight(0.078,0.064,h,axis)
-            x=x+soft*rounding*Weight(s*(woman ? 0.00116:-0.00042))
+            x=x+soft*rounding*Weight(s*(woman ? -0.00035:-0.00065))
             let jawBack=Weight(-0.065,-0.022,p.z,south)*Weight(0.017,-0.004,p.z,south)
             let mass=Weight(-0.003,-0.037,p.y,up)*Weight(-0.096,-0.044,p.y,up)
             let returnToEar=Weight(0.023,0.061,h,axis)*Weight(0.077,0.064,h,axis)
@@ -349,9 +360,9 @@ struct HeadProfile:Sendable {
             let jawPad=under*lowerTurn*underSide
             let edge=Weight(-0.056,-0.021,p.z,south)
             let outer=Weight(0.021,0.051,h,axis)
-            x=x+soft*edge*outer*lowerTurn*Weight(-0.135,-0.103,p.y,up)*Weight(s*(woman ? -0.00128:0.00126))
+            x=x+soft*edge*outer*lowerTurn*Weight(-0.135,-0.103,p.y,up)*Weight(s*(woman ? -0.00185:-0.00045))
             let roundOff=Weight(-0.060,-0.029,p.z,south)*Weight(0.024,0.003,p.z,south)
-            x=x+Weight(tender*s)*jawBack*mass*returnToEar*Weight(woman ? 0.00146:-0.00091)
+            x=x+Weight(tender*s)*jawBack*mass*returnToEar*Weight(woman ? 0.00025:-0.00115)
             y=y+Weight(tender*chin)*jawPad*roundOff*Weight(woman ? 0.00176:-0.00168)
             // Round the mandibular angle farther back than the dimple
             // while keeping the plump cheek pad in front of it.
@@ -360,14 +371,24 @@ struct HeadProfile:Sendable {
             let ramus=Weight(0.022,0.049,h,axis)*Weight(0.082,0.066,h,axis)
             let edgeFace=Weight(-0.098,-0.061,p.z,south)*Weight(0.016,-0.022,p.z,south)
             let jawRim=taper*corner*ramus*edgeFace*Weight(tender*(1-0.51*suckling))
-            x=x+jawRim*Weight(s*front*(woman ? -0.0026:-0.0014))
-            y=y+jawRim*Weight(chin*(woman ? 0.0012:0.00075))
+            x=x+jawRim*Weight(s*front*(woman ? -0.0026:-0.0024))
+            y=y+jawRim*Weight(chin*(woman ? 0.0012:0.00095))
+            // Ground pediatric bigonial-to-bizygomatic ratio in preschool norms
+            // (~0.77-0.81): gently taper the lateral lower cheek and mandibular
+            // border into a soft oval chin without narrowing the zygoma or mouth.
+            let ovalY=Weight(woman ? -0.044:-0.050,woman ? -0.072:-0.080,p.y,up)
+                * Weight(woman ? -0.116:-0.128,woman ? -0.094:-0.102,p.y,up)
+            let ovalX=Weight(0.025,0.050,h,axis)*Weight(0.084,0.064,h,axis)
+            let ovalZ=Weight(-0.082,-0.046,p.z,south)*Weight(0.028,-0.008,p.z,south)
+            let jawOval=ovalY*ovalX*ovalZ*Weight(tender*(1-0.55*suckling))
+            x=x+jawOval*Weight(s*front*(woman ? -0.00315:-0.00445))
+            y=y+jawOval*Weight(chin*(woman ? 0.00105:0.00105))
             let flank=Weight(0.005,0.021,h,axis)*Weight(0.034,0.021,h,axis)
             let upperMouth=Weight(-0.031,-0.052,p.y,up)*Weight(-0.076,-0.056,p.y,up)
             z=z+soft*(flank*upperMouth*Weight(0.00069)+jawPad*Weight(0.00193))
-            // Gently fill the baked adult alar groove and mouth-corner
-            // dimple on young cheeks using wide, smooth cushions so the
-            // nose wing flows seamlessly into the plump buccal fat pad.
+            // Gently fill the baked adult alar groove, nasolabial track and
+            // mouth-corner dimple on young cheeks using wide, smooth cushions
+            // so the nose wing flows seamlessly into the plump buccal fat pad.
             let youngFace=Weight(tender*(1-0.88*suckling))*Weight(front)
             let alarY:Float=woman ? -0.042:-0.045
             let alarCushion=Weight(0.008,0.017,h,axis)*Weight(0.032,0.020,h,axis)
@@ -378,7 +399,10 @@ struct HeadProfile:Sendable {
                 * Weight(mouthLine-0.015,mouthLine-0.002,p.y,up)
             let dimpleX=Weight(0.013,woman ? 0.023:0.025,h,axis)*Weight(0.038,woman ? 0.026:0.028,h,axis)
             let cornerFill=dimpleX*dimpleY*Weight(-0.006,0.012,p.z,south)
-            z=z+youngFace*(alarCushion*Weight(woman ? 0.00128:0.00105)+cornerFill*Weight(woman ? 0.00062:0.00052))
+            let midY=Weight(alarY+0.005,alarY-0.012,p.y,up)*Weight(mouthLine-0.013,mouthLine+0.004,p.y,up)
+            let midX=Weight(0.010,0.022,h,axis)*Weight(0.042,0.027,h,axis)
+            let nasoBridge=midX*midY*Weight(-0.008,0.012,p.z,south)
+            z=z+youngFace*(alarCushion*Weight(woman ? 0.00138:0.00112)+cornerFill*Weight(woman ? 0.00068:0.00056)+nasoBridge*Weight(woman ? 0.00125:0.00105))
             // Projection is measured from the brow to the chin. Carry
             // the upper lip and the fold beneath the nose forward with
             // the maxilla. The jaw lags behind the central profile.
