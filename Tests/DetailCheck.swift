@@ -2036,15 +2036,16 @@ final class StageClock {
     }
     // Measure the opening on the two actual posed meshes before optional
     // GPU smoothing. A separate sequence captures those same poses on Metal.
-    static func visibleIris(_ head:Mesh,_ theta:Float)->Float {
+    static func visibleIris(_ head:Mesh,_ theta:Float,_ pitch:Float=0)->Float {
         let optical=Study.value(head.v.firstIndex{$0.n.w==30})
         let center=(head.v[optical].p.xyz+head.v[optical+Eyelid.vertices].p.xyz)*0.5
-        let axis=dir(theta),right=cross(up,axis)
-        let wide=1740,high=337
+        let axis=cos(pitch)*dir(theta)+up*sin(pitch),right=cross(up,dir(theta))
+        let lift=cross(axis,right)
+        let wide=1740,high=pitch==0 ? 337:673
         let scale:Float=16000
         let vertices=head.v.map {x->V in
             let p=x.p.xyz-center
-            return V(dot(p,right)*scale+Float(wide/2),p.y*scale+Float(high/2),dot(p,axis))
+            return V(dot(p,right)*scale+Float(wide/2),dot(p,lift)*scale+Float(high/2),dot(p,axis))
         }
         var raster=FaceProjection(wide,high)
         raster.draw(head,vertices,[20,30,31])
@@ -4071,9 +4072,10 @@ final class StageClock {
         Study.require(open==12*people && shut==3*people && leak==0 && drift<1)
         Study.require(smallest.x>15 && smallest.y>3 && largest.x<36 && largest.y<12.5)
     }
-    static func shutterTest() {
+    static func shutterTest(_ oblique:Bool=false) {
+        let count=oblique ? 16:4
         var family=Lineage(rng:RNG(seed:3522))
-        for _ in 0..<5 {_=family.register(0,0,"来訪")}
+        for _ in 0..<max(5,count) {_=family.register(0,0,"来訪")}
         for (name,lines) in [("maleComb",1600),("femaleComb",2448),("maleSpring",2070),("femaleSpring",1932)] {
             let comb=Surface.get(name)
             Study.require(comb.hairGuides==168+730+lines && Surface.get(name+"Low").hairGuides==0)
@@ -4089,7 +4091,7 @@ final class StageClock {
             print("hair",name,comb.hairGuides,"guides",7*comb.hairGuides,"stations")
         }
         var worst:Float=0,checked=0
-        for id in 0..<4 {
+        for id in 0..<count {
             let first=Study.value((0...6600).first {k in EyeMotion(Float(k)*0.001,id,ConversationPose(),nil).blink>=0.9999})
             let a=Person(species:0,p:.zero,goal:.zero,identity:id)
             for age in [8,27,74] {
@@ -4104,7 +4106,12 @@ final class StageClock {
                 let face=model(Float(first+12)*0.001,1)
                 let open=visibleIris(neutral,0)
                 Study.require(open>25)
-                let areas:[Float]=[-0.94,-0.48,0,0.48,0.94].map{visibleIris(face,$0)}
+                var areas=[Float]()
+                let elevations:[Float]=oblique ? [-0.255,0,0.241]:[0]
+                let angles:[Float]=oblique ? [-1.18,-0.94,-0.51,0,0.51,0.94,1.18]:[-0.94,-0.48,0,0.48,0.94]
+                for a in elevations {
+                    for h in angles {areas.append(visibleIris(face,h,a))}
+                }
                 worst=max(worst,areas.max() ?? 0)
                 checked+=areas.count
                 print("closure",family.members[id].female,id,age,"open mm²",open,"closed",areas)
@@ -5894,6 +5901,7 @@ final class StageClock {
             for w:Float in [0.34,0.51,0.693,0.84] {print("warmth",w);orbitTest(w)}
             return
         }
+        if args==["--oblique"] {shutterTest(true);return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args.contains("--berths") {berthTest()}

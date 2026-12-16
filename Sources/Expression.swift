@@ -188,7 +188,10 @@ enum Eyelid {
             let blend=smooth(-4.2-1.21*eyelid,-0.8+2.81*eyelid,y)
             let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
             let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
-            let closed=front*low*(rim+0.43)+seal+socket*bottom
+            // Close the short lateral seam that opens when seen
+            // nearly edge-on. Ease the superior rim onto the lower one.
+            let meet=name=="female" ? outer*smooth(0.1,1.55,closing[i])*smooth(3.1,7.7,z):0
+            let closed=front*low*(rim+0.43)+seal+socket*bottom-0.628*meet
             // Run the outer crease into the temple without dragging
             // the lash line down to the depth of the old corner.
             let corner=smooth(8.46,11.41,x)*(1-smooth(16.8,22.55,x))*smooth(2.46,5.11,z)
