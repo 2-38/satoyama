@@ -40,3 +40,7 @@
 ### 地域の鳥
 
 Joseph Tobias et al. (2022), [AVONET v7](https://doi.org/10.6084/m9.figshare.16586228.v7) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。種の抽出、推定値の除外、列名の変更、日本鳥学会の和名と独立した全長・翼開長資料の追加を行った。個々の出典は [BirdForm](Assets/BirdForm.json)、詳細と再生成は [Research/Birds](Research/Birds/README.md)。本体とセーバーに BirdCredits.txt を同梱。
+
+## 紹介映像（MIT ライセンス対象外）
+
+- `Art/Film/Satoyama.mp4` は里山の紹介用プロモーション映像（ゲームの環境音に ElevenLabs で制作したピアノ・川音・鳥の声の音声を重ねて編集したもの）であり、**All Rights Reserved** です。リポジトリのコードに適用される MIT ライセンスの対象外であり、映像・音声の再配布や二次利用は許諾されていません。

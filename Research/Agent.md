@@ -7,7 +7,7 @@
 ## CLI
 
 ```sh
-cd /Users/kan/DEVELOP/kandotrun/satoyama
+cd /path/to/satoyama
 open Satoyama.app
 # 設定の「外部AI連携」で「観察と世話」を選んだ後
 cli="$PWD/Satoyama.app/Contents/Helpers/satoyama"
@@ -37,7 +37,7 @@ drinks で request と actor を照合します。selectedGift は給水を選�
 
 ```toml
 [mcp_servers.satoyama]
-command = "/Users/kan/DEVELOP/kandotrun/satoyama/Satoyama.app/Contents/Helpers/satoyama"
+command = "/path/to/satoyama/Satoyama.app/Contents/Helpers/satoyama"
 args = ["mcp"]
 ```
 
