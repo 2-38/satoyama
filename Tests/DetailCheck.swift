@@ -2094,6 +2094,116 @@ final class StageClock {
     }
     // The animated scalp and the collar panel have to meet on the
     // same shared row even when only one side of the neck is taut.
+    // Inspect the skin from the jaw to the collar, including the head
+    // triangles above the stitch. A clean collar alone misses folds here.
+    private struct Facet {
+        let a,b,c:Int
+        let p,q,r,lo,hi:V
+        let check:Bool
+        init(_ mesh:Mesh,_ i:Int,_ j:Int,_ k:Int,_ check:Bool) {
+            self.check=check
+            a=i;b=j;c=k
+            p=mesh.v[i].p.xyz;q=mesh.v[j].p.xyz;r=mesh.v[k].p.xyz
+            lo=simd_min(p,simd_min(q,r));hi=simd_max(p,simd_max(q,r))
+        }
+        func shares(_ index:Int)->Bool {index==a || index==b || index==c}
+        func pierced(_ origin:V,_ tip:V)->Bool {
+            let arm=q-p,leg=r-p,d=tip-origin,s=origin-p
+            let h=cross(d,leg),det=dot(arm,h)
+            if abs(det)<1e-17 {return false}
+            let u=dot(s,h)/det
+            if u<0 || u>1 {return false}
+            let e=cross(s,arm),v=dot(d,e)/det
+            if v<0 || u+v>1 {return false}
+            let t=dot(leg,e)/det
+            return t>0 && t<1
+        }
+        func cuts(_ t:Facet)->Bool {
+            if !check && !t.check {return false}
+            if hi.y<t.lo.y || hi.z<t.lo.z || lo.y>t.hi.y || lo.z>t.hi.z {return false}
+            if shares(t.a) || shares(t.b) || shares(t.c) {return false}
+            return pierced(t.p,t.q) || pierced(t.q,t.r) || pierced(t.r,t.p)
+                || t.pierced(p,q) || t.pierced(q,r) || t.pierced(r,p)
+        }
+    }
+    static func napeTest(_ full:Bool) {
+        var kin=Lineage(rng:RNG(seed:3522))
+        let tick=World().familyTime
+        for _ in 0..<4 {_=kin.register(tick,0,"来訪")}
+        var count=0,flipped=0,crossings=0
+        for id in 0..<2 {
+            for near in [true,false] {
+                let m=kin.members[id],name=(m.female ? "female":"male")+(near ? "":"Low")
+                let atlas=Neckline.shape(m.female,near)
+                let src=Surface.get(name)
+                let band=Set(atlas.patch.map{$0.index})
+                var region=[(Int,Int,Int,Bool)]()
+                for s in stride(from:0,to:src.indices.count,by:3) {
+                    let a=Int(src.indices[s]),b=Int(src.indices[s+1]),c=Int(src.indices[s+2])
+                    let check=band.contains(a) || band.contains(b) || band.contains(c)
+                    if !check && near && [a,b,c].contains(where:{src.vertices[$0].p.y > -0.052}) {continue}
+                    region.append((a,b,c,check))
+                }
+                let yawAngles:[Float]=full ? [0,0.85,-0.85,2.55,-2.55]:[0,0.85,-0.85]
+                let nods:[Float]=full ? [0,-0.14,0.14,-0.25,-0.58,-1.38,1.24]:[0,-0.14,0.14]
+                var poses=0,checked=0
+                var least:Float=1,first=""
+                for variant in 0..<(full ? 4:1) {
+                    var resident=m
+                    if variant != 1 {resident.inherited.genes=Array(repeating:[0.5,0.5,0.0,1.0][variant],count:16)}
+                    for age in [0,1,4,8,12,29,74] {
+                        resident.born=tick-yearTicks*age
+                        let p=Person(species:0,p:.zero,goal:.zero,identity:id)
+                        for yaw in yawAngles {
+                            for pitch in nods {
+                                var turn=ConversationPose()
+                                turn.looking=true;turn.yaw=yaw;turn.pitch=pitch
+                                if variant>0 && age>=4 {
+                                    turn.jaw=variant==1 ? 0.6:1
+                                    turn.warmth=variant==3 ? 1:0
+                                    turn.engaged=true
+                                }
+                                let mesh=Mesh(instanced:true,strands:true)
+                                mesh.human(p,id,true,8.6,near,resident,tick,nil,turn)
+                                let s=mesh.i.count-6*atlas.ring.count*Neckline.rows(near)
+                                Study.require(s>0)
+                                let offset=Int(mesh.i[s+1])-atlas.ring[0]
+                                Study.require(offset>=0 && offset+src.vertices.count<=mesh.v.count)
+                                Study.require(Int(mesh.i[s])==offset+atlas.ring[1])
+                                var t=region.map{Facet(mesh,offset+$0.0,offset+$0.1,offset+$0.2,$0.3)}
+                                for k in stride(from:s,to:mesh.i.count,by:3) {
+                                    t.append(Facet(mesh,Int(mesh.i[k]),Int(mesh.i[k+1]),Int(mesh.i[k+2]),true))
+                                }
+                                t.sort{$0.lo.x<$1.lo.x}
+                                let was=flipped+crossings
+                                for i in t.indices {
+                                    let f=t[i]
+                                    if f.check {
+                                        let n=mesh.v[f.a].n.xyz+mesh.v[f.b].n.xyz+mesh.v[f.c].n.xyz
+                                        let d=dot(normalize(n),normalize(cross(f.q-f.p,f.r-f.p)))
+                                        if !d.isFinite || d<=0 {flipped+=1}
+                                        least=min(least,d);checked+=1
+                                    }
+                                    for j in (i+1)..<t.count {
+                                        if t[j].lo.x>f.hi.x {break}
+                                        if f.cuts(t[j]) {crossings+=1}
+                                    }
+                                }
+                                if was != flipped+crossings && first.isEmpty {
+                                    first="variant \(variant) age \(age) yaw \(yaw) pitch \(pitch)"
+                                }
+                                poses+=1
+                            }
+                        }
+                    }
+                }
+                print("nape",name,poses,"triangles",checked,"least cosine",least,"first",first)
+                count+=poses
+            }
+        }
+        print("checked",count,"reversed",flipped,"intersections",crossings)
+        Study.require(count==(full ? 3920:252) && flipped==0 && crossings==0)
+    }
     static func collarTest() {
         let w=World()
         var kin=Lineage(rng:RNG(seed:3522))
@@ -5877,6 +5987,7 @@ final class StageClock {
             return
         }
         if args==["--lashes"] {lashTest();return}
+        if args.first=="--nape" {napeTest(args.contains("--full"));return}
         if args==["--collars"] {collarTest();return}
         if args==["--speech-fit"] {speechTest();return}
         if args==["--branches"] {testBranches();return}

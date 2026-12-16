@@ -69,7 +69,9 @@ for sex in ('male','female'):
     export(sex,head,bake(root,sex,q,raw,head,c),20)
     from contour import finish
     finish(sex)
-    reduced(head,c,sex,20)
+    # The small face also needs the final lips, with a sealed mouth.
+    from distance import bake as distant
+    distant(sex)
     ids=(y>hairline)&(y>-.092)
     hair=head.copy()
     hair.vertices+=head.vertex_normals*(.0017+weight*(.008+.002*np.sin(z*96+x*60)+.014*smooth(.024,.108,y)))[:,None]

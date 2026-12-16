@@ -36,6 +36,33 @@ struct ConversationPose:Codable {
     var engaged=false,looking=false
     var pivot:Pivot?
     var targetDistance:Float?
+
+    // Rendering only. Gaze can continue past a comfortable neck
+    // angle. Share a long glance between the eyes and head without
+    // altering timing, the foot pivot or the recorded target.
+    var coordinated:Self {
+        var shared=self
+        func ease(_ x:Float,_ free:Float,_ reach:Float)->Float {
+            let a=abs(x)
+            if a<=free {return x}
+            let u=(a-free)/(reach-free)
+            return copysign(free+(reach-free)*u/sqrt(1+u*u),x)
+        }
+        if engaged || looking {
+            shared.yaw=ease(yaw,0.845,1.013)
+            shared.pitch=ease(pitch,0.14,pitch<0 ? 0.327:0.38)
+            if shared.yaw != yaw {
+                let aim=0.014*sin(yaw-shared.yaw)
+                shared.gaze.x=ease(gaze.x+aim,0.00293,0.0044)
+            }
+            if shared.pitch != pitch {
+                let aim=0.014*sin(pitch-shared.pitch)
+                shared.gaze.y=ease(gaze.y+aim,0.00249,aim<0 ? 0.00435:0.00348)
+            }
+        }
+        return shared
+    }
+
     init() {}
     init(_ w:World,_ a:Person,_ sub:Float,_ glance:Glance?=nil) {
         if let g=glance,let id=g.other(a),let partner=w.people.first(where:{$0.identity==id}) {

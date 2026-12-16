@@ -89,7 +89,7 @@ struct FacialGrowth:Sendable {
 // All landmarks live in the neutral eye frame used by the growth field.
 struct HeadProfile:Sendable {
     private let skull,cheeks,orbit,forehead,chin,front,back:Float
-    private let widening,lift,early,tender,suckling:Float
+    private let widening,lift,advance,early,tender,suckling:Float
     let apparent:Float
     // This is a visual reading of the existing five facial loci. Give
     // each allele a broad and a curved response, then combine the pair
@@ -178,7 +178,11 @@ struct HeadProfile:Sendable {
         // about the chin. Keep some projection at the lips in profile.
         front=span.x/((f ? 136:144)*horizontal)
         back=(depth/horizontal-front*(f ? 35.4:37.1))/(f ? 160.9:182.2)
-        lift=0.009*youth
+        // The head is proportionally much larger at birth. Keep the
+        // chin above the collar, letting the vault grow behind the eyes.
+        let depthToChin=chin*(f ? 0.1086:0.1231)
+        lift=max(0.009*youth,min(0.085,depthToChin-0.125)*tender)
+        advance=0.06225*max(0,back-1.16)*tender
         apparent=(guide.z+guide.w)/230
     }
 
@@ -221,9 +225,9 @@ struct HeadProfile:Sendable {
     // Pack four cubic windows for the same vertex. In the brow band
     // we need all eight values and all eight slopes for each normal.
     private struct Envelope {
-        let t,dt:F
-        init(_ a:F,_ b:F,_ x:F) {
-            let z=simd_clamp((x-a)/(b-a),F.zero,F(repeating:1))
+        let t,dt:V
+        init(_ a:V,_ b:V,_ x:V) {
+            let z=simd_clamp((x-a)/(b-a),V.zero,V(repeating:1))
             t=z*z*(3-2*z)
             dt=6*z*(1-z)/(b-a)
         }
@@ -239,23 +243,18 @@ struct HeadProfile:Sendable {
             return orient(&p,surface,x,y,z)
         }
         let s:Float=p.x<0 ? -1:1
-        let a=Envelope(F(0.053,0.055,-0.045,0.024),F(-0.027,0.017,-0.119,-0.045),
-                       F(p.y,abs(p.y),p.y,p.y))
-        let b=Envelope(F(0.073,-0.084,-0.013,-0.018),F(0.038,-0.009,-0.074,-0.112),
-                       F(abs(p.x),p.z,p.z,p.z))
+        let a=Envelope(V(0.053,0.055,0.024),V(-0.027,0.017,-0.045),V(p.y,abs(p.y),p.y))
+        let b=Envelope(V(0.073,-0.084,-0.018),V(0.038,-0.009,-0.112),V(abs(p.x),p.z,p.z))
         let side=Weight(b.t.x,east*(s*b.dt.x))
         let mask=Weight(b.t.y,south*b.dt.y)
         let cheek=mask*Weight(a.t.x,up*a.dt.x)
         let middle=side*mask*Weight(a.t.y,(p.y<0 ? -up:up)*a.dt.y)
-        let throat=Weight(a.t.z,up*a.dt.z)*Weight(b.t.z,south*b.dt.z)
-        let jaw=Weight(a.t.w,up*a.dt.w)
-        let rear=Weight(b.t.w,south*b.dt.w)
+        let jaw=Weight(a.t.z,up*a.dt.z)
+        let rear=Weight(b.t.z,south*b.dt.z)
         let width=middle.mix(cheek.mix(Weight(skull),Weight(cheeks)),Weight(orbit))
-        var x=Weight(p.x,east)*throat.mix(width,Weight(1))
-        var y=throat.mix(Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift),
-                         Weight(p.y,up))
-        var z=throat.mix(Weight(p.z,south)*rear.mix(Weight(front),Weight(back)),
-                         Weight(p.z+0.006,south))
+        var x=Weight(p.x,east)*width
+        var y=Weight(p.y,up)*jaw.mix(Weight(forehead),Weight(chin))+Weight(lift)
+        var z=Weight(p.z,south)*rear.mix(Weight(front),Weight(back))
         if early>0 {
             // Keep the eyelid margins, nape and jaw hinge unaffected.
             // Young cheeks are full nearer the mouth. The bridge and
@@ -724,7 +723,7 @@ struct HeadProfile:Sendable {
     }
 
     @inline(__always) private func orient(_ p:inout V,_ surface:V?,_ x:Weight,_ y:Weight,_ z:Weight)->V? {
-        p=V(x.value,y.value,z.value)
+        p=V(x.value,y.value,z.value+advance)
         guard let n=surface else {return nil}
         let a=x.gradient*widening,b=y.gradient,c=z.gradient*widening
         let q=V(dot(n,cross(b,c)),dot(n,cross(c,a)),dot(n,cross(a,b)))

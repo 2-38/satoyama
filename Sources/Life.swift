@@ -148,7 +148,8 @@ extension Mesh {
         return (p,width)
     }
 
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ turn:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ desired:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false) {
+        let turn=desired.coordinated
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
         let firstBolt=bolts.count,firstPatch=patches.count
@@ -622,13 +623,6 @@ extension Mesh {
                         vertex.c+=F(0.291,0.343,0.369,0)*silver
                     }
                 }
-                // A child's skull grows around the atlas. Do not enlarge
-                // the nape and the throat as if they were part of the jaw.
-                // The neck stays attached to the shoulders. The side
-                // locks hang from the temple, free of the neck. Delay
-                // their response slightly near the tip only.
-                let under=vertex.n.w==38 ? 0.21*smooth(0.052,0.114,-y):
-                    smooth(0.038,0.112,-y)*smooth(0.018,0.070,-p.z)
                 let guide=vertex.n.xyz
                 let axis=skin || vertex.n.w==38 || vertex.n.w==30 || vertex.n.w==21
                 if let corrected=headProfile.fit(&p,axis ? V(dot(guide,right),guide.y,dot(guide,forward)):nil) {
@@ -646,7 +640,10 @@ extension Mesh {
                 if turn.engaged || turn.looking {
                     let pivot=V(0,-0.081,-0.066)
                     let turned=rotation*(p-pivot)+pivot
-                    p+=(turned-p)*(1-under*0.83)
+                    // Delay the hanging locks slightly. The jaw turns
+                    // as one. Fit the neck once the whole head is posed.
+                    let drag:Float=vertex.n.w==38 ? 0.1743*smooth(0.052,0.114,-y):0
+                    p+=(turned-p)*(1-drag)
                     if vertex.n.w==30 {
                         let axis=vertex.c.xyz
                         vertex.c=F(rotate(rotation*V(dot(axis,right),axis.y,dot(axis,forward))),vertex.c.w)
@@ -677,7 +674,7 @@ extension Mesh {
         }
         if detail {lashes(facial,female,youth)}
         let neckStart=i.count
-        neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw,complexion.tint)
+        neckline(facial,female,detail,member != nil || detail,youth,age,turn.yaw,turn.pitch,complexion.tint)
         if crouch>0 {
             for k in torso..<v.count {
                 let d=v[k].p.xyz-base,n=v[k].n.xyz
