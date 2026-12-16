@@ -51,6 +51,7 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,portrait:Int?=nil,_ fr
     Study.require(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode == "usability" { try usabilityStudy(renderer); return }
     if mode == "year" {try seasonStudy(renderer);return}
     if mode == "companions" { try companionStudy(renderer); return }
     if mode == "metrics" { quadrupedMetrics(); return }

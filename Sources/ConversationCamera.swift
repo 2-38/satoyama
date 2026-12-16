@@ -321,8 +321,8 @@ struct ConversationView {
     }
     var walkers=[Walker]()
     var markers=[V]()
-    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
-        let paving=Paving.Layout(w).map(Paving.Plan.init)
+    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1,cachedPaving:Paving.Plan?=nil) {
+        let paving=cachedPaving ?? Paving.Layout(w).map(Paving.Plan.init)
         let x=w.footing(a.p,paving),y=w.footing(b.p,paving)
         for p in [a,b] {
             let foot=w.footing(p.p,paving),h=w.resident(p)?.stature(w.familyTime) ?? 1

@@ -3,6 +3,11 @@ import UserNotifications
 
 let panorama=overview
 
+struct CameraTransition {
+    var from,to:Camera
+    var start,duration:Double
+}
+
 final class Game:MTKView,MTKViewDelegate {
     var visitor=false
     var stillUI=false
@@ -73,10 +78,35 @@ final class Game:MTKView,MTKViewDelegate {
         return asin(sin(pitch)*(view.radius/radius))
     }
     var inspectingSite:Bool {closeLook != nil}
+    var cameraTransition:CameraTransition?
+    var lastManualOrbitAt:Double = -100
+    var followSpringRadius:Float?
+    var mouseIsDown=false,wasWindowKeyOnMouseDown=true
+    var rightDragMoved=false,rightCursor=NSPoint.zero
+    var heldCameraKeys=Set<UInt16>()
+    var trackpadScrollPans=true
+    var invertZoom=false
+    var skippedBusyFrames=0
+    var closeLookCache:(id:UUID,tick:Int,era:Int,rain:Bool,coast:Bool,month:Int,lotsKey:Int,items:[CloseLook:[Camera]])?
+    var slotCache=[URL:(Date,Int,String)]()
+    func transitionCamera(to target:Camera,duration:Double=0.38) {
+        if testing || reduceMotion || stillUI || watchPanel != nil || duration<=0 {
+            cameraTransition=nil
+            renderer.camera=target
+            return
+        }
+        cameraTransition=CameraTransition(from:renderer.camera,to:target,start:CACurrentMediaTime(),duration:duration)
+    }
+    func detachCameraTracking(keepDetails:Bool=true) {
+        cameraTransition=nil
+        releaseFollow()
+        wildlifeID=nil;watchFerry=false;watchBird=false;watchTalk=false
+        if !keepDetails {closeDetails()}
+    }
     func releaseFollow() {
-        if watchingSite?.follows==true {closeLook=nil}
+        closeLook=nil
         if follow != nil,let view=renderer.portraitView {renderer.camera=view}
-        follow=nil
+        follow=nil;followSpringRadius=nil
     }
     private var followLift:Float=0,followAngle:Float=0
     var speed=0,frozen=false,hudHidden=false,tool=0
@@ -111,9 +141,13 @@ final class Game:MTKView,MTKViewDelegate {
     var returnThrough:Int?
     var conversationReturn:ConversationReturn?
     var autoTalkEnd:Double?
-    let log=NSTextField(wrappingLabelWithString:""), controls=NSView(), top=NSView()
+    let log=NSTextField(wrappingLabelWithString:""), logScroll=PassiveScrollView(), controls=NSView(), top=NSView(), globeBar=NSView()
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
-    var buttons=[Int:NSButton](), summaryOpen=false
+    var buttons=[Int:NSButton](), globeButtons=[Int:NSButton](), summaryOpen=false
+    private var lastToolStyle = -1
+    private var lastToolScale:CGFloat=0
+    private var lastChartKey = -1,lastChartID:Int?
+    private var lastLayoutKey=""
     lazy var preferences=Preferences(self)
     lazy var handbook=Handbook()
     var guiScale:CGFloat=0
@@ -124,6 +158,8 @@ final class Game:MTKView,MTKViewDelegate {
         sceneryFeed=SceneryFeed(test:test ? UUID():nil)
         residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
+        trackpadScrollPans = test ? true:(UserDefaults.standard.object(forKey:"satoyama-trackpad-pan") as? Bool ?? true)
+        invertZoom = !test && UserDefaults.standard.bool(forKey:"satoyama-invert-zoom")
         let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent(Channel.saveFolder)
         store=Store(url:folder.appendingPathComponent(UserDefaults.standard.string(forKey:"currentSlot") ?? "world.plist"))
         archive=Archive()
@@ -172,6 +208,10 @@ final class Game:MTKView,MTKViewDelegate {
         hud.frame=bounds
         alignGlass()
     }
+    private final class FlippedDocView:NSView {
+        override var isFlipped:Bool {true}
+    }
+    private let logDoc=FlippedDocView()
     func alignGlass(){
         let k=guiScale, past=replay != nil
         let size=13*k
@@ -184,36 +224,60 @@ final class Game:MTKView,MTKViewDelegate {
             b.frame=NSRect(x:x,y:6*k,width:width*k,height:34*k)
             x+=(width+gap)*k
         }
-        for id in [1,2,0,8] { buttons[id]?.isHidden=true }
-        place(40,(past ? 161:152)+(world.day>=1000 ? 13:0),8);place(6,38);place(7,effectiveRate>=3600 ? 78:55,10)
+        for id in [1,2,0,8,900] { buttons[id]?.isHidden=true }
+        place(40,(past ? 161:152)+(world.day>=1000 ? 13:0),8);place(6,38);place(7,effectiveRate>=3600 ? 78:55,8)
         if past {
             scrub.frame=NSRect(x:x,y:9*k,width:190*k,height:28*k);x+=200*k
             place(8,90)
         } else if tool>=3 {place(0,142)}
-        else if renderer.underground.mode==0 {place(1,79);place(2,64)}
+        else if renderer.underground.mode==0 {
+            place(8,36,4)
+            place(900,74,6)
+            place(1,79);place(2,64)
+            if tool==1 || tool==2 {place(0,68)}
+        }
         else {place(0,104)}
         x+=7*k
         controls.frame=NSRect(x:(bounds.width-x)/2,y:16,width:x,height:46*k)
+        // Globe creation bar (native Glass controls)
+        var gx:CGFloat=9*k
+        for (id,w,gap) in [(911,74,4),(912,74,6),(913,86,6),(914,72,8),(915,134,6),(916,64,2)] as [(Int,CGFloat,CGFloat)] {
+            guard let b=globeButtons[id] else {continue}
+            b.font=font
+            b.frame=NSRect(x:gx,y:6*k,width:w*k,height:34*k)
+            gx+=(w+gap)*k
+        }
+        gx+=7*k
+        globeBar.frame=NSRect(x:(bounds.width-gx)/2,y:16,width:gx,height:46*k)
         top.frame=NSRect(x:18,y:bounds.height-18-40*k,width:185*k,height:40*k)
         buttons[28]?.frame=top.bounds;buttons[28]?.font=font
         info.frame=NSRect(x:18,y:top.isHidden ? bounds.height-18-56*k:top.frame.minY-66*k,width:425*k,height:56*k)
+        buttons[901]?.isHidden = info.isHidden || creation != nil
+        buttons[901]?.frame=NSRect(x:info.frame.maxX-34,y:info.frame.maxY-34,width:28,height:28)
+        let activeBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY:(!controls.isHidden ? controls.frame.maxY:16)
         let nWidth=min(bounds.width-36,max(180*k,note.intrinsicContentSize.width+36*k))
-        note.frame=NSRect(x:(bounds.width-nWidth)/2,y:controls.frame.maxY+9,width:nWidth,height:29*k)
-        let barHeight=note.isHidden ? controls.frame.maxY:note.frame.maxY
+        note.frame=NSRect(x:(bounds.width-nWidth)/2,y:activeBarMaxY+9,width:nWidth,height:29*k)
+        let barHeight=note.isHidden ? activeBarMaxY:note.frame.maxY
         let ch=chart.contentHeight
         let scale=min(k,(bounds.height-barHeight-34)/ch)
         chart.frame=NSRect(x:bounds.width-420*scale-18,y:bounds.height-ch*scale-18,width:420*scale,height:ch*scale)
         chart.bounds=NSRect(x:0,y:0,width:420,height:ch)
+        logScroll.isHidden=log.isHidden
         if !log.isHidden {
             let w:CGFloat=368
-            let height=min(bounds.height-barHeight-34,max(90,log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:w,height:2000)).height+24))
-            log.frame=NSRect(x:bounds.width-w-18,y:bounds.height-18-height,width:w,height:height)
+            let contentW=w-18
+            let needed=ceil(log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:contentW,height:4000)).height)+24
+            let visibleH=min(max(90,bounds.height-barHeight-34),max(90,needed))
+            logScroll.frame=NSRect(x:bounds.width-w-18,y:bounds.height-18-visibleH,width:w,height:visibleH)
+            let docH=max(visibleH,needed)
+            logDoc.frame=NSRect(x:0,y:0,width:w,height:docH)
+            log.frame=NSRect(x:9,y:0,width:contentW,height:docH)
         }
         if !conversationPanel.isHidden {
             let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
             conversationPanel.update(self,space,min(k,1.2))
         }
-        let detail=conversationPanel.isHidden ? (chart.isHidden ? log.frame:chart.frame):conversationPanel.frame
+        let detail=conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame
         buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden
         buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
         for (view,plate) in plates {
@@ -236,48 +300,121 @@ final class Game:MTKView,MTKViewDelegate {
             plate.contentView?.layer?.cornerRadius=plate.cornerRadius
         }
     }
-    func panel(_ view:NSView) {
+    func panel(_ view:NSView,passthrough:Bool=false) {
         let plate=NSGlassEffectView()
         plate.cornerRadius=view===note ? 14:21
         let fill=NSView();fill.wantsLayer=true;plate.contentView=fill
         hud.addSubview(plate);hud.addSubview(view)
         plates.append((view,plate))
+        if passthrough {
+            hud.passthroughViews.append(plate)
+            hud.passthroughViews.append(view)
+        }
     }
     func buildHUD(){
         addSubview(hud)
         localReduction=sceneryFeed.reduceTravel
         hud.appearance=NSAppearance(named:.darkAqua)
         chart.game=self;panel(chart);chart.isHidden=true
-        for label in [info,note,log] {
-            panel(label);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
+        for label in [info,note] {
+            panel(label,passthrough:true);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
             label.textColor = .labelColor;label.alignment = .center
         }
+        log.font=NSFont.systemFont(ofSize:13,weight:.medium)
+        log.textColor = .labelColor;log.alignment = .center
+        logScroll.drawsBackground=false;logScroll.borderType = .noBorder
+        logScroll.hasVerticalScroller=true;logScroll.autohidesScrollers=true
+        logDoc.addSubview(log)
+        logScroll.documentView=logDoc
+        panel(logScroll);logScroll.isHidden=true;log.isHidden=true
+        hud.scrollContainers.append(logScroll)
         conversationPanel.prepare(self);panel(conversationPanel);conversationPanel.isHidden=true
         panel(top);panel(controls)
-        func add(_ id:Int,_ label:String,_ icon:String="",_ title:String=""){
-            let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
+        panel(globeBar);globeBar.isHidden=true
+        func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
+            let b:NSButton
+            if speedPopup {
+                let sb=SpeedButton(title:title,target:self,action:#selector(choose(_:)))
+                sb.onRightClick={ [weak self] btn in self?.showSpeedPopup(btn) }
+                b=sb
+            } else {
+                b=NSButton(title:title,target:self,action:#selector(choose(_:)))
+            }
             b.isBordered=false;b.tag=id;b.toolTip=label;b.setAccessibilityLabel(label)
             b.contentTintColor = .white
             if !icon.isEmpty {
                 b.image=NSImage(systemSymbolName:icon,accessibilityDescription:label)
                 b.imagePosition=title.isEmpty ? .imageOnly:.imageLeading
             }
-            (id==41 ? hud:id==28 ? top:controls).addSubview(b)
+            (id==41 || id==901 ? hud:id==28 ? top:controls).addSubview(b)
             buttons[id]=b
         }
         add(40,"世界の統計","chart.bar","時刻")
-        add(6,"一時停止","pause.fill");add(7,"進行速度","","×1")
+        add(6,"一時停止","pause.fill");add(7,"進行速度","","×1",speedPopup:true)
+        add(8,"過去を再生（T）","clock.arrow.circlepath","")
+        add(900,"観察・視点を切り替える","binoculars"," 観察")
         add(1,"食べ物を置く","takeoutbag.and.cup.and.straw"," 食事")
         add(2,"水を置く","drop"," 水")
         add(0,"操作を解除","xmark"," 解除")
-        add(8,"現在へ戻る","forward.end"," 現在へ")
         add(28,"外部AI連携を停止","stop.circle"," 外部AIを停止")
         add(41,"詳細を閉じる","xmark.circle.fill")
+        add(901,"統計を閉じる","xmark.circle.fill")
+        for (id,label,icon,title) in [(911,"広島湾を選ぶ","","広島湾"),(912,"函館湾を選ぶ","","函館湾"),(913,"火山の有無を切り替える","mountain.2"," 火山無"),(914,"座標と範囲を入力","mappin.and.ellipse"," 座標…"),(915,"この場所で新しい世界を作成","checkmark.circle.fill"," この場所で作成"),(916,"元の世界に戻る","xmark"," 戻る")] {
+            let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
+            b.isBordered=false;b.tag=id;b.toolTip=label;b.setAccessibilityLabel(label)
+            b.contentTintColor = .white
+            if !icon.isEmpty {
+                b.image=NSImage(systemSymbolName:icon,accessibilityDescription:label)
+                b.imagePosition = .imageLeading
+            }
+            if id==915 {
+                b.wantsLayer=true;b.layer?.cornerRadius=13
+                b.layer?.backgroundColor=NSColor.systemBlue.withAlphaComponent(0.75).cgColor
+            }
+            globeBar.addSubview(b)
+            globeButtons[id]=b
+        }
         scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
         scrub.setAccessibilityLabel("過去の時点")
         controls.addSubview(scrub)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial(_:)),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         updateMaterial();refresh();resize()
+    }
+    func showSpeedPopup(_ sender:NSButton) {
+        let menu=NSMenu()
+        for (idx,rate) in rates.enumerated() {
+            let item=menu.addItem(withTitle:Season.speedLabel(Int(rate)),action:#selector(menuCommand(_:)),keyEquivalent:"")
+            item.target=self;item.tag=60+idx;item.state=speed==idx ? .on:.off
+        }
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
+        window?.makeFirstResponder(self)
+    }
+    func showObservePopup(_ sender:NSButton) {
+        let menu=NSMenu()
+        func addItem(_ title:String,_ tag:Int,_ enabled:Bool=true,_ checked:Bool=false) {
+            let i=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+            i.target=self;i.tag=tag;i.isEnabled=enabled;i.state=checked ? .on:.off
+        }
+        addItem("全景　G",9)
+        addItem(world.hasBridge ? "橋のそば　R":"川のそば　R",10)
+        addItem("住民を追う　L",42,world.population>0,follow != nil && !portraitMode)
+        addItem(portraitMode && follow != nil ? "次の住民や犬猫の顔を見る　⇧L":"住民や犬猫の顔を見る　⇧L",52,!world.people.isEmpty,portraitMode && follow != nil)
+        addItem("野生動物を追う　V",20,true,wildlifeID != nil)
+        addItem("野鳥を追う　O",43,!Watch.slots(world).isEmpty,watchBird)
+        menu.addItem(.separator())
+        for title in ["野生動物を選ぶ","野鳥を選ぶ","港を眺める","小さな景色"] {
+            let sub=NSMenu(title:title)
+            sub.delegate=self
+            menu.addItem(withTitle:title,action:nil,keyEquivalent:"").submenu=sub
+        }
+        menu.addItem(.separator())
+        addItem("家系図　K",23,true,genealogy != nil)
+        addItem("できごと　J",11,true,journal)
+        addItem("住民の相談　A",26,true,showTalk)
+        addItem("図鑑　Y",22,true,guide)
+        addItem("生態系　B",19,true,census)
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
+        window?.makeFirstResponder(self)
     }
     func closeDetails(){
         autoTalkEnd=nil
@@ -290,10 +427,32 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchingSite?.follows==true {releaseFollow();wildlifeID=nil;watchBird=false;watchFerry=false}
+        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchTalk || closeLook != nil {
+            let wasVeryClose = closeLook != nil && renderer.camera.radius<0.8
+            detachCameraTracking(keepDetails:true)
+            if !testing && wasVeryClose {
+                var pulled=renderer.camera
+                pulled.radius=max(2.5,pulled.radius)
+                pulled.pitch=max(0.18,pulled.pitch)
+                transitionCamera(to:pulled)
+            }
+        }
         else if replay != nil {command(8)}
         else if hudHidden {command(15)}
+        else if !testing {
+            let home=defaultCamera
+            if distance(renderer.camera.center,home.center)>1.5 || abs(renderer.camera.radius-home.radius)>5 {
+                command(9)
+            }
+        }
         refresh()
+    }
+    private func resetForTarget() {
+        closeDetails();summaryOpen=false
+        tool=0;renderer.preview = .zero;updateToolCursor()
+        renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false
+        wildlifeID=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false
+        closeLook=nil;follow=nil;followSpringRadius=nil
     }
     @objc func menuCommand(_ sender:NSMenuItem){command(sender.tag)}
     @objc func choose(_ sender:NSButton){ command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag);window?.makeFirstResponder(self) }
@@ -312,16 +471,26 @@ final class Game:MTKView,MTKViewDelegate {
         if j<=4 || [8,9,10,17,18,20,44].contains(j){closeLook=nil}
         switch j {
         case 0...4:
-            if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero }
-            if tool>0 { say(actions[tool]+"　場所をクリック　Esc で解除") }
+            if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero;updateToolCursor() }
+            if tool>0 { say(actions[tool]+"　場所をクリック　右クリック / Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
         case 46: exportMovie()
         case 47: trackConversation()
         case 48: reviewConversation()
         case 49: startNaturalHere()
+        case 900:
+            if let btn=buttons[900] {showObservePopup(btn)}
+        case 901:
+            summaryOpen=false
+        case 911: planetKey("1")
+        case 912: planetKey("2")
+        case 913: planetKey("3")
+        case 914: planetKey("e")
+        case 915: beginWorld()
+        case 916: finishCreation()
         case let key where CloseLook(rawValue:key) != nil:
             guard let entry=CloseLook(rawValue:j) else {return}
-            let sites=renderer.closeLooks(world,entry)
+            let sites=cachedCloseLooks(entry)
             guard !sites.isEmpty else {say("今は見つかりません");return}
             var selected=0
             if let old=closeLook,old.kind==entry {
@@ -331,16 +500,16 @@ final class Game:MTKView,MTKViewDelegate {
                 }
             }
             let view=sites[selected]
-            command(10);until=0
-            renderer.camera=view;closeLook=(entry,selected,view)
+            resetForTarget();until=0
+            transitionCamera(to:view);closeLook=(entry,selected,view)
         case 50,51:
             guard world.setting.coastline && world.hasHarbour,
                   j==50 || !world.setting.volcano else {return}
-            command(10);until=0
+            resetForTarget();until=0
             if j==50 {
                 watchFerry=true
-                renderer.camera=Passage.camera(world,renderer.fraction)
-            } else {renderer.camera=Passage.quay}
+                transitionCamera(to:Passage.camera(world,renderer.fraction))
+            } else {transitionCamera(to:Passage.quay)}
         case 6: frozen.toggle()
         case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
@@ -350,7 +519,7 @@ final class Game:MTKView,MTKViewDelegate {
                 let first=archive.snapshots.first?.world.tick ?? 0
                 let start=archive.world.season != nil || first<=600 ? 0:first
                 replay=archive.past(archive.migration?.world.tick ?? start)
-                speed=2; follow=nil;tool=0;renderer.preview = .zero
+                speed=2; follow=nil;tool=0;renderer.preview = .zero;updateToolCursor()
                 until=0
             } else { replay=nil;speed=0;say("現在に戻りました") }
             frozen=false;carry=0;previous=world
@@ -359,8 +528,8 @@ final class Game:MTKView,MTKViewDelegate {
                 conversationReturn=nil
             }
             resize()
-        case 9: follow=nil; renderer.camera=defaultCamera
-        case 10: follow=nil;renderer.camera=Camera()
+        case 9: follow=nil;followSpringRadius=nil;transitionCamera(to:defaultCamera)
+        case 10: follow=nil;followSpringRadius=nil;transitionCamera(to:Camera())
         case 11: journal.toggle()
         case 12: if !testing { notices.settings(preferences.notifications) }
         case 13: sound.muted.toggle()
@@ -373,12 +542,17 @@ final class Game:MTKView,MTKViewDelegate {
         case 40:summaryOpen.toggle();closeDetails()
         case 41:closeDetails()
         case 42:
-            guard world.population>0 else {say("人がやってくる前です　V で野生動物を追えます");return}
-            command(10)
-            if let j=world.people.firstIndex(where:{$0.species==0}) {
-                follow=j
-                renderer.camera=Camera(center:pos(world.people[j].p)+up,yaw:1.25,pitch:0.25,radius:4)
+            let residents=world.people.indices.filter{world.people[$0].species==0}
+            guard !residents.isEmpty else {say("人がやってくる前です　V で野生動物を追えます");return}
+            let nextIndex:Int
+            if let f=follow,let at=residents.firstIndex(of:f) {
+                nextIndex=residents[(at+1)%residents.count]
+            } else {
+                nextIndex=residents[0]
             }
+            resetForTarget()
+            follow=nextIndex
+            transitionCamera(to:Camera(center:pos(world.people[nextIndex].p)+up,yaw:1.25,pitch:0.25,radius:4))
         case 52:
             // Keep the current actor on the first press. Cycle people, dogs and
             // cats in turn thereafter so a village can't bury the pets.
@@ -393,14 +567,14 @@ final class Game:MTKView,MTKViewDelegate {
             if let follow,let at=order.firstIndex(of:follow) {
                 k=portraitMode ? (at+1)%order.count:at
             }
-            command(10);until=0
+            resetForTarget();until=0
             follow=order[k];portraitMode=true;renderer.portraitLens.begin()
-            renderer.camera=Camera.portrait(w,w.people[order[k]])
+            transitionCamera(to:Camera.portrait(w,w.people[order[k]]))
         case 43,100...109:
             let slots=Watch.slots(world)
             if !slots.isEmpty && (j==43 || slots.contains(j-100)) {
                 let next=watchBird ? ((slots.firstIndex(of:birdSlot) ?? -1)+1)%slots.count:0
-                command(10);until=0;watchBird=true;birdSlot=j==43 ? slots[next]:j-100
+                resetForTarget();until=0;watchBird=true;birdSlot=j==43 ? slots[next]:j-100
                 observedSparrow=birdSlot==4 ? FieldBird.observed(world)?.id:nil
             }
         case 44:renderer.showWater.toggle()
@@ -421,11 +595,11 @@ final class Game:MTKView,MTKViewDelegate {
         case 35:togglePanel()
         case 30...33:localAccess(j-30);preferences.sync()
         case 25:presentAtlas()
-        case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;genealogy=nil;guide=false;journal=false;census=false
+        case 26:watchTalk=false;showTalk.toggle();tool=0;renderer.preview = .zero;updateToolCursor();genealogy=nil;guide=false;journal=false;census=false
         case 27:toggleMotion()
         case 16:slots(buttons[40]!)
         case 17,18:
-            tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero
+            cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero;updateToolCursor()
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
         case 19:census.toggle()
         case 20,120...127:
@@ -438,11 +612,11 @@ final class Game:MTKView,MTKViewDelegate {
                 } else if kind != nil {
                     next=animals[renderer.wildlifeEntry(animals,world)]
                 } else {next=animals[0]}
-                command(10)
+                resetForTarget()
                 wildlifeID=next.id
-                renderer.camera=renderer.wildlifeLens(next,world)
+                transitionCamera(to:renderer.wildlifeLens(next,world))
             } else {say("いま観察できる個体はいません")}
-        case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero
+        case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero;updateToolCursor()
         default: break
         }
         refresh()
@@ -457,88 +631,140 @@ final class Game:MTKView,MTKViewDelegate {
             replay=archive.past(target);previous=world;carry=0
         }
         refresh()
+        window?.makeFirstResponder(self)
     }
     func say(_ message:String,_ seconds:Double=3){ status=message; until=CACurrentMediaTime()+seconds }
     func refresh(){
         if hudHidden || watchPanel != nil { return }
-        defer {alignGlass()}
         let w=world
-        chart.isHidden=creation != nil || genealogy?.group != 0;chart.needsDisplay=true
+        let chartHidden=creation != nil || genealogy?.group != 0
+        chart.isHidden=chartHidden
+        if !chartHidden {
+            let ck=w.tick/10
+            if ck != lastChartKey || genealogy?.id != lastChartID {
+                chart.needsDisplay=true;lastChartKey=ck;lastChartID=genealogy?.id
+            }
+        }
         top.isHidden=agentMode==0;controls.isHidden=creation != nil
+        globeBar.isHidden = creation==nil || creatingAt != nil
         info.isHidden=creation==nil && !summaryOpen
         if let g=creation {
             conversationPanel.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
-            note.stringValue=creatingAt != nil ? "世界を生成中　空白キーでスキップ":"1 広島　2 函館　3 火山"+(volcanic ? "有":"無")+"　4 軽減"+(reduceMotion ? "有":"無")+"　E 座標　Z 寄る　± 範囲　↵ 作成　Esc 戻る"
+            globeButtons[913]?.title=volcanic ? " 火山有":" 火山無"
+            note.stringValue=creatingAt != nil ? "世界を生成中　クリック / 空白キーでスキップ":"ドラッグで回転・クリックで選択　± 範囲　Z 寄る　↵ 作成　Esc 戻る"
+            lastLayoutKey=""
+            alignGlass()
             return
         }
         let stamp=w.clockLabel
         let view=(effectiveRate>=86_400 && !frozen ? "昼景":w.rain ? "雨":"晴")
         let numbers=w.isWilderness ? "野生動物 \(w.ecology.animals.count)匹　住民はまだいません":"人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
-        info.stringValue="\(replay==nil ? "現在":"過去")　〈\(w.settlement)〉　\(w.day)日目 \(stamp)　\(view)\n"+numbers
+        let infoText="\(replay==nil ? "現在":"過去")　〈\(w.settlement)〉　\(w.day)日目 \(stamp)　\(view)\n"+numbers
+        if info.stringValue != infoText {info.stringValue=infoText}
         let when=jump.map{" … "+$0.date} ?? " \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
-        buttons[40]?.title=when
-        buttons[40]?.setAccessibilityLabel("世界の統計"+when)
-        buttons[0]?.setAccessibilityLabel(tool>=3 ? actions[tool]+"を解除":"地上に戻る")
-        buttons[0]?.title=tool>=3 ? " "+actions[tool]+"を解除":" 地上に戻る"
-        buttons[28]?.title=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
-        buttons[6]?.setAccessibilityLabel(frozen ? "再開":"一時停止")
-        buttons[7]?.setAccessibilityValue(Season.speedLabel(effectiveRate))
-        let speedTip=effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速に戻る":"倍率を切り替える（F）　早送りは「時間」メニュー"
+        if buttons[40]?.title != when {
+            buttons[40]?.title=when
+            buttons[40]?.setAccessibilityLabel("世界の統計"+when)
+        }
+        let cancelLabel=tool>=3 ? actions[tool]+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
+        if buttons[0]?.title != " "+cancelLabel {
+            buttons[0]?.setAccessibilityLabel(cancelLabel)
+            buttons[0]?.title=" "+cancelLabel
+        }
+        let aiTitle=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
+        if buttons[28]?.title != aiTitle {buttons[28]?.title=aiTitle}
+        let speedLabel=Season.speedLabel(effectiveRate,short:true)
+        if buttons[7]?.title != speedLabel {
+            buttons[7]?.title=speedLabel
+            buttons[7]?.setAccessibilityValue(Season.speedLabel(effectiveRate))
+        }
+        let speedTip=effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速・右クリックで速度選択":"倍率を切り替える（F）・右クリックで速度一覧"
         if buttons[7]?.toolTip != speedTip {buttons[7]?.toolTip=speedTip}
         buttons[1]?.isEnabled=replay==nil;buttons[2]?.isEnabled=replay==nil
-        buttons[7]?.title=Season.speedLabel(effectiveRate,short:true)
-        buttons[8]?.title=replay==nil ? "過去再生":"現在へ"
-        for (id,symbol,title) in [(6,frozen ? "play.fill":"pause.fill",frozen ? "再開":"一時停止"),(13,sound.muted ? "speaker.slash":"speaker.wave.2",sound.muted ? "消音":"音あり")] where buttons[id]?.toolTip != title {
-            buttons[id]?.toolTip=title
-            buttons[id]?.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)
-            buttons[id]?.imagePosition = .imageOnly
+        let pastTitle=replay==nil ? "":" 現在へ"
+        let pastTip=replay==nil ? "過去を再生（T）":"現在へ戻る（T）"
+        if buttons[8]?.toolTip != pastTip {
+            buttons[8]?.title=pastTitle
+            buttons[8]?.toolTip=pastTip
+            buttons[8]?.setAccessibilityLabel(pastTip)
+            buttons[8]?.image=NSImage(systemSymbolName:replay==nil ? "clock.arrow.circlepath":"forward.end",accessibilityDescription:pastTip)
+            buttons[8]?.imagePosition=replay==nil ? .imageOnly:.imageLeading
         }
-        for j in 0...4 {
-            guard let b=buttons[j] else {continue}
-            b.wantsLayer=true;b.layer?.cornerRadius=13*guiScale
-            b.layer?.backgroundColor=(j==tool ? NSColor.black.withAlphaComponent(0.65):NSColor.clear).cgColor
-            if j==1 || j==2 {
-                b.image=NSImage(systemSymbolName:j==tool ? "checkmark.circle.fill":j==1 ? "takeoutbag.and.cup.and.straw":"drop",accessibilityDescription:b.toolTip)
+        let pauseTitle=frozen ? "再開":"一時停止"
+        if buttons[6]?.toolTip != pauseTitle {
+            buttons[6]?.toolTip=pauseTitle
+            buttons[6]?.setAccessibilityLabel(pauseTitle)
+            buttons[6]?.image=NSImage(systemSymbolName:frozen ? "play.fill":"pause.fill",accessibilityDescription:pauseTitle)
+            buttons[6]?.imagePosition = .imageOnly
+        }
+        if lastToolStyle != tool || lastToolScale != guiScale {
+            lastToolStyle=tool;lastToolScale=guiScale
+            for j in 0...4 {
+                guard let b=buttons[j] else {continue}
+                b.wantsLayer=true;b.layer?.cornerRadius=13*guiScale
+                b.layer?.backgroundColor=(j==tool ? NSColor.black.withAlphaComponent(0.65):NSColor.clear).cgColor
+                if j==1 || j==2 {
+                    b.image=NSImage(systemSymbolName:j==tool ? "checkmark.circle.fill":j==1 ? "takeoutbag.and.cup.and.straw":"drop",accessibilityDescription:b.toolTip)
+                }
+                b.contentTintColor = .white
+                b.setAccessibilityValue(j==tool ? "選択中":"未選択")
             }
-            b.contentTintColor = .white
-            b.setAccessibilityValue(j==tool ? "選択中":"未選択")
         }
         scrub.isHidden=replay==nil
-        scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(jump?.target ?? w.tick)
-        log.isHidden = !journal
-        log.stringValue="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
-            "\(e.day ?? ((e.tick+800)/2400+1))日目　"+e.title
-        }.joined(separator:"\n")
+        if replay != nil {
+            scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(jump?.target ?? w.tick)
+        }
+        var nextLogHidden = !journal
+        var nextLogText = ""
+        if journal {
+            nextLogText="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
+                "\(e.day ?? ((e.tick+800)/2400+1))日目　"+e.title
+            }.joined(separator:"\n")
+        }
         if census {
             let regional=w.community.values.filter{$0>0.072}.count
-            log.isHidden=false
+            nextLogHidden=false
             let eco=w.ecology
-            log.stringValue="\n生き物　地域個体群 \(regional)種\n"+Species.allCases.map{ s in
+            nextLogText="\n生き物　地域個体群 \(regional)種\n"+Species.allCases.map{ s in
                 s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
             }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
         }
-        if let s=genealogy {log.isHidden=s.group==0;log.stringValue="\n"+s.text(w)}
-        if guide {log.isHidden=false;log.stringValue=fieldGuide(w)}
+        if let s=genealogy {nextLogHidden=s.group==0;nextLogText="\n"+s.text(w)}
+        if guide {nextLogHidden=false;nextLogText=fieldGuide(w)}
         if autoTalkEnd != nil,let window {
             let cursor=hud.convert(window.mouseLocationOutsideOfEventStream,from:nil)
             fadeConversation(at:CACurrentMediaTime(),hover:conversationPanel.frame.contains(cursor))
         }
         conversationPanel.isHidden = !showTalk
         if showTalk {
-            log.isHidden=true
+            nextLogHidden=true
             if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
+        }
+        log.isHidden=nextLogHidden
+        var logChanged=false
+        if !nextLogHidden && log.stringValue != nextLogText {
+            log.stringValue=nextLogText
+            logChanged=true
         }
         var msg=CACurrentMediaTime()<until ? status:""
         if let j=follow,j<w.people.count {
             let a=w.people[j]
             let who=w.resident(a).map{"\($0.name) #\($0.id+1)"} ?? ((a.species==1 ? "犬":"猫")+" #"+String(a.pet?.id ?? 0))
-            msg="追跡　\(who)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%"
+            if portraitMode {
+                let modeLabel=renderer.portraitLens.isAutomatic ? "自動":"手動"
+                msg="顔観察（\(modeLabel)）　\(who)　⇧L 次へ　Esc 解除"
+            } else {
+                msg="追跡　\(who)　\(a.intent)　空腹 \(Int(a.hunger*100))%　渇き \(Int(a.thirst*100))%　Esc 解除"
+            }
         }
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             let parents=a.mother==0 ? "初代":"親 #\(a.mother)・#\(a.father)"
-            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.wildTime-a.born)/80)日　\(parents)"
+            msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.wildTime-a.born)/80)日　\(parents)　Esc 解除"
+        }
+        if let look=closeLook,msg.isEmpty {
+            msg="観察　\(look.kind.title)　Esc 解除"
         }
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}
@@ -546,15 +772,15 @@ final class Game:MTKView,MTKViewDelegate {
         if watchFerry && msg.isEmpty {
             let f=w.ferry
             let state=(55..<330).contains(f.phase) ? "対岸へ":(400..<675).contains(f.phase) ? "帰り道":"停泊中"
-            msg="渡し船　"+state+"　乗客 "+String(f.passengers)+"人　積み荷 "+String(Int(f.cargo))
+            msg="渡し船　"+state+"　乗客 "+String(f.passengers)+"人　積み荷 "+String(Int(f.cargo))+"　Esc 解除"
         }
         if watchBird && msg.isEmpty {
             if birdSlot==4,let a=w.ecology.animals.first(where:{$0.id==observedSparrow}) {
                 let stage=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
                 let bay=w.community.north ? "函館湾":"広島湾"
                 msg="\(bay) ・ スズメ #\(a.id)　\(stage)　\(a.state)"
-                if genealogy==nil && !guide && !showTalk {msg+="　Tab 次の一羽　K 家系　O 次の鳥"}
-            } else {msg=Watch.title(w,birdSlot)+"　O 次の鳥"}
+                if genealogy==nil && !guide && !showTalk {msg+="　Tab 次の一羽　K 家系　O 次の鳥　Esc 解除"}
+            } else {msg=Watch.title(w,birdSlot)+"　O 次の鳥　Esc 解除"}
         }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
@@ -562,9 +788,16 @@ final class Game:MTKView,MTKViewDelegate {
            let e=w.sips?.last(where:{$0.actor==key && $0.selected==true && w.tick-$0.tick<72}) {
             msg+="　給水を飲んだ "+String(Int(e.before*100))+"→"+String(Int(e.after*100))+"%"
         }
-        if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　Esc で解除"}
+        if tool==1 || tool==2 {msg=actions[tool]+"　場所をクリック　右クリック / Esc で解除"}
+        if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　右クリック / Esc で解除"}
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
-        note.stringValue=msg;note.isHidden=msg.isEmpty
+        let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
+        if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}
+        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
+        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk {
+            lastLayoutKey=layoutKey
+            alignGlass()
+        }
     }
     func finishCheckpoint(_ wait:Bool){
         guard let pending else {return}
@@ -705,7 +938,28 @@ final class Game:MTKView,MTKViewDelegate {
         let t=Float(carry)
         let w=world.interpolated(from:previous,t)
         renderer.fraction=t
-        if let s=genealogy,s.group != 2 {follow=w.people.firstIndex{s.group==1 ? $0.pet?.id==s.id:$0.identity==s.id}}
+        if !heldCameraKeys.isEmpty && creation==nil && renderer.underground.mode==0 && dt>0 {
+            let speed=Float(max(260,bounds.height*0.52))*Float(dt)
+            var dx:Float=0,dy:Float=0
+            if heldCameraKeys.contains(123) {dx+=speed}
+            if heldCameraKeys.contains(124) {dx-=speed}
+            if heldCameraKeys.contains(126) {dy+=speed}
+            if heldCameraKeys.contains(125) {dy-=speed}
+            if dx != 0 || dy != 0 {panCamera(dx:dx,dy:dy)}
+        }
+        if let tr=cameraTransition {
+            let u=sat(Float((now-tr.start)/max(0.001,tr.duration)))
+            let k=1-pow(1-u,3)
+            let dYaw=atan2(sin(tr.to.yaw-tr.from.yaw),cos(tr.to.yaw-tr.from.yaw))
+            let r0=max(0.01,tr.from.radius),r1=max(0.01,tr.to.radius)
+            renderer.camera=Camera(
+                center:tr.from.center+(tr.to.center-tr.from.center)*k,
+                yaw:tr.from.yaw+dYaw*k,
+                pitch:tr.from.pitch+(tr.to.pitch-tr.from.pitch)*k,
+                radius:r0*pow(r1/r0,k)
+            )
+            if u>=1 {cameraTransition=nil}
+        }
         centerVisitor(w)
         if watchFerry {centerFerry(w,t)}
         if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
@@ -733,8 +987,18 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
-        guard let drawable=currentDrawable else { return }
-        gate.wait()
+        // Never block AppKit's main thread when 3 GPU frames are already in flight during interactive play.
+        if !testing && measurements==nil {
+            guard gate.wait(timeout:.now()) == .success else { skippedBusyFrames+=1; return }
+            guard let drawable=currentDrawable else { gate.signal(); return }
+            renderLiveFrame(w,t,dt,now,drawable)
+        } else {
+            guard let drawable=currentDrawable else { return }
+            gate.wait()
+            renderLiveFrame(w,t,dt,now,drawable)
+        }
+    }
+    private func renderLiveFrame(_ w:World,_ t:Float,_ dt:Double,_ now:Double,_ drawable:CAMetalDrawable) {
         let orbit=renderer.camera
         if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0 {
             // Look ahead along a neighbour's gait so we can rise gently
@@ -762,10 +1026,11 @@ final class Game:MTKView,MTKViewDelegate {
                 }
             }
             var offset:Float=0
-            if wide>0 && orbit.radius<7 && a.species==0 && !watchTalk {
+            let manualHold = (now - lastManualOrbitAt) < 3.5
+            if wide>0 && orbit.radius<7 && a.species==0 && !watchTalk && !manualHold {
                 // Find a shoulder-level view of the hands as well as the face.
                 // Avoid pitching steeply above a cup when another resident passes.
-                let scene=ConversationView(w,a,a)
+                let scene=ConversationView(w,a,a,cachedPaving:renderer.currentPaving)
                 let limit:Float=reduceMotion ? 0.34:1.32
                 var best=Float.infinity
                 for angle:Float in [followAngle,0,0.35,-0.35,0.67,-0.67,1.02,-1.02,1.32,-1.32] where abs(angle)<=limit {
@@ -782,8 +1047,19 @@ final class Game:MTKView,MTKViewDelegate {
             observed.yaw+=wide*followAngle
             followLift+=min(step,max(-step,(lift-followLift)*Float(dt)*3))
             observed.pitch=min(1.46,orbit.pitch+wide*followLift)
-            renderer.camera=wide<1 && !watchTalk ? observed:observed.unobstructed(w)
-        } else {followLift=0;followAngle=0}
+            if wide<1 && !watchTalk {
+                followSpringRadius=nil
+                renderer.camera=observed
+            } else {
+                var clear=observed.unobstructed(w)
+                if let prevR=followSpringRadius {
+                    let rate:Float=clear.radius<prevR ? 18:5
+                    clear.radius=prevR+(clear.radius-prevR)*min(1,Float(dt)*rate)
+                }
+                followSpringRadius=clear.radius
+                renderer.camera=clear
+            }
+        } else {followLift=0;followAngle=0;followSpringRadius=nil}
         if let id=wildlifeID,renderer.underground.mode==0,
            let a=w.ecology.animals.first(where:{$0.id==id && $0.species == .fish}) {
             renderer.camera=orbit.channelLens(a.focus(w.seconds+(t-1)*0.1,in:w),slide:!reduceMotion)

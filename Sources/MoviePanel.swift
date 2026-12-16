@@ -236,7 +236,8 @@ extension Game {
             return
         }
         let panel = movieSavePanel(options, through: endpoint.tick)
-        panel.beginSheetModal(for: window) { answer in
+        panel.beginSheetModal(for: window) { [weak self, weak window] answer in
+            if let self, let window { window.makeFirstResponder(self) }
             if answer == .OK, let url = panel.url { deliver(url) }
         }
     }

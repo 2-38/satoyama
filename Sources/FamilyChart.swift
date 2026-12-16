@@ -17,6 +17,7 @@ final class FamilyChart:NSControl {
         if let id=hit.first(where:{$0.0.contains(p)})?.1 {
             game?.selectFamily(Selection(group:0,id:id))
         }
+        game?.window?.makeFirstResponder(game)
     }
     override func draw(_ rect:NSRect) {
         guard let game,let id=game.genealogy?.id,let f=game.world.lineage?.members,f.indices.contains(id) else {return}

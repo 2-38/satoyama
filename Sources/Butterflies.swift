@@ -210,7 +210,9 @@ extension Game {
         field.frame=NSRect(x:0,y:0,width:240,height:26)
         alert.accessoryView=field
         alert.addButton(withTitle:"決定");alert.addButton(withTitle:"取消")
-        if alert.runModal() == .alertFirstButtonReturn {
+        let answer=alert.runModal()
+        window?.makeFirstResponder(self)
+        if answer == .alertFirstButtonReturn {
             let name=String(field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).prefix(12))
             if !name.isEmpty {archive.rename(name,b.id);refresh();save()}
         }

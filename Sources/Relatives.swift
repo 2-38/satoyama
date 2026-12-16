@@ -94,7 +94,7 @@ extension Game {
         }
         if let j=follow {
             let a=world.people[j],height=world.resident(a)?.stature(world.familyTime) ?? 0.37
-            renderer.camera=Camera(center:pos(a.p)+up*height,yaw:a.heading,pitch:0.14,radius:height*2.44+0.68)
+            transitionCamera(to:Camera(center:pos(a.p)+up*height,yaw:a.heading,pitch:0.14,radius:height*2.44+0.68))
         }
         refresh()
     }

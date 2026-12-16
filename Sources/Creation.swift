@@ -47,8 +47,9 @@ extension Game {
                     self.regionPreview=detailed
                     self.renderer.tile=Atlas.shared.tile(detailed,self.renderer.device)
                     self.regionMessage=(detailed.source ?? "")+(detailed.climate==nil ? "　気候欠損・簡易季節": "")
+                    self.refresh()
                 } catch {
-                    if self.requestID==id { self.regionMessage="取得失敗　全球 2′・簡易季節　Rで再試行" }
+                    if self.requestID==id { self.regionMessage="取得失敗　全球 2′・簡易季節　Rで再試行"; self.refresh() }
                 }
             }
         }
@@ -119,9 +120,18 @@ extension Game {
         frozen=false;last=0
         refresh()
     }
-    func planetKey(_ key:String) {
+    func planetKey(_ key:String,characters:String?=nil,keyCode:UInt16=0) {
         guard var g=creation else {return}
         if creatingAt != nil { if key==" " || key=="\r" {finishCreation()};return }
+        let char=characters ?? key
+        if char=="+" || char=="=" || keyCode==69 {
+            g.width=min(2800,g.width*1.25)
+            creation=g;updateAtlas();return
+        }
+        if char=="-" || keyCode==78 {
+            g.width=max(3,g.width/1.25)
+            creation=g;updateAtlas();return
+        }
         switch key {
         case "1":g=Globe(seed:g.seed)
         case "2":g=Globe(lat:41.775,lon:140.681,seed:g.seed)
@@ -129,24 +139,35 @@ extension Game {
         case "4":toggleMotion()
         case "r":break
         case "s":g.seed=UInt64.random(in:1...99999999)
-        case "=","+":g.width=min(2800,g.width*1.25)
-        case "-":g.width=max(3,g.width/1.25)
         case "z":g.zoom=Double(6371*2.44*0.72)/g.width
         case "e":
             let alert=NSAlert();alert.messageText="緯度、経度、横幅 km、シード"
             let box=NSTextField(string:"\(g.lat), \(g.lon), \(g.width), \(g.seed)")
             box.frame=CGRect(x:0,y:0,width:370,height:28);alert.accessoryView=box
             alert.addButton(withTitle:"設定");alert.addButton(withTitle:"戻る")
-            if alert.runModal() == .alertFirstButtonReturn {
+            let answer=alert.runModal()
+            window?.makeFirstResponder(self)
+            if answer == .alertFirstButtonReturn {
                 let parts=box.stringValue.split(separator:",").map{$0.trimmingCharacters(in:.whitespaces)}
                 if parts.count==4,let lat=Double(parts[0]),let lon=Double(parts[1]),let width=Double(parts[2]),let seed=UInt64(parts[3]),abs(lat)<=90,abs(lon)<=180,(3...2800).contains(width) {
                     g.center(lat,lon);g.width=width;g.seed=seed
-                } else {regionMessage="範囲を確認してください　幅3〜2800 km";return}
+                } else {regionMessage="範囲を確認してください　幅3〜2800 km";refresh();return}
             }
         case "\r":beginWorld();return
         default:return
         }
         creation=g;updateAtlas()
+    }
+    func slotLabel(for path:URL)->String? {
+        let vals=try? path.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey])
+        let mod=vals?.contentModificationDate ?? .distantPast
+        let size=vals?.fileSize ?? -1
+        if let cached=slotCache[path],cached.0==mod && cached.1==size {return cached.2}
+        guard let a=try? Store(url:path).load() else {return nil}
+        let mode=a.world.season==nil ? "従来の時間":a.world.settlement
+        let label=(a.region?.name ?? "山里")+"・"+mode+"・\(a.world.day)日目・\(a.origin)"
+        slotCache[path]=(mod,size,label)
+        return label
     }
     func slots(_ sender:NSButton){
         let menu=NSMenu()
@@ -156,10 +177,9 @@ extension Game {
         }
         if !testing {
             let folder=store.url.deletingLastPathComponent()
-            for path in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where path.pathExtension=="plist" {
-                if let a=try? Store(url:path).load(){
-                    let mode=a.world.season==nil ? "従来の時間":a.world.settlement
-                    let i=add((a.region?.name ?? "山里")+"・"+mode+"・\(a.world.day)日目・\(a.origin)",6)
+            for path in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.contentModificationDateKey,.fileSizeKey])) ?? [] where path.pathExtension=="plist" {
+                if let label=slotLabel(for:path){
+                    let i=add(label,6)
                     i.representedObject=path
                     if path==store.url { i.state = .on }
                 }
@@ -167,6 +187,7 @@ extension Game {
         }
         if menu.items.isEmpty {_=add("保存した世界はありません",-1);menu.items[0].target=nil;menu.items[0].action=nil}
         menu.popUp(positioning:nil,at:.zero,in:sender)
+        window?.makeFirstResponder(self)
     }
     @objc func worldAction(_ item:NSMenuItem){
         switch item.tag {

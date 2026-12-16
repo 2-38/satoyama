@@ -70,7 +70,8 @@ struct Batch {
     let pelts:[Pelt]
     let patches:[Relief]
     let groundGrid:SoilGrid?
-    init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false){
+    init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false,
+         reusedVerts:MTLBuffer?=nil,reusedIndices:MTLBuffer?=nil){
         parcels=dynamic || template ? []:DrawRange.make(mesh)
         masked=dynamic && mesh.v.contains{DrawRange.masked($0.n.w)}
         pelts=mesh.pelts;patches=mesh.patches;groundGrid=mesh.groundGrid
@@ -80,12 +81,16 @@ struct Batch {
         // just once so static props can opt into a detailed material too.
         figures=dynamic || mesh.v.contains{$0.n.w>=29.5}
         if count==0 {
-            verts=device.makeBuffer(length:MemoryLayout<Vertex>.stride,options:[])!
-            indices=verts
+            verts=reusedVerts ?? device.makeBuffer(length:MemoryLayout<Vertex>.stride,options:[])!
+            indices=reusedIndices ?? verts
             return
         }
-        verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
-        indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
+        if let reusedVerts,let reusedIndices {
+            verts=reusedVerts;indices=reusedIndices
+        } else {
+            verts=device.makeBuffer(bytes:mesh.v,length:mesh.v.count*MemoryLayout<Vertex>.stride)!
+            indices=device.makeBuffer(bytes:mesh.i,length:count*4)!
+        }
     }
     func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool,_ relief:SoilWindow?=nil) {
         func coarse(_ range:Range<Int>) {
@@ -144,6 +149,7 @@ class Renderer {
     #endif
     var road:(Int,Batch)?
     private var paving:Paving.Plan?
+    var currentPaving:Paving.Plan? {paving}
     private var grading:Grading?
     private func updatePaving(_ world:World) {
         let next=Paving.Layout(world)
@@ -254,6 +260,29 @@ class Renderer {
     var volcanicView=false
     var emptyGroves=Set<Int>()
     var forests=[Int:Batch](), details=[Int:Batch]()
+    private var detailOrder=[Int]()
+    private var dynamicSlot=0
+    private var actorVerts:[MTLBuffer?]=[nil,nil,nil],actorIndices:[MTLBuffer?]=[nil,nil,nil]
+    private var gauzeVerts:[MTLBuffer?]=[nil,nil,nil],gauzeIndices:[MTLBuffer?]=[nil,nil,nil]
+    private func uploadMesh(_ mesh:Mesh,_ vertPool:inout [MTLBuffer?],_ idxPool:inout [MTLBuffer?])->(MTLBuffer,MTLBuffer) {
+        let slot=dynamicSlot
+        let vBytes=max(MemoryLayout<Vertex>.stride,mesh.v.count*MemoryLayout<Vertex>.stride)
+        let iBytes=max(4,mesh.i.count*4)
+        if vertPool[slot]==nil || vertPool[slot]!.length<vBytes {
+            vertPool[slot]=device.makeBuffer(length:Int(Double(vBytes)*1.35)+4096,options:.storageModeShared)
+        }
+        if idxPool[slot]==nil || idxPool[slot]!.length<iBytes {
+            idxPool[slot]=device.makeBuffer(length:Int(Double(iBytes)*1.35)+1024,options:.storageModeShared)
+        }
+        let vb=vertPool[slot]!,ib=idxPool[slot]!
+        if !mesh.v.isEmpty {
+            mesh.v.withUnsafeBytes { if let src=$0.baseAddress { memcpy(vb.contents(),src,vBytes) } }
+        }
+        if !mesh.i.isEmpty {
+            mesh.i.withUnsafeBytes { if let src=$0.baseAddress { memcpy(ib.contents(),src,iBytes) } }
+        }
+        return (vb,ib)
+    }
     var outposts=[Int:(Int,Batch)]()
     private var port:Batch?,woodlandFloor:Batch?
     private var bareCoast=false,trailState=0
@@ -283,9 +312,17 @@ class Renderer {
                 if d>300 && dot(normalize(center-camera.eye),normalize(camera.center-camera.eye)) < 0.59-208/d {continue}
                 if d<200 {
                     if details[key]==nil {
-                        if details.count>=7 {details.removeValue(forKey:details.keys.first!)}
+                        while details.count>=16 && !detailOrder.isEmpty {
+                            let oldest=detailOrder.removeFirst()
+                            details.removeValue(forKey:oldest)
+                        }
                         let trees=Mesh();trees.grove(x,z,true)
-                        if !trees.i.isEmpty {details[key]=Batch(trees,device)} else { emptyGroves.insert(key) }
+                        if !trees.i.isEmpty {
+                            details[key]=Batch(trees,device)
+                            detailOrder.append(key)
+                        } else { emptyGroves.insert(key) }
+                    } else if let at=detailOrder.firstIndex(of:key) {
+                        detailOrder.remove(at:at);detailOrder.append(key)
                     }
                     if let nearby=details[key] {batches.append(nearby)}
                 } else {
@@ -477,6 +514,7 @@ class Renderer {
     func clearPortrait() {portraitView=nil;portraitLens.end()}
     func draw(_ world:World,_ output:MTLTexture,portrait:Int?=nil)->MTLCommandBuffer {
         let savedView=camera
+        dynamicSlot=(dynamicSlot+1)%3
         portraitView=nil
         var focal=fixedMagnification
         defer {if compareLineage != nil || portraitView != nil || focal != 1 {camera=savedView}}
@@ -623,7 +661,10 @@ class Renderer {
         #else
         let actorsMesh=dynamic
         #endif
-        if !actorsMesh.i.isEmpty || !actorsMesh.parts.isEmpty { batches.append(Batch(actorsMesh,device,dynamic:true)) }
+        if !actorsMesh.i.isEmpty || !actorsMesh.parts.isEmpty {
+            let (vb,ib)=uploadMesh(actorsMesh,&actorVerts,&actorIndices)
+            batches.append(Batch(actorsMesh,device,dynamic:true,reusedVerts:vb,reusedIndices:ib))
+        }
         #if DETAIL_STUDY
         stageClock?.lap("upload")
         #endif
@@ -1120,7 +1161,8 @@ class Renderer {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR
                     // attachment. Resolve wings and whiskers in one batch.
-                    Batch(a,device,template:true).draw(e)
+                    let (gvb,gib)=uploadMesh(a,&gauzeVerts,&gauzeIndices)
+                    Batch(a,device,template:true,reusedVerts:gvb,reusedIndices:gib).draw(e)
                 }
                 let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
                 if saver.x>0 && portraitPass != nil && globe==nil {
@@ -1193,7 +1235,7 @@ class Renderer {
             var bay=P(baySpan,bayCenter)
             e.setFragmentBytes(&bay,length:MemoryLayout<P>.stride,index:2)
             e.setFragmentTexture(depth,index:3)
-            e.setFragmentTexture(Atlas.shared.global(device),index:0)
+            e.setFragmentTexture(Atlas.shared.global(device,queue:queue),index:0)
             e.setFragmentTexture(tile ?? maps[0],index:1)
             e.setFragmentTexture(Atlas.shared.surroundings(globe,device) ?? maps[0],index:2)
             e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
@@ -1212,52 +1254,65 @@ extension Camera {
         return Camera(center:w.footing(a.p)+up*h,yaw:a.heading+(a.species==0 ? 0.245:0.34),
                       pitch:a.species==0 ? 0.06:0.11,radius:d)
     }
-    // Shorten the actual boom without changing the user's zoom setting.
+    // Keep the free camera above the local ground unless intentionally diving underwater.
+    func aboveGround(_ w:World,underwater:Bool=false,margin:Float=0.18)->Camera {
+        if underwater {return self}
+        var out=self
+        let e=out.eye
+        let minY:Float=w.setting.volcano ? Cone.height(P(e.x,e.z))+0.45:floorY(P(e.x,e.z))+margin
+        if e.y<minY && out.radius>0.05 {
+            let needed=asin(max(-0.98,min(0.98,(minY-out.center.y)/out.radius)))
+            if needed.isFinite {
+                out.pitch=max(out.pitch,min(1.51,needed))
+            }
+        }
+        return out
+    }
+    // Shorten the actual boom along the viewer's ray without violently
+    // snapping yaw by 26-180 degrees when passing eaves or corners.
     func unobstructed(_ w:World)->Camera {
         guard radius<14, abs(center.x)<35,abs(center.z)<35 else {return self}
-        // Prefer a clear view from the road or stream before clipping into
-        // an eave. Include cases where the target is inside a roof footprint.
-        func free(_ candidate:Camera)->Bool {
-            for i in 1...16 {
-                let p=center+(candidate.eye-center)*(Float(i)/16)
-                if p.y<floorY(P(p.x,p.z))+0.13 {return false}
-                for j in w.lots.indices {
-                    let q=abs(P(p.x,p.z)-w.site(j))
-                    if q.x>4.08 || q.y>3.97 {continue}
-                    switch w.lots[j].use {
-                    case .tower:if p.y<40 {return false}
-                    case .flat:if p.y<15 {return false}
-                    case .home,.shop,.mill:
-                        if p.y<2.8 && (q.y>3.44 || q.x>3.56) {continue}
-                        if p.y<7 {return false}
-                    default:break
-                    }
-                }
-            }
-            return true
-        }
-        if free(self) {return self}
-        for r in [radius,min(radius,3.2),min(radius,1.5)] {
-            for angle:Float in [0,0.45,-0.45,0.94,-0.94,1.57,-1.57,2.2,-2.2,3.14] {
-                var test=self
-                test.radius=r;test.yaw+=angle
-                if free(test) {return test}
-            }
-        }
         var out=self
-        let ray=(eye-center)/radius
+        let ray=(eye-center)/max(0.0001,radius)
+        var best=radius
+        // Check building footprints using exact ray-AABB slab intersection.
         for j in w.lots.indices where [.home,.shop,.mill,.flat,.tower].contains(w.lots[j].use) {
             let q=w.site(j)
-            if length(P(center.x,center.z)-q)>radius+6 {continue}
-            var lo:Float=0, hi=out.radius
-            for (d,p) in [(ray.x,center.x-q.x),(ray.z,center.z-q.y)] {
+            if length(P(center.x,center.z)-q)>best+6 {continue}
+            let halfX:Float=w.lots[j].use == .tower || w.lots[j].use == .flat ? 4.02:3.83
+            let halfZ:Float=w.lots[j].use == .tower || w.lots[j].use == .flat ? 3.92:3.72
+            var lo:Float=0, hi=best
+            for (d,p,h) in [(ray.x,center.x-q.x,halfX),(ray.z,center.z-q.y,halfZ)] {
                 let inv:Float=abs(d)<0.00001 ? 100000:1/d
-                let x=(-3.83-p)*inv,y=(3.83-p)*inv
+                let x=(-h-p)*inv,y=(h-p)*inv
                 lo=max(lo,min(x,y));hi=min(hi,max(x,y))
             }
-            let roof:Float=w.lots[j].use == .tower ? 38:w.lots[j].use == .flat ? 15:6
-            if lo<hi && lo>0.20 && center.y+ray.y*lo<roof {out.radius=max(0.19,lo-0.14)}
+            let roof:Float=w.lots[j].use == .tower ? 39:w.lots[j].use == .flat ? 15.5:6.8
+            if lo<hi && lo>0.18 && center.y+ray.y*lo<roof {
+                // Allow looking underneath eaves at low street height when outside the core wall.
+                let hitY=center.y+ray.y*lo
+                let inEave=(w.lots[j].use == .home || w.lots[j].use == .shop || w.lots[j].use == .mill) && hitY<2.65
+                if !inEave || lo>0.35 {
+                    best=min(best,max(0.24,lo-0.16))
+                }
+            }
         }
+        // Check ground clearance along the shortened ray via binary refinement.
+        let steps=12
+        for i in 1...steps {
+            let r=best*(Float(i)/Float(steps))
+            let p=center+ray*r
+            if p.y<floorY(P(p.x,p.z))+0.14 {
+                var lo=best*(Float(i-1)/Float(steps)),hi=r
+                for _ in 0..<6 {
+                    let mid=(lo+hi)*0.5,q=center+ray*mid
+                    if q.y<floorY(P(q.x,q.z))+0.14 {hi=mid} else {lo=mid}
+                }
+                best=min(best,max(0.24,lo-0.04))
+                break
+            }
+        }
+        out.radius=best
         return out
     }
 }
