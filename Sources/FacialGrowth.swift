@@ -329,6 +329,49 @@ struct HeadProfile:Sendable {
             x=x+gain*fore*Weight(s)*(side*round*cheek+hinge*lower*cheekSide)
             let pads=round*side*Weight(0.00164)+hollow*apples*Weight(0.00123)
             z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00103-0.00067*early))
+            // Fullness starts below the lower eyelid and peaks well
+            // below the zygoma. Keep the softer roll into the mouth
+            // independent of the inherited bony breadth.
+            let upper=Weight(-0.006,-0.031,p.y,up)*Weight(-0.075,-0.041,p.y,up)
+            let rim=Weight(0.007,0.022,h,axis)*Weight(0.071,0.030,h,axis)
+            let volume=Weight(-0.019,-0.067,p.y,up)*Weight(-0.115,-0.073,p.y,up)
+            let cheekPad=Weight(0.008,0.032,h,axis)*Weight(0.074,0.039,h,axis)
+            let soft=gain*fore*Weight(1-0.63*suckling)
+            let fill=Weight(woman ? 0.00174:0.00146)*cheekPad
+            z=z+soft*(upper*rim*Weight(woman ? 0.00189:0.00184)+volume*fill)
+            let rounding=volume*Weight(0.040,0.060,h,axis)*Weight(0.078,0.064,h,axis)
+            x=x+soft*rounding*Weight(s*(woman ? 0.00116:-0.00042))
+            let jawBack=Weight(-0.065,-0.022,p.z,south)*Weight(0.017,-0.004,p.z,south)
+            let mass=Weight(-0.003,-0.037,p.y,up)*Weight(-0.096,-0.044,p.y,up)
+            let returnToEar=Weight(0.023,0.061,h,axis)*Weight(0.077,0.064,h,axis)
+            let lowerTurn=Weight(woman ? -0.047:-0.053,woman ? -0.079:-0.093,p.y,up)
+            let under=Weight(-0.13,-0.106,p.y,up)*Weight(0.002,0.038,h,axis)
+            let underSide=Weight(0.070,0.049,h,axis)
+            let jawPad=under*lowerTurn*underSide
+            let edge=Weight(-0.056,-0.021,p.z,south)
+            let outer=Weight(0.021,0.051,h,axis)
+            x=x+soft*edge*outer*lowerTurn*Weight(-0.135,-0.103,p.y,up)*Weight(s*(woman ? -0.00128:0.00126))
+            let roundOff=Weight(-0.060,-0.029,p.z,south)*Weight(0.024,0.003,p.z,south)
+            x=x+Weight(tender*s)*jawBack*mass*returnToEar*Weight(woman ? 0.00146:-0.00091)
+            y=y+Weight(tender*chin)*jawPad*roundOff*Weight(woman ? 0.00176:-0.00168)
+            let flank=Weight(0.005,0.021,h,axis)*Weight(0.034,0.021,h,axis)
+            let upperMouth=Weight(-0.031,-0.052,p.y,up)*Weight(-0.076,-0.056,p.y,up)
+            z=z+soft*(flank*upperMouth*Weight(0.00069)+jawPad*Weight(0.00193))
+            // Projection is measured from the brow to the chin. Carry
+            // the upper lip and the fold beneath the nose forward with
+            // the maxilla. The jaw lags behind the central profile.
+            let ridge=Weight(-0.008,-0.037,p.y,up)
+            let rimMask=Weight(woman ? -0.101:-0.113,woman ? -0.056:-0.061,p.y,up)
+            let facial=Weight(0.059,0.010,h,axis)*Weight(-0.029,0.014,p.z,south)
+            let arch=ridge*rimMask*facial
+            let jut=Weight((woman ? 0.00206:0.00073)+0.00039*early)*Weight(1-0.87*suckling)
+            z=z+gain*arch*jut
+            let flat=Weight(woman ? -0.057:-0.063,woman ? -0.093:-0.104,p.y,up)
+            let trim=Weight(-0.134,-0.095,p.y,up)
+            z=z+soft*flat*facial*Weight(-0.00077)*trim
+            let lowLip=Weight(woman ? -0.060:-0.067,woman ? -0.074:-0.083,p.y,up)
+            let curl=Weight(woman ? -0.1:-0.109,woman ? -0.078:-0.088,p.y,up)
+            z=z+soft*facial*lowLip*curl*Weight(woman ? 0.00146:0.00117)
             if p.z>0 && h<0.052 && p.y < 0.01 {
                 let snout=Weight(0,0.017,p.z,south)
                 let center=Weight(0.039,0.019,h,axis)
@@ -340,7 +383,12 @@ struct HeadProfile:Sendable {
                 let around=Weight(-0.043,-lip+0.005,p.y,up)*Weight(-0.112,-lip-0.006,p.y,up)
                 let mouth=around*Weight(0.052,0.026,h,axis)*fore
                 let ridge=Weight(-0.044,-0.026,p.y,up)
-                let narrow:Float=(woman ? 0.171:0.121)-0.029*early
+                // The lip span grows more slowly than the width through
+                // the eyes. Ease out of the infant shape before moving
+                // its corners inward. Carry the dental bed with the seal.
+                let small=(0.215+1.203*early)*(1-suckling)
+                let scale=small*(woman ? 0.117:0.092)
+                let narrow:Float=(woman ? 0.171:0.121)-0.029*early+scale
                 let breadth=Weight(p.x,east)*Weight(tender)*Weight(0,0.009,p.z,south)
                 x=x+breadth*(nose*Weight(woman ? 0.107:0.005)+mouth*Weight(-narrow))
                 let turn=Weight(0.024,0.037,p.z,south)
@@ -348,6 +396,19 @@ struct HeadProfile:Sendable {
                 let pull=Weight((woman ? -0.00145:-0.00043)-0.00073*early)
                 let setback=tip*pull+ridge*bridge*Weight(-0.00291)
                 z=z+gain*(nose*setback+mouth*snout*Weight(woman ? 0.00163:0.00073))
+                // Give the short columella room above the philtrum.
+                // Keep the tip rounded and blend the lateral crease
+                // into the upper lip, without flattening the nostrils.
+                let turnIn=Weight(tender*small)*Weight(p.x,east)
+                x=x+turnIn*nose*Weight(woman ? -0.029:-0.051)
+                let core=Weight(0.024,0.038,p.z,south)
+                let cushion=Weight(0.035,0.019,h,axis)*Weight(0.005,0.017,p.z,south)
+                let nasal=Weight(-0.018,-0.045,p.y,up)*Weight(-0.075,-0.055,p.y,up)
+                let septum=Weight(small*chin*tender)*nasal*cushion
+                y=y+septum*(Weight(woman ? 0.00386:0.00216)+core*Weight(-0.0026))
+                let gainSn=Weight(small*front*tender)*cushion
+                let fill=Weight(-0.032,-0.059,p.y,up)*Weight(-0.089,-0.063,p.y,up)
+                z=z+gainSn*(fill*Weight(0.00043)+core*nasal*Weight(woman ? 0.00007:0.00029))
             }
         }
         if p.y < -0.004 && p.z > -0.094 {

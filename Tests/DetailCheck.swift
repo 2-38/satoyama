@@ -5696,6 +5696,22 @@ final class StageClock {
                         Study.require((12...16).contains(philtrum))
                     }
                     if age==3 {Study.require((32...39).contains(mouth))}
+                    if chart && (4...6).contains(age) {
+                        // 3-D chords, not heights on the image plane. The
+                        // nearest skin points are only approximate markers.
+                        let root=sample(f ? V(0,-2,18.4):V(0,-3,20))
+                        let chin=sample(f ? V(0,-96,18):V(0,-107,21))
+                        let axis=normalize(chin-root)
+                        func profile(_ p:V)->Float {
+                            let v=p-root
+                            return length(v-axis*dot(v,axis))
+                        }
+                        print("preschool-mm",id,age,"N-Sn",distance(root,sn),"N-Sto",distance(root,st),
+                              "Sn-Pog",distance(sn,chin),"tip",profile(prn),"base",profile(sn))
+                        Study.require((32...37).contains(mouth) && (32...40).contains(distance(root,sn)))
+                        Study.require((39...45).contains(distance(sn,chin)) && (50...59).contains(distance(root,st)))
+                        Study.require((11...17).contains(profile(prn)) && (3...7).contains(profile(sn)))
+                    }
                     if survey {
                         let al=f ? V(16.55,-40,22):V(17.35,-43,24.5)
                         let ala=sample(al).x-sample(al*V(-1,1,1)).x
