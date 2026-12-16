@@ -379,11 +379,22 @@ float3 hairPoint(device const V *v,uint first,int row,float across){
 // Ribbons never write depth. Hand coverage to the blend unit without
 // fetching the previous fragment or tagging mixed surface alpha.
 // The mesh has already linearised the pigment, constant along a strand.
-inline half4 strandLight(Out in,constant U& u,
+struct StrandOut {
+    float4 position [[position]];
+    float3 p,n;
+    float4 c;
+    float m;
+    float2 local;
+    half3 lantern;
+};
+inline half4 strandLight(StrandOut in,constant U& u,
                         depth2d<float> lightMap, depth2d<float> headMap) {
     float2 q=in.local;
     float edge=abs(q.x);
-    float coverage=smoothstep(-.7,.7,q.y-edge)-smoothstep(-.7,.7,-q.y-edge);
+    // The kernel and the fringe around each ribbon must grow
+    // together. The support is in pixels, even on Retina.
+    float wing=in.m>143.5 ? .954:.7;
+    float coverage=smoothstep(-wing,wing,q.y-edge)-smoothstep(-wing,wing,-q.y-edge);
     if(coverage<.01) return half4(0.);
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
     float soft=sqrt(saturate(1.-dot(n,u.sun.xyz)*dot(n,u.sun.xyz)));
@@ -403,10 +414,11 @@ inline half4 strandLight(Out in,constant U& u,
         float lit=(.143+.857*occlusion)*saturate(in.c.w)*(1.-.84*u.time.y);
         float blue=.62+.38*saturate(in.c.w+.6);
         float3 sun=float3(1.16,1.075,.98);
-        float glare=.56*exp2(-119.*(sheen+.095)*(sheen+.095))+.38*exp2(-47.*(sheen-.137)*(sheen-.137));
         float3 shade=pigment*(float3(.071,.085,.122)*(1.-day)+day*(blue*.39+sun*(.11+.62*lit*soft)));
-        shade+=day*sun*glare*(.013+.051*lit)*(.58+pigment*2.61);
-        return half4(half3(shade),half(coverage*.84));
+        float gloss=clamp(in.m-144.,0.,1.);
+        shade+=day*(.146+1.775*gloss*gloss)*cuticle(n,eye,u.sun.xyz,pigment,lit*lit,u.time.y,
+                                                  .29+.723*saturate(in.c.w+.56),.158*(gloss-.5));
+        return half4(half3(shade)+in.lantern,half(coverage*.84));
     }
     float3 shade=pigment*(.108+.68*day*soft)*(.73+.31*in.c.w);
     shade+=float3(.095,.083,.062)*pow(saturate(1.-sheen*sheen),23.)*day*.093;
@@ -420,19 +432,19 @@ inline half4 strandLight(Out in,constant U& u,
         shade+=float3(.86,.91,1.)*(.0054+.018*stripe)*day*(.61+.39*broad);
         coverage*=.708+.232*body;
     }
-    return half4(half3(shade),half(coverage));
+    return half4(half3(shade)+in.lantern,half(coverage));
 }
-fragment half4 ribbonFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+fragment half4 ribbonFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
                         depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]]) {
     return strandLight(in,u,lightMap,headMap);
 }
-fragment half4 fringeFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+fragment half4 fringeFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
                         depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]],
                         depth2d<float> solid [[texture(1)]]) {
     if(in.position.z>=solid.read(uint2(in.position.xy))) return half4(0.);
     return strandLight(in,u,lightMap,headMap);
 }
-using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
+using Eyelid = metal::mesh<StrandOut,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
                      constant uint &base [[buffer(5)]],constant uint2 &row [[buffer(6)]],
@@ -447,7 +459,8 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float t=float(tid)/15.,r=1.-t;
     float3 pos,tangent,color;
     float width;
-    float sheen=-2.;
+    float3 radial=float3(0.,1.,0.);
+    float sheen=-2.,cuticleAngle=.5;
     if(scalp) {
         uint count=uint(abs(settings.w));
         uint strand=idInFan-534u,first=uint(settings.z)+14u*(strand/count);
@@ -460,6 +473,7 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         bool longLock=v[first].c.w>-.108;
         loose=loose || longLock;
         float3 n=v[first+4u].n.xyz;
+        radial=n;
         float3 root=v[first+4u].p.xyz;
         float3 sight=normalize(u.eye.xyz-root);
         bool hidden=dot(n,sight)<-.37;
@@ -487,11 +501,30 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             // Compute diffuse exposure along the curve, not once at the root.
             n=gentle(mix(v[first+2u*uint(row)].n.xyz,v[first+2u*uint(row)+2u].n.xyz,x),n);
             sheen=dot(n,u.sun.xyz);
+            radial=n;
+            // Keep the shift tied to the same strand under a different
+            // size threshold. The fractional part of 144 carries it.
+            cuticleAngle=.025+.95*strandPair(strandBits(id*19u+17u)).y;
         }
         float3 side=gentle(cross(tangent,n),float3(1,0,0));
         float wobble=(variation.x-.5)*sin(8.*t+variation.y*2.);
         float spread=longLock ? .00143*sin(3.14159*t)+.00247*t*t:loose ? .00232*t:.00115*sin(3.14159*t);
         pos+=settings.x*spread*(side*wobble*1.73+n*(variant.y-.42)*2.);
+        // Individual growing shafts escape the smooth envelope before
+        // settling back among the longer locks. Root, tangent and id
+        // stay put as the number of generated neighbours changes.
+        if(longLock && variant.y>.981) {
+            float fly=smoothstep(.981,1.,variant.y)*(1.-.8*u.time.y);
+            float cycle=(.86+.41*variation.y)*3.14159;
+            float phase=cycle*t;
+            float arch=sin(phase),bend=sin(phase+variation.x*5.);
+            float lift=.00287+.007*variation.x;
+            float sway=.012*(variation.y-.5);
+            float3 offset=n*lift+side*(sway+.00217*bend);
+            float3 turn=2.*arch*cos(phase)*offset+side*(.00217*arch*arch*cos(phase+variation.x*5.));
+            pos+=settings.x*arch*arch*fly*offset;
+            tangent=gentle(tangent+turn*(cycle*fly/max(.045,extent)),tangent);
+        }
         if(!loose){
             // The follicle emerges a little earlier or later in
             // neighbouring strands, not all at the same hairline.
@@ -587,6 +620,24 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         }
     }
     color=pow(max(color,float3(.01)),float3(2.2));
+    // Evaluate the four moving directions at ribbon stations. This
+    // avoids redoing the light loop for every overlapping hair sample.
+    half3 lantern=0.;
+    if(scalp && u.sun.w<1.){
+        float3 view=u.eye.xyz-pos;
+        float nearPorch=1.-smoothstep(5.9,11.,length(view));
+        view=gentle(view,radial);
+        float3 sum=0.;
+        for(uint i=0;i<4;i++) {
+            if(u.porch[i].w<=0.)break;
+            LanternRay lamp=hanging(i,pos,u);
+            float nl=dot(radial,lamp.ray);
+            float3 shine=lanternHair(tangent,view,color,nl,lamp,.158*(cuticleAngle-.5));
+            sum+=lamp.light*(color*(.23+.77*saturate(nl))+shine);
+        }
+        float3 moon=moonHair(tangent,view,radial,u.time.y);
+        lantern=half3((1.-u.sun.w)*(nearPorch*sum+moon)+color*paperBounce(pos,radial,nearPorch,u));
+    }
     float4 center=u.vp*float4(pos,1.);
     float4 line=u.vp*float4(tangent,0.);
     float2 dp=(line.xy*center.w-center.xy*line.w)*u.screen.xy;
@@ -602,10 +653,11 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         }
     }
     for(uint i=0;i<2;i++) {
-        float extent=(i==0u ? -1.:1.)*(radius+.72);
+        float extent=(i==0u ? -1.:1.)*(radius+(sheen< -1. ? .72:.975));
         float4 p=center;
         p.xy+=axis*extent*(2.*p.w)/u.screen.xy;
-        Out q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),sheen< -1. ? (brow ? 98.:99.):144.,float2(extent,radius)};
+        StrandOut q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),
+                     sheen< -1. ? (brow ? 98.:99.):144.+cuticleAngle,float2(extent,radius),lantern};
         out.set_vertex(2u*tid+i,q);
     }
     if(tid==15u)return;

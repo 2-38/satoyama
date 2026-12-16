@@ -341,6 +341,29 @@ float skinReflectance(float2 mantle,float nh,float nl,float nv,float vh,float ye
     return min(brdf,1.46);
 }
 
+// A curved fibre reflects a narrow, nearly neutral band toward
+// its root (R). The light returning through the shaft has travelled
+// through the pigment twice and spreads farther toward the tip (TRT).
+// Use longitudinal lobes only, convolved with a broad skylight.
+// Marschner et al. 2003, Fig. 12. Tangent points from root to tip.
+float3 cuticle(float3 t,float3 view,float3 l,float3 color,float lit,float rain,float exposure,float variance) {
+    float lo=dot(t,l),vo=dot(t,view);
+    float direct=(lo+vo)*rsqrt(max(.26,2.+2.*dot(l,view)-.21*lo*vo));
+    float r=direct+.071+variance,trt=direct-.129-.88*variance;
+    float primary=exp2(-135.*r*r);
+    float secondary=exp2(-41.*trt*trt);
+    float3 dye=clamp(sqrt(max(float3(.0),color))*.72+.042,float3(.048),float3(.39));
+    float3 amber=dye*(dye+.366);
+    float3 rays=(primary*.076+.274*amber*secondary)*float3(1.13,1.036,.989);
+    float3 sky=normalize(float3(-.379,.86,.13)+view*.445+l*.32);
+    float3 halfSky=sky+view;
+    float angle=dot(t,halfSky)*rsqrt(max(.02,dot(halfSky,halfSky)));
+    float white=angle+.047+variance,rose=angle-.137-.83*variance;
+    float strip=exp2(-34.*white*white);
+    float band=exp2(-17.*rose*rose);
+    float3 dome=(.023*strip+.096*band*amber)*float3(.802,.91,1.112);
+    return (rays*lit*exposure+dome*(.3+.7*exposure)*(.932-.243*rain))*(.88+.24*(1.-vo*vo));
+}
 float skinDome(float2 mantle,float3 r,float3 axis,float ao,float nv,float rain,float sun) {
     // A clear band of sky facing the river is visible even on
     // the shaded cheek. Rain widens the source above the trees.
@@ -373,6 +396,25 @@ float3 paperBounce(float3 p,float3 n,float nearPorch,constant U& u) {
     float2 lantern=float2(min(abs(abs(p.x)-5.),abs(abs(p.x)-10.8)),p.z+1.95);
     float glow=(.13+.96*exp(-.104*dot(lantern,lantern)))*(1.-u.sun.w);
     return glow*float3(.98,.71,.44)*(1.-.742*nearPorch)*(.69+.31*max(0.,n.y))*(u.screen.w>=3. ? .14:1.);
+}
+// A cool, broad return towards the night sky above the warm lamps.
+float3 moonHair(float3 t,float3 eye,float3 n,float wet) {
+    float3 d=normalize(float3(.59,.84,-.32));
+    float3 h=d+eye;
+    float x=dot(t,h)*rsqrt(max(.0001,dot(h,h)))+.077;
+    return float3(.0077,.0102,.0144)*exp2(-19.*x*x)*(.18+.61*saturate(dot(d,n))+.21*saturate(n.y))*(1.-.73*wet);
+}
+// Lantern reflections follow the same tangent on the close
+// fibres and the coarser curved section beneath them.
+float3 lanternHair(float3 t,float3 view,float3 pigment,float nl,LanternRay lamp,float shift) {
+    float3 h=lamp.ray+view;
+    float angle=dot(t,h)*rsqrt(max(.0001,dot(h,h)));
+    float x=angle+.078+shift,y=angle-.127-shift*.74;
+    float wide=1.+lamp.width*15.;
+    float core=exp2(-101.*x*x/wide);
+    float edge=exp2(-35.*y*y/wide);
+    float3 band=.108*core+.118*sqrt(max(pigment,float3(.0)))*edge;
+    return band*((.15+.79*saturate(nl))*rsqrt(wide));
 }
 float porchRange(float r) {return 1.-smoothstep(5.7,8.6,r);}
 LanternRay hanging(uint i,float3 p,constant U& u) {
@@ -3197,7 +3239,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float2 st=in.local;
         float3 tangent=dfdx(p)*dfdy(st.x)-dfdy(p)*dfdx(st.x);
         float3 plane=tangent-n*dot(n,tangent);
-        if(dot(plane,plane)>1e-20)fiber=normalize(plane);
+        if(dot(plane,plane)>1e-20){
+            float orient=dfdx(st.y)*dfdy(st.x)-dfdy(st.y)*dfdx(st.x);
+            fiber=normalize(plane)*(orient>=0.?1.:-1.)*(st.y>0.?-1.:1.);
+        }
         float strand=st.x+.00043*sin(st.y*54.+42.*st.x);
         float footprint=fwidth(strand);
         float fine=(noise(float2(strand*1040.,st.y*29.))-.5)*(1.-smoothstep(.00039,.0023,footprint));
@@ -5029,10 +5074,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color+=light*day*gleam*(sun*.044+.013)*(1.-nv*.55);
     }
     if(figures && (m==38)){
-        float along=dot(fiber,normalize(view+l));
-        float shine=exp(-73.*along*along);
-        float broad=exp(-17.*along*along);
-        color+=day*light*(sun*.036+.007)*(.58*shine+.42*broad)*(.64+.36*nv)*(.36+3.*base);
+        color+=day*cuticle(fiber,view,l,base,sun*(.23+.49*saturate(dot(n,l))),rain,nv,.0)
+              *(.16+.586*nv)*mix(1.,.367,smoothstep(-.003,.004,in.local.y));
     }
     if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
     float nocturnal=1.;
@@ -5223,7 +5266,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                     float pearl=pow(saturate(dot(lamp.ray,accent)),78.);
                     shine+=float3(.126,.119,.098)*pearl;
                 }
-            } else if(m==38 || m==32) {
+            } else if(m==38) {
+                shine=lanternHair(fiber,view,albedo,direct,lamp,0.);
+            } else if(m==32) {
                 shine=sqrt(albedo)*pow(saturate(dot(lamp.ray,accent)),6.)*.12;
             }
             sum+=lamp.light*ao*(albedo*diffuse+shine);
