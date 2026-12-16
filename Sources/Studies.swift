@@ -32,6 +32,292 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
     if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
+    if mode=="faces-live" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true;g.agentMode=3
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        let item=NSMenuItem(title:"",action:#selector(Game.menuCommand(_:)),keyEquivalent:"")
+        item.tag=52
+        g.archive=Archive.natural(seed:81)
+        Study.require(!g.validateMenuItem(item))
+        g.menuCommand(item)
+        Study.require(g.follow==nil && !g.portraitMode)
+        g.archive=Archive(seed:81)
+        for _ in 0..<488 {g.archive.forward()}
+        r.fraction=1
+        let before=try enc.encode(g.world)
+        let key=Study.value(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.shift,timestamp:0,
+                windowNumber:0,context:nil,characters:"L",charactersIgnoringModifiers:"l",isARepeat:false,keyCode:37))
+        let total=g.world.people.count
+        var telephotos=0
+        Study.require(total>3 && g.validateMenuItem(item))
+        g.command(42)
+        let first=Study.value(g.follow)
+        var seen=Set<Int>()
+        for turn in 0...total {
+            if turn%2==0 {g.keyDown(with:key)} else {g.menuCommand(item)}
+            let i=Study.value(g.follow),a=g.world.people[i]
+            Study.require(g.portraitMode && g.validateMenuItem(item))
+            if turn==0 || turn==total {Study.require(i==first)}
+            if turn==total {break}
+            Study.require(seen.insert(i).inserted)
+            if turn<3 {Study.require(a.species==turn)}
+            let pose=r.camera
+            try capture(r,g.world,"face-\(turn).png",turn<3 ? 3840:960,turn<3 ? 2160:540,portrait:i)
+            let view=Study.value(r.portraitView)
+            Study.require(pose.center==r.camera.center && pose.eye==r.camera.eye)
+            let height=view.center.y-g.world.footing(a.p).y
+            print("face",turn,i,a.species,"height",height,"radius",view.radius,"yaw",view.yaw,"pitch",view.pitch)
+            Study.require(height>0 && height<2 && view.radius>0.18)
+            let focal=r.lastMagnification
+            if focal>1 {
+                telephotos+=1
+                Study.require(a.species==0 && focal<=3.641)
+                for p:P in [.zero,P(0.8,0.6),P(-0.8,-0.6)] {
+                    let (origin,direction)=r.portraitRay(p)
+                    let inFront=dot(origin-view.eye,normalize(view.center-view.eye))
+                    Study.require(abs(inFront-0.075)<0.0002)
+                    let q=r.matrix*F(origin+0.48*direction,1)
+                    Study.require(length(P(q.x,q.y)/q.w-p)<0.0002)
+                }
+            }
+            if a.species != 0 {Study.require(focal==1)}
+            Study.require(r.portraitLens.isAutomatic)
+            let drag=Study.value(NSEvent.mouseEvent(with:.leftMouseDragged,location:NSPoint(x:9,y:8),
+                modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:2,clickCount:1,pressure:1))
+            g.mouseDragged(with:drag)
+            Study.require(!r.portraitLens.isAutomatic && g.follow==i && r.camera.radius==view.radius)
+            Study.require(r.portraitLens.magnification(view.radius,a)+0.0001>=focal)
+            Study.require(abs(r.camera.yaw-view.yaw)<0.001 && abs(r.camera.pitch-view.pitch)<0.001)
+        }
+        g.back()
+        Study.require(g.follow==nil && !g.portraitMode)
+        g.command(17);g.menuCommand(item)
+        Study.require(r.underground.mode==0 && g.follow==first)
+        g.command(9)
+        Study.require(!g.portraitMode)
+        let saved=try enc.encode(g.world)
+        let loaded=try PropertyListDecoder().decode(Archive.self,from:PropertyListEncoder().encode(g.archive))
+        let again=try enc.encode(loaded.past(loaded.world.tick).world)
+        Study.require(saved==before && saved==again)
+        print("portrait menu, key, camera, escape, save and replay OK",total,"telephoto",telephotos)
+        if CommandLine.arguments.contains("--film") {
+            let origin=g.archive
+            for turn in [2,4,-1] {
+                g.command(9);g.archive=origin
+                if turn<0 {
+                    let a=Study.value(g.world.people.first{$0.identity==2})
+                    _=g.archive.inject(2,a.p,request:"sample",recipient:"person:2")
+                    g.follow=Study.value(g.world.people.firstIndex{$0.identity==2})
+                    g.menuCommand(item)
+                } else {for _ in 0...turn {g.menuCommand(item)}}
+                let j=Study.value(g.follow),key=Study.value(g.world.people[j].actorKey)
+                var previous=g.world,last=r.camera,drift:Float=0
+                try movie(r,"portrait-\(turn<0 ? "water":String(turn))",turn<0 ? 171:120,portrait:j) { frame in
+                    if frame%3==0 {previous=g.world;g.archive.forward()}
+                    let f=Float(frame%3)/3
+                    let w=g.world.interpolated(from:previous,f)
+                    Study.require(w.people.indices.contains(j) && w.people[j].actorKey==key)
+                    r.portraitLens.elapsed=1/30
+                    r.fraction=f
+                    if let v=r.portraitView {
+                        if frame%10==2 {print("orbit",turn,frame,j,w.tick,v.yaw,v.radius,v.pitch,r.portraitLens.isAutomatic)}
+                        if frame>1 {drift=max(drift,length(dir(v.yaw)-dir(last.yaw)))}
+                        last=v
+                    }
+                    return w
+                }
+                print("turn per frame",turn,drift)
+                Study.require(drift<0.077 && (turn != 4 || drift>0))
+            }
+        }
+        return true
+    }
+    if mode=="close-looks" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true
+        let menu=NSMenu(title:"小さな景色")
+        let mammals=NSMenu(title:"野生動物を選ぶ")
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        var inspected=Set<Int>()
+        for seasonal in ["wild","path","city","shore","north","cottage","summer"] {
+            let terrain=seasonal=="summer" ? "shore":seasonal
+            g.command(9)
+            g.archive=terrain=="wild" ? Archive.natural(seed:81,setting:Setting(),region:nil):Archive(seed:81)
+            let marine=terrain=="shore" || terrain=="north"
+            if marine {
+                let north=terrain=="north"
+                let bay=Region.japan(north)
+                let place=Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1)
+                g.archive=Archive.natural(seed:81,setting:place,region:bay,at:Date(timeIntervalSince1970:1783416600),
+                                          zone:Study.value(TimeZone(secondsFromGMT:0)))
+                if seasonal=="shore" {g.archive.world.season?.month=3}
+                r.region(bay,81)
+            }
+            if terrain=="cottage" {
+                r.region(nil,81)
+                g.archive=Archive.natural(seed:81,at:Date(timeIntervalSince1970:1797224400),zone:Study.value(TimeZone(secondsFromGMT:32400)))
+                g.archive.world.season?.camp=0
+                g.archive.world.season?.settled=35
+                g.archive.world.lots[0]=Lot(use:.home)
+            }
+            if terrain=="path" {g.archive.world.rain=true}
+            if terrain=="city" {
+                g.archive.world.era=4
+                g.archive.world.lots[4]=Lot(use:.tower)
+                g.archive.world.lots[1]=Lot(use:.flat)
+            }
+            let before=try enc.encode(g.archive)
+            try capture(r,g.world,seasonal+"-start.png",640,360)
+            g.menuNeedsUpdate(menu)
+            g.menuNeedsUpdate(mammals)
+            let choices=(menu.items+mammals.items).filter{CloseLook(rawValue:$0.tag) != nil}
+            let wildlife=Set(mammals.items.map(\.tag))
+            for choice in choices {
+                let kind=Study.value(CloseLook(rawValue:choice.tag))
+                Study.require(wildlife.contains(choice.tag)==kind.visitor)
+            }
+            Study.require(choices.contains{$0.tag==CloseLook.bellis.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.ringless.rawValue} == (seasonal=="summer"))
+            Study.require(choices.contains{$0.tag==CloseLook.naruto.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.murasoi.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.chigodara.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.iris.rawValue} == (seasonal=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.tigerLily.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.doe.rawValue} == (terrain=="shore"))
+            for visitor in [CloseLook.pondFrog,.wrinkledFrog] {
+                Study.require(choices.contains{$0.tag==visitor.rawValue} == (terrain=="shore"))
+            }
+            print("choices",terrain,choices.map{$0.tag})
+            Study.require(choices.contains{$0.tag==CloseLook.tidal.rawValue} == marine)
+            Study.require(choices.contains{$0.tag==CloseLook.darner.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.damsel.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.maackii.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.xuthus.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.ezoSnail.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.winkle.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.akate.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.waveHand.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.bubble.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.stripedSnake.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.skink.rawValue} == (terrain=="shore"))
+            Study.require(choices.contains{$0.tag==CloseLook.grassLizard.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.reeves.rawValue} == (terrain=="north"))
+            Study.require(choices.contains{$0.tag==CloseLook.slider.rawValue} == (terrain=="north"))
+            if terrain=="cottage" {
+                Study.require(choices.contains{$0.tag==CloseLook.thatch.rawValue})
+            }
+            for i in choices {
+                let id=i.tag
+                Study.require(g.validateMenuItem(i))
+                let subject=Study.value(CloseLook(rawValue:id))
+                let sites=r.closeLooks(g.world,subject)
+                g.command(9)
+                for k in 0..<min(subject == .tidal ? 5:3,sites.count) {
+                    g.menuCommand(i)
+                    Study.require(g.inspectingSite && r.camera.center==sites[k].center)
+                    if subject.follows {Study.require(Study.value(g.closestSite)<=r.camera.radius)}
+                    // A local AppKit drag, never posted to the user's screen.
+                    let event=Study.value(NSEvent.mouseEvent(with:.leftMouseDragged,location:NSPoint(x:2,y:1),
+                        modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:2,clickCount:1,pressure:1))
+                    let before=r.camera
+                    g.mouseDragged(with:event)
+                    Study.require(g.inspectingSite && r.camera.center==before.center)
+                    Study.require(abs(r.camera.pitch-before.pitch)<0.0001)
+                    if before.pitch<0 {
+                        r.camera.radius*=4
+                        g.mouseDragged(with:event)
+                        Study.require(abs(r.camera.eye.y-before.eye.y)<0.0001)
+                        r.camera=before
+                    }
+                    if !inspected.contains(id) || (subject == .maple && terrain=="path") {
+                        let label=terrain+"-"+String(id)+"-"+String(k)+".png"
+                        try capture(r,g.world,label,1536,864)
+                    }
+                }
+                if subject.follows {
+                    let yaw=r.camera.yaw+0.234,pitch=r.camera.pitch+0.081,range=r.camera.radius*1.24
+                    r.camera.yaw=yaw;r.camera.pitch=pitch;r.camera.radius=range
+                    var later=g.world;later.tick+=93
+                    g.centerVisitor(later)
+                    let last=Study.value(r.closeLooks(later,subject).last)
+                    Study.require(distance(last.center,r.camera.center)<0.0001)
+                    Study.require(r.camera.pitch==pitch && r.camera.radius==range)
+                    Study.require(distance(dir(r.camera.yaw),dir(last.yaw+0.234))<0.0001)
+                    g.back();Study.require(!g.inspectingSite)
+                    g.menuCommand(i);r.camera.center+=east
+                    let shifted=r.camera.center;g.centerVisitor(later)
+                    Study.require(!g.inspectingSite && r.camera.center==shifted)
+                    g.menuCommand(i)
+                    later.community.values=later.community.values.map{_ in 0}
+                    g.centerVisitor(later)
+                    Study.require(!g.inspectingSite && r.camera.radius>=2)
+                }
+                inspected.insert(id)
+                g.command(9)
+                Study.require(!g.inspectingSite)
+            }
+            let after=try enc.encode(g.archive)
+            Study.require(after==before)
+        }
+        print("close looks",inspected.sorted())
+        Study.require(inspected.count==CloseLook.allCases.count)
+        return true
+    }
+    if mode=="harbours" {
+        _=NSApplication.shared
+        let g=Game(r,true);g.isPaused=true
+        let enc=JSONEncoder();enc.outputFormatting = .sortedKeys
+        let menu=NSMenu(title:"港を眺める")
+        g.archive=Archive(seed:81)
+        g.menuNeedsUpdate(menu)
+        Study.require(!menu.items.contains{$0.tag==50})
+        for north in [false,true] {
+            let region=Region.japan(north)
+            let bay=north ? "north":"south"
+            let setting=Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:north ? 2:1)
+            g.archive=Archive.natural(seed:81,setting:setting,region:region)
+            g.menuNeedsUpdate(menu)
+            Study.require(!menu.items.contains{$0.tag==50})
+            g.command(50)
+            Study.require(!g.watchFerry)
+            g.archive=Archive(seed:81,setting:setting,region:region)
+            r.region(region,81);r.fraction=1
+            g.menuNeedsUpdate(menu)
+            Study.require(menu.items.map{$0.tag}==[50,51])
+            let ship=Study.value(menu.item(withTag:50)),quay=Study.value(menu.item(withTag:51))
+            g.command(43)
+            g.menuCommand(ship)
+            Study.require(g.validateMenuItem(ship) && ship.state == .on && !g.watchBird && g.watchFerry)
+            for _ in 0..<780 {
+                g.archive.forward()
+                let phase=g.world.ferry.phase
+                g.centerFerry(g.world,1)
+                if [45,192,368,512,712].contains(phase) {
+                    print("voyage",bay,g.world.tick,g.world.era,phase,g.world.ferry.passengers)
+                    try capture(r,g.world,bay+"-crossing-"+String(g.world.tick)+".png",1600,900)
+                }
+            }
+            let initial=try enc.encode(g.world)
+            r.camera.yaw=0.73;r.camera.radius=4.33
+            g.centerFerry(g.world,0.6)
+            Study.require(r.camera.yaw==0.73 && r.camera.radius==4.33)
+            g.back()
+            Study.require(!g.watchFerry)
+            g.menuCommand(ship);g.command(43)
+            Study.require(g.watchBird && !g.watchFerry)
+            g.menuCommand(ship);g.menuCommand(quay)
+            Study.require(!g.watchFerry && !g.watchBird && r.camera.center==Passage.quay.center)
+            try capture(r,g.world,bay+"-quay.png",1600,900)
+            g.command(9)
+            let encoded=try PropertyListEncoder().encode(g.archive)
+            let loaded=try PropertyListDecoder().decode(Archive.self,from:encoded)
+            let saved=try enc.encode(g.world),replay=try enc.encode(loaded.past(loaded.world.tick).world)
+            Study.require(saved==initial && saved==replay)
+            print("menu save replay OK",bay,g.world.tick)
+        }
+        return true
+    }
     if mode=="lenses" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true;g.agentMode=3

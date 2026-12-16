@@ -19,6 +19,7 @@ final class WatchingPanel:NSPanel {
 final class WatchHover:NSView {
     let plate=NSGlassEffectView()
     weak var game:Game?
+    private(set) var pauseButton:NSButton?
     init(_ game:Game) {
         self.game=game
         super.init(frame:game.bounds)
@@ -31,15 +32,16 @@ final class WatchHover:NSView {
         bar.wantsLayer=true;bar.layer?.cornerRadius=18
         bar.layer?.backgroundColor=NSColor.black.withAlphaComponent(0.68).cgColor
         addSubview(plate)
-        for (id,symbol,title) in [(9,"mountain.2","全景"),(20,"pawprint","動物を追跡"),(6,"pause.fill","一時停止・再開"),(35,"arrow.up.left.and.arrow.down.right","本画面へ"),(36,"xmark","里山を終了")] {
+        for (id,symbol,title) in [(9,"mountain.2","全景"),(42,"person.crop.circle","住民を追跡"),(20,"pawprint","動物を追跡"),(6,game.frozen ? "play.fill":"pause.fill","一時停止・再開"),(35,"arrow.up.left.and.arrow.down.right","本画面へ")] {
             let b=NSButton(image:NSImage(systemSymbolName:symbol,accessibilityDescription:title)!,target:self,action:#selector(action(_:)))
             b.isBordered=false;b.tag=id;b.toolTip=title
             b.contentTintColor = .white
-            if id>=35 {
-                b.title=id==35 ? "戻す":"終了"
+            if id==35 {
+                b.title="戻す"
                 b.imagePosition = .imageLeading
             }
-            b.widthAnchor.constraint(equalToConstant:id>=35 ? 68:30).isActive=true
+            if id==6 {pauseButton=b}
+            b.widthAnchor.constraint(equalToConstant:id==35 ? 68:30).isActive=true
             b.heightAnchor.constraint(equalToConstant:30).isActive=true
             bar.addArrangedSubview(b)
         }
@@ -47,19 +49,42 @@ final class WatchHover:NSView {
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited],owner:self,userInfo:nil))
     }
     required init(coder:NSCoder){fatalError()}
-    override func layout(){super.layout();plate.frame=NSRect(x:bounds.width-285,y:bounds.height-50,width:273,height:38)}
-    override func mouseEntered(with event:NSEvent){plate.isHidden=false}
+    func syncState() {
+        guard let game,let b=pauseButton else {return}
+        let symbol=game.frozen ? "play.fill":"pause.fill"
+        let title=game.frozen ? "再開":"一時停止"
+        b.toolTip=title
+        b.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)
+    }
+    override func layout(){super.layout();plate.frame=NSRect(x:max(10,bounds.width-244),y:bounds.height-50,width:232,height:38)}
+    override func mouseEntered(with event:NSEvent){syncState();plate.isHidden=false}
     override func mouseExited(with event:NSEvent){plate.isHidden=true}
     override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
-    override func mouseDown(with event:NSEvent){ window?.performDrag(with:event) }
+    override func mouseDown(with event:NSEvent){
+        let p=convert(event.locationInWindow,from:nil)
+        let edge:CGFloat=10
+        if p.x<edge || p.x>bounds.width-edge || p.y<edge || p.y>bounds.height-edge {
+            super.mouseDown(with:event)
+            return
+        }
+        window?.performDrag(with:event)
+    }
     override func mouseUp(with event:NSEvent){}
-    override func scrollWheel(with event:NSEvent){}
+    override func scrollWheel(with event:NSEvent){
+        guard let game else {return}
+        let scale:Float=event.hasPreciseScrollingDeltas ? 0.008:0.085
+        let damp:Float = !event.momentumPhase.isEmpty ? 0.35:1
+        let sign:Float=game.invertZoom ? 1:-1
+        game.zoomGarden(exp(sign*Float(event.scrollingDeltaY)*scale*damp))
+    }
+    override func magnify(with event:NSEvent) {
+        game?.zoomGarden(exp(-Float(event.magnification)))
+    }
     override func rightMouseDragged(with event:NSEvent){}
     @objc func action(_ sender:NSButton){
         guard let game else {return}
-        if sender.tag==36 {NSApp.terminate(nil);return}
         game.command(sender.tag)
-        if sender.tag==6 {sender.image=NSImage(systemSymbolName:game.frozen ? "play.fill":"pause.fill",accessibilityDescription:"一時停止・再開")}
+        syncState()
     }
 }
 extension Game {

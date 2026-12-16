@@ -9,6 +9,7 @@ struct Footprint {
     let center:V, direction:V
     let size:Float
     let paws:[V]
+    var owner=0
     func write(_ packed:inout [F], _ amount:Float) {
         packed.append(F(center,size))
         packed.append(F(direction.x,direction.z,Float(paws.count),amount))
@@ -16,8 +17,11 @@ struct Footprint {
     }
 }
 final class PoseHistory {
+    var buffers=ActorBuffers()
+    var pressure=PressureWaves()
     let mammals=QuadMotionCache()
     let birds=AvianMotion()
+    var strides=[Int:(time:Float,point:P,speed:Float)]()
 }
 class Mesh {
     var poseHistory:PoseHistory?
@@ -26,8 +30,29 @@ class Mesh {
     var parts=[Fitting]()
     var pelts=[Pelt]()
     var gauze:Mesh?
+    var lapCenters=[V]()
     var patches=[Relief]()
+    var bolts=[(i:Range<Int>,v:Range<Int>)]()
+    var fineRoots=false
+    // Only the requested person or pet records an optical centre.
+    var occluders=[(index:Int,span:Range<Int>)]()
+    var inspectIndex:Int?
+    var measuringFace=false
+    var faceCenter:V?
+    var faceLean:Float=0
+    var faceBrim=false
+    #if DETAIL_STUDY
+    var contactMarks=[V]()
+    var unscaledRims:[P]?
+    var priorFooting=false
+    var serialFace=false
+    var serialCast=false
+    var lifeClock:StageClock?
+    var passers=[Range<Int>]()
+    #endif
+    var closePortrait=false
     init(instanced:Bool=false,strands:Bool=false) {self.instanced=instanced;self.strands=strands}
+    var groundGrid:SoilGrid?
     var paving:Paving.Plan?
     var riffles=[F]()
     var footprints = [Footprint]()
@@ -41,13 +66,20 @@ class Mesh {
         v.append(Vertex(p:F(base+rotate(p),wind),n:F(rotate(n),m),c:F(c,ao)))
     }
     func rescale(_ first:Int,_ factor:V) {
-        for j in first..<v.count {
-            let d=v[j].p.xyz-base
-            let local=V(dot(right,d),d.y,dot(forward,d))*factor
-            v[j].p=F(base+rotate(local),v[j].p.w)
+        let n=v.count
+        v.withUnsafeMutableBufferPointer { points in
+            for j in first..<n {
+                let p=points[j].p
+                let d=p.xyz-base
+                let local=V(dot(right,d),d.y,dot(forward,d))*factor
+                points[j].p=F(base+rotate(local),p.w)
+            }
         }
     }
-    func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) { i += [a,b,c,a,c,d] }
+    func face(_ a:UInt32,_ b:UInt32,_ c:UInt32,_ d:UInt32) {
+        i.append(a);i.append(b);i.append(c)
+        i.append(a);i.append(c);i.append(d)
+    }
     func quad(_ a:V,_ b:V,_ c:V,_ d:V,_ color:V,_ m:Float = 0,_ norm:V? = nil) {
         let n = norm ?? normalize(cross(b-a,d-a)), k=start
         for p in [a,b,c,d] { add(p,n,color,m) }

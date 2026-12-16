@@ -98,6 +98,18 @@ func tailoringStudy(_ renderer:Renderer) throws {
     try trace.write(to:URL(fileURLWithPath:"pose.txt"),atomically:true,encoding:.utf8)
     fflush(stdout)
     if !CommandLine.arguments.contains("--still") {
+        if CommandLine.arguments.contains("--near") {
+            // The complete exchange, both turns followed by the reaction.
+            // All portrait clips use the original speech and gaze curves.
+            try movie(renderer,"reply",216) {i in
+                let w=sample(i,i<72 || i>=144 ? 0:1)
+                let resident=Study.value(w.resident(w.people[0]))
+                let h=resident.stature(w.familyTime)*1.597
+                camera(w,Float(i%3)/3,i<72 ? -0.354:i<144 ? 0.378:0.18,0.367,h)
+                return w
+            }
+            return
+        }
         try movie(renderer,"gestures",216){i in
             let w=sample(i,i<72 || i>=144 ? 0:1)
             camera(w,Float(i%3)/3,i<72 ? -0.42:i<144 ? 0.52:0.22,1.62,1.24)

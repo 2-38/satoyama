@@ -15,19 +15,26 @@ enum Watch {
         if slot==2 {return "オオセグロカモメ"}
         return BirdForm.table[scientific(north,slot)]?.ja ?? ""
     }
+    private static let south=choices(false),north=choices(true)
+    private static func choices(_ north:Bool)->[(Int,Int)] {
+        let names=north ? Taxon.north:Taxon.south
+        return ([0,1,2]+FieldBird.allCases.map{$0.rawValue}).compactMap {slot in
+            let key=scientific(north,slot)
+            return names.firstIndex(where:{$0.name==key}).map{(slot,$0)}
+        }
+    }
     static func slots(_ w:World)->[Int] {
         guard !w.community.values.isEmpty else {return []}
-        let names=w.community.taxa
-        return ([0,1,2]+FieldBird.allCases.map{$0.rawValue}).filter{ slot in
-            if slot==1 || slot==2 {if !w.setting.coastline {return false}}
-            else if w.hour<5.8 || w.hour>18 {
+        let night=w.hour<5.8 || w.hour>18
+        return (w.community.north ? north:south).compactMap {slot,i in
+            if slot==1 || slot==2 {if !w.setting.coastline {return nil}}
+            else if night {
                 // A sparrow can still be followed to its roost at dusk.
-                if slot != 4 || !w.ecology.animals.contains(where: { $0.flight != nil }) { return false }
+                if slot != 4 || !w.ecology.animals.contains(where: { $0.flight != nil }) {return nil}
             }
-            if slot==4 && FieldBird.observed(w)==nil {return false}
-            let key=scientific(w.community.north,slot)
-            guard let i=names.firstIndex(where:{$0.name==key}),w.community.values.indices.contains(i) else {return false}
-            return w.community.values[i] >= (slot==0 ? 0.09:0.072)
+            if slot==4 && FieldBird.observed(w)==nil {return nil}
+            guard w.community.values.indices.contains(i) else {return nil}
+            return w.community.values[i] >= (slot==0 ? 0.09:0.072) ? slot:nil
         }
     }
     static func flight(_ t:Float,_ j:Int)->(point:V,heading:Float,bank:Float,beat:Float,glide:Float) {

@@ -5,9 +5,10 @@ let bark=rgb(0x634331), stone=rgb(0x999388), timber=rgb(0x77452b)
 extension Mesh {
     func terrain(_ coastal:Bool=false){
         let surface=coastal ? beach:ground
-        let radius=180
+        groundGrid=SoilGrid(vertex:v.count,index:i.count,coast:coastal)
+        let radius=SoilGrid.radius
         func axis(_ j:Int)->Float {
-            Float(j)*0.2
+            Float(j)*SoilGrid.pitch
         }
         for j in -radius...radius {
             for l in -radius...radius {
@@ -17,8 +18,9 @@ extension Mesh {
                 let n=normalize(V(-dx,d*2,-dz))
                 let shade=0.88+0.12*sin(p.x*1.8+p.y)*cos(p.y)
                 let k=start, w=UInt32(radius*2+1)
-                if coastal && p.y < -31 {add(V(p.x,surface(p),p.y),n,rgb(0xd4b980)*shade,3)}
-                else {add(V(p.x,surface(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)}
+                // Keep one continuous surface through the dune line. Material
+                // 1 blends turf into sand in metres, independent of grid rows.
+                add(V(p.x,surface(p),p.y),n,V(near ? 1:0,shade,max(smooth(1.7,2.65,bank(p)),smooth(31,32,abs(p.y)))),1)
                 if j > -radius && l > -radius { face(k-w-1,k-w,k,k-1) }
             }
         }
@@ -31,7 +33,8 @@ extension Mesh {
         add(tip,n,col,4,sway)
         i += [k,k+1,k+2]
     }
-    func foliage(_ p:V,_ size:V,_ color:V,_ clusters:Int,_ rng:inout RNG) {
+    func foliage(_ p:V,_ size:V,_ color:V,_ clusters:Int,_ rng:inout RNG,depth:Float?=nil) {
+        if instanced {leafFan(p,size,color,clusters,&rng,nil,depth);return}
         for _ in 0..<clusters {
             let d=dir(rng.r(0,tau)), y=rng.r(-0.85,0.95)
             let o=p+(d*sqrt(1-y*y)+up*y)*size*rng.r(0.32,1)
@@ -41,17 +44,6 @@ extension Mesh {
             let axis=normalize(o-p+up*0.17)
             let tip=o+axis*r*0.57, stem=o-axis*r*0.5
             let width=normalize(cross(axis,a+up*0.6))*r*0.47
-            if instanced {
-                let crossAxis=normalize(cross(axis,width))
-                let tilt=dot(crossAxis,up)<0 ? -crossAxis:crossAxis
-                fit(.spray,stem,width*2,tilt*r,tip-stem,c,size:r,bounds:1.37*r,wind:0.041,offset:0.023)
-                if length(stem-p)>0.0001 {
-                    let k=v.count
-                    rod(p,stem,0.005,0.002,bark,23,3)
-                    for j in stride(from:k+1,to:v.count,by:2) {v[j].p.w=0.023}
-                }
-                continue
-            }
             let k=start
             add(stem-width,n,c,14,0.023,1)
             add(stem+width,n,c,14.4,0.023,1)
@@ -73,6 +65,11 @@ extension Mesh {
             let start=fork+up*scale*Float(j)*0.215
             let mid=start+(up*rng.r(0.52,0.92)+d*0.62)*scale
             let end=fork+d*reach+up*scale*(1.25+Float(j)*0.22)
+            if instanced {
+                mainLimb(start,mid,scale,d)
+                crownFork(mid,end,d,scale,col,&rng)
+                continue
+            }
             rod(start,mid,scale*0.088,scale*0.056,bark,23)
             rod(mid,end,scale*0.056,scale*0.021,bark,23)
             for _ in 0..<4 {
@@ -184,8 +181,15 @@ extension Mesh {
     func nature(_ coastal:Bool=false,_ basin:Bool=false,unbuilt:Bool=false){
         var rng=RNG()
         diorama(coastal,basin)
+        if coastal && instanced {
+            BankDaisy.turf(self,BankDaisy.site,0.623)
+            BankDaisy.turf(self,BankDaisy.clump,0.631)
+            BankDaisy.turf(self,Ringless.bed,0.512,0.497)
+            Ringless.mulch(self)
+        }
         var stones=RNG(seed:881)
         shore(&stones,unbuilt:unbuilt)
+        swales()
         for _ in 0..<1750 {
             let z=rng.r(-32,32), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.34,2.59),z)
@@ -194,15 +198,43 @@ extension Mesh {
             let r=rng.r(0.06,0.36)
             let safe=P(min(3.22,max(-3.22,p.x)),z)
             let size=V(r*1.26,r*rng.r(0.54,1.23),r)
-            let seat=pos(safe)-up*(0.24*size.y)
-            rock(seat,size,stone*rng.r(0.62,1.19),0.98,3)
+            var seat=pos(safe)-up*(0.24*size.y)
+            if instanced && !unbuilt {
+                // Bed the foundation in the bank. Leave the same boulders
+                // in their original positions before the bridge is built.
+                let gap=distance(abs(safe),Shimizu.bank)
+                if gap<0.266+1.24*size.x {
+                    seat.y=min(seat.y,0.701-1.24*size.y)
+                }
+            }
+            rock(streamSeat(seat,size),size,stone*rng.r(0.62,1.19),0.98,3)
         }
         for _ in 0..<4600 {
             let z=rng.r(-30,30), s:Float=rng.r()<0.5 ? -1:1
             let p=P(stream(z)+s*rng.r(1.95,3.35),z)
             if abs(z)<1.6 || abs(p.x)>3.72 { continue }
-            grasses(p,rng.r(0.15,0.64),&rng)
-            if rng.r()<0.025 { foliage(pos(p)+up*0.34,V(0.65,0.44,0.65),rgb(0x648631),26,&rng) }
+            let h=rng.r(0.15,0.64)
+            let gap=distance(abs(p),Shimizu.bank)
+            let clip=instanced && !unbuilt
+            let cut=clip ? min(h,max(0.026,(gap-0.303)*1.1)):h
+            // Do not let tall blades emerge through the two granite
+            // perches. Consume the same draws even on the short edge.
+            let nearest=min(RiverTurtle.pond.clearance(p),RiverTurtle.slider.clearance(p))
+            let bladeHeight=max(0.017,1.014*(nearest-0.209))
+            // At the split log the long oat heads lean toward the centre.
+            // Keep the grass short on the two edges without deleting it.
+            let logGap=distance(p,SunLizard.logCenter)
+            let clearing=distance(p,CoilBank.shelf)
+            let edges=max(0.024,0.926*min(logGap-0.208,clearing-0.437))
+            let flowerGap=coastal ? min(distance(p,Papilio.xuthus.patch),distance(p,BankFlower.site)):2
+            let lawn=coastal ? min(distance(p,BankDaisy.site),distance(p,BankDaisy.clump),distance(p,Ringless.bed)+0.164):2
+            let verge=min(max(0.044,(flowerGap-0.129)*1.148),max(0.019,lawn-0.387))
+            grasses(p,min(cut,bladeHeight,edges,verge),&rng)
+            if rng.r()<0.025 {
+                let bed=clip ? min(1,max(0.035,(gap-0.326)*1.24)):1
+                let span=min(bed,max(0.035,min(logGap-0.243,clearing-0.413,flowerGap-0.279,lawn-0.483)*1.293))
+                foliage(pos(p)+up*(0.34*span),V(0.65,0.44,0.65)*span,rgb(0x648631),26,&rng)
+            }
         }
         for (p,c) in Self.riverMaples {
             let scale = rng.r(0.82,1.26)

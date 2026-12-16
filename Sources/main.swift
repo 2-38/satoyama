@@ -55,6 +55,16 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         if let game { game.stopTalk();if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
+    func windowDidBecomeKey(_ notification:Notification) {
+        if let win=notification.object as? NSWindow,win===window,let game {
+            win.makeFirstResponder(game)
+        }
+    }
+    func windowDidEndSheet(_ notification:Notification) {
+        if let win=notification.object as? NSWindow,win===window,let game {
+            win.makeFirstResponder(game)
+        }
+    }
 }
 switch Study.launch(Array(CommandLine.arguments.dropFirst())) {
 case .movieFrames:

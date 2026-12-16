@@ -11,3 +11,10 @@ __pycache__/
 TrialWeights/
 *.gguf
 *.partial
+
+# Local secrets & signing material
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision

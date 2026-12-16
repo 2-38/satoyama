@@ -7,7 +7,8 @@ struct GuardHair {
     half3 pigment;
     half3 comb;
 };
-using Tuft = metal::mesh<GuardHair,void,240,208,metal::topology::triangle>;
+using Tuft = metal::mesh<GuardHair,void,176,144,metal::topology::triangle>;
+using LockTuft = metal::mesh<GuardHair,void,240,208,metal::topology::triangle>;
 uint strandBits(uint x) {
     x^=x>>16; x*=0x7feb352du;
     x^=x>>15; x*=0x846ca68bu;
@@ -30,22 +31,24 @@ float cutaneous(float2 st,float age,float front) {
     float beneath=strip((y+.009-.17*(x-.032)+.00063*q)*764.)*strip(lid);
     float r=x-.013+.28*(y+.044)+.0007*q;
     float groove=strip(r*465.)*strip((y+.055)*51.);
-    float x0=x-.047;
-    float v=y+.001+.0005*q;
-    float corners=smoothstep(-.001,.004,x0)*(1.-smoothstep(.014,.022,x0));
-    float lines=corners*(strip((v-.19*x0)*1090.)+strip((v+.32*x0)*1330.)+.58*strip((v+.61*x0+.003)*1580.));
-    float brow=y+.0011*cos(x*172.)+.00136*cos(st.x*79.+.74)+.00076*q;
-    float forehead=(strip((brow-.034)*1170.)+.8*strip((brow-.041)*1280.))*strip(x*24.);
-    float relief=smoothstep(32.,82.,age)*(.32*groove+.092*forehead+.133*lines+.117*beneath);
-    return front*(.035*q-.069*beneath-.054*groove-relief)*.001;
+    float mature=smoothstep(32.,82.,age);
+    float folds=0.;
+    if(mature>0. && front>0.)folds=ageContour(st).x;
+    float red=0.;
+    if(x<.031 && abs(y+.0725)<.014 && front>0.)red=vermilionShape(st,age).w;
+    return front*(.035*q-.069*beneath-.054*groove+mature*folds+red)*.001;
 }
 [[mesh]] void portraitMS(Cheek out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                         texture2d<float> dermis [[texture(0)]],
                          device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
                          device atomic_uint *meter [[buffer(4)]],
-                         uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+                         constant float4 &complexion [[buffer(5)]],
+                         uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]]) {
     uint j=tile.x*3;
     V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
-    uint steps=uint(settings.x);
+    uint totalSteps=uint(settings.x);
+    uint factor=totalSteps>30u ? 3u:totalSteps>15u ? 2u:1u;
+    uint steps=totalSteps/factor;
     float3 p0=a.p.xyz,p1=b.p.xyz,p2=c.p.xyz;
     float3 n0=gentle(a.n.xyz,float3(0,1,0)),n1=gentle(b.n.xyz,n0),n2=gentle(c.n.xyz,n0);
     float4 clip=u.vp*float4((p0+p1+p2)/3.,1.);
@@ -58,34 +61,75 @@ float cutaneous(float2 st,float age,float front) {
                   && dot(geom*side,toLens)<gate*length(geom);
     // Eyelids, nostrils and the inside of the lip can be visible from
     // both sides. Never use the back-face shortcut in this band.
-    hidden=hidden && max(a.n.w,max(b.n.w,c.n.w))<30.979;
-    if(hidden || clip.w+padding<.072 || any(abs(clip.xy)>clip.ww+padding)){
-        if(tid==0)out.set_primitive_count(0);
+    bool cornea=settings.z< -3.,digits=settings.z<0. && !cornea,fabric=settings.z>3.;
+    hidden=hidden && !digits && max(a.n.w,max(b.n.w,c.n.w))<30.979;
+    // The macro lens' near plane can be well inside 72 mm. Compare
+    // against the projected plane; a fixed distance opens holes in
+    // foreground skin when going round a subject in profile.
+    if(hidden || clip.z+padding<-.001 || any(abs(clip.xy)>clip.ww+padding*u.optics.x)){
+        if(lane==0)out.set_primitive_count(0);
         return;
     }
-    if(tid==0) {
-        out.set_primitive_count(steps*steps);
-        if(settings.w>0.) {
-            atomic_fetch_add_explicit(meter+24,1,memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+25,steps*steps,memory_order_relaxed);
+    // Retain the shorter edges at the first level. Use the same two
+    // posed endpoints for this decision in both incident patches.
+    bool3 large=bool3(true);
+    bool coarse=false;
+    if(factor>1u) {
+        float limit=0.00027*settings.z*float(steps);
+        float3 d0=p1-p2,d1=p2-p0,d2=p0-p1;
+        large=float3(dot(d0,d0),dot(d1,d1),dot(d2,d2))>limit*limit;
+        coarse=!any(large);
+        if(coarse && tile.y!=0u) {
+            if(lane==0)out.set_primitive_count(0);
+            return;
         }
     }
-    for(uint row=tid;row<=steps;row++) {
-        uint k=row*(row+1)/2+tid;
+    if(lane==0) {
+        out.set_primitive_count(steps*steps);
+        if(settings.w>0.) {
+            uint slot=fabric ? 48:digits ? 44:cornea ? 56:settings.w>1. ? 52:24;
+            if(tile.y==0u)atomic_fetch_add_explicit(meter+slot,1,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+slot+1,steps*steps,memory_order_relaxed);
+        }
+    }
+    // Schedule consecutive vertices across the group, including the
+    // short rows. Invert T(row)=row*(row+1)/2 to recover the same
+    // canonical edge weights and the original triangle order.
+    // Rows contain 1, 3, 5 ... parallel and inverted triangles.
+    // Subpatches re-use the original three vertices. Translate their
+    // integer row and column into the full lattice before interpolation.
+    uint band=tile.y>=4u ? 2u:tile.y>0u ? 1u:0u;
+    uint slot=tile.y-band*band;
+    bool reverse=(slot&1u)!=0u;
+    uint2 origin=(uint2(band,slot/2u)+uint(reverse))*steps;
+    uint total=(steps+1u)*(steps+2u)/2u;
+    for(uint k=lane;k<total;k+=32u) {
+        uint row=uint(sqrt(2.*float(k)+.25)-.499);
+        uint tid=k-row*(row+1u)/2u;
         // Canonical endpoint order keeps every shared edge bit-identical.
         // Without it, fused additions in neighbouring patches occasionally
         // reveal a subpixel hole in the skin at extreme magnification.
-        uint3 bary=uint3(steps-row,row-tid,tid);
+        uint2 point=reverse ? origin-uint2(row,tid):origin+uint2(row,tid);
+        if(coarse)point*=factor;
+        uint3 bary=uint3(totalSteps-point.x,point.x-point.y,point.y);
         V v0=a,v1=b,v2=c;
-        if(row==steps || tid==0 || tid==row) {
-            uint A=tid==row && row==steps ? 2u:row==steps ? 1u:0u;
-            uint B=tid==0u ? 1u:2u;
+        if(any(bary==uint3(0u))) {
+            uint A=point.x==totalSteps ? 1u:0u;
+            uint B=point.y==0u ? 1u:2u;
             if(ix[j+A]>ix[j+B]){uint K=B;B=A;A=K;}
             uint w0=bary[A];
+            // Snap the extra vertices of a fine patch to its coarse
+            // neighbour. Ties go towards the nearest end to protect
+            // the first row inside corners. At the exact midpoint
+            // both sides already use increasing base vertex IDs.
+            if(factor>1u && !coarse && !large[3u-A-B]){
+                uint bias=w0*2u>=totalSteps ? factor/2u:(factor-1u)/2u;
+                w0=(w0+bias)/factor*factor;
+            }
             v0=v[ix[j+A]];v1=v[ix[j+B]];v2=v0;
-            bary=uint3(w0,steps-w0,0);
+            bary=uint3(w0,totalSteps-w0,0);
         }
-        float3 w=float3(bary)/float(steps);
+        float3 w=float3(bary)/float(totalSteps);
         float3 q0=v0.p.xyz,q1=v1.p.xyz,q2=v2.p.xyz;
         float3 t0=gentle(v0.n.xyz,n0),t1=gentle(v1.n.xyz,n1),t2=gentle(v2.n.xyz,n2);
         float3 p=q0*w.x+q1*w.y+q2*w.z;
@@ -95,16 +139,83 @@ float cutaneous(float2 st,float age,float front) {
         q.n=float4(n,dot(float3(v0.n.w,v1.n.w,v2.n.w),w));
         q.c=v0.c*w.x+v1.c*w.y+v2.c*w.z;
         float u0=dot(float3(v0.p.w,v1.p.w,v2.p.w),w);
-        float age=round(u0*4.);
-        float2 st=float2(u0-.25*age,q.c.w);
-        float fade=smoothstep(-.024,.004,q.n.w-31.)*smoothstep(-.102,-.082,st.y);
-        float detail=cutaneous(st,age,fade);
-        // Leave the open neck boundary and the moving eyelid margin
-        // undisturbed. The eye must stay under the lid even at mid-blink.
-        float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
-        float blend=smoothstep(-.117,-.095,st.y)*mix(.072,.566,smoothstep(.5,1.06,canthus));
-        q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
-        out.set_vertex(k,projectScene(q,u));
+        if(fabric) {
+            // Project onto the local tangent planes before adding fine
+            // creasing. The ring cut uses exactly 2*pi radians in either
+            // gauge: wrap an integer number of waves around a closed seam.
+            float material=q.n.w-33.;
+            float lengthwise=q.c.w;
+            float gauge=material>.018 && material<.098 ? .18:.072;
+            float freq=material>.018 && material<.098 ? 34.:15.;
+            float a=u0/gauge;
+            float roll=sin(freq*a+21.*lengthwise+.84*sin(4.*a+55.*lengthwise));
+            float pull=sin(lengthwise*261.+sin(5.*a-34.*lengthwise)*3.4+3.*sin(8.*a));
+            float strength=material>.175 ? .12:.45;
+            float m=settings.z-4.;
+            float3 curve=offset*min(.505,.00168*m/max(.00001,length(offset)));
+            float rise=(.00048*roll+.00071*pull)*strength*m;
+            q.p=float4(p+settings.y*(curve+n*rise),u0);
+        } else if(cornea) {
+            // The eye inherits a nonuniform scale and the two clearances
+            // move with the lids. Rebuild the lengths after projecting the
+            // tangent planes so the tear does not skate on the cornea.
+            float gap=dot(w,float3(length(v0.n.xyz),length(v1.n.xyz),length(v2.n.xyz)));
+            float lower=(gap-1.)*32.,upper=(length(q.c.xyz)-1.)*32.;
+            float x=u0-16.*round(u0/16.);
+            float rim=.27+.031*noise(float2(x*7.,.37));
+            float xi=saturate(1.-lower/rim);
+            float mask=smoothstep(-.22,.02,lower)*smoothstep(.09,.54,upper);
+            float rise=.000086*(xi*xi*mask)*(-settings.z-4.);
+            float3 pole=gentle(q.c.xyz,n);
+            float3 y=gentle(float3(0,1,0)-pole*pole.y,float3(0,1,0));
+            // Two raised surfaces fixed to the nasal corner. Lower is
+            // the height in mm above the curved, moving lid margin.
+            float side=(uint(round(u0/16.))&4u)==0u ? 1.:-1.;
+            float nasal=dot(n,cross(y,pole))*side;
+            float above=lower-1.28;
+            float bow=nasal-.491-.006*above*above+.014*above;
+            float ridge=exp(-powr(abs(bow-.038)*31.,2.));
+            float hump=exp(-dotSelf(float2((bow-.118)*10.,above*.94)));
+            rise+=(.000147*ridge+.000498*hump)*smoothstep(-.2,.28,lower)*smoothstep(.05,.48,upper)*(-settings.z-4.);
+            float3 normal=gentle(n+y*(.21*xi*mask*settings.y),n);
+            q.n=float4(normal*gap,30.);
+            q.p=float4(p+settings.y*(offset*.476+n*rise),u0);
+        } else if(digits) {
+            float4 shape=palmar(float2(u0,q.c.w),q.n.w-118.);
+            float plate=smoothstep(.23,.68,q.c.x);
+            float outer=smoothstep(-.17,.81,q.c.z);
+            float rise=(.38*shape.x+.67*shape.z)*outer-.195*shape.y+.23*plate;
+            float3 off=offset*min(.59,.00119/max(.0001,length(offset)));
+            q.p=float4(p+settings.y*(off+n*rise*.001*(-settings.z)),u0);
+        } else {
+            float age=round(u0*4.);
+            float2 st=float2(u0-.25*age,q.c.w);
+            float fade=smoothstep(-.024,.004,q.n.w-31.)*smoothstep(-.102,-.082,st.y);
+            float detail=cutaneous(st,age,fade);
+            // Leave the open neck boundary and the moving eyelid margin
+            // undisturbed. The eye must stay under the lid even at mid-blink.
+            float canthus=length((float2(abs(st.x),st.y)-float2(.032,0.))/float2(.019,.008));
+            float blend=mix(.072,.566,smoothstep(.5,1.06,canthus));
+            if(settings.x>=10. && fade>0.) {
+                float lift=skinGrain(dermis,st,max(.48,2.11-.097*settings.x)).x;
+                float relief=.247*smoothstep(9.,15.,settings.x)*smoothstep(.32,.91,canthus);
+                relief*=.387+.613*smoothstep(3.,30.,age);
+                detail+=fade*lift*relief;
+            }
+            if(st.y<-.096) {
+                float neck=collarMask(st,q.n.w-31.);
+                float lines=collarCrease(st);
+                float depth=.125+.416*smoothstep(24.,80.,age);
+                detail+=neck*(.062*(noise(st*346.)-.5)-depth*lines)*.001;
+                blend=mix(blend,.48,1.-smoothstep(-.117,-.095,st.y));
+            }
+            q.p=float4(p+(blend*offset+n*(detail*settings.z))*settings.y,u0);
+        }
+        Out target=projectScene(q,u);
+        // Reserve two high fractional bits so rounding recovers age.
+        if(!digits && !fabric && !cornea)target.c.w+=complexion.w/4096.;
+        if(digits)target.c.w=mix(1.,complexion.y,settings.y);
+        out.set_vertex(k,target);
         if(row==steps)continue;
         uint i=(row*row+2*tid)*3;
         out.set_index(i,k);out.set_index(i+1,k+row+1);out.set_index(i+2,k+row+2);
@@ -113,42 +224,440 @@ float cutaneous(float2 st,float age,float front) {
         }
     }
 }
+// Vellus hairs and very short growth at the temple and jaw. The
+// neutral head supplies surface area, strand identity and inclination.
+// Project the roots with the same tangent planes as portraitMS above.
+using Fleece = metal::mesh<Out,void,160,128,metal::topology::triangle>;
+float3 restFace(V a) {
+    return float3(a.p.w-.25*round(4.*a.p.w),a.c.w,a.n.w-31.)*1000.;
+}
+[[mesh]] void peachMS(Fleece out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                      device const uint *ix [[buffer(2)]],constant float4 &settings [[buffer(3)]],
+                      device atomic_uint *meter [[buffer(4)]],
+                      uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint j=tile.x*3u;
+    V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
+    float3 q0=a.p.xyz,q1=b.p.xyz,q2=c.p.xyz;
+    float3 t0=gentle(a.n.xyz,float3(0,1,0)),t1=gentle(b.n.xyz,t0),t2=gentle(c.n.xyz,t0);
+    float3 m=(q0+q1+q2)/3.;
+    float3 view=u.eye.xyz-m;
+    float4 clip=u.vp*float4(m,1.);
+    float guardRail=.006+3.*max(distance(q0,q1),distance(q0,q2));
+    float3 d0=restFace(a),d1=restFace(b),d2=restFace(c);
+    float3 original=(d0+d1+d2)/3.;
+    float below=-.28*length(view);
+    bool blind=dot(t0,view)<below && dot(t1,view)<below && dot(t2,view)<below;
+    if(blind || original.z< -122. || original.y>62. || clip.z+guardRail<0.
+        || any(abs(clip.xy)>clip.ww+guardRail*u.optics.x)) {
+        if(tid==0u)out.set_primitive_count(0);
+        return;
+    }
+    uint seed=strandBits(tile.x+871277u);
+    float2 h=strandPair(seed);
+    float area=.5*length(cross(d1-d0,d2-d0));
+    float samples=min(16.,area*1.32);
+    uint count=uint(floor(samples+h.y));
+    float2 r=fract(h+(float(tid)+.5)*float2(.75487767,.56984029));
+    float s=sqrt(r.x);
+    float3 w=float3(1.-s,s*(1.-r.y),s*r.y);
+    float3 st=d0*w.x+d1*w.y+d2*w.z;
+    float x=abs(st.x),y=st.y,z=st.z;
+    float lip=length(float2(x,y+72.5)/float2(28.,11.4));
+    float eye=length(float2(x-32.,y-2.)/float2(22.,13.));
+    float bare=smoothstep(1.,1.23,lip)*smoothstep(.92,1.26,eye);
+    float bridge=1.-smoothstep(8.,21.,x);
+    bare*=1.-bridge*smoothstep(-58.,-46.,y)*(1.-smoothstep(-12.,1.,y));
+    bare*=smoothstep(-130.,-107.,y)*(1.-smoothstep(31.,57.,y));
+    bare*=smoothstep(-115.,-72.,z);
+    float cheek=smoothstep(14.,45.,x);
+    float beard=settings.z*smoothstep(22.-.41*x,38.,-y)*smoothstep(-73.,-24.,z);
+    beard*=1.-smoothstep(93.,129.,-y);
+    float temple=smoothstep(54.,71.,x)*smoothstep(-71.,-54.,z)*(1.-smoothstep(-40.,-21.,z));
+    temple*=smoothstep(-31.,-4.,y)*(1.-smoothstep(19.,30.,y));
+    float2 r0=strandPair(strandBits(seed^(tid+3u)*27311u));
+    float2 r1=strandPair(strandBits(seed+tid*167u+7275u));
+    float chance=bare*saturate(.33+.44*cheek+.31*beard+.32*temple);
+    uint active=(tid<count && r1.y<chance) ? 1u:0u;
+    uint at=simd_prefix_exclusive_sum(active);
+    uint allHairs=simd_sum(active);
+    if(tid==0u){
+        out.set_primitive_count(allHairs*8u);
+        if(settings.w>0.) {
+            atomic_fetch_add_explicit(meter+68u,allHairs,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+69u,allHairs*8u,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+71u,1u,memory_order_relaxed);
+        }
+    }
+    if(active==0u)return;
+
+    float3 n=gentle(t0*w.x+t1*w.y+t2*w.z,t0);
+    float3 p=q0*w.x+q1*w.y+q2*w.z;
+    float3 off=t0*dot(q0-p,t0)*w.x+t1*dot(q1-p,t1)*w.y+t2*dot(q2-p,t2)*w.z;
+    float3 dp=q1-q0,dq=q2-q0;
+    float3 toward=cross(n,dq)*(d1.y-d0.y)+cross(dp,n)*(d2.y-d0.y);
+    toward*=sign(dot(cross(dp,dq),n));
+    float3 fallback=gentle(n*n.y-float3(0,1,0),float3(0,0,1));
+    float3 comb=gentle(toward,fallback);
+    float3 binormal=cross(comb,n);
+    float angle=.96*(r0.x-.5)-.33*sign(st.x);
+    comb=cos(angle)*comb+sin(angle)*binormal;
+    float stiff=max(beard,temple);
+    float span=settings.y;
+    float gain=settings.x;
+    float depth=(.00036+.00051*r0.y+.00028*cheek+.00128*temple)*gain;
+    float raise=mix(.52+.28*r1.x,.74,beard);
+    float3 v0=n*raise+comb*(1.-.32*raise);
+    float3 v1=n*(.068+.32*beard)+comb*.98+binormal*(r1.x-.5)*.36;
+    float age=round(4.*a.p.w);
+    float fade=smoothstep(-.024,.004,z*.001)*smoothstep(-.102,-.082,y*.001);
+    float rise=cutaneous(st.xy*.001,age,fade);
+    float3 root=p+.566*off+n*(rise-.000076)*gain;
+    float bank=smoothstep(.02,.78,abs(dot(normalize(view),n)));
+    float pigment=stiff*(1.-.81*smoothstep(51.,89.,age))*(.74+.26*r0.x);
+    float width=mix(.000007,.000029,stiff)*gain*(.82+.39*r1.x);
+    float alpha=smoothstep(584.,1230.,span)*(.84-.23*bank+.15*stiff);
+    for(uint k=0u;k<5u;k++){
+        float t=float(k)*.25;
+        float3 path=v0*(1.-t)+v1*t;
+        float3 pt=root+depth*t*(v0*.5+path*.5);
+        float4 c0=u.vp*float4(pt,1.);
+        float4 c1=u.vp*float4(path,0.);
+        float2 proj=(c1.xy*c0.w-c0.xy*c1.w)*u.screen.xy;
+        float2 across=float2(-proj.y,proj.x)*rsqrt(max(1.e-14,dot(proj,proj)));
+        float radius=width*(1.-.85*t*t)*1.07*u.screen.y*u.optics.x/max(.02,c0.w);
+        for(uint edge=0;edge<2;edge++){
+            float a0=(radius+.72)*(edge==0u ? -1.:1.);
+            float4 spot=c0;
+            spot.xy+=across*(2.*a0*spot.w)/u.screen.xy;
+            Out q={spot,pt,n,float4(pigment,alpha,t,r0.y),0.,float2(a0,radius)};
+            out.set_vertex(at*10u+2u*k+edge,q);
+        }
+        if(k!=4u) {
+            uint i=24u*at+6u*k,b=10u*at+2u*k;
+            out.set_index(i,b);out.set_index(i+1,b+1);out.set_index(i+2,b+2);
+            out.set_index(i+3,b+2);out.set_index(i+4,b+1);out.set_index(i+5,b+3);
+        }
+    }
+}
+fragment half4 peachFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+                      depth2d<float> lightMap [[texture(0)]],depth2d<float> headMap [[texture(31)]]) {
+    float edge=abs(in.local.x),r=in.local.y;
+    float cover=smoothstep(-.71,.71,r-edge)-smoothstep(-.71,.71,-r-edge);
+    float3 view=normalize(u.eye.xyz-in.p);
+    float3 light=u.sun.xyz;
+    float3 sunPos=(u.spot*float4(in.p,1.)).xyz;
+    bool local=u.penumbra.z>0. && all(abs(sunPos.xy)<.97);
+    float3 q=local ? sunPos:(u.light*float4(in.p,1.)).xyz;
+    float2 uv=q.xy*float2(.5,-.5)+.5;
+    float lit=local ? headMap.sample_compare(shadowS,uv,q.z-(.00046+u.penumbra.x)/180.):
+                      lightMap.sample_compare(shadowS,uv,q.z-.00017);
+    float3 n=gentle(in.n,view);
+    float contour=1.-smoothstep(.0,.58,abs(dot(view,n)));
+    float back=pow(saturate(dot(view,-light)),2.);
+    float glancing=.087+contour*(.21+.82*back);
+    float diffusion=saturate(.43+.57*dot(n,light))+.32*glancing;
+    float3 shade=mix(float3(.64,.436,.28),float3(.037,.017,.009),in.c.x);
+    float3 transmission=float3(1.,.88,.68)*glancing*(.26+.74*in.c.z)*(1.-.74*in.c.x);
+    float3 cool=shade*float3(.11,.137,.237)*(1.-u.sun.w);
+    float3 incident=(shade*diffusion+transmission)*lit*(1.-.8*u.time.y);
+    float3 tint=cool+u.sun.w*(shade*.23+incident);
+    float alpha=in.c.y*(.4+.65*in.c.x+.36*contour);
+    return half4(half3(tint),half(saturate(cover*alpha)));
+}
 // Each existing strand has four triangular cross sections. Their centres
 // move with the eyelids. Follow those centres with a curved, tapered ribbon.
 float3 rimCenter(device const V *v,uint index){
     return (v[index].p.xyz+v[index+1].p.xyz+v[index+2].p.xyz)/3.;
 }
-using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
+// Guides wind around the skull and follow each expression and head turn.
+// Split them only after deformation. Catmull-Rom interpolation and a
+// continuous lateral offset keep the strand attached in motion.
+float3 hairPoint(device const V *v,uint first,int row,float across){
+    uint ix=first+2u*uint(clamp(row,0,6));
+    return mix(v[ix].p.xyz,v[ix+1].p.xyz,across);
+}
+// Ribbons never write depth. Hand coverage to the blend unit without
+// fetching the previous fragment or tagging mixed surface alpha.
+// The mesh has already linearised the pigment, constant along a strand.
+struct StrandOut {
+    float4 position [[position]];
+    float3 p,n;
+    float4 c;
+    float m;
+    float2 local;
+    half3 lantern;
+};
+inline half4 strandLight(StrandOut in,constant U& u,
+                        depth2d<float> lightMap, depth2d<float> headMap) {
+    float2 q=in.local;
+    float edge=abs(q.x);
+    // The kernel and the fringe around each ribbon must grow
+    // together. The support is in pixels, even on Retina.
+    float wing=in.m>143.5 ? .954:.7;
+    float coverage=smoothstep(-wing,wing,q.y-edge)-smoothstep(-wing,wing,-q.y-edge);
+    if(coverage<.01) return half4(0.);
+    float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    float soft=sqrt(saturate(1.-dot(n,u.sun.xyz)*dot(n,u.sun.xyz)));
+    float day=u.sun.w;
+    float3 pigment=in.c.rgb;
+    float3 halfway=eye+u.sun.xyz;
+    float sheen=dot(halfway,n)*rsqrt(max(.001,dot(halfway,halfway)));
+    if(in.m>143.5) {
+        // Wider primary highlight and a second, warmer, offset band.
+        // Normalised optical coverage keeps the tips visible subpixel.
+        float3 sunPos=(u.spot*float4(in.p,1.)).xyz;
+        bool local=u.penumbra.z>0. && all(abs(sunPos.xy)<.97);
+        float3 q=local ? sunPos:(u.light*float4(in.p,1.)).xyz;
+        float2 uv=q.xy*float2(.5,-.5)+.5;
+        float occlusion=local ? headMap.sample_compare(shadowS,uv,q.z-(.00037+u.penumbra.x)/180.):
+                                lightMap.sample_compare(shadowS,uv,q.z-.00017);
+        float lit=(.143+.857*occlusion)*saturate(in.c.w)*(1.-.84*u.time.y);
+        float blue=.62+.38*saturate(in.c.w+.6);
+        float3 sun=float3(1.16,1.075,.98);
+        float3 shade=pigment*(float3(.071,.085,.122)*(1.-day)+day*(blue*.39+sun*(.11+.62*lit*soft)));
+        float gloss=clamp(in.m-144.,0.,1.);
+        shade+=day*(.146+1.775*gloss*gloss)*cuticle(n,eye,u.sun.xyz,pigment,lit*lit,u.time.y,
+                                                  .29+.723*saturate(in.c.w+.56),.158*(gloss-.5));
+        return half4(half3(shade)+in.lantern,half(coverage*.84));
+    }
+    float3 shade=pigment*(.108+.68*day*soft)*(.73+.31*in.c.w);
+    shade+=float3(.095,.083,.062)*pow(saturate(1.-sheen*sheen),23.)*day*.093;
+    if(in.m>98.5) {
+        // A narrow cylinder presents a shorter path through its cuticle
+        // at the silhouette. Keep some reflected sky down the dark shaft.
+        float r=max(.73,q.y);
+        float body=sqrt(saturate(1.-q.x*q.x/(r*r)));
+        float broad=1.-abs(dot(n,eye));
+        float stripe=exp2(-36.*(sheen+.106)*(sheen+.106));
+        shade+=float3(.86,.91,1.)*(.0054+.018*stripe)*day*(.61+.39*broad);
+        coverage*=.708+.232*body;
+    }
+    return half4(half3(shade)+in.lantern,half(coverage));
+}
+fragment half4 ribbonFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]]) {
+    return strandLight(in,u,lightMap,headMap);
+}
+fragment half4 fringeFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]],
+                        depth2d<float> solid [[texture(1)]]) {
+    if(in.position.z>=solid.read(uint2(in.position.xy))) return half4(0.);
+    return strandLight(in,u,lightMap,headMap);
+}
+using Eyelid = metal::mesh<StrandOut,void,32,30,metal::topology::triangle>;
 [[mesh]] void lashMS(Eyelid out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
                      constant float4 &settings [[buffer(3)]],device atomic_uint *meter [[buffer(4)]],
-                     uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
-    bool brow=tile.x<263u;
-    uint hair=brow ? tile.x:tile.x-263u;
-    uint g=brow ? hair*12u:3156u+hair*9u;
-    float3 a=rimCenter(v,brow ? g:5235u+hair*3u);
-    float3 b=rimCenter(v,brow ? g+3u:g);
-    float3 c=rimCenter(v,brow ? g+6u:g+3u);
-    float3 d=rimCenter(v,brow ? g+9u:g+6u);
-    float2 variation=strandPair(strandBits(tile.x*13u));
+                     constant uint &base [[buffer(5)]],constant uint2 &row [[buffer(6)]],
+                     uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    uint lane=base+group.x;
+    const uint brows=4u*263u;
+    bool scalp=lane>=brows+row.y;
+    bool brow=lane<brows;
+    uint idInFan=brow ? lane%263u:(scalp ? 534u+lane-(brows+row.y):263u+lane-brows);
+    if(settings.w>0. && tid==0u)atomic_fetch_add_explicit(meter+43u,1u,memory_order_relaxed);
+    float2 variation=strandPair(strandBits((brow ? lane:idInFan)*13u));
     float t=float(tid)/15.,r=1.-t;
-    float3 pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
-    float3 tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
-    float3 eye=normalize(u.eye.xyz-pos);
-    float3 side=gentle(cross(eye,tangent),float3(1,0,0));
-    float3 n=cross(tangent,side);
-    float sub=clamp(1000./settings.y,.18,1.);
-    float radius=settings.x*mix(.000054,.000099,sub)*(.74+.46*variation.y)*(1.-.91*t*t);
-    float3 color=v[g].c.xyz*(.85+.46*variation.x)+(brow ? .09:.032)+.107*sub;
+    float3 pos,tangent,color;
+    float width;
+    float3 radial=float3(0.,1.,0.);
+    float sheen=-2.,cuticleAngle=.5;
+    if(scalp) {
+        uint count=uint(abs(settings.w));
+        uint strand=idInFan-534u,first=uint(settings.z)+14u*(strand/count);
+        // The first k strands keep the same noise when admission
+        // changes with projected size. Never reuse a neighbouring seed.
+        uint id=(strand/count)*32u+(strand%count);
+        variation=strandPair(strandBits(id*43u+311u));
+        float2 variant=strandPair(strandBits(133u+id*7u));
+        bool loose=v[first].c.w<-.118;
+        bool longLock=v[first].c.w>-.108;
+        loose=loose || longLock;
+        float3 n=v[first+4u].n.xyz;
+        radial=n;
+        float3 root=v[first+4u].p.xyz;
+        float3 sight=normalize(u.eye.xyz-root);
+        bool hidden=dot(n,sight)<-.37;
+        if(hidden && longLock) {
+            float3 end=v[first+12u].p.xyz;
+            hidden=dot(v[first+12u].n.xyz,normalize(u.eye.xyz-end))<-.27;
+        }
+        if(hidden) {
+            if(tid==0u)out.set_primitive_count(0u);
+            return;
+        }
+        float across=(variant.x-.5)*(longLock ? 5.79:loose ? 6.:6.62)+.5;
+        float extent=distance(v[first].p.xyz,v[first+12u].p.xyz)/max(.45,settings.x);
+        float lengthBias=longLock && v[first].p.w>=-.287 ? smoothstep(.09,.162,extent):0.;
+        float len=longLock ? mix(.881,.981,lengthBias):loose ? .84:1.;
+        float a=min(5.99999,t*6.*mix(len,1.,variation.y));
+        int row=int(a);
+        float x=a-float(row);
+        float3 h0=hairPoint(v,first,row-1,across),h1=hairPoint(v,first,row,across);
+        float3 h2=hairPoint(v,first,row+1,across),h3=hairPoint(v,first,row+2,across);
+        float3 ca=(h2-h0)*.5,cb=h0-2.5*h1+2.*h2-.5*h3,cc=1.5*(h1-h2)+.5*(h3-h0);
+        pos=h1+x*(ca+x*(cb+x*cc));
+        tangent=gentle(ca+x*(2.*cb+3.*x*cc),float3(0,1,0));
+        if(longLock) {
+            // Compute diffuse exposure along the curve, not once at the root.
+            n=gentle(mix(v[first+2u*uint(row)].n.xyz,v[first+2u*uint(row)+2u].n.xyz,x),n);
+            sheen=dot(n,u.sun.xyz);
+            radial=n;
+            // Keep the shift tied to the same strand under a different
+            // size threshold. The fractional part of 144 carries it.
+            cuticleAngle=.025+.95*strandPair(strandBits(id*19u+17u)).y;
+        }
+        float3 side=gentle(cross(tangent,n),float3(1,0,0));
+        float wobble=(variation.x-.5)*sin(8.*t+variation.y*2.);
+        float spread=longLock ? .00143*sin(3.14159*t)+.00247*t*t:loose ? .00232*t:.00115*sin(3.14159*t);
+        pos+=settings.x*spread*(side*wobble*1.73+n*(variant.y-.42)*2.);
+        // Individual growing shafts escape the smooth envelope before
+        // settling back among the longer locks. Root, tangent and id
+        // stay put as the number of generated neighbours changes.
+        if(longLock && variant.y>.981) {
+            float fly=smoothstep(.981,1.,variant.y)*(1.-.8*u.time.y);
+            float cycle=(.86+.41*variation.y)*3.14159;
+            float phase=cycle*t;
+            float arch=sin(phase),bend=sin(phase+variation.x*5.);
+            float lift=.00287+.007*variation.x;
+            float sway=.012*(variation.y-.5);
+            float3 offset=n*lift+side*(sway+.00217*bend);
+            float3 turn=2.*arch*cos(phase)*offset+side*(.00217*arch*arch*cos(phase+variation.x*5.));
+            pos+=settings.x*arch*arch*fly*offset;
+            tangent=gentle(tangent+turn*(cycle*fly/max(.045,extent)),tangent);
+        }
+        if(!loose){
+            // The follicle emerges a little earlier or later in
+            // neighbouring strands, not all at the same hairline.
+            pos+=settings.x*(side*(variation.y-.5)*.00348+n*(variant.y-.877)*.00588);
+        }
+        width=settings.x*(loose ? .000035:.000029)*(.71+.62*variation.y);
+        width*=loose ? (1.-.94*t*t):.95*(1.-.94*t*t)*(.52+.48*smoothstep(.01,.27,t));
+        width*=smoothstep(306.,538.,settings.y);
+        if(longLock)width*=1.033*(1.+.241*t)*(1.+lengthBias*smoothstep(.41,.87,t)*1.74);
+        if(longLock && v[first].p.w<-.287){
+            float root=1.-smoothstep(.0,.32,t);
+            pos+=settings.x*root*(side*(variation.y-.5)*.00548+n*(variant.y-.96)*.00618);
+            width*=1.-.69*root;
+        }
+        color=v[first].c.xyz*(.81+.4*variation.x);
+        float silver=abs(v[first].p.w)-1.;
+        if(silver>=0.) {
+            // Keep the pigmentation of one fibre from root to tip.
+            // The first k members of a fan use the same pigment at every LOD.
+            float2 tint=strandPair(strandBits(id*79u+307u));
+            float2 patch=strandPair(strandBits((strand/count)*61u+493u));
+            float grey=smoothstep(-.032,.028,silver*(.823+.359*patch.x)-tint.x-.027);
+            float3 dark=color*mix(float3(.581,.704,.818),float3(1.,1.13,1.225),tint.y);
+            float3 pale=float3(.644,.643,.632)*(.713+.398*tint.y+.114*(variation.y-.5));
+            color=mix(dark,pale,grey);
+        } else if(longLock) {
+            float grey=smoothstep(.36,.53,color.y);
+            color*=mix(float3(.65,.745,.828)+.287*variant.y,float3(.84+.311*variant.y),grey);
+            float pale=smoothstep(.215,.525,color.y);
+            color+=float3(.218,.214,.211)*pale*(variation.y-.37);
+        }
+    } else if(!brow) {
+        uint g=row.x+4u*(lane-brows);
+        float3 a=v[g].p.xyz,b=v[g+1u].p.xyz,c=v[g+2u].p.xyz,d=v[g+3u].p.xyz;
+        pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
+        tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
+        width=v[g].c.w*(1.-.926*t*t);
+        color=v[g].c.xyz*(.837+.414*variation.x);
+    } else {
+        uint g=idInFan*12u;
+        float3 a=rimCenter(v,g),b=rimCenter(v,g+3u);
+        float3 c=rimCenter(v,g+6u),d=rimCenter(v,g+9u);
+        float caliber=settings.x*.000043;
+        bool rooted=abs(v[g+9u].c.w)>7.;
+        if(!rooted && lane<789u) {
+            if(tid==0u)out.set_primitive_count(0u);
+            return;
+        }
+        if(rooted){
+            // Direction fields are evaluated on the moving forehead.
+            // Short upright hairs at the head give way to an overlapping
+            // upper and lower row, then a slender, downward-pointing tail.
+            float3 root=float3(v[g].c.w,v[g+1u].c.w,v[g+2u].c.w);
+            float3 normal=float3(v[g+3u].c.w,v[g+4u].c.w,v[g+5u].c.w);
+            float3 horizontal=float3(v[g+6u].c.w,v[g+7u].c.w,v[g+8u].c.w);
+            float3 up=cross(normal,horizontal);
+            float abscissa=v[g+9u].c.w;
+            float3 away=horizontal*sign(abscissa);
+            float head=1.-smoothstep(14.,27.,abs(abscissa));
+            float tail=smoothstep(33.,47.,abs(abscissa));
+            float young=v[g+11u].c.w, scale=settings.x*.001;
+            float2 tilt=strandPair(strandBits(727u+lane*131u));
+            float2 drift=strandPair(strandBits(153u+lane*227u));
+            float3 original=d-a;
+            float along=clamp(dot(original,away)/scale,1.42,7.21);
+            float rise=clamp(dot(original,up)/scale,-2.8,3.2);
+            float high=smoothstep(.5,2.9,dot(original,up)/scale);
+            float slope=(.559-tilt.x)*2.07;
+            float shift=(drift.x-.5)*1.67;
+            float edge=(drift.y-.51)*(2.69-.76*tail)+(.267-.34*high);
+            float3 foot=root+scale*(away*shift+up*edge);
+            float length=(.66+.45*variation.x)*(1.-.183*young);
+            float reach=length*(along*(.96-.316*head)+.96*tail+.418);
+            float lift=length*(rise*.58+1.72*head-.75*tail+slope-.494*edge+.482*(high-.5));
+            float relief=.54+.465*tilt.y;
+            a=foot-.113*scale*normal;
+            b=foot+scale*(away*(reach*.136)+up*(lift*.423)+normal*relief*.62);
+            c=foot+scale*(away*(reach*.59)+up*(lift*.815+.32)+normal*relief*1.11);
+            d=foot+scale*(away*reach+up*(lift-.163)+normal*relief*.56);
+            float diameter=mix(mix(.070,.040,head),.053,tail);
+            caliber=scale*.5*diameter*v[g+10u].c.w*(.793+.436*variation.y);
+        }
+        pos=r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;
+        tangent=gentle(r*r*(b-a)+r*t*2.*(c-b)+t*t*(d-c),float3(0,1,0));
+        float sub=clamp(700./settings.y,.18,1.);
+        width=caliber*(1.-.927*t*t);
+        color=v[g].c.xyz*(.83+.46*variation.x)+.037+.026*sub;
+        if(rooted) {
+            float2 variationB=strandPair(strandBits(1893u+lane*31u));
+            color*=.87+.24*variationB.y;
+            float silver=smoothstep(.181,.221,v[g].c.y)*(1.-v[g+11u].c.w);
+            color+=float3(.393,.428,.431)*silver*smoothstep(.76,.88,variationB.x);
+        }
+    }
+    color=pow(max(color,float3(.01)),float3(2.2));
+    // Evaluate the four moving directions at ribbon stations. This
+    // avoids redoing the light loop for every overlapping hair sample.
+    half3 lantern=0.;
+    if(scalp && u.sun.w<1.){
+        float3 view=u.eye.xyz-pos;
+        float nearPorch=1.-smoothstep(5.9,11.,length(view));
+        view=gentle(view,radial);
+        float3 sum=0.;
+        for(uint i=0;i<4;i++) {
+            if(u.porch[i].w<=0.)break;
+            LanternRay lamp=hanging(i,pos,u);
+            float nl=dot(radial,lamp.ray);
+            float3 shine=lanternHair(tangent,view,color,nl,lamp,.158*(cuticleAngle-.5));
+            sum+=lamp.light*(color*(.23+.77*saturate(nl))+shine);
+        }
+        float3 moon=moonHair(tangent,view,radial,u.time.y);
+        lantern=half3((1.-u.sun.w)*(nearPorch*sum+moon)+color*paperBounce(pos,radial,nearPorch,u));
+    }
+    float4 center=u.vp*float4(pos,1.);
+    float4 line=u.vp*float4(tangent,0.);
+    float2 dp=(line.xy*center.w-center.xy*line.w)*u.screen.xy;
+    float2 axis=float2(-dp.y,dp.x)*rsqrt(max(dot(dp,dp),1.e-15));
+    float fy=length(float3(u.vp[0].y,u.vp[1].y,u.vp[2].y));
+    float radius=width*fy*.5*u.screen.y/max(.015,center.w);
     if(tid==0u){
         out.set_primitive_count(30u);
         if(settings.w>0.) {
-            atomic_fetch_add_explicit(meter+28,1,memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+29,30,memory_order_relaxed);
+            uint index=scalp ? 40u:28u;
+            atomic_fetch_add_explicit(meter+index,1,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+index+1u,30,memory_order_relaxed);
         }
     }
     for(uint i=0;i<2;i++) {
-        float3 p=pos+(i==0u ? -side:side)*radius;
-        Out q={u.vp*float4(p,1.),p,n,float4(color,.78),32.28,float2(variation.x,t)};
+        float extent=(i==0u ? -1.:1.)*(radius+(sheen< -1. ? .72:.975));
+        float4 p=center;
+        p.xy+=axis*extent*(2.*p.w)/u.screen.xy;
+        StrandOut q={p,pos,tangent,float4(color,sheen< -1. ? .81:sheen),
+                     sheen< -1. ? (brow ? 98.:99.):144.+cuticleAngle,float2(extent,radius),lantern};
         out.set_vertex(2u*tid+i,q);
     }
     if(tid==15u)return;
@@ -156,10 +665,12 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     out.set_index(j,k);out.set_index(j+1,k+1);out.set_index(j+2,k+2);
     out.set_index(j+3,k+2);out.set_index(j+4,k+1);out.set_index(j+5,k+3);
 }
-[[mesh]] void coatMS(Tuft out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
-                     device const uint *ix [[buffer(2)]],constant float4 *patch [[buffer(3)]],
-                     device atomic_uint *meter [[buffer(4)]],
-                     uint3 tile [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+// Keep each source face's original index, layer and draw order. An
+// object group scans adjacent triangles once to avoid allocating empty
+// mesh output for offscreen, back-facing and subpixel layers.
+uint strandCount(device const V *v,constant U &u,device const uint *ix,
+                 constant float4 *patch,uint3 tile) {
+    if(tile.x>=uint(patch[2].z))return 0;
     uint j=tile.x*3;
     V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
     float3 p=(a.p.xyz+b.p.xyz+c.p.xyz)/3.;
@@ -169,37 +680,97 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     float size=patch[0].w;
     float margin=.144*size;
     float3 mid=gentle(a.n.xyz+b.n.xyz+c.n.xyz,float3(0.,1.,0.));
-    float metric=u.screen.y*1.07*size/max(.067,length(away));
-    bool visible=clip.w>0.035 && all(abs(clip.xy)<clip.ww+margin) && dot(mid,away)>-.29*length(away);
+    float metric=u.screen.y*1.07*u.optics.x*size/max(.067,length(away));
+    bool visible=clip.w>0.035 && all(abs(clip.xy)<clip.ww+margin*u.optics.x) && dot(mid,away)>-.29*length(away);
     float area=length(cross(axis,edge))/(size*size);
     if(!visible || metric<278. || area<1.e-10) {
-        if(tid==0)out.set_primitive_count(0);
-        return;
+        return 0;
     }
+    uint seed=strandBits(tile.x*71u+1771u);
+    uint kind=uint(patch[2].x);
+    bool passer=kind==4u,locks=kind==5u;
+    float2 shift=strandPair(seed);
+    float factor=clamp(sqrt(area*18000.),.44,1.39);
+    float density=locks ? .034:kind==9u ? .047:(passer ? .038:.022);
+    float target=min(48.,max(0.,(metric-278.)*density)*factor);
+    if(locks) {
+        float y=(a.c.w+b.c.w+c.c.w)/3.;
+        target*=y<-.14 ? .51:y<0. ? .366:.14+.86*smoothstep(.003,.016,y+shift.x*.003);
+    }
+    return uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
+}
+[[object]] void combOS(object_data uint *active [[payload]],
+        device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+        device const uint *ix [[buffer(2)]],constant float4 *patch [[buffer(3)]],
+        device atomic_uint *meter [[buffer(4)]],
+        uint3 tile [[threadgroup_position_in_grid]],uint lane [[thread_index_in_threadgroup]],
+        mesh_grid_properties grid) {
+    uint face=tile.x*32u+lane;
+    uint count=strandCount(v,u,ix,patch,uint3(face,tile.y,0));
+    // Each of 32 input faces can contribute from 0 to 16 fibres per
+    // layer. Pack in source order, padding only the last output group.
+    uint total=simd_sum(count);
+    active[lane]=simd_prefix_inclusive_sum(count);
+    if(patch[2].y>0.) {
+        // Diagnostic draw only. Check source IDs as well as the count.
+        uint hash=0u;
+        for(uint i=0;i<count;i++)hash+=strandBits(face*48u+tile.y*16u+i);
+        uint fingerprint=simd_sum(hash);
+        if(lane==0) {
+            atomic_fetch_add_explicit(meter+60u,total,memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+61u,fingerprint,memory_order_relaxed);
+        }
+    }
+    if(lane==0) {
+        active[32]=tile.x*32u;
+        active[33]=tile.y*16u;
+        grid.set_threadgroups_per_grid(uint3((total+15u)/16u,1,1));
+    }
+}
+template<class FiberMesh, bool LongLocks>
+inline void writeFibers(FiberMesh out,device const V *v,constant U &u,device const uint *ix,
+                        constant float4 *patch,device atomic_uint *meter,object_data const uint *active,
+                        uint3 group,uint tid) {
+    uint slot=group.x*16u+tid;
+    uint count=active[31];
+    uint key=min(slot,count-1);
+    uint face=0;
+    for(uint stride=16u;stride>0;stride>>=1u)
+        face+=active[face+stride-1u]<=key ? stride:0u;
+    uint id=key-(face==0u ? 0u:active[face-1u])+active[33];
+    uint3 tile=uint3(active[32]+face,0,0);
+    uint j=tile.x*3;
+    V a=v[ix[j]],b=v[ix[j+1]],c=v[ix[j+2]];
+    float3 p=(a.p.xyz+b.p.xyz+c.p.xyz)/3.;
+    float3 axis=b.p.xyz-a.p.xyz,edge=c.p.xyz-a.p.xyz;
+    float3 away=u.eye.xyz-p;
+    float size=patch[0].w;
+    float3 mid=gentle(a.n.xyz+b.n.xyz+c.n.xyz,float3(0.,1.,0.));
+    float metric=u.screen.y*1.07*u.optics.x*size/max(.067,length(away));
     uint seed=strandBits(tile.x*71u+1771u);
     uint kind=uint(patch[2].x);
     bool tail=patch[1].w>0.;
     bool cat=kind==1u, fox=kind==2u, hare=kind==3u, passer=kind==4u, locks=kind==5u;
     float2 shift=strandPair(seed);
-    float factor=clamp(sqrt(area*18000.),.44,1.39);
-    float density=locks ? .053:kind==9u ? .047:(passer ? .038:.022);
-    float target=min(locks ? 64.:48.,max(0.,(metric-278.)*density)*factor);
-    if(locks) {
-        float y=(a.c.w+b.c.w+c.c.w)/3.;
-        target*=y<-.14 ? .6:y<0. ? .039:.085+.915*smoothstep(.003,.018,y+shift.x*.004);
-    }
-    uint count=uint(clamp(target+shift.x-float(tile.y)*16.,0.,16.));
-    uint rings=locks && metric>1670. ? 7:metric>1200. ? 5:(metric>620. ? 3:2);
+    uint rings=LongLocks && metric>1670. ? 7:metric>1200. ? 5:(metric>620. ? 3:2);
     uint verts=2*rings+1,faces=2*rings-1;
+    uint start=simd_prefix_exclusive_sum(verts);
+    uint first=simd_prefix_exclusive_sum(faces);
+    uint total=simd_sum(slot<count ? faces:0u);
+    if(patch[2].y>0.) {
+        uint hash=simd_sum(slot<count ? strandBits(tile.x*48u+id):0u);
+        if(tid==0)atomic_fetch_add_explicit(meter+62u,hash,memory_order_relaxed);
+    }
     if(tid==0) {
-        out.set_primitive_count(count*faces);
-        if(count>0 && patch[2].y>0.) {
-            atomic_fetch_add_explicit(meter+kind*4,count,memory_order_relaxed);
-            atomic_fetch_add_explicit(meter+kind*4+(tail ? 2:1),count*faces,memory_order_relaxed);
+        out.set_primitive_count(total);
+        if(patch[2].y>0.) {
+            // Slots 10...14 are skin details, 15 is packing telemetry.
+            uint counter=kind==10u ? 64u:kind*4u;
+            atomic_fetch_add_explicit(meter+counter,min(16u,count-group.x*16u),memory_order_relaxed);
+            atomic_fetch_add_explicit(meter+counter+(tail ? 2:1),total,memory_order_relaxed);
         }
     }
-    if(tid>=count)return;
-    uint id=tid+tile.y*16u;
+    if(slot>=count)return;
     float2 turn=fract(shift+(float(id)+.5)*float2(.75487767,.56984029));
     float s=sqrt(turn.x);
     float3 w=float3(1.-s,s*(1.-turn.y),s*turn.y);
@@ -226,10 +797,11 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         float hairline=1.-smoothstep(.003,.024,uv.y-.0048*(notch-.5));
         float edgeLocks=smoothstep(.081,.154,abs(uv.x))*(1.-smoothstep(.16,.237,abs(uv.x)));
         float bundle=noise(uv*float2(272.,16.));
-        comb+=cross(n,comb)*((notch-.5)*.37+(bundle-.5)*.18);
+        float rootDrift=uv.y>=0. && uv.y<.064 ? (.55+.17*bundle)*tanh(uv.x*27.)*hairline:0.;
+        comb+=cross(n,comb)*((notch-.5)*.37+(bundle-.5)*.18-rootDrift);
         float fly=step(.986,r.y);
         stretch=(1.19+1.87*notch+.42*fly)*(1.-.49*hairline);
-        if(uv.y<0.)stretch=.58+1.54*notch;
+        if(uv.y<0.)stretch=(.49+1.24*notch)*(.68+.33*r.x);
         if(uv.y<-.14) {
             stretch*=(.68+.32*notch)*(1.-.84*smoothstep(-.224,-.177,uv.y));
             hairline=.26;
@@ -267,6 +839,38 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         stretch=(.74+.39*breast-.21*crown)*(.71+.48*tuft)*(1.-.957*mask);
         puff=.61-.25*crown;
         base*=.968+.136*tuft;
+    } else if(kind==10u) {
+        // Recover the local fibre direction from the deformed triangle
+        // rather than combing everything down in world space as it grazes.
+        float3 A=float3(a.p.w,a.c.w,2.*(a.n.w-220.));
+        float3 B=float3(b.p.w,b.c.w,2.*(b.n.w-220.));
+        float3 C=float3(c.p.w,c.c.w,2.*(c.n.w-220.));
+        float3 h=A*w.x+B*w.y+C*w.z;
+        float neck=smoothstep(.69,.96,h.y)*smoothstep(.179,.43,h.z);
+        float legs=1.-smoothstep(.465,.689,h.y);
+        float skull=smoothstep(1.033,1.108,h.y+.45*(h.z-.546));
+        float shell=smoothstep(1.169,1.243,h.y)*smoothstep(.047,.098,abs(h.x));
+        float2 uv=float2(h.y-1.128,h.z-.568);
+        float hf=dot(uv,float2(.900447,.434966)),sf=dot(uv,float2(-.434966,.900447));
+        float snout=smoothstep(.097,.173,sf);
+        float orbit=length(float2((sf-.036)/.035,(hf-.009)/.022));
+        float lid=1.-smoothstep(.75,1.22,orbit);
+        float3 stream=mix(float3(0.,-.34,-1.),float3(0.,-.83,-.52),neck);
+        stream=mix(stream,float3(0.,-1.,.044),legs);
+        stream=mix(stream,float3(4.9*h.x,.52+3.*hf,-.76),skull);
+        stream=mix(stream,float3(7.*h.x,.72,-.55),shell);
+        float d1=dot(B-A,stream),d2=dot(C-A,stream);
+        float3 dx=cross(edge,n),dy=cross(n,axis);
+        comb=gentle((d1*dx+d2*dy)*sign(dot(dx,axis)),-forward);
+        float tuft=noise(float2(h.z+abs(h.x),h.y)*82.);
+        comb+=right*(tuft-.5)*.36;
+        stretch=mix(tail ? 1.77:.931,.385,legs);
+        stretch=mix(stretch,.282+.221*shell,skull);
+        stretch*=1.-skull*max(.932*snout,lid);
+        stretch*=smoothstep(.024,.061,h.y);
+        puff=.551+.36*neck-.21*skull+.17*shell;
+        stretch=max(.016,stretch*(.811+.341*tuft));
+        agouti=.49+.21*neck;
     } else if(kind==8u) {
         float z=dot(root-patch[0].xyz,forward)/size;
         float head=smoothstep(.088,.23,z);
@@ -317,6 +921,36 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
             puff+=.38*bib+.08*fleece;
             agouti=(fox ? .49:.88)*fleece+cheek*.18;
             guard = r.y>.762;
+        } else {
+            // Guard hairs turn around the zygoma, curl behind the
+            // mandible and part at the chest. A short velvet coat on
+            // the bridge gives way to a woolly mane below the pinna.
+            float mantle=1.-max(ear,max(face,limb));
+            float curlBack=smoothstep(.044,.098,x)*smoothstep(-.18,-.063,y)
+                *(1.-smoothstep(.034,.080,y))*smoothstep(-.161,-.021,z)
+                *(1.-smoothstep(.048,.122,z))*(1.-ocular);
+            float apron=smoothstep(.38,.95,chest)*smoothstep(-.48,-.20,y)*(1.-smoothstep(-.170,-.112,y));
+            float shoulder=smoothstep(-.43,-.20,z)*(1.-smoothstep(-.18,-.01,z));
+            float softness=cat ? .50:1.;
+            float feather=ear*(1.-smoothstep(.047,.067,z))*smoothstep(-.029,.014,z);
+            float lining=feather*smoothstep(.042,.065,x)*(1.-smoothstep(.108,.174,y));
+            comb=mix(comb,right*h.x*8.8-forward*1.65+vertical*(y*9.+.075),curlBack);
+            comb=mix(comb,vertical*.84-right*(h.x*9.)+forward*.31,lining*.94);
+            stretch+=softness*(.23*mantle+.95*curlBack+.26*apron+.34*shoulder*mantle);
+            stretch*=1.-.42*ocular;
+            float toes=1.-smoothstep(.042,.093,y+(cat ? .490:.599));
+            comb=mix(comb,forward*.44-vertical*.83+right*.11*sin(h.x*309.),toes);
+            stretch*=1.-toes*(.38+.44*(1.-smoothstep(.005,.022,y+(cat ? .490:.599))));
+            if(!cat) {
+                float seam=y+.085+.0022*sin(3.14159*saturate(x/.055))-.022*(1.-smoothstep(.084,.174,z));
+                float fold=smoothstep(.088,.111,z)*(1.-smoothstep(.003,.013,abs(seam)));
+                stretch*=1.-.99*fold;
+            }
+            stretch*=1.-.58*ear*(1.-lining);
+            stretch+=lining*(.17+.77*(guard ? 1.:.018));
+            puff+=softness*(.24*mantle+.51*curlBack+.19*apron)+.52*lining;
+            agouti=(cat ? .83:.55)*mantle+.33*cheek+.17*apron;
+            if(guard)base=mix(base,(cat ? float3(.759,.701,.614):float3(.82,.674,.499)),lining);
         }
         float tuft=noise(h.yz*48.+h.x*24.);
         stretch*=.79+.43*tuft;
@@ -352,7 +986,6 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
     // tip. Their shorter neighbours retain the undercoat colour.
     float variation=guard ? .63+.58*r.x : .90+.23*r.y;
     float3 tint=base*gain*(1.+agouti*(variation-1.));
-    uint start=tid*verts;
     for(uint i=0;i<=rings;i++){
         float f=float(i)/float(rings);
         float3 pos=root+reach*(initial*f+.5*(terminal-initial)*f*f)-n*(.055*reach);
@@ -369,17 +1002,30 @@ using Eyelid = metal::mesh<Out,void,32,30,metal::topology::triangle>;
         }
     }
     for(uint i=0;i<faces;i++){
-        uint k=(tid*faces+i)*3;
+        uint k=(first+i)*3;
         out.set_index(k,start+i);
         out.set_index(k+1,start+i+1+(i&1u));
         out.set_index(k+2,start+i+2-(i&1u));
     }
 }
-fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]]) {
+[[mesh]] void coatMS(Tuft out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                     device const uint *ix [[buffer(2)]],constant float4 *patch [[buffer(3)]],
+                     device atomic_uint *meter [[buffer(4)]],object_data const uint *active [[payload]],
+                     uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    writeFibers<Tuft,false>(out,v,u,ix,patch,meter,active,group,tid);
+}
+[[mesh]] void locksMS(LockTuft out,device const V *v [[buffer(0)]],constant U &u [[buffer(1)]],
+                     device const uint *ix [[buffer(2)]],constant float4 *patch [[buffer(3)]],
+                     device atomic_uint *meter [[buffer(4)]],object_data const uint *active [[payload]],
+                     uint3 group [[threadgroup_position_in_grid]],uint tid [[thread_index_in_threadgroup]]) {
+    writeFibers<LockTuft,true>(out,v,u,ix,patch,meter,active,group,tid);
+}
+fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]],
+                     depth2d<float> fineShade [[texture(31)]]) {
     float3 v=normalize(u.eye.xyz-in.p);
     float3 n=float3(in.normal),l=u.sun.xyz;
     float day=u.sun.w,rain=u.time.y;
-    float sun=shadowAt(in.p+n*.018,shadows,u);
+    float sun=sunlight(in.p,n,.018,shadows,fineShade,u);
     float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
     if(mass>.001 && u.cave.x==0. && u.drip.y==0.) {
         float cloud=noise(in.p.xz*.047+u.time.x*float2(.011,.002));
@@ -408,9 +1054,34 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
         col+=pigment*float3(.19,.12,.091)*halo*halo*edge*day;
     }
     col=col*day+a*float3(.084,.139,.266)*(1.-day);
+    if(day<1. && (u.porch[0].w>0. || u.lens.w==0.)) {
+        float3 added=0.;
+        for(uint i=0;i<4;i++){
+            if(u.porch[i].w<=0.)break;
+            LanternRay lamp=hanging(i,in.p,u);
+            float3 h=lamp.ray+v;
+            h*=rsqrt(max(.0001,dot(h,h)));
+            float angle=dot(fiber,h)+.14*dot(n,h);
+            float highlight=exp(-46.*angle*angle);
+            float diffuse=.21+.79*saturate(dot(lamp.ray,n));
+            float through=saturate(dot(-v,lamp.ray));
+            float3 rim=pigment*edge*(.066+.256*through);
+            float3 glint=lock ? .079*highlight*(.58+pigment):.046*highlight*pigment;
+            added+=lamp.light*(diffuse*(a+glint)+rim);
+        }
+        float nearPorch=1.-smoothstep(5.9,11.,distance(in.p,u.eye.xyz));
+        col+=a*paperBounce(in.p,n,nearPorch,u);
+        col+=added*((1.-day)*nearPorch);
+    }
     if(u.saver.w>0. && day<1.){
         float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
         col+=float3(.47,.64,1.)*(1.-day)*(1.-.41*rain)*(a*(.20+.26*lunar)+pigment*(.026+.044*lunar));
     }
-    return half4(half3(col),1);
+    // Fold the projected strand direction onto a half diamond. The
+    // sign marks pixels belonging to the coat for the final resolve.
+    float4 ends=u.vp*float4(fiber,0.);
+    float2 axis=ends.xy*float2(1.,-1.)-(in.position.xy/u.screen.xy-.5)*2.*ends.w;
+    axis*=u.screen.xy;
+    float bin=axis.x*(axis.y<0. ? -1.:1.)/max(.001,abs(axis.x)+abs(axis.y));
+    return half4(half3(col),half(bin-2.));
 }

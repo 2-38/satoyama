@@ -41,14 +41,16 @@ final class Atlas {
         let path=satoyamaBundle.url(forResource:"relief",withExtension:"bin",subdirectory:"Assets")!
         data=try! Data(contentsOf:path,options:.mappedIfSafe)
     }
-    func global(_ device:MTLDevice)->MTLTexture {
+    func global(_ device:MTLDevice,queue:MTLCommandQueue?=nil)->MTLTexture {
         if let texture {return texture}
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:10800,height:5400,mipmapped:true)
         desc.storageMode = .shared
         let t=device.makeTexture(descriptor:desc)!
         data.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,10800,5400),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:10800)}
-        let c=device.makeCommandQueue()!.makeCommandBuffer()!
-        let b=c.makeBlitCommandEncoder()!;b.generateMipmaps(for:t);b.endEncoding();c.commit();c.waitUntilCompleted()
+        if let q=queue ?? device.makeCommandQueue(),let c=q.makeCommandBuffer(),let b=c.makeBlitCommandEncoder() {
+            b.generateMipmaps(for:t);b.endEncoding();c.commit()
+            if queue==nil {c.waitUntilCompleted()}
+        }
         texture=t
         return t
     }

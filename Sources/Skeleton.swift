@@ -56,17 +56,26 @@ final class QuadRig {
     // Derived once for each mesh under rigLock. Stored in bind units so
     // the same samples serve a juvenile, an adult and both screen scales.
     private var soles = [[Float]]()
-    private func fitPads(_ surface: Surface) {
+    fileprivate private(set) var contours = [[V]]()
+    private func fitPads(_ surface: Surface, _ name:String) {
         guard surface.vertices.count == skin.count else { return }
         for bone in [QuadBone.frontPawL, .frontPawR, .hindPawL, .hindPawR] {
             let b = bone.rawValue
-            let points = skin.indices.filter { Int(skin[$0].j0) == b && skin[$0].w0 > 0.5 }
+            var points = skin.indices.filter { Int(skin[$0].j0) == b && skin[$0].w0 > 0.5 }
                 .map { surface.vertices[$0].p.xyz - bones[b].tail }
+            if name=="dogNear" || name=="catNear" {
+                let cat=name=="catNear"
+                let sole=PawPads(bones[b],soles.count<2,cat)
+                let hull=(cat ? PawPads.feline:PawPads.canine).map{sole.sample($0)-bones[b].tail}
+                contours.append(hull)
+                points+=hull
+            }
+            let clearance:Float=(name=="catNear" || name=="dogNear") ? 0.00048:0.001
             let heights: [Float] = (-8...10).map { step in
                 let a = Float(step) * 0.05, py = cos(a), pz = sin(a)
                 var h: Float = -0.016
                 for p in points { h = max(h, p.z * pz - p.y * py) }
-                return points.isEmpty ? 0.004 : min(0.026, h + 0.001)
+                return points.isEmpty ? 0.004 : min(0.026, h + clearance)
             }
             soles.append(heights)
         }
@@ -97,7 +106,7 @@ final class QuadRig {
             return nil
         }
         let result=decode(data)
-        result?.fitPads(Surface.get(name))
+        result?.fitPads(Surface.get(name),name)
         cache[name] = .some(result)
         return result
     }
@@ -351,6 +360,21 @@ enum QuadSolver {
             let worldP = base + (right * localXZ.x + forward * localXZ.z) * size
             let h = Paving.height(P(worldP.x, worldP.z), paved, paving)
             return (h - base.y) / max(0.05, size)
+        }
+
+        // Roll the actual pad envelope across the grade. On a bank the
+        // uphill toe makes first contact, not the pivot under the ankle.
+        // Cap the adjustment at a step edge, preserving the wrist reach.
+        func fittedSole(_ slot:Int,_ pitch:Float,_ yaw:Float,_ target:V,_ ground:Float)->Float {
+            let flat=rig.sole(slot,pitch)
+            if rig.contours.isEmpty {return flat}
+            let turn=rotY(yaw*0.5)*rotX(pitch)
+            var support:Float = -.infinity
+            for local in rig.contours[slot] {
+                let d=turn*local
+                support=max(support,groundYBind(target+d)-d.y)
+            }
+            return max(flat-0.009,min(flat+0.011,support-ground+0.00034))
         }
 
         // Update / initialize continuous locomotion cycle & spring-damper tail state
@@ -805,7 +829,7 @@ enum QuadSolver {
             )
 
             // Ground foraging or water bowl drinking target
-            let lowerLip = skull.local(isCat ? V(0, -0.085, 0.125) : V(0, -0.093, 0.193))
+            let lowerLip = skull.lowerLip
             if let wh = waterHeight, feeding > 0.001 {
                 let lip = tilt * lowerLip
                 let clearance: Float = isCat ? 0.016 : 0.018
@@ -976,7 +1000,7 @@ enum QuadSolver {
                 padTarget.x *= (1.0 - 0.18 * drive * (1.0 - gallopWeight * 0.6))
             }
             let gY = groundYBind(padTarget)
-            let sole = rig.sole(footSlot, fs.pawPitch)
+            let sole = fittedSole(footSlot,fs.pawPitch,thoraxYaw,padTarget,gY)
             if isHare && !fs.grounded {
                 // During hare airborne launch, forelegs tuck under chest, then reach forward for landing!
                 let tuckPhase = sin(Float.pi * sat(fs.swingProgress))
@@ -1077,7 +1101,7 @@ enum QuadSolver {
             } else {
                 hindPawPitch = fs.pawPitch
             }
-            let sole = rig.sole(footSlot, hindPawPitch)
+            let sole = fittedSole(footSlot,hindPawPitch,pelvisYaw,padTarget,gY)
             if isHare && !fs.grounded {
                 // The whole pelvis has already left the ground. Keep the
                 // toes underneath it during recovery, clear of both thighs.

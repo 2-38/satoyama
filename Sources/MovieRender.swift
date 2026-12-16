@@ -7,6 +7,7 @@ struct MovieRequest: Codable {
     var archive: Archive
     let timeline: MovieTimeline
     let camera: Camera
+    var magnification: Float?
     let underground: Subsurface
     let showWater: Bool
     let sound: Bool
@@ -68,6 +69,7 @@ enum MovieRender {
         let renderer = try Renderer(device)
         renderer.region(job.archive.region, job.archive.origin)
         renderer.camera = job.camera
+        renderer.fixedMagnification = min(3.64, max(1, job.magnification ?? 1))
         renderer.underground = job.underground
         renderer.showScale = false
         renderer.showWater = job.showWater

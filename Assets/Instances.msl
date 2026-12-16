@@ -1,10 +1,552 @@
 struct Placement {
     float4 anchor,x,y,z,tint;
 };
-float3 piecePoint(V a,Placement b,constant U &u) {
+// Both spars and the two laced edges pin the sail. Use the same
+// displacement for colour, reflections and the shadow cascade.
+float3 canvas(float u,float v,float t) {
+    float phase=t*1.814+u*5.243-2.61*v;
+    float su=sin(M_PI_F*u),sv=sin(M_PI_F*v);
+    float a=.018*sin(phase)+.004*sin(phase*2.37);
+    float b=.018*cos(phase)+.00948*cos(phase*2.37);
+    return float3(a*su*sv,sv*(M_PI_F*cos(M_PI_F*u)*a+5.243*su*b),
+                  su*(M_PI_F*cos(M_PI_F*v)*a-2.61*sv*b));
+}
+// Solve h + (dh/dr) r = waterline along a spoke, then intersect
+// r = .031 + (.015/.084) * (h + .039) with the cup and the floor.
+// The world-Y components of the transformed axes account for the tilt.
+float4 liquidPoint(float3 pos, Placement b) {
+    float r=length(pos.xz);
+    float2 d=pos.xz/max(.00001,r);
+    float2 gradient=float2(b.x.y,b.z.y)/max(.00001,b.y.y);
+    float slope=dot(d,gradient);
+    float depth=mix(-.0365,.037,pow(max(0.,b.anchor.w),.73));
+    float h=min(depth,.0439-.046*length(gradient));
+    float reach=(.031+.17857143*(h+.039))/(1.+.17857143*slope);
+    float rim=min(reach+.00014,(h+.0389)/max(.0001,slope));
+    float meniscus=.00074*exp(-max(0.,rim*(1.-r))*810.)*smoothstep(-.038,-.034,h-rim*slope);
+    return float4(d.x*rim*r,h-slope*r*rim+meniscus,d.y*rim*r,meniscus);
+}
+// Radial capillary waves in metres and horizontal partial derivatives.
+// The moving contact is expressed relative to the centre of this basin.
+float3 impact(float2 q,float phase,float frequency,float decay,float strength) {
+    float r=sqrt(dot(q,q)+.000004);
+    float theta=r*frequency-phase;
+    float a=exp(-decay*r)*strength;
+    float v=sin(theta);
+    return float3(a*v,a*(frequency*cos(theta)-decay*v)*q/r);
+}
+float3 surfaceRipple(float2 q,Placement b,constant U& u){
+    float t=u.time.x;
+    float2 inlet=q-float2(b.anchor.w,b.x.w);
+    float3 value=impact(inlet,b.y.w,231.,13.1,.00089*b.z.w);
+    value+=impact(inlet,b.y.w*2.-.4,374.,19.5,.00032*b.z.w);
+    float3 breeze=float3(.000078,.0065,-.0031);
+    float a=dot(q,float2(83.,-39.7))+t*3.2;
+    value+=breeze*float3(sin(a),cos(a),cos(a));
+    if(u.time.y>0.) {
+        for(int k=0;k<5;k++) {
+            float hit=t*3.7+float(k)*.193;
+            float2 seed=float2(floor(hit),float(k)*17.);
+            float alpha=6.283*hash(seed);
+            float2 point=.141*sqrt(hash(seed+11.47))*float2(cos(alpha),sin(alpha));
+            float2 d=q-point;
+            float front=fract(hit)*.164;
+            float strength=.00104*smoothstep(0.,.015,front)*(1.-smoothstep(.085,.164,front));
+            float crest=length(d)-front;
+            float band=exp(-1850.*crest*crest);
+            value+=impact(d,front*366.,366.,6.,strength*band*u.time.y);
+        }
+    }
+    // Surface tension lifts the edge against the sloping inner wall.
+    float len=max(.0001,length(q));
+    float lift=.00167*exp(min(0.,(len-.15815)*538.));
+    float cup=b.tint.x;
+    if(cup>.005) {
+        float dist=max(.0001,length(inlet));
+        float rim=dist-.0383*cup;
+        float lip=.001*cup*exp(-363.*abs(rim));
+        value+=float3(lip,-lip*363.*sign(rim)*inlet/dist);
+    }
+    return value+float3(lift,q/len*(lift*538.));
+}
+float sweepCycle(float time,float lane) {
+    return fract(time*(.493+.015*lane)+.083*lane);
+}
+float bladeAngle(float phase,float rain) {
+    return .034+.699*rain*(1.-cos(6.2831853*saturate(phase/.816)));
+}
+float2 bladePivot(float i) {
+    return float2(mix(.451,-.072,i),.067);
+}
+float cabHeight(int kind) {return kind==0 ? .753:kind==1 ? .623:.874;}
+float3 glassPoint(float2 pts,int kind) {
+    float belt=kind==0 ? .937:kind==1 ? .846:.887;
+    float z=kind==0 ? 1.558:kind==1 ? .954:1.447;
+    float tilt=kind==0 ? .238:kind==1 ? .406:.309;
+    float v=pts.y;
+    float x=pts.x;
+    float post=z-.046-v*tilt;
+    float bulge=(1.-x*x)*(.117-.035*v);
+    float w=.635+v*(.006-.079*v)+.005*sin(2.37*post);
+    return float3(w*x,belt+cabHeight(kind)*v+.019*bulge,post+bulge+.051);
+}
+float3 bladePoint(float4 a,float kind,float lane,constant U& u) {
+    float time=sweepCycle(u.time.x,lane);
+    float theta=bladeAngle(time,u.time.y);
+    int model=int(kind+.5);
+    float2 d=float2(cos(theta),sin(theta));
+    float2 q=bladePivot(a.w)+float2(-dot(d,float2(a.x,-a.y)),dot(d.yx,a.xy));
+    return glassPoint(q/float2(.616,cabHeight(model)),model)+float3(0.,0.,a.z);
+}
+
+// Bend a cross section about the tangent of a travelling wave. The
+// head barely translates. Gill opercula and the lower lip alternate.
+// All three passes including the two shadows share the same positions.
+float3 swim(float3 point,float m,float2 st,Placement b,constant U &u,thread float3 &normal) {
+    float t=u.time.x;
+    float breath=sin(10.48*t+b.anchor.w);
+    float id=4.19*b.anchor.w;
+    float phase=8.38*t+id;
+    if(m==177.)point.x+=sign(point.x)*(.002+.0019*breath)*st.x*st.x*saturate(sin(st.y*M_PI_F));
+    if(m==180.)point.y-=.0023*(1.-breath)*st.y*smoothstep(.01,.47,-st.x);
+    if(m==178.) {
+        float w=st.y*st.y;
+        float s=sin(phase+7.13*point.z);
+        if(abs(point.x)>.015) {
+            float kick=w*(.023*s+.009*cos(phase*2.));
+            point.y+=kick;
+            point.x+=sign(point.x)*w*(.022*sin(phase+.53));
+            normal.y+=w*.23*s;
+        } else {
+            point.x+=w*(.009*s+.0041*sin(phase+point.y*47.));
+            normal.z+=w*.16*s;
+        }
+    }
+    float x=saturate(.5-point.z);
+    float a=5.78*x-phase;
+    float amplitude=.042+.051*b.x.w;
+    float slope=amplitude*x*(2.*sin(a)+5.78*x*cos(a));
+    float side=rsqrt(1.+slope*slope);
+    float dx=point.x*side;
+    point.z+=dx*slope;
+    point.x=dx+amplitude*x*x*sin(a);
+    normal.xz=side*float2(normal.x-normal.z*slope,normal.z+normal.x*slope);
+    return point;
+}
+// Use the same local optical frame in the shadow and surface passes.
+// Its X sign is stable because the two eyes do not cross the midline.
+inline float3 lizardPose(float3 v,float z,Placement b) {
+    float head=smoothstep(.038,.049,z),tail=1.-smoothstep(-.082,-.005,z);
+    float yaw=b.anchor.w*head+b.y.w*tail;
+    float pitch=b.x.w*head;
+    float y=v.y*cos(pitch)+v.z*sin(pitch);
+    float f=v.z*cos(pitch)-v.y*sin(pitch);
+    return float3(v.x*cos(yaw)+f*sin(yaw),y,f*cos(yaw)-v.x*sin(yaw));
+}
+// Offset from the tangent point of the two resting loops. A negative
+// station stays on the bank even where the rear loop crosses +Z.
+inline float3 snakePoint(V a,Placement b,thread float3& normal) {
+    float3 p=a.p.xyz;
+    if(a.n.w==244. && a.c.w<=0.)return p;
+    if(a.n.w==246.) {
+        p.z-=.037*(1.-b.y.w);
+        float flick=b.z.w*smoothstep(.168,.194,p.z);
+        p.y+=.00351*flick;
+        p.x+=.00141*flick;
+    }
+    float2 aim=float2(b.anchor.w,b.x.w);
+    float bend=max(1.e-5,length(aim));
+    float3 delta=float3(aim,0.)/bend;
+    float r=.081/bend;
+    float t=min(p.z,.081)/r;
+    float3 center=float3(0.,.008483,0.)+r*(delta*(1.-cos(t))+float3(0.,0.,sin(t)));
+    float3 tangent=delta*sin(t)+float3(0.,0.,cos(t));
+    float3 right=normalize(float3(tangent.z,0.,-tangent.x));
+    float3 f=float3(-right.z,0.,right.x);
+    float start=asin(tangent.y);
+    float radius=.042/max(.00001,start);
+    float beta=start-clamp(p.z-.081,0.,.042)/radius;
+    if(p.z>.081) {
+        center+=f*radius*(sin(start)-sin(beta));
+        center.y+=radius*(cos(beta)-cos(start));
+    }
+    center+=f*max(0.,p.z-.123);
+    float3 vertical=float3(0.,cos(beta),0.)-f*sin(beta);
+    float3 forward=f*cos(beta)+float3(0.,sin(beta),0.);
+    normal=right*normal.x+vertical*normal.y+forward*normal.z;
+    return center+right*p.x+vertical*(p.y-.008483);
+}
+inline float3 cheliped(V a,Placement b,thread float3 &n) {
+    float3 q=a.p.xyz*1000.;
+    float d=sign(a.p.w);
+    bool right=d>0.,major=right && a.c.w==1.;
+    if(abs(a.p.w)>1.5) {
+        float3 axis=a.c.w==0. ? float3(d*9.319,12.511,19.671):
+            (major ? float3(13.571,10.736,24.919):float3(d*6.734,6.119,18.672));
+        float open=right ? b.z.w:b.y.w;
+        float c=cos(open),s=-d*sin(open);
+        float2 v=q.xy-axis.xy;
+        q.xy=axis.xy+float2(c*v.x-s*v.y,s*v.x+c*v.y);
+        n.xy=float2(c*n.x-s*n.y,s*n.x+c*n.y);
+    }
+    float angle=right ? b.x.w:b.anchor.w;
+    float c=cos(angle),s=sin(angle);
+    float2 center=float2(7.981,6.14);
+    float2 delta=q.yz-center;
+    q.yz=center+float2(c*delta.x+s*delta.y,c*delta.y-s*delta.x);
+    n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
+    return q*.001;
+}
+// Resolve a turn at the nail and a second fold 2.45mm further out.
+// Rotation around the ray's own tangent retains its breadth. Store the
+// ordinal in exact 1/128 increments, leaving both UVs for pigment.
+inline float3 ligule(V a,Placement b,thread float3& n) {
+    float phi=(a.n.w-275.)*128.*(6.2831853/36.);
+    float3 d=float3(sin(phi),0.,cos(phi));
+    float3 q=a.p.xyz;
+    float2 radial=float2(dot(q,d)-.003226,q.y);
+    float2 axis=float2(dot(n,d),n.y);
+    float2 uv=radial;
+    float lower=1.475-.16*step(0.5,fract((a.n.w-275.)*64.));
+    float upper=lower+.968;
+    float t=b.anchor.w;
+    float arm=lower*t;
+    float angle=(uv.x>.00245 ? upper:lower)*t;
+    float2 offset=float2(min(uv.x,.00245),0.);
+    float2 r=uv-offset;
+    float2 cs=float2(cos(angle),sin(angle));
+    float2 v=offset.x*float2(cos(arm),sin(arm))+cs*r.x+cs.yx*float2(-r.y,r.y);
+    float2 nn=cs*axis.x+cs.yx*float2(-axis.y,axis.y);
+    n+=d*(nn.x-axis.x);n.y=nn.y;
+    q+=d*(v.x-radial.x);q.y=v.y;
+    return q;
+}
+inline float3 papilioLeg(V a,Placement b,thread float3& n) {
+    // Rotate the whole leg about its coxa, keeping the joints together
+    // during take-off. Tuck the leading pair furthest back in the air.
+    float s=sin(a.c.w*b.x.w),c=cos(a.c.w*b.x.w);
+    float2 pivot=float2(-.001426,a.p.w);
+    float2 offset=a.p.yz-pivot;
+    n.yz=float2(c*n.y-s*n.z,s*n.y+c*n.z);
+    float2 bent=pivot+float2(c*offset.x-s*offset.y,s*offset.x+c*offset.y);
+    return float3(a.p.x,bent);
+}
+// A pair of grooved tubes share an 11.96 mm centreline. The first
+// portion clears the palps, the remaining material curls under them.
+inline float3 feedingPoint(V a,Placement b,thread float3 &n) {
+    float v=a.p.w;
+    float arc=.001*(max(0.,11.964*v-2.83));
+    float base=.001*min(11.964*v,2.83);
+    float angle=mix(.617,.108,b.anchor.w);
+    float k=mix(1123.4,-14.8,b.anchor.w);
+    float phi=angle-k*arc;
+    float s=sin(phi),c=cos(phi);
+    float hinge=abs(k)>.01 ? (s-sin(angle))/k:-c*arc;
+    float crosswise=abs(k)>.01 ? (c-cos(angle))/k:s*arc;
+    float dz=a.p.z-.01213;
+    float y=-.001151-cos(angle)*base+hinge+dz*s;
+    float z=.01213+sin(angle)*base+crosswise+dz*c;
+    n.yz=float2(c*n.y+s*n.z,c*n.z-s*n.y);
+    return float3(a.p.x,y,z);
+}
+// Waves stay on the soft mantle. A shared rigid transform carries the
+// shell and the collar; the two feelers can reach different heights.
+inline float3 snailPoint(V a,Placement b,thread float3 &n) {
+    float3 q=a.p.xyz;
+    bool small=fract(a.n.w)>.05;
+    float z=small ? q.z*2.32:q.z;
+    float height=small ? q.y*2.32:q.y;
+    float neck=smoothstep(.009,.023,z)*smoothstep(.0005,.0034,height);
+    float y=b.anchor.w*neck;
+    float sine=sin(y),c=cos(y);
+    float axis=small ? .005:.012;
+    q.xz=float2(c*q.x+sine*(q.z-axis),c*(q.z-axis)-sine*q.x+axis);
+    n.xz=float2(c*n.x+sine*n.z,c*n.z-sine*n.x);
+    if(a.n.w>=256.) {
+        float side=a.c.w;
+        float reach=b.x.w*.62+b.y.w*side*.366;
+        float w=a.p.w*(small ? .00104:.00329);
+        q+=w*float3(.7*b.y.w-.24*side*reach,reach,-.718*reach);
+    } else {
+        float front=smoothstep(.004,.009,abs(q.x)*(small ? 2.32:1.));
+        float skirt=front*(1.-smoothstep(.001,.0038,height));
+        float ripple=sin(z*1029.-b.z.w);
+        q.x+=skirt*ripple*sign(q.x)*(small ? .00017:.00035);
+        n.z+=skirt*.136*ripple;
+    }
+    return q;
+}
+inline float3 ranidAxis(V a) {
+    if(a.n.w==245.)return normalize(float3(copysign(.936,a.p.x),.256,.247));
+    if(a.n.w>=239.)return normalize(float3(copysign(.913,a.p.x),.317,.327));
+    if(a.n.w>=235.)return normalize(float3(copysign(.893,a.p.x),.167,.461));
+    return normalize(float3(copysign(.804,a.p.x),.12,.591));
+}
+inline float3 ranidLid(V a,float shutter) {
+    float3 axis=ranidAxis(a);
+    float3 right=normalize(cross(float3(0.,1.,0.),axis));
+    float3 sky=cross(axis,right);
+    float w=a.c.w;
+    float angle=a.n.w==240. ? -1.329+(.595+1.817*shutter)*w:-1.345+(.376+2.028*shutter)*w;
+    return right*sin(a.p.w)+(sky*sin(angle)+axis*cos(angle))*cos(a.p.w);
+}
+// Integrate the tangent, rather than lifting the tip off a rigid
+// planform. The stroke lags towards the trailing edge and distal rays.
+inline float3 batoid(float3 p,Placement b,thread float3 &n) {
+    float arclength=max(0.,abs(p.x)-.042);
+    if(arclength>0.) {
+        float k=arclength/.216;
+        float time=b.anchor.w+6.1*p.z;
+        float stroke=b.x.w;
+        float yaw=.015+.112*k;
+        float a0=yaw*.14+stroke*sin(time-.305*k)*k*.473;
+        float am=yaw*.46+stroke*sin(time-.610*k)*k*.797;
+        float a2=yaw*.76+stroke*sin(time-.915*k)*k*.958;
+        float end=yaw+stroke*sin(time-1.22*k)*k*1.143;
+        float4 angles=float4(a0,am,a2,end),c;
+        float4 s=sincos(angles,c);
+        float4 rule=float4(4.,2.,4.,1.)/12.;
+        float signX=sign(p.x);
+        float h=p.y;
+        p.x=signX*(.042+arclength*(1./12.+dot(c,rule))-h*s.w);
+        p.y=arclength*dot(s,rule)+h*c.w;
+        float slope=6.1*arclength*stroke*k*dot(c*float4(.473,.797,.958,1.143),rule);
+        n.z-=slope*n.y;
+        n.xy=float2(c.w*n.x-s.w*signX*n.y,signX*s.w*n.x+c.w*n.y);
+    }
+    if(p.z < -.16) {
+        float l=-.16-p.z;
+        float k=.68965517*l;
+        float c;float s= sincos(k,c);
+        float sway=sin(b.anchor.w-.72-4.54*l);
+        float x=p.x;
+        p.x=1.45*(1.-c)+c*x;
+        p.z=-.16-s*(1.45-x);
+        p.y+=.021*l*l*sway;
+        n.xz=float2(c*n.x-s*n.z,s*n.x+c*n.z);
+    }
+    return p;
+}
+// Bend in standard lengths so the two flanks, rays and caudal fan
+// remain attached. The body wave travels towards the caudal peduncle;
+// the head moves as one unit, with a much smaller respiratory cycle.
+inline float3 rockfish(V a,Placement b,thread float3 &normal) {
+    float sl=b.z.w,t=b.anchor.w,g=b.y.w;
+    float3 p=a.p.xyz;
+    float m=a.n.w;
+    if(m==289.)
+        p.x+=sign(p.x)*(.0012+.0011*g)*a.p.w*a.p.w*sin(M_PI_F*a.c.w);
+    if(m==290.)p.y-=.00039*(1.-g)*smoothstep(.21,.43,p.z/sl);
+    if(m==291. && abs(p.x)>.0037) {
+        float flex=smoothstep(.0037,.014,abs(p.x))*a.c.w*a.c.w;
+        p.x+=sign(p.x)*.00521*flex*sin(t-2.27*a.c.w);
+        p.y+=.00371*flex*sin(t+1.79*a.c.w);
+        normal.z+=flex*.29*sin(t);
+    }
+    float u=max(.0,.457-p.z/sl);
+    float wave=6.67*u-t;
+    float slope=b.x.w*u*(2.*sin(wave)+6.67*u*cos(wave));
+    float scale=rsqrt(1.+slope*slope);
+    p.x*=scale;
+    p.z+=slope*p.x;
+    p.x+=sl*b.x.w*u*u*sin(wave);
+    normal.xz=scale*float2(normal.x-normal.z*slope,normal.z+normal.x*slope);
+    return p;
+}
+// A propagating blade bend vanishes at the substrate. Bend around the
+// horizontal axis across the leaf, keeping the point and normal together.
+float3 tidalBlade(V a,Placement b,constant U& u,thread float3& normal) {
+    float t=a.c.w;
+    float wave=u.time.x*1.628+b.anchor.w;
+    float amplitude=a.n.w==296. ? .068:.087;
+    float angle=amplitude*t*(sin(wave-2.572*t)+.209*sin(2.147*wave-4.63*t));
+    float c=cos(angle),s=sin(angle);
+    float3 p=a.p.xyz;
+    p.yz=float2(c*p.y-s*p.z,s*p.y+c*p.z);
+    normal.yz=float2(c*normal.y-s*normal.z,s*normal.y+c*normal.z);
+    return p;
+}
+// Continuous ripples running across all metre cells, with an analytic
+// gradient for shading. The change at any LOD boundary is under 15 mm.
+float3 sandWaves(float2 q) {
+    float2 d=float2(11.7,32.4);
+    float2 e=float2(17.,-5.);
+    float2 f=float2(104.,78.);
+    float wave=dot(q,d)+.69*sin(dot(q,e));
+    float b=dot(q,f);
+    float h=.0057*cos(wave)+.00136*sin(b);
+    float2 gradient=-.0057*sin(wave)*(d+.69*cos(dot(q,e))*e)+.00136*cos(b)*f;
+    return float3(h,gradient);
+}
+// Evaluate the two partial derivatives with the displacement. At a
+// grazing angle even a small discontinuity in the normal darkens a
+// whole triangle of the translucent sheet.
+inline float3 liftNet(float2 q,float phase,float t,float rain) {
+    float x=q.x,y=q.y;
+    float sx=saturate(1.-(x/.727)*(x/.727)),sy=max(0.,y*(1.70-y)*1.38408);
+    float weight=sx*sy;
+    float2 edge=float2(sx>0. ? -3.78416*x*sy:0.,(1.70-2.*y)*1.38408*sx);
+    float push=t*1.748+phase;
+    float a=8.03*x+1.38*y-push,b=2.1*x-2.73*y-push*.87;
+    float c=24.14*x+2.92*y+.634*sin(a)-push*.37;
+    float d=71.88*x-7.94*y-4.*sin(c)+.811*push;
+    float amount=.041+.022*sin(b)+.015*sin(a)+.0088*sin(c)+.0019*sin(d);
+    float2 A=cos(a)*float2(8.03,1.38);
+    float2 B=cos(b)*float2(2.1,-2.73);
+    float2 C=cos(c)*(float2(24.14,2.92)+.634*A);
+    float2 D=cos(d)*(float2(71.88,-7.94)-4.*C);
+    float2 slope=amount*edge+weight*(.022*B+.015*A+.0088*C+.0019*D);
+    return float3(weight*amount,slope)*(1.+.374*rain);
+}
+float3 piecePoint(V a,Placement b,constant U &u,texture2d<float> aggregate) {
+    if(a.n.w>=175. && a.n.w<=180.) {
+        float3 n=a.n.xyz;
+        float3 q=swim(a.p.xyz,a.n.w,float2(a.p.w,a.c.w),b,u,n);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==160.) {
+        float3 offset=bladePoint(a.p,a.c.w,b.anchor.w,u);
+        return b.anchor.xyz+b.x.xyz*offset.x+b.y.xyz*offset.y+b.z.xyz*offset.z;
+    }
+    if(a.n.w==139.) {
+        float t=saturate(a.p.z);
+        float r=mix(1.,b.z.w,t);
+        float3 p=b.anchor.xyz+b.z.xyz*t+normalize(b.x.xyz)*(b.anchor.w*(4.*t*(1.-t)));
+        p+=r*(b.x.xyz*a.p.x+b.y.xyz*a.p.y+normalize(b.z.xyz)*length(b.x.xyz)*(a.p.z-t));
+        return sway(float4(p,mix(b.y.w,b.x.w,t)),u);
+    }
+    if(a.n.w==45.) {
+        float2 sample=a.p.xz*.15865;
+        float height=surfaceRipple(sample,b,u).x;
+        return b.anchor.xyz+float3(sample.x,height,sample.y);
+    }
+    if(a.n.w==120.) {
+        float3 q=liquidPoint(a.p.xyz,b).xyz;
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
     float3 p=b.anchor.xyz+b.x.xyz*a.p.x+b.y.xyz*a.p.y+b.z.xyz*a.p.z;
+    if(a.n.w==295. || a.n.w==296.) {
+        float3 axis=a.n.xyz,q=tidalBlade(a,b,u,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w>=286. && a.n.w<=292.) {
+        float3 axis=a.n.xyz,q=rockfish(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w>=282. && a.n.w<286.) {
+        float3 axis=a.n.xyz,q=batoid(a.p.xyz,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==281.) {
+        p.y+=sandWaves(p.xz).x;
+        return p;
+    }
+    if(a.n.w>=275. && a.n.w<276.) {
+        float3 axis=a.n.xyz,q=ligule(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==270.) {
+        float3 axis=a.n.xyz,q=papilioLeg(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==263.) {
+        float3 axis=a.n.xyz,q=feedingPoint(a,b,axis);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w>=255. && a.n.w<258.) {
+        float3 normal=a.n.xyz,q=snailPoint(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*q.x+b.y.xyz*q.y+b.z.xyz*q.z;
+    }
+    if(a.n.w==250.) {
+        float3 normal=a.n.xyz,local=cheliped(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
+    if(a.n.w>=244. && a.n.w<=246.) {
+        float3 normal=a.n.xyz,local=snakePoint(a,b,normal);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
+    if(a.n.w>=237. && a.n.w<=240.) {
+        float3 local=a.p.xyz;
+        float3 pivot=a.p.z<0. ? float3(0.,0.,-.005):float3(0.,.008,.043);
+        if(a.n.w==240.)local+=(ranidLid(a,b.z.w)-a.n.xyz)*.001701;
+        local=pivot+lizardPose(local-pivot,a.p.z,b);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
+    if(a.n.w==226. || a.n.w==236.) {
+        float3 local=a.p.xyz+(ranidLid(a,b.anchor.w)-a.n.xyz)*(a.n.w==236. ? .004021:.003659);
+        return b.anchor.xyz+b.x.xyz*local.x+b.y.xyz*local.y+b.z.xyz*local.z;
+    }
+    if(a.n.w>=224. && a.n.w<224.5) {
+        float3 mm=a.p.xyz*1000.;
+        float throat=smoothstep(4.,15.,mm.z)*(1.-smoothstep(20.,29.,mm.z));
+        throat*=(1.-smoothstep(11.,19.,mm.y))*(1.-smoothstep(3.5,10.8,abs(mm.x)));
+        float flank=smoothstep(-29.,-13.,mm.z)*(1.-smoothstep(-10.,6.,mm.z));
+        flank*=smoothstep(5.,20.,mm.y)*(1.-smoothstep(12.,19.,abs(mm.x)));
+        p+=b.y.xyz*((flank*.317-throat*1.511)*.001*b.x.w);
+        p+=b.x.xyz*(mm.x*(flank+throat)*.000014*b.x.w);
+    }
+
+    // Bury each piece of gravel below the deepest local rut. The top
+    // edge stays at the same height at every distance.
+    if(a.n.w==161.) {
+        float margin=.5-max(abs(a.p.x),abs(a.p.z));
+        float2 q=pavementUV(p.xz);
+        float h=mix(aggregate.sample(repeatS,q,level(0.)).r,
+                    aggregate.sample(repeatS,turnPavement(q),level(0.)).r,weatheredAsphalt(p.xz));
+        // Pin all edge vertices to the same plane, including the crossing
+        // streets and the sides of removable concrete shoulders.
+        p.y+=smoothstep(0.,.057,margin)*clamp((h-.62)*.0063,-.0026,.0013);
+    }
+    if(a.n.w==209. || a.n.w==210.) {
+        // Each household has a drying window. Match the shadow and
+        // reflection transforms even if it starts raining mid-frame.
+        if(u.time.y>.1 || u.time.z<.151+.282*b.z.w)return b.anchor.xyz;
+        if(a.n.w==209.) {
+            float sign=a.p.z>0. ? 1.:-1.;
+            float fall=max(-a.p.y-.139,0.);
+            float phase=b.anchor.w+u.time.x*(2.14+.133*sign)+sign*.61+2.389*fall;
+            float wave=sin(phase+2.47*a.p.w)+.424*cos(phase*1.72-5.61*a.p.w);
+            float slack=fall*fall;
+            p+=b.z.xyz*(sign*(.026+.032*wave)*slack);
+            p+=b.y.xyz*(.0047*slack*wave*wave);
+        }
+    }
+    if(a.n.w==195. || a.n.w==196.) {
+        float t=u.time.x,phase=b.anchor.w;
+        float height=max(0.,a.p.y-.444);
+        float bend=.011*height*height+.016*smoothstep(.02,.45,height);
+        float gust=.74*sin(1.85*t+phase)+.277*sin(5.33*t+a.p.y*4.);
+        p.xz+=float2(gust,.32*cos(t*2.97+phase))*bend*(1.+.46*u.time.y);
+    }
+    if(a.n.w>=200. && a.n.w<=204.) {
+        // The stem and every petal use the same displacement field. Wind
+        // starts at zero exactly at the attachment on the woody spur.
+        float phase=b.anchor.w;
+        float gust=u.time.x*2.19+phase+.37*sin(3.86*u.time.x+phase*.73);
+        float t=(a.n.w==202. || a.n.w==204.) ? max(a.p.z,0.):max(-a.p.y,0.);
+        float range=1.+u.time.y*.54;
+        if(a.n.w==202. || a.n.w==204.) {
+            p+=b.y.xyz*(sin(gust*1.43+4.*t)*.117*range*t*t);
+        } else {
+            float2 flow=float2(sin(gust),.31*cos(gust*1.442));
+            float2 shift=flow*t*(.039+.054*t)*range;
+            p.xz+=shift;
+            p.y+=dot(shift,shift)/max(.004,2.*t);
+        }
+    }
+    if(a.n.w==147.)p.y=max(p.y,.59725);
+    if(a.n.w==134.)p.y+=.019*min(0.,a.p.y);
+    if(a.n.w==142.) p-=b.y.xyz*(.00387*(1.-smoothstep(.16,.91,b.anchor.w)));
+    if(a.n.w>=135. && a.n.w<=138.) {
+        float h=saturate(a.p.y*8.);
+        float phi=u.time.x*2.12+dot(b.anchor.xz,float2(.86,-1.37));
+        float sway=sin(phi)+.34*sin(1.82*phi+b.anchor.w);
+        float across=.42*cos(1.23*phi-.5*b.anchor.w);
+        p.xz+=float2(sway,across)*(h*h*b.x.w*(1.+.67*u.time.y));
+    }
+    if(a.n.w==108.)p+=b.x.xyz*canvas(a.p.w,a.c.w,u.time.x).x;
     if(a.n.w==69. && a.p.y>1.) p.xz-=b.y.xz*(a.p.y-1.);
-    if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66.) {
+    if((a.n.w>=14. && a.n.w<14.5) || a.n.w==65. || a.n.w==66. || a.n.w==140.) {
         p=sway(float4(p,b.y.w+b.x.w*saturate(a.p.z)),u);
     }
     if((a.n.w>=18. && a.n.w<18.5) || a.n.w==67. || a.n.w==68.) {
@@ -19,10 +561,16 @@ float3 piecePoint(V a,Placement b,constant U &u) {
         p+=float3(1.,-.086,.34)*(gust*b.x.w*(1.+.74*u.time.y)*h*h);
     }
     if(a.n.w==61.) {
-        float wave=sin(a.p.w*23.71+b.anchor.w);
-        float taper=1.-a.c.w;
-        p+=b.x.xyz*(.0074*taper*wave)+b.y.xyz*(.004*taper*wave);
-        p+=b.z.xyz*(.033*taper*cos(b.anchor.w+12.*a.p.w));
+        // The walls, lips and cores of a stem have distinct UVs. Bend
+        // them in physical coordinates so coincident rims stay closed.
+        float phase=a.p.x*23.71+b.anchor.w;
+        float taper=1.-smoothstep(-.18,.34,a.p.z);
+        float move=sin(phase)*taper;
+        float wind=sin(2.38*u.time.x+phase+dot(b.anchor.xz,float2(.45,.16)));
+        float fibre=(.0011+.00064*u.time.y)*wind*taper*taper;
+        fibre*=smoothstep(-.056,.014,a.p.y);
+        p+=b.x.xyz*(.0041*move+fibre)+b.y.xyz*(.0034*move+fibre*.38);
+        p+=b.z.xyz*(mix(.026,.0051,b.z.w)*taper*cos(b.anchor.w+12.*a.p.x));
     }
     if(a.n.w==57.) {
         float2 q=float2(a.p.w,a.c.w);
@@ -42,9 +590,29 @@ float3 piecePoint(V a,Placement b,constant U &u) {
         float warp=.0012*sin(b.anchor.w+3.58*a.p.z)+.0008*cos(6.22*a.p.z+.57*b.anchor.w);
         p+=b.y.xyz*warp;
     }
+    if(a.n.w==181.) {
+        float v=a.c.w;
+        float t=b.anchor.w+dot(a.p.xyz,float3(9.,2.,-13.1))+2.3*u.time.x;
+        float drift=.033*sin(t)+.013*sin(.79*t+v*2.);
+        float lift=.016*cos(t)+.008*cos(1.3*t+4.);
+        float gain=v*v*(1.+.51*u.time.y);
+        p+=gain*(b.x.xyz*drift+b.y.xyz*lift-b.z.xyz*lift*.45);
+    }
+    if(a.n.w==182.) {
+        if(p.z < -36.) p.y+=sandWaves(p.xz).x;
+        else {
+            float d=abs(p.x-1.2*sin(p.z*.26)-.32*sin(p.z*.55))+.13*sin(p.z*1.7);
+            p.y+=.026*sin(p.x*2.)*cos(p.z*1.1)+.98*smoothstep(1.38,2.48,d);
+        }
+        p.y-=.026*smoothstep(1.37,3.91,distance(p,u.eye.xyz));
+    }
     if(a.n.w==73.) {
         float r=.025*sin(b.anchor.w+dot(a.p.xyz,float3(2,4,4.6)))+.015*sin(b.anchor.w*1.7+a.p.y*17.+a.p.z*5.);
         p+=(p-b.anchor.xyz)*r;
+    }
+    if(a.n.w==219.) {
+        float settle=shoreDetail(b.anchor.xz,u.eye.xyz);
+        p.y+=b.y.w*(1.-settle);
     }
     if(a.n.w==103.) {
         float taper=mix(1.,b.z.w,a.p.y);
@@ -58,18 +626,138 @@ float3 piecePoint(V a,Placement b,constant U &u) {
     return p;
 }
 vertex Mask instanceDepthVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
-              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
+              texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j];
-    return {u.light*float4(piecePoint(a,data[id],u),1.),float2((a.n.w-14.)*2.5,a.c.w)};
+    return {u.light*float4(piecePoint(a,data[id],u,aggregate),1.),float2((a.n.w-14.)*2.5,a.c.w)};
 }
 vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
-              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+              constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
+              texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j]; Placement b=data[id];
     float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
-    float3 p=piecePoint(a,b,u);
+    float3 p=piecePoint(a,b,u,aggregate);
     float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));
     float4 c=a.c*b.tint;
     float2 st=float2(a.p.w,a.c.w);
+    float mat=a.n.w;
+    if(mat==219.)c=float4(b.tint.xy,a.c.z,b.anchor.w);
+    if(mat==210.)c=a.c;
+    if(mat==209.) {
+        float sign=a.p.z>0. ? 1.:-1.;
+        float fall=max(-a.p.y-.139,0.);
+        float phase=b.anchor.w+u.time.x*(2.14+.133*sign)+sign*.61+2.389*fall;
+        float s1=phase+2.47*st.x,s2=phase*1.72-5.61*st.x;
+        float wave=sin(s1)+.424*cos(s2);
+        float dx=.032*(2.47*cos(s1)+2.37864*sin(s2))*fall*fall/.436;
+        float dy=(.026+.032*wave)*2.*fall+.076448*(cos(s1)-.72928*sin(s2))*fall*fall;
+        n=normalize(n-dx*x+dy*y);
+    }
+    if(mat>=175. && mat<=180.) {
+        float3 d=a.n.xyz;
+        swim(a.p.xyz,mat,st,b,u,d);
+        n=normalize(x*d.x+y*d.y+z*d.z);
+        float band=(.42-a.c.g)*b.y.w*.51;
+        float weight=smoothstep(.024,.146,a.c.g)*(1.-.84*smoothstep(.50,.87,a.c.g));
+        c.rgb=mat==179. ? a.c.rgb:a.c.rgb*(1.+weight*(b.tint.rgb-1.-band));
+        c.a=(mat==176. || mat==178.) ? length(z):1.;
+    }
+    if(mat==172.) {
+        float2 q=a.p.xz;
+        float time=u.time.x+b.anchor.w;
+        float2 d=q-float2(b.x.w,0.);
+        float attack=sin(5.4*time)*.42;
+        float3 wave=impact(d,time*31.6+attack,150.,8.3,.00128);
+        wave+=impact(d,time*47.5+1.34,260.,14.2,.00071);
+        wave+=impact(d,time*22.6-.87,98.,5.8,.00077);
+        if(u.time.y>0.) {
+            float3 shower=surfaceRipple(q*.68,b,u);
+            wave+=shower*float3(1.,.68,.68);
+        }
+        float rim=.00154*exp(-max(0.,.236-length(q))*521.);
+        wave.yz+=q*(rim*521./.236);
+        p.y+=wave.x+rim;
+        n=normalize(y-x*wave.y-z*wave.z);
+        st=d;
+        c=float4(q,time,1.);
+    }
+    if(mat==173.) {
+        // Waves run at the velocity of the local surface. Use travel time
+        // along the falling thread rather than world height as their phase.
+        float t=a.p.w;
+        float time=(u.time.x+b.anchor.w-t);
+        float v=31.6*time+.4*sin(5.4*time);
+        float span=smoothstep(-.014,.16,t);
+        float run=sin(v+a.c.w*2.)+.35*sin(v*2.3-a.c.w*3.);
+        float pulse=cos(v+a.c.w*2.)+.805*cos(v*2.3-a.c.w*3.);
+        float mag=.00022+.00038*span;
+        float drift=(sin(time*12.2)+.53*cos(time*29.3))*.00084;
+        p+=n*(mag*run)+z*(drift*span);
+        float3 path=x*.456-y*(.155496+9.80665*max(0.,t));
+        n=normalize(n+path*(31.6*pulse*mag/dot(path,path)));
+        c=float4(0,0,time,1.);
+    }
+    if(mat==174.) {
+        float duration=2.*a.c.y/9.80665;
+        float time=u.time.x+b.anchor.w;
+        float r=fract(time*.23/duration+a.p.w);
+        float age=min(1.21,r/.23)*duration;
+        p+=x*(age*a.c.x)+y*((a.c.y-4.903325*age)*age)+z*(age*a.c.z);
+        c=float4(0,0,time,1.);
+    }
+    if(mat>145.5 && mat<159.5)c.xyz=a.c.xyz;
+    if(mat>=145. && mat<159.5)c.w=1.;
+    if(mat==160.) {
+        float theta=bladeAngle(sweepCycle(u.time.x,b.anchor.w),u.time.y);
+        float3 d=normalize(-cos(theta)*x+sin(theta)*(y-.48*z));
+        float3 w=normalize(.48*y+z);
+        n=normalize(d*a.n.x+cross(d,w)*a.n.y+w*a.n.z);
+        c=float4(a.c.xyz,1.);
+        mat=154.;
+    }
+    if(mat>=159. && mat<159.5)c.w=b.anchor.w;
+    if(mat==149.)c.w=b.x.w;
+    if(mat>=86. && mat<86.5)c.w=(mat-86.)*.05*length(x);
+    if(mat==156.)c.w=b.y.w;
+    if(mat==141. || mat==142.)c.w=b.anchor.w;
+    if(mat==140.) {
+        float3 axis=normalize(x*(a.c.x/dot(x,x))+y*(a.c.y/dot(y,y))+z*(a.c.z/dot(z,z)));
+        c=float4(axis,b.anchor.w);
+    }
+    if(mat==139.) {
+        float h=length(z),w=length(x);
+        float radial=(b.z.w-1.)*w;
+        float bend=b.anchor.w*(4.-8.*a.p.z);
+        if(a.p.z>=0. && a.p.z<=1.)n=normalize(n-z*((radial+bend*dot(n,x)/w)/(h*h)));
+        st=float2(a.p.w*max(1.,round(6.283185*w*3.)),a.c.w*h*2.53);
+        c.w=a.c.w;
+    }
+    if(mat>=125. && mat<125.04)st=(a.p.xz+a.p.y*float2(.43,.32))*1000.;
+    if(mat>=124. && mat<=128. && a.p.w==0. && a.c.w==1.)st=(a.p.xz+a.p.y*float2(.61,.28))*1000.;
+    if(mat==45.) {
+        st=a.p.xz*.15865;
+        float3 wave=surfaceRipple(st,b,u);
+        n=normalize(float3(-wave.y,1.,-wave.z));
+        c=float4(b.anchor.w,b.x.w,b.y.w,b.tint.x);
+        mat+=b.z.w*.25;
+    }
+    if(a.n.w==120.) {
+        float4 q=liquidPoint(a.p.xyz,b);
+        float3 outward=normalize(x*a.p.x+z*a.p.z+float3(1.e-6,0,0));
+        n=normalize(float3(0,1,0)-outward*(q.w*810.));
+        c=float4(q.x,q.y,q.z,1.);
+    }
+    if((a.n.w==104. || a.n.w==105. || a.n.w==107.) && a.p.w==0. && a.c.w==1.) {
+        // Principal plank direction in boat space. Avoid a sliding
+        // texture on cables, frames and deck furniture when turning.
+        float3 rel=a.p.xyz,weight=abs(a.n.xyz);
+        st=(weight.z>weight.x && weight.z>weight.y) ? rel.yx :
+           (weight.x>weight.y ? rel.yz:rel.xz);
+    }
+    if(a.n.w==108.) {
+        float3 wave=canvas(st.x,st.y,u.time.x);
+        n=normalize(n-wave.y*z/(1.698-.39*st.y)-wave.z*y/(2.141-.57*st.x));
+    }
     if(a.n.w==57.) {
         float breeze=u.time.x*1.394+b.anchor.w;
         float c=cos(breeze+st.x)*.63;
@@ -90,12 +778,492 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==62.)c.xyz=b.tint.xyz;
     if(a.n.w==59. || a.n.w==60. || a.n.w==62.)c.w=b.anchor.w;
     if(a.n.w==68. || a.n.w==66.) c.xyz=a.c.xyz;
+    if(a.n.w==107. || a.n.w==117.) c.xyz=a.c.xyz;
     if(a.n.w==80.)st=float2(b.anchor.w,a.p.y);
     if(a.n.w>=81. && a.n.w<=85.) c.w=b.anchor.w;
     if(a.n.w==84.) c.xyz=a.c.xyz;
-    if(a.n.w==73.)a.n.w=50.;
+    if(mat==73.)mat=50.;
     if(a.n.w==76. || a.n.w==78.)c=a.c;
     if(a.n.w==77. || a.n.w==95. || a.n.w==96.)c.w=b.anchor.w;
-    if(a.n.w==50.)st=float2(b.z.w,b.anchor.w);
-    return {u.vp*float4(p,1.),p,n,c,a.n.w,st};
+    if(mat>=183. && mat<=191.) {
+        n=a.n.xyz;
+        st=a.p.xz;
+        c.w=a.p.y;
+        mat+=(b.y.w+.01+.96*b.anchor.w)*.125;
+    }
+    if(mat==192. || mat==198.)st=float2(a.p.x, dot(a.p.xyz,normalize(float3(0.,.386,-1.))));
+    if(mat==194.) {
+        // Follow the grain along a plank on the deck or a roof batten.
+        float2 q=abs(a.n.y)>.68 ? a.p.xz:float2(a.p.x+.954*a.p.z,a.p.y);
+        st=a.p.y>2.398 ? q.yx:q;
+    }
+    if(mat==197.) {
+        st=a.p.xz;
+        c.w=a.p.y;
+    }
+    if((mat>=224. && mat<224.5) || (mat>=228. && mat<=230.) || (mat>=233. && mat<=234.)) {
+        st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat==232.)c.w=b.anchor.w;
+    if(mat==225. || mat==235.) {
+        float3 axis=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),axis));
+        st=float2(dot(a.n.xyz,right),dot(a.n.xyz,cross(axis,right)));
+    }
+    if(mat==226. || mat==236.) {
+        float3 d=ranidLid(a,b.anchor.w);
+        n=normalize(x*(d.x/dot(x,x))+y*(d.y/dot(y,y))+z*(d.z/dot(z,z)));
+        c.w=1.;
+    }
+    if(mat>=248. && mat<=253.) {
+        st=float2(a.p.x+a.p.z*.427+a.p.y*.433,a.p.y+a.p.z*.817-a.p.x*.385)*1000.;
+        if(mat==250.) {
+            float3 axis=a.n.xyz;
+            cheliped(a,b,axis);
+            n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        }
+        if(mat==252.)c.w=max(1.-a.c.w,b.anchor.w*a.p.w);
+    }
+    if(mat==264. || mat==266. || mat==268.) {
+        st=(a.p.xz+float2(.371,.576)*a.p.y)*1000.;
+    }
+    if(mat==295. || mat==296.) {
+        float3 axis=a.n.xyz;
+        tidalBlade(a,b,u,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+    }
+    if(mat==293. || mat==294.) {
+        st=a.p.xz+float2(-.436,.757)*a.p.y+b.anchor.w;
+        c.w=a.p.y;
+    }
+    if(mat>=286. && mat<=292.) {
+        float3 axis=a.n.xyz;
+        rockfish(a,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        if(mat!=288. && mat!=291.)st=float2(a.p.z,a.p.y)*1000.;
+        float lip=mat==287. ? .058+.941*saturate(a.c.w)*(1.-.468*a.p.w*a.p.w):.5;
+        c.w=mat==291. ? b.z.w:(b.z.w>.21 ? -lip:lip);
+    }
+    if(mat>=282. && mat<286.) {
+        float3 axis=a.n.xyz;
+        batoid(a.p.xyz,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        st=(a.p.xz+a.p.y*float2(.47,.851))*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat==281.) {
+        float2 r=sandWaves(p.xz).yz;
+        if(a.n.y>.5)n=normalize(float3(-r.x,1.,-r.y));
+    }
+    if(mat==276.) {st=a.p.xz*1000.;c.w=a.n.y;}
+    if(mat==279.) {
+        st=float2(a.p.x+.723*a.p.z,.967*a.p.y+.334*a.p.z)*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat>=275. && mat<276.) {
+        float3 axis=a.n.xyz;
+        ligule(a,b,axis);
+        n=normalize(axis.x*x+axis.y*y+axis.z*z);
+    }
+    if(mat==270.) {
+        float3 axis=a.n.xyz;
+        papilioLeg(a,b,axis);
+        n=normalize(axis.x*x+axis.y*y+axis.z*z);
+        st=a.p.yz*1000.;
+        c.w=1.;
+    }
+    if(mat>=261. && mat<=263.) {
+        st=(a.p.xz+a.p.y*float2(.69,.371))*1000.;
+        if(mat==263.) {
+            float3 axis=a.n.xyz;
+            feedingPoint(a,b,axis);
+            n=normalize(axis.x*x+axis.y*y+axis.z*z);
+        }
+    }
+    if(mat>=255. && mat<258.) {
+        float3 norm=a.n.xyz;
+        snailPoint(a,b,norm);
+        n=normalize(x*norm.x+y*norm.y+z*norm.z);
+        st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat>=244. && mat<=246.) {
+        float3 axis=a.n.xyz;
+        snakePoint(a,b,axis);
+        n=normalize(x*axis.x+y*axis.y+z*axis.z);
+        if(mat==245.) {
+            float3 face=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),face));
+            st=float2(dot(a.n.xyz,right),dot(a.n.xyz,cross(face,right)));
+        }
+        c.w=a.p.y*1000.;
+    }
+    if(mat==247.) {
+        c.w=b.anchor.w*a.p.w;
+        st=a.p.xz*1000.;
+    }
+    if(mat>=237. && mat<=240.) {
+        float3 axis=mat==240. ? ranidLid(a,b.z.w):a.n.xyz;
+        float3 d=lizardPose(axis,a.p.z,b);
+        n=normalize(x*d.x+y*d.y+z*d.z);
+        if(mat==239.) {
+            float3 face=ranidAxis(a),right=normalize(cross(float3(0.,1.,0.),face));
+            st=float2(dot(axis,right),dot(axis,cross(face,right)));
+        } else if(mat>=238.)st=a.p.xz*1000.;
+        c.w=a.p.y*1000.;
+    }
+    if(mat==241. || mat==242.) {
+        st=a.p.xz*1000.;
+        c.w=mat==241. ? b.anchor.w:a.p.y*1000.;
+    }
+    if((mat==252. || mat==247.) && b.anchor.w<0.) {
+        float2 axis=float2(cos(b.z.w),sin(b.z.w));
+        float2 q=a.p.xz*b.y.w-axis*b.x.w;
+        st=float2(dot(axis,q),axis.x*q.y-axis.y*q.x)*1000.;
+        c.w=-1.;
+    }
+    if(mat==227.) {
+        st=a.p.xz*(1000./abs(b.z.w));
+        if(b.z.w<0.)st*=float2(length(x),length(z));
+        c=float4(b.z.w,b.anchor.w,a.p.y,1.);
+    }
+    if(mat==299.)st=a.p.xz;
+    if(mat==301.)st=a.p.xy;
+    if(mat==300.) {
+        float3 profile=liftNet(a.p.xy,b.anchor.w,u.time.x,u.time.y);
+        p+=z*profile.x;
+        n=normalize(z-x*profile.y-y*profile.z);
+    }
+    if(mat==50.)st=float2(b.z.w,b.anchor.w);
+    return {surfacePosition(p,u),p,n,c,mat,st};
+}
+
+
+
+// A grass hair is a signed physical radius either side of the
+// tangent. Both sides follow the same point on the moving rachis.
+vertex Out awnVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
+                 constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]]) {
+    V a=v[j]; Placement b=data[id];
+    float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
+    float3 q=b.anchor.xyz+x*a.p.x+y*a.p.y+z*a.p.z;
+    float3 n=normalize(x*a.n.x+y*a.n.y+z*a.n.z);
+    float h=max(0.,a.p.y), scale=length(y);
+    float wx=q.x*1.25+q.z*.61+u.time.x*2.1;
+    float wz=u.time.x*3.1+b.anchor.w+q.x*4.;
+    float gust=sin(wx)+.35*cos(wz);
+    float3 flow=float3(1.,-.086,.34)*b.x.w*(1.+.74*u.time.y)*h;
+    float3 p=q+flow*gust*h;
+    // Apply the derivative of the displacement to the fibre tangent.
+    float slope=cos(wx)*(n.x*1.25+n.z*.61)-1.4*sin(wz)*n.x;
+    n=normalize(n+flow*(slope*h+2.*gust*n.y/scale));
+    Out o={surfacePosition(p,u),p,n,a.c*b.tint,a.n.w,float2(0.)};
+    return signedStrand(o,a.p.w*scale,u);
+}
+fragment half4 awnFS(Out in [[stage_in]],half4 below [[color(0)]],constant U& u [[buffer(1)]],
+                      depth2d<float> wide [[texture(0)]],depth2d<float> spot [[texture(31)]]) {
+    if(u.cave.x==1. && in.p.z>u.cave.y)discard_fragment();
+    float3 eye=normalize(u.eye.xyz-in.p),n=normalize(in.n);
+    float r=in.local.y, edge=abs(in.local.x);
+    float alpha=smoothstep(-.71,.71,r-edge)-smoothstep(-.71,.71,-r-edge);
+    if(alpha<.007)discard_fragment();
+    float d=dot(n,u.sun.xyz);
+    float soft=sqrt(saturate(1.-d*d));
+    float back=pow(saturate(-dot(eye,u.sun.xyz)),4.);
+    float sun=sunlight(in.p,u.sun.xyz,.0006,wide,spot,u)*(1.-.711*u.time.y);
+    float3 pigment=pow(max(in.c.rgb,float3(.01)),float3(2.2));
+    float3 tint=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));
+    float3 lit=(.292+sun*tint*(.183+.74*soft+.63*back))*u.sun.w;
+    float3 fibre=pigment*(lit+.019+.013*soft);
+    return half4(mix(below.rgb,half3(fibre),half(alpha)),below.a);
+}
+
+// Drops use metres in the plane of the glass. The two sizes remain
+// pinned. Vertical runs accelerate, leaving a narrow wet trace above.
+inline float4 windowDrops(float2 q,float pitch,float t) {
+    float2 bend=0;
+    float bead=0,trail=0;
+    float2 shift=q*float2(1.886,1.386);
+    float mod=.29+.71*noise(shift);
+    float2 glass=q+.019*float2(noise(shift*11.),noise(shift.yx*7.));
+    for(int i=0;i<2;i++) {
+        float scale=i==0 ? 42.:83.;
+        float2 p=float2x2(.915,.403,-.403,.915)*glass*scale;
+        float2 id=floor(p);
+        float2 center=.207+.586*float2(hash(id),hash(id+92.51));
+        float2 d=fract(p)-center;
+        d.y*=.85;
+        float r=.018+.119*powr(hash(id+4.61),1.52);
+        float w=clamp(pitch*scale,.004,.17);
+        float f=1.-smoothstep(r-.59*w,r+.51*w,length(d));
+        f*=(1.-smoothstep(.77,2.35,w/r))*smoothstep(.161,.456,mod*hash(id+83.13));
+        bead+=f;
+        bend+=f*d/r;
+    }
+    float col=floor(q.x*17.);
+    float v=hash(float2(col,4.));
+    float clock=q.y*1.417+.37*t+v*13.;
+    float delay=hash(float2(col,3.22))*6.283;
+    float a=clock-.055*sin(.52*t+delay);
+    float k=floor(a);
+    float stem=hash(float2(col,k));
+    float x=fract(q.x*17.)-.22-.56*stem;
+    x+=.039*cos(23.5*q.y+delay);
+    float y=fract(a)-.236;
+    float r=.037+.044*hash(float2(k,col));
+    float s=length(float2(x,y*7.93));
+    float cover=1.-smoothstep(r-.013,r+.022,s);
+    float mark=1.-smoothstep(.012,.044,abs(x));
+    float alive=smoothstep(.34,.87,v);
+    trail=alive*mark*smoothstep(-.01,.024,y)*(1.-smoothstep(.05,.61,y));
+    float f=alive*cover;
+    bead+=f+trail*.23;
+    bend+=f*float2(x,y*7.93)/r;
+    return float4(bend,saturate(bead),trail);
+}
+// Two-sided geometric panes. Only the entering surface composites the
+// image, leaving the dashboard, seats and far scenery in the same frame.
+fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],constant U& u [[buffer(1)]],
+                             texture2d<float> closeMirror [[texture(30)]]) {
+    if(u.cave.x==1. && in.p.z>u.cave.y)discard_fragment();
+    float3 eye=normalize(u.eye.xyz-in.p);
+    float3 n=normalize(in.n);
+    float nv=dot(eye,n);
+    if(in.m==300.) {
+        // Filter both yarn directions independently. At a subpixel
+        // pitch the area average keeps the view through the mesh steady.
+        float3 face=n;
+        float2 weave=in.local*float2(500.,462.);
+        float2 w=max(float2(.004),fwidth(weave));
+        float2 d=abs(fract(weave)-.5);
+        float2 strand=1.-smoothstep(.139-w*.53,.139+w*.53,d);
+        strand=mix(strand,float2(.278),smoothstep(.22,.662,w));
+        float net=1.-(1.-strand.x)*(1.-strand.y);
+        float2 seams=min(float2(.757,1.7)-abs(in.local),float2(.757,in.local.y));
+        float hem=1.-smoothstep(0.,.003+max(w.x,w.y)*.002,min(seams.x-.024,seams.y-.016));
+        float area=mix(net,.95,hem);
+        float facing=abs(dot(eye,face));
+        float transmit=pow(max(.002,1.-area),1./max(.221,facing));
+        float fiber=noise(in.local*float2(147.,39.));
+        float ambient=.024+.333*u.sun.w;
+        float sun=abs(dot(face,u.sun.xyz))*(1.-.62*u.time.y);
+        float3 dyed=pow(in.c.rgb,2.2)*(ambient+u.sun.w*(.079+.696*sun));
+        dyed*=.967+.141*fiber-.105*hem;
+        return half4(half3(mix(dyed,float3(below.rgb),transmit)),below.a);
+    }
+    if(in.m==231.) {
+        // Both sides of one optically thin membrane. Preserve the
+        // resolved water, stones, legs and far wings through the film.
+        float grazing=1.-abs(nv);
+        float3 mirror=reflect(-eye,n);
+        float light=noise(mirror.xz*4.71+mirror.y*2.13);
+        float sky=smoothstep(-.42,.48,mirror.y+.29*light);
+        float3 reflection=mix(float3(.045,.102,.037),float3(.711,.839,.973),sky);
+        float3 film=float3(below.rgb);
+        float sheen=.023+.143*pow(grazing,5.);
+        float2 uv=in.local;
+        float tint=noise(uv*float2(12.661,5.014)+grazing*.186);
+        float pigment=(1.-smoothstep(.04,.34,uv.x))*smoothstep(.57,.951,uv.y);
+        float3 body=mix(float3(1.),in.c.xyz,.056+.184*pigment);
+        float3 colors=.808+.192*cos(12.566*grazing+6.283*tint+float3(.237,1.694,4.71));
+        float3 illuminant=reflection*colors*(.671+.694*light)*(.021+.979*u.sun.w);
+        float3 image=mix(film*body,illuminant,sheen);
+        float spark=pow(saturate(dot(mirror,u.sun.xyz)),774.);
+        image+=float3(.98,.897,.76)*(.651*spark*u.sun.w);
+        return half4(half3(image),.148h);
+    }
+    if(nv<=0.)discard_fragment();
+    if(in.m>61.5 && in.m<62.5) {
+        float day=u.sun.w;
+        float3 r=reflect(-eye,n);
+        float2 a=in.local;
+        float2 gasket=1.-abs(a);
+        float edge=1.-smoothstep(.037,.099,min(gasket.x,gasket.y));
+        float rain=u.time.y;
+        float2 dirt=a*float2(1.2,1.7);
+        float ripple=noise(dirt*float2(18.,6.4)+in.c.w);
+        float wear=smoothstep(.48,.96,ripple)*(.043+.14*rain);
+        float4 drops=0.;
+        float pitch=distance(in.p,u.eye.xyz)/(1.07*u.screen.y*u.optics.x*max(.23,nv));
+        if(rain>0. && pitch<.006) {
+            float2 q=float2(dot(in.p.xz,float2(n.z,-n.x)),in.p.y);
+            drops=windowDrops(q+in.c.w*3.94,pitch,u.time.x)*(1.-smoothstep(.0019,.006,pitch));
+            wear*=1.-.84*drops.w;
+        }
+        float3 env=laneDome(in.p,r,u,.036+wear);
+        if(u.pane.y>0. && dot(n.xz,u.pane.xz)>.999 && abs(dot(in.p.xz,u.pane.xz)-u.pane.w)<.012) {
+            float2 uv=in.position.xy/u.screen.xy+.102*drops.xy;
+            float3 image=closeMirror.sample(linearS,uv).rgb;
+            env=mix(env,image,u.pane.y);
+        }
+        float fresnel=.053+.851*powr(saturate(1.-nv),5.);
+        float3 transmitted=float3(below.rgb)*float3(.889,.955,.971);
+        transmitted*=1.-wear-.172*edge;
+        float3 through=mix(transmitted,env,saturate(fresnel+.087*day+.36*wear));
+        float sun=powr(saturate(dot(r,u.sun.xyz)),684.);
+        through+=day*sun*float3(1.13,.91,.554)*(1.-rain);
+        through+=in.c.rgb*(.058*day+.012+wear*.29);
+        float shine=powr(saturate(.45+dot(drops.xy,float2(.31,-.76))),4.);
+        through=mix(through,env*.54+.143*through+(.049+.297*day)*shine,drops.z*.58);
+        return half4(half3(through),.24h);
+    }
+    if(in.m>171.5) {
+        float3 p=in.p;
+        float3 through=float3(below.rgb);
+        float t=in.c.z;
+        float day=u.sun.w;
+        float3 r=reflect(-eye,n);
+        float3 env=laneDome(p,r,u,.036);
+        float3 halfDir=normalize(u.sun.xyz+eye);
+        float spec=powr(saturate(dot(halfDir,n)),392.);
+        float fresnel=.021+.968*powr(saturate(1.-nv),5.);
+        if(in.m<172.5) {
+            float d=length(in.local);
+            if(u.wash.w>0. && abs(u.wash.y-p.y)<.012) {
+                float3 tangent=r-reflect(-eye,float3(0,1,0));
+                float4 flat=u.vp*float4(p.x,u.wash.y,p.z,1.);
+                float4 warped=flat+u.vp*float4(tangent.x,-tangent.y,tangent.z,0.)*.109;
+                float2 uv=.5+float2(.5,-.5)*warped.xy/max(.002,warped.w);
+                float2 fade=min(uv,1.-uv);
+                float live=smoothstep(0.,.034,min(fade.x,fade.y))*u.wash.w;
+                env=mix(env,closeMirror.sample(linearS,uv).rgb*(1.23+.23*day),live);
+            }
+            float2 grain=in.local+float2(.003*cos(7.63*t),.0019*sin(3.6*t));
+            float bubbles=.25+.75*noise(539.*grain);
+            float foam=(1.-smoothstep(.006,.026,d))*bubbles;
+            float ring=.5+.5*sin(150.*d-t*31.6);
+            float band=mix(.216,1.,exp(-11.7*d))*ring;
+            float crescent=powr(saturate(dot(n,normalize(float3(.38,.78,.31)))),14.);
+            float fringe=smoothstep(.223,.236,length(in.c.xy));
+            float3 floor=through*float3(.49,.781,.773);
+            floor+=float3(.011,.053,.056)*(day+.062);
+            float3 body=mix(floor,env,saturate(fresnel+.044+.072*band));
+            body+=(day+.065)*((.373*foam+.042*crescent+band*.024+fringe*.033)+spec*1.36);
+            return half4(half3(body),.19h);
+        }
+        float glow=.037+.963*day;
+        float gleam=powr(saturate(dot(r,normalize(float3(.36,.62,-.52)))),11.);
+        float3 bend=refract(-eye,n,.75);
+        float pin=powr(saturate(dot(bend,normalize(float3(-.45,-.846,.28)))),24.);
+        float3 layer=mix(through*float3(.64,.92,.944),env,.284+fresnel*.66);
+        layer+=glow*((.58*gleam+.4*pin+1.23*spec)+float3(.014,.047,.051));
+        return half4(half3(layer),.19h);
+    }
+    float wet=0.;
+    if(u.time.y>.0) {
+        // Droplets collect between the blade passes. Recover the most
+        // recent sweep phase at this point on the glass.
+        float2 uv=in.local;
+        float cleared=0.;
+        if(int(in.m+.5)==159) {
+            int kind=int((in.m-159.)*10.+.5);
+            float now=sweepCycle(u.time.x,in.c.w);
+            float2 q=float2((uv.x*2.-1.)*.616,uv.y*cabHeight(kind));
+            for(int j=0;j<2;++j){
+                float2 relative=q-bladePivot(float(j));
+                float angle=atan2(relative.y,-relative.x);
+                float s=length(relative);
+                if(s<=.519 && s>=.081 && angle>.034 && angle<1.432) {
+                    float pass=acos(clamp(1.-(angle-.034)/.699,-1.,1.))*.1298704336;
+                    float dt=min(fract(now-pass),fract(now-(.816-pass)));
+                    cleared=max(cleared,1.-smoothstep(.038,.386,dt));
+                }
+            }
+        }
+        float2 box=uv*float2(132.,84.);
+        float2 id=floor(box);
+        float2 drop=fract(box)-.14-.72*float2(hash(id),hash(id+710.));
+        float radius=.039+.141*hash(id-121.);
+        float dist=length(drop*float2(1.,.87))/radius;
+        float amount=(1.-cleared)*(1.-smoothstep(.63,1.16,dist));
+        float fade=1.-smoothstep(2.1,8.,distance(in.p,u.eye.xyz)*(2070./u.screen.y));
+        wet=amount*fade;
+        n=normalize(n+wet*float3(drop.yx,drop.x)*4.8);
+    }
+    float3 r=reflect(-eye,n);
+    float3 layer=laneDome(in.p,r,u,.044);
+    float2 b=min(in.local,1.-in.local);
+    float seam=smoothstep(.004,.072,min(b.x,b.y));
+    float tint=smoothstep(.25,.41,in.c.x);
+    float through=.37+tint*.42;
+    float fresnel=.08+.82*pow(1.-nv,4.41);
+    float3 base=float3(below.rgb)*mix(float3(.65,.824,.84),float3(.92,.969,.949),tint)*through;
+    float3 sheen=layer*(.485+.47*seam);
+    float3 color=base*(1.-fresnel)*(.7+.3*seam)+sheen*fresnel;
+    color+=wet*(.037+.104*u.sun.w);
+    return half4(half3(color),.19h);
+}
+
+// Small transparent caps on the ridges of the upper leaf surface.
+// Fetch the shaded blade at the point of contact. Attenuate the far side,
+// then add a narrow transmitted arc and a reflected patch of sky.
+fragment half4 dropFS(Out in [[stage_in]],half4 leaf [[color(0)]],constant U& u [[buffer(1)]]) {
+    float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    float nv=dot(n,eye);
+    if(nv<=0. || in.c.y<-.12)discard_fragment();
+    float3 r=reflect(-eye,n);
+    float3 through=refract(-eye,n,.751);
+    float3 root=normalize(in.c.xyz);
+    float grazing=pow(1.-nv,4.);
+    float envelope=smoothstep(-.26,.36,in.c.y);
+    float light=dot(through,normalize(float3(.39,-.87,.33)));
+    float3 pigment=float3(leaf.rgb)*(.49+.78*pow(saturate(light),12.));
+    float caustic=pow(saturate(dot(r,normalize(float3(.31,-.73,-.55)))),5.);
+    float upper=smoothstep(.06,.39,r.y)*(.5+.47*smoothstep(.74,.984,r.y));
+    float gleam=pow(saturate(dot(r,normalize(float3(-.54,.65,.54)))),28.);
+    float ray=pow(saturate(dot(n,normalize(eye+u.sun.xyz))),119.);
+    float window=pow(saturate(dot(r,normalize(float3(.43,.53,.756)))),66.);
+    float day=u.sun.w,edge=.037+.921*grazing;
+    float3 dome=float3(.749,.872,.943)*(upper+gleam+.14)*(day+.037);
+    float3 body=mix(pigment,dome,edge);
+    body+=(.096*caustic+.041*upper+.81*pow(gleam,2.)+.38*window+1.04*ray)*(day+.026);
+    body+=pigment*(1.24*caustic+.027)*day;
+    body+=float3(.33,.52,.17)*day*pow(saturate(dot(-through,root)),31.)*.305;
+    return half4(half3(mix(float3(leaf.rgb),body,envelope*in.c.w)),leaf.a);
+}
+
+// The web between the rays filters the opaque scene already in the tile.
+// Preserve the split near the ends as a sub-pixel fold at middle distance.
+fragment half4 membraneFS(Out in [[stage_in]],half4 under [[color(0)]],constant U& u [[buffer(1)]],
+                          depth2d<float> wide [[texture(0)]],depth2d<float> fine [[texture(31)]]) {
+    if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
+    float3 n=normalize(in.n),view=normalize(u.eye.xyz-in.p);
+    n=dot(n,view)<0. ? -n:n;
+    float rim=pow(1.-saturate(dot(n,view)),2.3);
+    float x=in.local.x,y=in.local.y;
+    float fork=.225*smoothstep(.44,.98,y);
+    float distanceToRay=abs(abs(fract(x+.5)-.5)-fork);
+    float footprint=distance(in.p,u.eye.xyz)/max(.001,u.screen.y*1.07*u.optics.x*in.c.w);
+    float filter=max(.002,footprint*113.*rsqrt(max(.045,abs(dot(n,view)))));
+    float rib=1.-smoothstep(.004,.071+min(.42,filter),distanceToRay);
+    rib=mix(rib,.27,smoothstep(.28,.77,filter));
+    float joints=1.-smoothstep(.008,.18+filter*.74,abs(fract(y*14.+.017*x)-.5));
+    float sun=sunlight(in.p,n,.00018,wide,fine,u);
+    float light=.42+.38*sun*abs(dot(n,u.sun.xyz))+.12*rim;
+    float3 c=pow(max(float3(.0),in.c.rgb),float3(2.2));
+    float base=1.-smoothstep(.02,.379,y);
+    float3 tint=c*light*(.08+u.sun.w);
+    float3 source=float3(under.rgb);
+    if(u.dive.x>0. && under.a>1.90h && under.a<1.99h) {
+        // The ray exits above the stream behind this membrane. Estimate
+        // internal reflection before mixing the thin, tinted web.
+        float3 pond=float3(.059,.188,.162)*(.076+u.sun.w);
+        source=mix(pond,source,smoothstep(.57,.86,-view.y));
+    }
+    float3 body=mix(source*float3(.86,.91,.81),tint,.177+.136*rim);
+    float3 edge=tint*(1.04-.24*joints)+float3(.081,.054,.014)*(.14+u.sun.w);
+    float3 color=mix(body,edge,saturate(rib*.68+.52*base+.21*rim));
+    if(abs(in.m-291.)<.5) {
+        float weight=saturate(.393+.368*rib+.379*base+.217*rim+.094*joints);
+        float3 cover=c*float3(.872,.968,1.)*(.733+1.03*light)*(.174+u.sun.w);
+        cover+=float3(.071,.055,.043)*rim;
+        cover*=.676+.321*noise(float2(x,17.*y))+.18*sin(y*28.3+3.56*noise(float2(.461*x,1.62*y)));
+        if(u.dive.x>0.) {
+            float path=distance(in.p,u.eye.xyz);
+            float3 loss=exp(-path*float3(1.79,.897,.81)*(1.+u.time.y*.51));
+            float3 depth=exp(min(.0,in.p.y-meanLevel(in.p.z,u))*float3(1.33,.56,.38));
+            cover=cover*loss*depth+(1.-loss)*float3(.059,.188,.162)*(.076+u.sun.w);
+        }
+        color=mix(source,cover,weight);
+    }
+    return half4(half3(color),half(1.25+min(.6,max(.0,-in.p.y))));
 }

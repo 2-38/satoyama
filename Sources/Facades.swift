@@ -2,8 +2,8 @@ import Foundation
 import simd
 
 // Repeating components of a modern building. Module coordinates face +Z.
-// The solid core ends behind the recessed frames: looking along the wall
-// shows a real reveal, gasket, double sash and individual drip edge.
+// Looking along the wall shows the reveal, gasket, double sash and drip
+// edge. Glass composites only after the room behind it has been drawn.
 extension Mesh {
     // Extrude a rounded rectangular profile along the first axis. Positions
     // and directions need no lookup and are shared by every occurrence.
@@ -44,16 +44,7 @@ extension Mesh {
     func windowUnit(_ level:Int,_ blinds:Bool) {
         let metal=rgb(0x556065),silver=rgb(0x9ca1a0),seal=rgb(0x272e2f)
         let fidelity=[0,1,3,6][level]
-        let glassZ:Float = -0.128
-        let white=V(repeating:1)
-        // Local coordinates make a single room visible across both panes.
-        let first=start
-        for p in [P(-1,-1),P(1,-1),P(1,1),P(-1,1)] {
-            add(V(0.536*p.x,0.756*p.y,glassZ),south,white,62,p.x,p.y)
-        }
-        face(first,first+1,first+2,first+3)
         if level==0 {
-            block(-south*0.163,east*0.578,up*0.808,south*0.022,metal,63)
             box(V(0,-0.78,0),V(1.173,0.066,0.235),silver,63)
             box(V(0,0,-0.093),V(0.053,1.55,0.048),metal,63)
             return
@@ -135,11 +126,17 @@ extension Mesh {
         let height=Float(floors)*2.85
         let cool=rgb(0x465251),metal=rgb(0x899393)
         // Keep the path and top of each storey fixed, including save replays.
-        box(up*height*0.5,V(5.84,height,4.919),tone*0.66,64)
-        let decks=(plot%3==0 && use == .tower) || use == .flat
+        var flats=RNG(seed:UInt64(12587+223*plot))
+        let profile=Frontage(use,plot)
         var options=RNG(seed:UInt64(plot+18872))
         for f in 0..<floors {
             let y=Float(f)*2.85
+            let dwelling:Piece=use == .mill ? .workroom:f==0 ? .lobby:flats.r()>0.43 ? .suite:.sitting
+            let flip:Float=flats.r()<0.5 ? 1 : -1
+            let furnish=rgb([0xfff6e9,0xf9f4ff,0xf3ffeb,0xffead8][(plot+f)%4])
+            let household=f==0 ? Float(0.229):flats.r()
+            fit(dwelling,up*y,east*flip,up,south,furnish,size:0.744,bounds:4.731,phase:household,
+                offset:use == .mill ? 2:f==0 ? 1:dwelling == .sitting ? 3:0)
             box(up*(y+2.78),V(6.52,0.19,5.62),tone*0.86,64)
             box(up*(y+2.655),V(6.385,0.061,5.462),cool,63)
             for s:Float in [-1,1] {
@@ -152,7 +149,7 @@ extension Mesh {
                     let limit:Float=side ? 0.914:plot%2==0 ? 1.118:0.862
                     let tall:Float=side ? (plot%2==0 ? 1.51:2.08):(plot%3==0 ? 1.48:1.986)
                     let entry=f==0 && !side && s>0
-                    let balcony=decks && !side && s>0 && f>0
+                    let deck=side ? nil:profile.deck(plot,f,s<0)
                     func wall(_ from:Float,_ to:Float,_ low:Float,_ high:Float) {
                         if high-low<0.006 || to-from<0.006 {return}
                         let c=axis*(b-0.129)+x*((to+from)/2)+up*(y+(low+high)/2)
@@ -162,9 +159,14 @@ extension Mesh {
                         let j=Float(k)
                         let origin=x*(pitch*j)+axis*b+up*y
                         let door=k==0 && entry
-                        let slider=k%2==0 && balcony
+                        let slider=k%2==0 && (deck?.bays.contains(k) ?? false)
                         let beside=entry && abs(k)==1
-                        let span=door || slider ? 1.14:beside ? 0.78:limit
+                        let cheek=deck.map{ d in
+                            d.columns && (d.bays.lowerBound-1...d.bays.lowerBound ~= k ||
+                                          d.bays.upperBound...d.bays.upperBound+1 ~= k)
+                        } ?? false
+                        let clear:Float=cheek ? 1.034:1.14
+                        let span=door || slider ? clear:beside ? 0.78:min(limit,clear)
                         let h:Float=door ? 2.306:slider ? 2.202:tall
                         let low:Float=door ? 0.127:slider ? 0.211:1.46-h*0.5
                         let high=low+h
@@ -180,46 +182,23 @@ extension Mesh {
                         let louvre=seed>0.67 && !door
                         let glass=rgb([0x415969,0x465756,0x36485b][plot%3])*options.r(0.86,1.14)
                         let point=origin+up*(low+h/2)
+                        let screened=f>0 && !side && s>0 && profile.screened(plot,k)
                         fit(louvre ? .blindBay:.windowBay,point,x*(span/1.118),up*(h/1.594),axis,glass,
-                            size:h,bounds:1.491,phase:seed)
+                            size:h,bounds:1.491,phase:seed,wind:screened ? 1:0,offset:j,info:household)
+                        fit(.pane,point,x*(span/1.118),up*(h/1.594),axis,glass,
+                            size:h,bounds:1.491,phase:seed,wind:screened ? 1:0,offset:j,info:household)
+                        if f>0 && !louvre && use != .mill && seed>0.185 {
+                            let textile=rgb([0xfbf0d2,0xa7b6aa,0xb77057,0xc9b09a][(plot+f+(s<0 ? 0:1))%4])
+                            let drawn=seed>0.517 && (k != 0 || side)
+                            fit(drawn ? .curtain:.drape,point,x*(span/1.118),up*(h/1.594),axis,textile,
+                                size:span*0.341,bounds:1.491,phase:household)
+                        }
                         if door {entryway(origin,tone)}
                     }
                 }
                 for _ in 0..<5 {_=rng.r()}
             }
-            if decks && f>0 {
-                let center=V(0,y+0.111,3.122)
-                for j in 0..<6 {
-                    let x=Float(j)*1.06-2.65
-                    let p=V(x,y+0.014,3.215)
-                    box(p,V(1.052,0.023,0.743),timber,2)
-                    if j%2==1 {
-                        rod(p-up*0.033,p,0.052,0.052,cool,63)
-                        rod(p-up*0.041,p-up*0.032,0.039,0.039,rgb(0xffeba6),6)
-                    }
-                }
-                box(center,V(6.54,0.176,0.961),tone*1.07,64)
-                box(center+V(0,-0.088,0.396),V(6.55,0.041,0.161),metal,63)
-                for j in 0..<6 {
-                    let q=center+V((Float(j)-2.5)*1.062,0.083,0.391)
-                    fit(.balustrade,q,east,up,south,V(repeating:1),size:1.12,bounds:1.244)
-                }
-                for sign:Float in [-1,1] {
-                    let q=center+V(sign*3.186,0.083,-0.016)
-                    fit(.balustrade,q,south*0.769,up,east*sign,V(repeating:1),size:0.89,bounds:1.205)
-                    box(q+V(0,0.526,0.404),V(0.052,1.06,0.066),cool,63)
-                }
-                if f%3 != 2 {
-                    let side:Float=f%2==0 ? -1:1
-                    for k in 0...1 {
-                        let a=V(side*(2.853-Float(k)*0.414),y+0.19,3.083)
-                        let h=options.r(0.22,0.36)
-                        rod(a,a+up*h,0.129,0.18,rgb(0xa36947),64,10)
-                        rod(a+up*h,a+up*(h+0.045),0.187,0.187,rgb(0xbd8865),64,12)
-                        foliage(a+up*(h+0.143),V(0.297,0.401,0.309),rgb(0x6d803e),9,&options)
-                    }
-                }
-            }
+            frontage(profile,plot,f,floors,tone)
         }
         // A continuous drainage stack and brackets down each gable.
         for s:Float in [-1,1] {
@@ -249,7 +228,7 @@ extension Mesh {
             for j in 0...4 {
                 let o=bed+V((Float(j)-2)*0.214,plants.r(0.187,0.331),plants.r(-0.1,0.087))
                 let leaves=rgb(j%2==0 ? 0x64803e:0x879943)
-                foliage(o,V(0.277,0.194,0.221),leaves,18,&plants)
+                foliage(o,V(0.277,0.194,0.221),leaves,18,&plants,depth:0.253)
             }
         }
         box(p+V(0,0.041,0.586),V(2.23,0.077,0.45),tone,64)

@@ -11,7 +11,7 @@ extension Mesh {
         let first=world.season?.camp==j
         let cottage=target == .home && (first || rng.r()<0.65)
         guard lot.damage==0 && (cottage || lot.work>0) else {
-            plot(j,lot,p)
+            plot(j,lot,p,Pergola.view(world,j))
             return
         }
         let progress=world.constructed(lot,j)
@@ -28,7 +28,7 @@ extension Mesh {
         }
     }
 
-    private func stack(_ p:V,_ cut:Float,_ timber:V,_ rows:Int) {
+    func stack(_ p:V,_ cut:Float,_ timber:V,_ rows:Int) {
         for y in 0..<rows {
             for x in 0..<3 {
                 let o=p+V(cut*(0.05*Float((x+y)%3)-0.05),0.125*Float(y)+0.07,0.139*Float(x))
@@ -73,6 +73,10 @@ extension Mesh {
         let floors=storeys(kind,j,&final)
         let color=kind == .mill ? rgb(0x915c44):
             rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*final.r(0.84,1)
+        if instanced {
+            structuralFrame(kind,j,floors,progress,color)
+            return
+        }
         let steel=rgb(0x55616a), slab=rgb(0xa39986)
         let barrier=rgb(0xd39145)
         box(up*0.02,V(6.56,0.2,5.65),stone,24)
@@ -319,7 +323,7 @@ extension Mesh {
                         let point=foot+n*(0.296+0.097*u+dither)
                         let reedTint=shade*bedding.r(0.948,1.056)*(1.0-u*0.162)
                         fit(k==0 ? .reedEaves:.reedBundle,point,east*(w/0.284*(j%2==0 ? 1:-1)),n,
-                            axis*(z/0.456),reedTint,size:0.345,bounds:0.733,phase:seed)
+                            axis*(z/0.456),reedTint,size:0.345,bounds:0.733,phase:seed,info:k==0 ? 1:0)
                     }
                 }
                 let first=v.count

@@ -3,6 +3,51 @@ import simd
 
 struct Surface {
     let vertices:[Vertex], indices:[UInt32]
+    let hairGuides:Int
+    let modelled:[Vertex]?
+
+    // Before repacking for the strand shader, only the chignon starts
+    // above 0.399 on U (guides) or V (solid coils). The bob lining and
+    // loose hair around the nape extend all the way to 0.363.
+    static func coil(_ vertex:Vertex)->Bool {
+        vertex.c.w>0.38 || vertex.p.w>0.38
+    }
+
+    // Keep the neutral coordinates intact for lip adhesion, lashes, skin
+    // pigment and growth. Load a second set only for the sculpted surfaces.
+    // Each row stores index, xyz micrometres and a signed unit normal.
+    private static func relief(_ name:String,_ rest:[Vertex])->[Vertex]? {
+        guard name=="male" || name=="female" || name=="maleLow" || name=="femaleLow"
+              || name=="maleLids" || name=="femaleLids",
+              let file=satoyamaBundle.url(forResource:name,withExtension:"form",subdirectory:"Assets"),
+              let data=try? Data(contentsOf:file),data.count>=4,(data.count-4)%14==0 else {return nil}
+        return data.withUnsafeBytes { raw in
+            let words=raw.bindMemory(to:Int16.self)
+            guard Int(words[0])==rest.count,Int(words[1])==(words.count-2)/7 else {return nil}
+            var posed=rest
+            for i in stride(from:2,to:words.count,by:7) {
+                let j=Int(words[i])
+                guard rest.indices.contains(j) else {return nil}
+                let d=V(Float(words[i+1]),Float(words[i+2]),Float(words[i+3]))
+                let n=V(Float(words[i+4]),Float(words[i+5]),Float(words[i+6]))
+                posed[j].p+=F(d*0.000001,0)
+                if length_squared(n)>0 {posed[j].n=F(normalize(n),rest[j].n.w)}
+            }
+            if let url=satoyamaBundle.url(forResource:name,withExtension:"shade",subdirectory:"Assets"),
+               let samples=try? Data(contentsOf:url),samples.count==2*posed.count {
+                // Irradiance lost to nearby folds. Light returned through
+                // a thin ear stays warmer than the shadow in the bowl.
+                for j in posed.indices {
+                    let blocked=Float(samples[j*2])/255
+                    let thin=Float(samples[j*2+1])/255
+                    let shade=V(repeating:1)-blocked*V(0.287,0.352,0.38)
+                    let tint=thin*V(0.042,-0.025,-0.039)*(1-blocked)
+                    posed[j].c*=F(shade+tint,1)
+                }
+            }
+            return posed
+        }
+    }
     private static let surfaceLock=NSLock()
     private static var cache=[String:Surface]()
     static func get(_ name:String)->Surface {
@@ -28,7 +73,21 @@ struct Surface {
             }
             vertices[j].n=F(length_squared(ns)>1e-10 ? normalize(ns):up,vertices[j].n.w)
         }
-        let result=Surface(vertices:vertices,indices:indices)
+        // Accept only complete 7-station ribbons at the very end.
+        // Previous assets (and any other topology) retain all their faces.
+        var guides=0
+        if name.hasSuffix("Comb") || name.hasSuffix("Spring") || name.hasSuffix("Down") {
+            func guide(_ v:Vertex)->Bool {v.c.w > -0.125 && v.c.w < -0.075}
+            if let root=vertices.firstIndex(where:guide) {
+                let n=(vertices.count-root)/14
+                let faces=n*36
+                if n>0,root+14*n==vertices.count,indices.count>=faces,
+                   vertices[root...].allSatisfy(guide),
+                   indices.dropLast(faces).allSatisfy({$0<root}),
+                   indices.suffix(faces).allSatisfy({$0>=root && $0<vertices.count}) {guides=n}
+            }
+        }
+        let result=Surface(vertices:vertices,indices:indices,hairGuides:guides,modelled:relief(name,vertices))
         cache[name]=result
         return result
     }
@@ -37,53 +96,109 @@ extension SIMD4 where Scalar==Float {
     var xyz:V {V(x,y,z)}
 }
 extension Mesh {
+    // Append the topology in a single copy. Offsets refer to a local
+    // vertex span, regardless of previous actors or the reflected part.
+    private func faces(_ indices:ArraySlice<UInt32>,_ offset:UInt32,_ mirrored:Bool=false) {
+        let first=i.count
+        i.append(contentsOf:indices)
+        guard offset>0 || mirrored else {return}
+        i.withUnsafeMutableBufferPointer { triangles in
+            if mirrored {
+                for j in stride(from:first,to:triangles.count,by:3) {
+                    let middle=triangles[j+1]
+                    triangles[j]+=offset
+                    triangles[j+1]=triangles[j+2]+offset
+                    triangles[j+2]=middle+offset
+                }
+            } else {
+                for j in first..<triangles.count {triangles[j]+=offset}
+            }
+        }
+    }
     func asset(_ name:String,_ origin:V,_ basis:simd_float3x3=matrix_identity_float3x3,_ scale:Float=1){
         let surface=Surface.get(name), k=start
-        for a in surface.vertices { add(origin+basis*a.p.xyz*scale,basis*a.n.xyz,a.c.xyz,a.n.w) }
-        for index in surface.indices { i.append(index+k) }
+        v.append(contentsOf:surface.modelled ?? surface.vertices)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in Int(k)..<points.count {
+                let a=points[j]
+                points[j]=Vertex(p:F(base+rotate(origin+basis*a.p.xyz*scale),0),
+                                 n:F(rotate(basis*a.n.xyz),a.n.w),c:F(a.c.xyz,1))
+            }
+        }
+        faces(surface.indices[...],k)
     }
-    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool)->Int? {
+    func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int,_ firstCoat:Float)->(Kasa.Mount?,Int) {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
         let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
         let lod=close ? "":"Low"
-        if close {express(name,origin,nod,turn,t,eyes)}
+        let headStart=v.count
+        if close {express(name,origin,nod,turn,t,eyes,age)}
         else {asset(name+lod,origin,nod)}
-        let hair=Surface.get(name+"Comb"+lod)
+        let hair=Surface.get(name+part+lod)
         let offset=start
+        let axis=V(0,0.007,female ? -0.074:-0.084)
         let reflection=V(mirror ? -1:1,1,1)
-        for x in hair.vertices {
-            var p=x.p.xyz
-            if youth>0 && x.c.w>0.30 {
-                let anchor=V(-0.006,0.036,-0.173)
-                p+=(anchor-p)*(0.46*youth)
+        v.append(contentsOf:hair.vertices)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in Int(offset)..<points.count {
+                let x=points[j]
+                var p=x.p.xyz
+                if firstCoat>0 {
+                    // Shorten the loft, keeping each root where it emerges
+                    // and keeping both silhouettes on the same scalp.
+                    let h=x.n.w-38
+                    if h>0 {p-=normalize(p-axis)*(firstCoat*0.45*h)}
+                }
+                // The coil uses the high V island. Its fine guides have
+                // their own high U island and move with the same knot.
+                if youth>0 && Surface.coil(x) {
+                    let anchor=V(-0.006,0.036,-0.173)
+                    p+=(anchor-p)*(0.46*youth)
+                }
+                points[j]=Vertex(p:F(base+rotate(origin+nod*(p*reflection)),x.p.w),
+                                 n:F(rotate(nod*(x.n.xyz*reflection)),38),c:x.c)
             }
-            add(origin+nod*(p*reflection),nod*(x.n.xyz*reflection),x.c.xyz,38,x.p.w,x.c.w)
         }
-        if mirror {
-            for k in stride(from:0,to:hair.indices.count,by:3) {
-                i.append(hair.indices[k]+offset)
-                i.append(hair.indices[k+2]+offset)
-                i.append(hair.indices[k+1]+offset)
-            }
-        } else {
-            for index in hair.indices {i.append(index+offset)}
-        }
+        let strokes=fineRoots && close && strands ? hair.hairGuides:0
+        let finish=hair.indices.count-36*strokes
+        faces(hair.indices.prefix(finish),offset,mirror)
+        let corneas=v.count
         for s:Float in [-1,1] {
-            let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,female ? 0.00119:0.00219)
-            let gaze=eyes.gaze
-            let rings=close ? 12:6,segments=close ? 32:16
+            let p=origin+nod*V((female ? 0.0315:0.0317)*s,0.00015,(female ? 0.00119:0.00219)-eyes.retraction)
+            let gaze=eyes.fixation(s)
+            // Use the family's existing pigment and facial traits. Both
+            // eyes retain the same brown, with individual crypt patterns.
+            // One UV chart is 16 units; the iris reaches less than four.
+            let tint=Int((31*sat(traits?[3] ?? 0.5)).rounded())
+            let pattern=Int((3*sat(traits?[1] ?? 0.5)).rounded())
+            let band=16*Float(tint*8+pattern+(s>0 ? 4:0))
+            let stretch=close ? Eyelid.span(female):1
+            var margin=[P]()
+            if close {
+                let line=female ? LacrimalRim.female:LacrimalRim.male
+                margin=line.profile(self,headStart,p,s,rotate(nod*east),rotate(nod*up),rotate(nod*south),female,eyes)
+            }
+            let rings=close ? Eyelid.rings:6,segments=close ? Eyelid.sectors:16
             let start=v.count
             for ring in 0...rings {
                 let theta=Float(ring)*1.49/Float(rings)
                 for sector in 0..<segments {
                     let angle=tau*Float(sector)/Float(segments)
                     let offset=P(cos(angle),sin(angle))*sin(theta)
-                    let iris=(offset*0.014-gaze-P(0,0.00054))/0.00543
+                    let iris=(P(offset.x*stretch,offset.y)*0.014-gaze)/0.00555
                     let lens=1-smooth(0.2,1.16,length(iris))
                     let coord=V(offset.x*0.0142,offset.y*0.0139,0.0141*cos(theta)+lens*0.00032)
-                    let normal=normalize(V(offset.x+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
-                    add(p+nod*coord,nod*normal,rotate(nod*south),30,iris.x,iris.y)
+                    let normal=normalize(V(offset.x/stretch+iris.x*lens*0.09,offset.y+iris.y*lens*0.09,cos(theta)))
+                    let mm=P(coord.x*s,coord.y)*1000
+                    let gap=close ? LacrimalRim.clearance(mm,margin):Eyelid.gap(mm,female,eyes.lids)
+                    // Store the two lid clearances in the lengths of the
+                    // normal and gaze axis. Both undergo rigid rotations.
+                    #if DETAIL_STUDY
+                    unscaledRims?.append(gap)
+                    #endif
+                    let axis=rotate(nod*south)*(1+gap.x/32)
+                    add(p+nod*(coord*V(stretch,1,1)),nod*normal*(1+gap.y/32),axis,30,iris.x+band,iris.y)
                     if ring>0 {
                         let a=UInt32(start+(ring-1)*segments+sector),b=UInt32(start+(ring-1)*segments+(sector+1)%segments)
                         face(a,a+UInt32(segments),b+UInt32(segments),b)
@@ -92,24 +207,45 @@ extension Mesh {
             }
         }
         if close {
-            // Behind the lip loop. The recessed arch holds its shape as the jaw opens.
-            let line:Float=female ? -0.069:-0.076
-            oval(origin+nod*V(0,line-0.003-turn.jaw*0.004,0.006),V(0.024,0.013,0.008),rgb(0x391318),0,18)
-            for tooth in -3...3 {
-                let u=Float(tooth)
-                let h=line+0.0045+abs(u)*0.0005
-                let z=Float(0.015)-u*u*0.00061
-                oval(origin+nod*V(u*0.0058,h,z),V(0.0034,0.0037,0.0016),rgb(0x958475),0,10)
+            // Keep a continuous, non-reflecting space behind the lip rows
+            // all the way to the corners, even in the wide I shape.
+            let line:Float=female ? -0.0687:-0.0767
+            let o=origin+nod*V(0,line-0.002-turn.jaw*0.005,-0.029)
+            oval(o,V(0.036,0.019,0.019),rgb(0x4a1820),143,32)
+        }
+        guard hat else {return (nil,corneas)}
+        let shell=v.count
+        let cord=sedgeHat(close,nod,origin)
+        return (Kasa.Mount(shell:shell,knot:cord),corneas)
+    }
+    // Keep the shaded iris circular in the tangent plane of the
+    // fitted socket. The height of a child's face and the family eye
+    // spacing are different scales. Neither measures a cornea.
+    func locateIrises(_ start:Int,_ near:Bool,_ motion:EyeMotion,_ age:Int) {
+        let ring=near ? Eyelid.vertices:7*16
+        let years=Float(min(96,max(0,age)))
+        let radius=Eyelid.pigmentRadius(years)
+        v.withUnsafeMutableBufferPointer { points in
+            for j in [start,start+ring] {
+                let move=motion.fixation(j==start ? -1:1)*(radius/0.00555)
+                let pole=points[j].p.xyz
+                let axis=normalize(points[j].c.xyz)
+                let side=normalize(cross(up,axis))
+                let vertical=cross(axis,side)
+                let sheet=P(16*(points[j].p.w/16).rounded(),years*16)
+                for k in j..<(j+ring) {
+                    let d=points[k].p.xyz-pole
+                    let uv=(P(dot(side,d),dot(vertical,d))-move)/radius
+                    let tile=uv+sheet
+                    points[k].p.w=tile.x
+                    points[k].c.w=tile.y
+                }
             }
         }
-        guard hat else {return nil}
-        let shell=v.count
-        sedgeHat(close,nod,origin)
-        return shell
     }
     // The crown, bound edge and underside share a single profile. Coordinates
     // follow the straw around the head, even as the wearer turns.
-    private func sedgeHat(_ detail:Bool,_ nod:simd_float3x3,_ origin:V) {
+    private func sedgeHat(_ detail:Bool,_ nod:simd_float3x3,_ origin:V)->Int? {
         let straw=rgb(0xb2925f)
         let edge=rgb(0x997341)
         let inner=rgb(0xba9d6c)
@@ -146,7 +282,14 @@ extension Mesh {
         rod(apex-up*0.011,apex+up*0.003,0.035,0.019,edge,7,detail ? 28:12)
         // Tie both ends under the chin, leaving the mouth and cup clear.
         let cord=rgb(0x795838)
-        let knot=local(V(0,0.588,0.079))
+        let knot=local(Kasa.chin)
+        if detail && instanced {
+            // This marker goes through the same lean and jaw morph as
+            // the skin. Both braided ends meet it after posing.
+            let marker=v.count
+            add(knot,nod*south,cord,7)
+            return marker
+        }
         for s:Float in [-1,1] {
             let tie=[V(s*0.112,0.880,0.039),V(s*0.089,0.741,0.047),
                      V(s*0.064,0.653,0.053),V(s*0.047,0.618,0.061),
@@ -157,13 +300,14 @@ extension Mesh {
             }
         }
         if detail {oval(knot,V(0.006,0.005,0.006),cord,7,7)}
+        return nil
     }
-    func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
+    func mammal(_ type:String,_ bodySize:Float,_ gait:Float,_ pace:Float,_ eat:Float,_ t:Float,_ detail:Bool,_ waterHeight:Float?=nil,lap:Float=0,lapPhase:Float?=nil,paved:Bool=false, daylight:Float=1, identity:Int=0, genes:Inheritance?=nil) {
         let assetName = type + (detail ? "Near" : "Far")
         let surface=Surface.get(assetName)
         if let rig = QuadRig.get(assetName),rig.skin.count==surface.vertices.count {
             mammalRigged(type, rig, surface, bodySize, gait, pace, eat, t, detail,
-                         waterHeight, lap: lap, paved: paved, daylight: daylight, identity: identity, genes: genes)
+                         waterHeight, lap: lap, lapPhase:lapPhase, paved: paved, daylight: daylight, identity: identity, genes: genes)
             return
         }
         let cat=type=="cat",hare=type=="hare",fox=type=="fox"
@@ -185,7 +329,7 @@ extension Mesh {
         let shift=V(0,bob+0.008*sin(t*3)-feeding*(head.y-0.194),feeding*0.117)
         var newHead=head+shift
         let muzzle:Float = cat ? 0.55:0.62
-        let lowerLip=skull.local(cat ? V(0,-0.085,0.125):V(0,-0.093,0.193))
+        let lowerLip=skull.lowerLip
         let back = feeding*max(0,0.101-(muzzle-0.396)*bodySize)
         if let height=waterHeight {
             // Keep the lower lip just above the water. The nose remains clear.
@@ -212,7 +356,7 @@ extension Mesh {
                 let z:Float=hare ? (j<2 ? 0.222 : -0.138):fox ? (j<2 ? 0.233 : -0.236):(j<2 ? 0.258 : -0.247)
                 return base+rotate((V(x,0,z)+d)*size)
             }
-            footprints.append(Footprint(center:base,direction:forward,size:size,paws:pads))
+            footprints.append(Footprint(center:base,direction:forward,size:size,paws:pads,owner:identity))
         }
         for a in surface.vertices {
             var p=a.p.xyz
@@ -299,22 +443,14 @@ extension Mesh {
         func mark(_ v:V)->V { (newHead+tilt*v)*size }
         if pet {
             companionFace(cat:cat, skull:skull, head:newHead, tilt:tilt, size:size, t:t+phase,
-                          light:sat(daylight), feeding:feeding, detail:detail)
+                          light:sat(daylight), feeding:feeding, detail:detail,coat:coat)
         } else {
-            cornea(type,skull,newHead,tilt,size,t+phase,daylight,feeding,detail)
+            cornea(type,skull,newHead,tilt,size,t+phase,daylight,feeding,detail,mantle:mantle)
             wildMuzzle(hare,newHead,tilt,skull,size,t+phase,detail)
         }
         if pet {
             if let height=waterHeight, feeding>0.86 {
-                let lip=mark(lowerLip)
-                let dip=smooth(0.86,1,feeding)*lap
-                let y=(lip.y-height+0.0015)*dip
-                let tip=lip+V(0,-y,0.005+0.016*dip)
-                let root=lip+V(0,0.005,-0.012)
-                let middle=(root+tip)*0.5+V(0,0.001,0.003)
-                let w:Float=cat ? 0.005 : 0.007
-                sweep([(root,w,w*0.47),(middle,w*1.26,w*0.45),(tip,w*0.77,w*0.42),
-                       (tip+V(0,0.0009,0.0016),w*0.22,w*0.18)],rgb(0xbc7269),22,9)
+                lapWater(cat,bodySize,mark(lowerLip),height,feeding,lap,lapPhase,detail)
             }
             let first=i.count
             companionTail(cat,coat,size,h,t+phase,detail,drive,gait)
@@ -352,7 +488,7 @@ extension Mesh {
     private func mammalRigged(
         _ type: String, _ rig: QuadRig, _ surface: Surface,
         _ bodySize: Float, _ gait: Float, _ pace: Float, _ eat: Float, _ t: Float, _ detail: Bool,
-        _ waterHeight: Float?, lap: Float, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
+        _ waterHeight: Float?, lap: Float, lapPhase:Float?, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
     ) {
         let isDog = type == "dog"
         let isCat = type == "cat"
@@ -375,9 +511,10 @@ extension Mesh {
         )
 
         if detail {
-            footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld))
+            footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld,owner: identity))
         }
 
+        let jaw=Pant(isDog && detail && waterHeight == nil,t+phase,sat(daylight),pace,eat)
         let bindHead = rig.bones[QuadBone.head.rawValue].head
         let earLHead = rig.bones[QuadBone.earL.rawValue].head
         let earRHead = rig.bones[QuadBone.earR.rawValue].head
@@ -394,6 +531,7 @@ extension Mesh {
         let earRIdx = UInt8(QuadBone.earR.rawValue)
         let rot = pose.rot
         let off = pose.off
+        if detail && instanced && isPet {fitPaws(rig,pose,size,isCat)}
 
         let verts = surface.vertices
         let skin = rig.skin
@@ -404,7 +542,12 @@ extension Mesh {
             let a = verts[idx]
             let s = skin[idx]
             var p = a.p.xyz
-            let vn = a.n.xyz
+            var vn = a.n.xyz
+            if jaw.angle>0 && a.p.w>0 {
+                let rest=p-bindHead
+                p+=(jaw.bend(rest)-rest)*a.p.w
+                vn+=(jaw.turn*vn-vn)*a.p.w
+            }
 
             if applyPuppy || applyEarScale {
                 var wHead: Float = 0
@@ -508,18 +651,11 @@ extension Mesh {
 
         if isPet {
             companionFace(cat: isCat, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
-                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail)
-            let lowerLip = skull.local(isCat ? V(0, -0.085, 0.125) : V(0, -0.093, 0.193))
+                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail,coat:coat)
+            if jaw.angle>0 {panting(jaw,skull,pose.headPos,pose.headRot,size)}
+            let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
-                let lip = mark(lowerLip)
-                let dip = smooth(0.86, 1, feeding) * lap
-                let y = (lip.y - height + 0.0015) * dip
-                let tip = lip + V(0, -y, 0.005 + 0.016 * dip)
-                let root = lip + V(0, 0.005, -0.012)
-                let middle = (root + tip) * 0.5 + V(0, 0.001, 0.003)
-                let w: Float = isCat ? 0.005 : 0.007
-                sweep([(root, w, w * 0.47), (middle, w * 1.26, w * 0.45), (tip, w * 0.77, w * 0.42),
-                       (tip + V(0, 0.0009, 0.0016), w * 0.22, w * 0.18)], rgb(0xbc7269), 22, 9)
+                lapWater(isCat,bodySize,mark(lowerLip),height,feeding,lap,lapPhase,detail)
             }
             let firstTail = i.count
             companionTailRigged(isCat, coat, pose, size, detail)
@@ -527,7 +663,7 @@ extension Mesh {
         } else {
             let isHare = !isFox
             // Orbit-sampled cornea eyes, eyelids, nostrils and curved whiskers locked to the posed head bone
-            cornea(type, skull, pose.headPos, pose.headRot, size, t + phase, daylight, feeding, detail)
+            cornea(type, skull, pose.headPos, pose.headRot, size, t + phase, daylight, feeding, detail,mantle:mantle)
             wildMuzzle(isHare,pose.headPos,pose.headRot,skull,size,t+phase,detail)
 
             // Pelvis-locked 4-bone tail chain (tail0..tail3) with Groom guard-hair pelt support

@@ -79,7 +79,7 @@ extension Game {
     func selectFamily(_ s:Selection) {
         genealogy=s;journal=false;census=false;wildlifeID=nil;follow=nil;tool=0
         renderer.underground.mode=0
-        watchBird=false;observedSparrow=nil;watchTalk=false
+        watchFerry=false;watchBird=false;observedSparrow=nil;watchTalk=false
         if s.group==2 {
             if let a=world.ecology.animals.first(where:{$0.id==s.id}) {
                 if a.species == .sparrow && Watch.slots(world).contains(4) && FieldBird.inView(a,world) {
@@ -94,7 +94,7 @@ extension Game {
         }
         if let j=follow {
             let a=world.people[j],height=world.resident(a)?.stature(world.familyTime) ?? 0.37
-            renderer.camera=Camera(center:pos(a.p)+up*height,yaw:a.heading,pitch:0.14,radius:height*2.44+0.68)
+            transitionCamera(to:Camera(center:pos(a.p)+up*height,yaw:a.heading,pitch:0.14,radius:height*2.44+0.68))
         }
         refresh()
     }

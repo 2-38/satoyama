@@ -153,7 +153,8 @@ extension Mesh {
     // lacquer lip and foot read at both eye height and the table viewpoint.
     func servingDish(_ o:V,_ serving:ServicePose,_ relative:Float) {
         let first=v.count
-        if serving.meal {riceBowl(o,serving)} else {teaCup(o,serving.tilt,0.77)}
+        if !serving.meal {teaCup(o,serving.tilt,0.77,relative);return}
+        riceBowl(o,serving)
         let center=base+rotate(o)
         for j in first..<v.count {v[j].p=F(center+(v[j].p.xyz-center)*relative,v[j].p.w)}
     }
@@ -185,6 +186,7 @@ extension Mesh {
     // An open coopered vessel. A solid cylinder capped at the water line
     // intersects the disk and leaves alternating wedges of wood and water.
     func waterBasin(_ o:V, _ guest:Person?, _ tick:Int, _ fraction:Float, _ detail:Bool) {
+        if instanced {tubSurface(o,guest,tick,fraction);return}
         let count=detail ? 56:24
         let rings:[(r:Float,h:Float)] = [
             (0.108,0),(0.122,0.002),(0.125,0.01),(0.157,0.052),(0.171,0.078),
@@ -210,9 +212,10 @@ extension Mesh {
         var m:Float=45
         if let a=guest, a.species>0 {
             let motion=a.drinkingMotion(fraction)
-            let lip=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.076)
+            let tongue=LapStroke(a.species==2,a.animalScale(tick))
+            let lip=a.p-P(o.x,o.z)+P(sin(a.heading),cos(a.heading))*(a.reach(tick)-0.095+tongue.foot)
             signal=V(lip.x,lip.y,motion.phase)
-            m+=0.25*motion.ripple
+            m+=0.25*motion.ripple*(a.species==2 ? 0.57:1)
         }
         let disk=start
         let plane=o+up*0.075

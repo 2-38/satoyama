@@ -228,14 +228,18 @@ struct ConversationLens {
 // Read positions and goals only. No speculative world steps or random draws.
 struct ConversationView {
 
-    /// The two boxes follow the sill and cabin in Mesh.traffic. A flat
+    /// The two boxes follow each sill and cabin in Mesh.traffic. A flat
     /// road rectangle alone would miss a passing roof at shoulder height.
     struct Vehicle {
-        let chassis, cabin: V
-        init(_ road:Car) {
-            let base=V(road.p.x,0.599,road.p.y)
+        let chassis,cabin,extent:V
+        init(_ road:MotorPose) {
+            let base=V(road.p.x,RoadWheel.floor,road.p.y)
             chassis=base+up*0.51
-            cabin=base+up*1.17-dir(road.yaw)*0.405
+            let rig=road.model==0,bus=road.model==2
+            let shift:Float=rig ? 0.976:bus ? -0.05:-0.31
+            let rise:Float=rig ? 1.31:bus ? 1.32:1.17
+            cabin=base+up*rise+dir(road.yaw)*shift
+            extent=V(rig ? 0.722:bus ? 1.59:1.27,rise-0.81,0.694)
         }
         func blocks(_ eye:V,_ point:V) -> Bool {
             let d=point-eye
@@ -253,7 +257,7 @@ struct ConversationView {
                 }
                 return true
             }
-            return intersects(chassis,V(1.71,0.41,0.74)) || intersects(cabin,V(1.11,0.36,0.67))
+            return intersects(chassis,V(1.71,0.41,0.74)) || intersects(cabin,extent)
         }
     }
     static let moments:[Float] = [0,0.40,0.85,1.4,2.1]
@@ -317,8 +321,8 @@ struct ConversationView {
     }
     var walkers=[Walker]()
     var markers=[V]()
-    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1) {
-        let paving=Paving.Layout(w).map(Paving.Plan.init)
+    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1,cachedPaving:Paving.Plan?=nil) {
+        let paving=cachedPaving ?? Paving.Layout(w).map(Paving.Plan.init)
         let x=w.footing(a.p,paving),y=w.footing(b.p,paving)
         for p in [a,b] {
             let foot=w.footing(p.p,paving),h=w.resident(p)?.stature(w.familyTime) ?? 1
@@ -346,7 +350,7 @@ struct ConversationView {
             vehicles=Self.moments.map { delta in
                 (0..<14).compactMap { j in
                     if paving?.permitsCar(j)==false {return nil}
-                    let car=Car(j,t+delta)
+                    let car=MotorPose(j,t+delta)
                     return distance_squared(midpoint,car.p) < range*range ? Vehicle(car) : nil
                 }
             }

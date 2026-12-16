@@ -1,7 +1,7 @@
 import numpy as np
-def export(name,mesh,color,material):
+def export(name,mesh,color,material,signal=0):
     v=np.asarray(mesh.vertices)
-    pos=np.column_stack((v,np.zeros(len(v))))
+    pos=np.column_stack((v,np.broadcast_to(signal,len(v))))
     n=np.column_stack((mesh.vertex_normals,np.broadcast_to(material,len(v))))
     c=np.column_stack((color,np.ones(len(v))))
     with open('Assets/'+name+'.mesh','wb') as f:

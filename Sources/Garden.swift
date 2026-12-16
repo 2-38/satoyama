@@ -115,7 +115,13 @@ extension Mesh {
                     let p=V(stream(z)+side*(1.96+0.14*Float(layer)),Float(layer)*0.234+0.047,z)
                     stonework(p,V(0.34,0.138,0.312),stone*rng.r(0.77,1.24),&rng)
                     if layer==2 && rng.r()<0.63 {
-                        let o=p+up*0.15
+                        var o=p+up*0.15
+                        // Keep the rim open. Use the next course for plants
+                        // that rooted at the head of the wall by the bridge.
+                        if instanced && distance(abs(P(o.x,o.z)),Shimizu.bank)<0.902 {
+                            o.z-=1.08
+                            o.x+=stream(o.z)-stream(z)
+                        }
                         foliage(o,V(0.39,0.31,0.45),rgb(0x527438),19,&rng)
                         for _ in 0..<3 {
                             let a=o-east*side*0.34+south*rng.r(-0.21,0.21)
@@ -147,6 +153,13 @@ extension Mesh {
             let margin=abs(p.x-stream(z))-1.26*r
             var center=p
             center.y=min(p.y,-0.138-r*0.77+0.31*smooth(0.71,1.25,margin))
+            center=streamSeat(center,V(r*1.24,r*0.77,r))
+            // An isolated round stone has to touch the bed at its own
+            // station. Preserve the current above any taller outcrop.
+            if instanced {
+                let bed=ground(P(p.x,p.z))
+                center.y=min(center.y,bed+0.56*r-0.008)
+            }
             riffles.append(F(center,r))
             rock(center,V(r*1.24,r*0.77,r),stone*rng.r(0.55,1.09),0.2,24)
         }
@@ -156,7 +169,7 @@ extension Mesh {
             if abs(x)>3.38 {
                 let p=P(x,z)
                 let r=rng.r(0.008,0.038)
-                oval(pos(p),V(r,r*0.43,r),stone*rng.r(0.57,1.08),3,6,0.146)
+                gravel(p,r,rng.r(0.57,1.08))
                 if abs(z)>1.22 && rng.r()<0.5 {
                     // Keep the path from the central street to the entrance
                     // clear, including the variation in the parcel centre.
@@ -166,6 +179,60 @@ extension Mesh {
                         site.x=(x<0 ? -1:1)*(margin<0 ? 5.10-0.21*margin:10.49+0.26*margin)
                     }
                     grasses(site,rng.r(0.064,0.21),&rng)
+                }
+            }
+        }
+    }
+}
+
+// Thumb-size chips break out of loose soil at the edges. Across the
+// tread the smaller aggregate comes entirely from the scanned height map.
+extension Mesh {
+    func gravel(_ p:P,_ r:Float,_ value:Float) {
+        if !instanced {oval(pos(p),V(r,r*0.43,r),stone*value,3,6,0.146);return}
+        let side=abs(p.y)
+        let verge=smooth(0.94,1.36,side)
+        let x=abs(p.x)
+        let margin=min(abs(x-4)*1.32,abs(x-8)*0.46,abs(x-12.5))
+        if verge<=0 || margin<0.61 || x<3.55 {return}
+        let theta=dot(p,P(109.72,302.68)),d=dir(theta)
+        let g=0.5+0.5*sin(2.61*theta)
+        let axis=cross(up,d)
+        let rise=r*(0.36+0.37*g)*verge
+        if rise<0.004 {return}
+        let o=pos(p)-up*rise*0.18
+        let dark=rgb(0x68615a),pale=rgb(0xcdbca8)
+        let color=(dark+(pale-dark)*g)*value
+        fit(.shingle,o,axis*(r*(0.53+0.26*g)),up*rise,d*r,color,
+            size:2*r,bounds:1.58*r+0.022,phase:theta)
+    }
+    func flake(_ level:Int) {
+        let steps=[2,5,11,19][level]
+        let slope:Float=0.013
+        func shape(_ a:V)->V {
+            let d=normalize(a)
+            let q=d*d
+            let t=d*pow(dot(q,q),-0.174)
+            let lip=0.016*sin(11*t.x+21*t.z)+0.011*sin(29*t.z+18*t.y)
+            var p=t*(0.918+lip+0.085*sin(dot(t,V(4,3,-2))))
+            p.y=min(p.y,0.80+t.x*0.201-t.z*0.17+lip)
+            p.z=max(p.z,-0.83+t.x*0.19+lip);p.x+=0.18*t.z
+            return p
+        }
+        let width=UInt32(steps+1)
+        for (u,v,h) in [(east,up,south),(up,south,east),(south,east,up)] {
+            for sign:Float in [-1,1] {
+                for j in 0...steps {
+                    for l in 0...steps {
+                        let a=sign*u+v*((Float(l)*2/Float(steps)-1)*sign)+h*(Float(j)*2/Float(steps)-1)
+                        let p=shape(a)
+                        let t=normalize(cross(a,abs(a.y)>0.8 ? south:up))*slope
+                        let b=normalize(cross(a,t))*slope
+                        let n=normalize(cross(shape(a+t)-shape(a-t),shape(a+b)-shape(a-b)))
+                        let k=start
+                        add(p,n,V(repeating:1),134,p.x*0.56+p.z,p.y)
+                        if l>0 && j>0 {face(k-width-1,k-width,k,k-1)}
+                    }
                 }
             }
         }

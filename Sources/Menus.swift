@@ -1,6 +1,21 @@
 import AppKit
 
 extension Game:NSMenuItemValidation,NSMenuDelegate {
+    func cachedCloseLooks(_ subject:CloseLook)->[Camera] {
+        let lotsKey=world.lots.reduce(0) { ($0 &* 31) &+ $1.key }
+        let month=world.season?.month ?? -1
+        let key=(archive.id,world.tick,world.era,world.rain,renderer.coast != nil,month,lotsKey)
+        if let cache=closeLookCache,
+           cache.id==key.0 && cache.tick==key.1 && cache.era==key.2 && cache.rain==key.3 && cache.coast==key.4 && cache.month==key.5 && cache.lotsKey==key.6 {
+            if let hit=cache.items[subject] {return hit}
+            let result=renderer.closeLooks(world,subject)
+            closeLookCache?.items[subject]=result
+            return result
+        }
+        let result=renderer.closeLooks(world,subject)
+        closeLookCache=(key.0,key.1,key.2,key.3,key.4,key.5,key.6,[subject:result])
+        return result
+    }
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
         if menu.title=="野生動物を選ぶ" {
@@ -10,6 +25,35 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
                 let reason=count>0 ? "　"+String(count):group.isEmpty ? "　不在":"　休息中"
                 let item=menu.addItem(withTitle:kind.name+reason,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.target=self;item.tag=120+kind.rawValue
+            }
+            // Regional visitors have no persistent individual ID. Keep
+            // them separate from the counted groups above.
+            var first=true
+            for subject in CloseLook.allCases where subject.visitor && !cachedCloseLooks(subject).isEmpty {
+                if first {menu.addItem(.separator());first=false}
+                let item=menu.addItem(withTitle:subject.title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.target=self;item.tag=subject.rawValue
+            }
+            return
+        }
+        if menu.title=="小さな景色" {
+            for subject in CloseLook.allCases where !subject.visitor && !cachedCloseLooks(subject).isEmpty {
+                let item=menu.addItem(withTitle:subject.title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                item.tag=subject.rawValue;item.target=self
+            }
+            if menu.items.isEmpty {menu.addItem(withTitle:"今は観察できる場所がありません",action:nil,keyEquivalent:"")}
+            return
+        }
+        if menu.title=="港を眺める" {
+            if !world.setting.coastline || !world.hasHarbour {
+                let hint=world.setting.coastline ? "港ができると渡し船が通います":"海のある世界で観察できます"
+                menu.addItem(withTitle:hint,action:nil,keyEquivalent:"")
+                return
+            }
+            for (id,title) in [(50,"渡し船を追う"),(51,"対岸の作業場")] {
+                if id==51 && world.setting.volcano {continue}
+                let entry=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
+                entry.target=self;entry.tag=id
             }
             return
         }
@@ -69,6 +113,14 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let animals=NSMenu(title:"野生動物を選ぶ")
         animals.delegate=self
         observe.insertItem(withTitle:animals.title,action:nil,keyEquivalent:"",at:4).submenu=animals
+        let harbour=NSMenu(title:"港を眺める")
+        harbour.delegate=self
+        observe.insertItem(withTitle:harbour.title,action:nil,keyEquivalent:"",at:7).submenu=harbour
+        let portrait=observe.insertItem(withTitle:"住民や犬猫の顔を見る　⇧L",action:#selector(menuCommand(_:)),keyEquivalent:"",at:3)
+        portrait.tag=52;portrait.target=self
+        let close=NSMenu(title:"小さな景色")
+        close.delegate=self
+        observe.insertItem(withTitle:close.title,action:nil,keyEquivalent:"",at:9).submenu=close
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -87,10 +139,20 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"
             return ongoing || (creation==nil && watchPanel==nil && world.tick > (archive.migration?.world.tick ?? 0))
         }
+        if let subject=CloseLook(rawValue:id) {
+            item.state=watchingSite==subject ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow &&
+                   !cachedCloseLooks(subject).isEmpty
+        }
         if let kind=Species(rawValue:id-120) {
             let a=world.ecology.animals.filter{$0.species==kind && $0.canObserve}
             item.state=a.contains{$0.id==wildlifeID} ? .on:.off
             return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !a.isEmpty
+        }
+        if id==50 || id==51 {
+            item.state=watchFerry && id==50 ? .on:.off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow &&
+                world.setting.coastline && world.hasHarbour && (id==50 || !world.setting.volcano)
         }
         if id==43 {return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !Watch.slots(world).isEmpty}
         if (100...109).contains(id) {
@@ -102,6 +164,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==35 {item.title=watchPanel==nil ? "小窓に切り替える":"通常の表示に戻る";return creation==nil}
         if id==10 {item.title=world.hasBridge ? "橋のそば　R":"川のそば　R"}
         if id==42 && world.population==0 {return false}
+        if id==52 {
+            item.title=portraitMode && follow != nil ? "次の住民や犬猫の顔を見る　⇧L":"住民や犬猫の顔を見る　⇧L"
+            if world.people.isEmpty {return false}
+        }
         if (60...67).contains(id) && !rates.indices.contains(id-60) {item.state = .off;return false}
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
@@ -116,8 +182,9 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
 
 final class Preferences:NSObject {
     unowned let game:Game
-    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:536),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:492,height:622),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     let conversation=NSButton(),mute=NSButton(),motion=NSButton(),feed=NSButton(),notifications=NSButton()
+    let invertZoom=NSButton(),trackpadScroll=NSPopUpButton()
     let access=NSPopUpButton(),models=NSPopUpButton()
     let inspectSaver=NSButton()
     var preview:SaverPreview?
@@ -141,43 +208,61 @@ final class Preferences:NSObject {
             b.frame=NSRect(x:x,y:y,width:w,height:32);b.setAccessibilityLabel(name)
             view.addSubview(b)
         }
-        label("音と表示",494,true)
-        button(mute,"消音",13,26,456,96)
-        button(motion,"視差を軽減",27,162,456,132)
-        button(notifications,"通知の種類…",12,310,456,154,false)
-        button(feed,"スクリーンセーバーに景色を自動反映",37,26,421,282)
-        button(inspectSaver,"プレビュー…",0,310,421,154,false)
+        let dy:CGFloat=86
+        label("音と表示",494+dy,true)
+        button(mute,"消音",13,26,456+dy,96)
+        button(motion,"視差を軽減",27,162,456+dy,132)
+        button(notifications,"通知の種類…",12,310,456+dy,154,false)
+        button(feed,"スクリーンセーバーに景色を自動反映",37,26,421+dy,282)
+        button(inspectSaver,"プレビュー…",0,310,421+dy,154,false)
         inspectSaver.setAccessibilityLabel("スクリーンセーバーをプレビュー")
         inspectSaver.toolTip="Macの設定を変えずに、表示される景色を別のウインドウで確認します"
-        label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",398)
-        label("住民の会話",352,true)
-        button(conversation,"農村から端末内で相談",21,26,315,212)
-        models.frame=NSRect(x:234,y:315,width:232,height:32)
+        label("オフにすると共有した景色を削除し、内蔵の景色に戻ります。",398+dy)
+        label("カメラとトラックパッド",440,true)
+        label("2本指スクロール",408)
+        trackpadScroll.frame=NSRect(x:146,y:403,width:166,height:30)
+        trackpadScroll.addItems(withTitles:["パン（平行移動）","ズーム"])
+        trackpadScroll.target=self;trackpadScroll.action=#selector(apply(_:))
+        trackpadScroll.setAccessibilityLabel("トラックパッドの2本指スクロール")
+        view.addSubview(trackpadScroll)
+        button(invertZoom,"ズーム方向を反転",0,322,403,152)
+        label("ピンチで拡大縮小、2本指ひねりで回転、矢印キーで移動できます。",377)
+        label("住民の会話",342,true)
+        button(conversation,"農村から端末内で相談",21,26,305,212)
+        models.frame=NSRect(x:234,y:305,width:232,height:32)
         models.addItems(withTitles:ResidentModel.allCases.map{$0.title+"  "+$0.size})
         models.target=self;models.action=#selector(apply(_:));models.setAccessibilityLabel("住民の会話モデル");view.addSubview(models)
-        for (field,y) in [(detail,285),(status,259)] {
+        for (field,y) in [(detail,275),(status,249)] {
             field.frame=NSRect(x:26,y:y,width:442,height:22)
             field.font = .systemFont(ofSize:13)
             view.addSubview(field)
         }
         for progress in [transferBar,verifyBar] {
         progress.isIndeterminate=false;progress.minValue=0;progress.maxValue=1
-        progress.style = .bar;progress.frame=NSRect(x:26,y:246,width:432,height:14)
+        progress.style = .bar;progress.frame=NSRect(x:26,y:236,width:432,height:14)
         progress.setAccessibilityLabel("会話モデルの準備");view.addSubview(progress)
         }
-        button(action,"再試行",0,21,211,124,false)
-        button(remove,"削除して切る",0,154,211,164,false)
-        label("取得中やオフの間も、住民は日課を続けます。",184)
-        label("外部AI連携",141,true)
-        access.frame=NSRect(x:21,y:99,width:210,height:32)
+        button(action,"再試行",0,21,201,124,false)
+        button(remove,"削除して切る",0,154,201,164,false)
+        label("取得中やオフの間も、住民は日課を続けます。",174)
+        label("外部AI連携",131,true)
+        access.frame=NSRect(x:21,y:89,width:210,height:32)
         access.addItems(withTitles:game.agentModes);access.setAccessibilityLabel("外部AIの操作権限")
         access.target=self;access.action=#selector(apply(_:));view.addSubview(access)
-        button(NSButton(),"MCP 起動コマンドをコピー",29,235,99,234,false)
-        label("このMacの CLI と MCP に許可する操作です。起動時は常に切です。",68)
-        label("「全操作」では建物の解体や隕石の落下も許可します。",43)
+        button(NSButton(),"MCP 起動コマンドをコピー",29,235,89,234,false)
+        label("このMacの CLI と MCP に許可する操作です。起動時は常に切です。",58)
+        label("「全操作」では建物の解体や隕石の落下も許可します。",33)
     }
     @objc func apply(_ sender:NSControl){
         if sender===models {game.chooseModel(ResidentModel.allCases[models.indexOfSelectedItem])}
+        else if sender===trackpadScroll {
+            game.trackpadScrollPans = trackpadScroll.indexOfSelectedItem == 0
+            if !game.testing {UserDefaults.standard.set(game.trackpadScrollPans,forKey:"satoyama-trackpad-pan")}
+        }
+        else if sender===invertZoom {
+            game.invertZoom = invertZoom.state == .on
+            if !game.testing {UserDefaults.standard.set(game.invertZoom,forKey:"satoyama-invert-zoom")}
+        }
         else if sender===remove {game.removeModel()}
         else if sender===action {
             if game.probeTask != nil || !game.useTalk {game.toggleTalk()}
@@ -225,7 +310,7 @@ final class Preferences:NSObject {
         action.isEnabled=conversation.isEnabled && !game.modelReady
         remove.isEnabled=conversation.isEnabled && !busy && (installed || partial>0)
         remove.title=game.useTalk ? "会話を切りモデルを削除":"モデルを削除"
-        remove.frame=NSRect(x:game.modelReady ? 21:154,y:211,width:205,height:32)
+        remove.frame=NSRect(x:game.modelReady ? 21:154,y:201,width:205,height:32)
         remove.isHidden=busy
         action.setAccessibilityLabel(action.title);remove.setAccessibilityLabel(remove.title)
         mute.state=game.sound.muted ? .on:.off
@@ -234,6 +319,8 @@ final class Preferences:NSObject {
         motion.toolTip=game.systemReducesMotion ? "Macの設定で視差効果を減らしています":"視点の移動を抑えます。スクリーンセーバーにも反映します。"
         feed.state=game.sceneryFeed.enabled ? .on:.off
         feed.isEnabled=game.replay==nil && !game.readonly && game.creation==nil
+        trackpadScroll.selectItem(at:game.trackpadScrollPans ? 0:1)
+        invertZoom.state=game.invertZoom ? .on:.off
         access.selectItem(at:game.agentMode)
     }
     func show(){sync();window.makeKeyAndOrderFront(nil)}

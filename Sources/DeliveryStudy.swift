@@ -32,7 +32,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                P(0.094,0.045),P(0.101,0.068),P(0.102,0.079),P(0,0.079)]
             : [P(0,-0.045),P(0.034,-0.045),P(0.048,0.030),P(0.049,0.036),P(0.051,0.044),P(0,0.045)]
         var gap:Float=1,penetration:Float=0
-        for v in mesh.v where v.n.w==20 {
+        for v in mesh.v where v.n.w==20 || abs(v.n.w-118)<0.1 {
             let d=(v.p.xyz-center)/size
             if length_squared(d)>0.028 {continue}
             let r=sqrt(d.x*d.x+d.z*d.z)
@@ -196,7 +196,7 @@ func exchangeStudy(_ renderer:Renderer) throws {
                         let nominal:Float=(service.meal ? 0.102:0.051)*ServicePose.scale
                         let axis=normalize(up-dir(actor.heading)*(0.70*service.tilt))
                         var outer:Float=0
-                        for v in mesh.v where v.n.w==7 && length_squared(v.c.xyz-dye)<1e-9 {
+                        for v in mesh.v where (v.n.w==7 || v.n.w==119) && length_squared(v.c.xyz-dye)<1e-9 {
                             let d=v.p.xyz-held
                             outer=max(outer,length(d-axis*dot(d,axis)))
                         }

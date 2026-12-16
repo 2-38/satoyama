@@ -9,6 +9,32 @@ struct Placement {
 }
 enum Piece:Int,CaseIterable {
     case pebble
+    case potted,airing
+    case landingBay,ceramicGuard,blueGuard,shadeColumn,crownBand,cedarScreen,shadeFin,lightShelf,stonePier
+    case vineStock,raceme,pinnae
+    case promenade,weatherDeck,guardBay,stairHead,teaLoft,roofArbor,roofBed,roofBirch,roofSeat,pvModule,roofVent,roofStack,roofPipes,roofAerial
+    case pane,sitting,suite,lobby,workroom,drape,curtain
+    case valve
+    case ribbonWeed,gravelBar,baySand,eagleRay,intertidal,eelgrass,kombu
+    case dace,finRays,murasoi,isoFins,chigodara,moridFins
+    case hewnBowl,kakehi,springWater,streamlet
+    case accessCover
+    case tarmac,channel,grate,columnLamp
+    case carrier,hatch,minibus,carrierGlass,hatchGlass,busGlass
+    case castWheel,piercedWheel
+    case upperTeeth,lowerTeeth
+    case limb
+    case undergrass,trefoil,clover
+    case shingle
+    case dogPads,catPads,wristPad
+    case fastener
+    case tabi,leatherBoot
+    case staves,basinWater
+    case yunomi,inside
+    case shorePine,oakCopse,reef
+    case quayside
+    case mooring,buffer,netting,basket,coil,floatBall
+    case wabune,motorLaunch,freight
     case oakPerch,winterPerch,divingPerch
     case roost
     case shelfRock,twig
@@ -26,10 +52,145 @@ enum Piece:Int,CaseIterable {
     case reedBundle,reedEaves
     case screen,light,firewood,splitLog
     case pantile,eaveTile,crownTile
+    case pondFrog,wrinkledFrog,graniteShelf
+    case pondTurtle,sliderTurtle,pondSnout,sliderSnout
+    case skink,grassLizard,driftwood
+    case stripe,snakeBank
+    case ezo,winkle
+    case peacock,tiger,peacockFront,peacockBack,tigerFront,tigerBack
+    case stipes,honeyCap,honeyButton,leafMould
+    case bellisStem,bellisHead,bellisLeaves
+    case shaga,oni,shagaStem,irisFan,oniStem
+    case azaleaWood,azaleaFan,azaleaFlower,hawkTuft,hawkLeaf,hawkHead,hawkBud
+    case redClaw,fiddle,bubbler,redSlope,tidalHood,pellets
+    case darner,damsel,dragonReed
+    case darnerFront,darnerBack,damselFront,damselBack
+    case darnerPane,darnerFan,damselPane,damselFan
+    case hatCord
+    case jack,archFrame,bracePair,walkPlate,guardEnd,starter
+    case screenNet,screenHem
+    var thinFilm:Bool {wingFilm || self == .screenNet}
+    var wingFilm:Bool {
+        switch self {
+        case .darnerPane,.darnerFan,.damselPane,.damselFan:return true
+        default:return false
+        }
+    }
     // Three breakpoints in projected pixels for the representative feature.
+    var transparentWater:Bool {self == .springWater || self == .streamlet}
+    var indoors:Bool {
+        switch self {
+        case .drape,.curtain,.workroom,.suite,.sitting,.lobby:return true
+        default:return false
+        }
+    }
+    var bayHabitat:Bool {self == .intertidal || self == .eelgrass || self == .kombu}
+    var finWeb:Bool {self == .finRays || self == .isoFins || self == .moridFins}
+    var swimming:Bool {self == .dace || self == .murasoi || self == .chigodara || self == .eagleRay || finWeb}
+    var glazing:Bool { self == .pane || finWeb || transparentWater || thinFilm || self == .carrierGlass || self == .hatchGlass || self == .busGlass }
     var limits:V {
         switch self {
+        case .screenNet:return V(63,227,691)
+        case .screenHem:return V(94,247,716)
+        case .jack:return V(13,74,193)
+        case .archFrame:return V(42,181,395)
+        case .bracePair:return V(51,154,439)
+        case .walkPlate:return V(39,117,798)
+        case .guardEnd:return V(45,147,634)
+        case .starter:return V(73,163,654)
         case .pebble:return V(21,58,178)
+        case .potted:return V(30,152,499)
+        case .airing:return V(53,167,590)
+        case .landingBay:return V(42,153,491)
+        case .ceramicGuard:return V(33,83,357)
+        case .blueGuard:return V(34,105,346)
+        case .shadeColumn:return V(47,144,404)
+        case .crownBand:return V(34,154,410)
+        case .cedarScreen:return V(37,149,394)
+        case .shadeFin:return V(42,137,369)
+        case .lightShelf:return V(33,111,352)
+        case .stonePier:return V(41,138,407)
+        case .vineStock:return V(117,403,1337)
+        case .raceme:return V(67,243,822)
+        case .pinnae:return V(47,148,512)
+        case .promenade:return V(126,321,785)
+        case .weatherDeck:return V(126,321,785)
+        case .guardBay:return V(71,196,402)
+        case .stairHead:return V(85,221,437)
+        case .teaLoft:return V(85,221,437)
+        case .roofArbor:return V(121,332,692)
+        case .roofBed:return V(39,109,292)
+        case .roofBirch:return V(51,173,388)
+        case .roofSeat:return V(78,191,419)
+        case .pvModule:return V(87,206,524)
+        case .roofVent:return V(54,211,527)
+        case .roofStack:return V(96,242,515)
+        case .roofPipes:return V(71,192,484)
+        case .roofAerial:return V(56,152,324)
+        case .pane:return V(1,2,4)
+        case .sitting:return V(29,92,207)
+        case .suite:return V(29,92,207)
+        case .lobby:return V(29,92,207)
+        case .workroom:return V(29,92,207)
+        case .drape:return V(16,59,226)
+        case .curtain:return V(16,59,226)
+        case .valve:return V(25,102,357)
+        case .ribbonWeed:return V(92,277,874)
+        case .eagleRay:return V(52,187,581)
+        case .intertidal:return V(61,183,689)
+        case .eelgrass,.kombu:return V(82,317,746)
+        case .baySand:return V(129,516,1981)
+        case .gravelBar:return V(76,207,591)
+        case .murasoi,.isoFins,.chigodara,.moridFins:return V(79,216,598)
+        case .dace:return V(63,192,641)
+        case .finRays:return V(63,192,641)
+        case .hewnBowl:return V(58,214,766)
+        case .kakehi:return V(26,108,378)
+        case .springWater:return V(72,244,702)
+        case .streamlet:return V(23,83,304)
+        case .accessCover:return V(64,224,558)
+        case .tarmac:return V(195,483,1002)
+        case .channel:return V(116,268,584)
+        case .grate:return V(68,206,495)
+        case .columnLamp:return V(95,244,515)
+        case .carrier:return V(204,405,872)
+        case .hatch:return V(204,405,872)
+        case .minibus:return V(204,405,872)
+        case .carrierGlass:return V(204,405,872)
+        case .hatchGlass:return V(204,405,872)
+        case .busGlass:return V(204,405,872)
+        case .castWheel:return V(79,169,258)
+        case .piercedWheel:return V(79,169,258)
+        case .upperTeeth:return V(93,234,510)
+        case .lowerTeeth:return V(93,234,510)
+        case .limb:return V(28,127,448)
+        case .undergrass:return V(54,159,479)
+        case .trefoil:return V(58,183,568)
+        case .clover:return V(52,170,471)
+        case .shingle:return V(13,38,114)
+        case .dogPads:return V(33,79,229)
+        case .catPads:return V(33,79,229)
+        case .wristPad:return V(10,29,83)
+        case .fastener:return V(12,46,106)
+        case .tabi:return V(36,119,353)
+        case .leatherBoot:return V(42,134,385)
+        case .staves:return V(53,177,519)
+        case .basinWater:return V(47,119,378)
+        case .yunomi:return V(38,112,348)
+        case .inside:return V(32,122,347)
+        case .shorePine:return V(23,66,158)
+        case .oakCopse:return V(22,69,168)
+        case .reef:return V(22,79,214)
+        case .quayside:return V(25,108,195)
+        case .mooring:return V(24,93,297)
+        case .buffer:return V(17,68,170)
+        case .netting:return V(60,175,715)
+        case .basket:return V(33,112,286)
+        case .coil:return V(26,66,155)
+        case .floatBall:return V(14,59,125)
+        case .wabune:return V(68,287,827)
+        case .motorLaunch:return V(68,287,827)
+        case .freight:return V(23,82,242)
         case .oakPerch:return V(65,174,415)
         case .winterPerch:return V(65,174,415)
         case .divingPerch:return V(65,174,415)
@@ -39,6 +200,7 @@ enum Piece:Int,CaseIterable {
         case .forewing:return V(32,104,361)
         case .hindwing:return V(32,104,361)
         case .kasa:return V(233,639,1265)
+        case .hatCord:return V(176,389,887)
         case .board:return V(36,121,305)
         case .newel:return V(23,110,256)
         case .handrail:return V(24,132,295)
@@ -47,13 +209,13 @@ enum Piece:Int,CaseIterable {
         case .bloom:return V(21,80,253)
         case .vessel:return V(49,130,302)
         case .quarry:return V(47,159,396)
-        case .sward:return V(30,147,427)
-        case .oat:return V(29,109,389)
+        case .sward:return V(30,193,819)
+        case .oat:return V(29,147,712)
         case .bole:return V(23,112,373)
         case .trunk:return V(23,112,373)
         case .sugi:return V(154,505,1120)
         case .bough:return V(154,505,1120)
-        case .spray:return V(85,222,640)
+        case .spray:return V(171,337,960)
         case .windowBay:return V(40,132,281)
         case .blindBay:return V(40,132,281)
         case .balustrade:return V(39,108,291)
@@ -68,12 +230,140 @@ enum Piece:Int,CaseIterable {
         case .pantile:return V(18,55,141)
         case .eaveTile:return V(19,47,133)
         case .crownTile:return V(17,43,132)
+        case .pondFrog,.wrinkledFrog:return V(45,153,453)
+        case .darner,.damsel:return V(59,181,485)
+        case .darnerFront,.darnerBack,.damselFront,.damselBack,
+             .darnerPane,.darnerFan,.damselPane,.damselFan:return V(47,183,561)
+        case .pondTurtle,.sliderTurtle:return V(54,236,679)
+        case .pondSnout,.sliderSnout:return V(28,104,338)
+        case .skink,.grassLizard:return V(66,234,708)
+        case .driftwood:return V(108,377,894)
+        case .redClaw,.fiddle,.bubbler:return V(47,163,531)
+        case .redSlope,.tidalHood,.pellets:return V(108,366,1071)
+        case .ezo,.winkle:return V(54,194,527)
+        case .leafMould:return V(133,418,1038)
+        case .stipes:return V(57,183,721)
+        case .honeyCap,.honeyButton:return V(32,141,786)
+        case .bellisStem,.bellisLeaves:return V(52,236,931)
+        case .bellisHead:return V(21,84,314)
+        case .shaga,.oni:return V(37,136,481)
+        case .shagaStem,.irisFan,.oniStem:return V(71,241,812)
+        case .azaleaWood,.hawkTuft:return V(74,291,1521)
+        case .azaleaFan,.hawkLeaf:return V(54,184,571)
+        case .azaleaFlower,.hawkHead,.hawkBud:return V(32,108,481)
+        case .peacock,.tiger:return V(42,133,492)
+        case .peacockFront,.peacockBack,.tigerFront,.tigerBack:return V(39,164,527)
+        case .stripe:return V(57,197,615)
+        case .snakeBank:return V(115,469,1274)
+        case .dragonReed:return V(33,151,431)
+        case .graniteShelf:return V(82,245,612)
         }
     }
     func shape(_ level:Int)->Mesh {
         let m=Mesh()
         switch self {
+        case .screenNet:Scaffold(m,level).net()
+        case .screenHem:Scaffold(m,level).selvedge()
+        case .jack:Scaffold(m,level).baseJack()
+        case .archFrame:Scaffold(m,level).standard()
+        case .bracePair:Scaffold(m,level).braces()
+        case .walkPlate:Scaffold(m,level).walk()
+        case .guardEnd:Scaffold(m,level).endGuard()
+        case .starter:Scaffold(m,level).dowels()
         case .pebble:m.cobble(level)
+        case .potted:m.potted(level)
+        case .airing:m.airing(level)
+        case .landingBay:m.landingBay(level)
+        case .ceramicGuard:m.outerGuard(level,false)
+        case .blueGuard:m.outerGuard(level,true)
+        case .shadeColumn:m.shadeColumn(level)
+        case .crownBand:m.crownBand(level)
+        case .cedarScreen:m.cedarScreen(level)
+        case .shadeFin:m.shadeFin(level)
+        case .lightShelf:m.lightShelf(level)
+        case .stonePier:m.stonePier(level)
+        case .vineStock:m.vineStock(level)
+        case .raceme:m.raceme(level)
+        case .pinnae:m.wisteriaLeaves(level)
+        case .promenade:m.roofSurface(level,true)
+        case .weatherDeck:m.roofSurface(level,false)
+        case .guardBay:m.guardBay(level)
+        case .stairHead:m.roofAccess(level,false)
+        case .teaLoft:m.roofAccess(level,true)
+        case .roofArbor:m.roofArbor(level)
+        case .roofBed:m.roofBed(level)
+        case .roofBirch:m.roofBirch(level)
+        case .roofSeat:m.roofSeat(level)
+        case .pvModule:m.pvModule(level)
+        case .roofVent:m.roofVent(level)
+        case .roofStack:m.roofStack(level)
+        case .roofPipes:m.roofPipes(level)
+        case .roofAerial:m.roofAerial(level)
+        case .pane:m.glassUnit()
+        case .sitting:m.flatInterior(level,.sitting)
+        case .suite:m.flatInterior(level,.suite)
+        case .lobby:m.flatInterior(level,.lobby)
+        case .workroom:m.flatInterior(level,.workroom)
+        case .drape:m.veil(level,false)
+        case .curtain:m.veil(level,true)
+        case .valve:m.valve(level)
+        case .ribbonWeed:m.ribbonWeed(level)
+        case .eagleRay:EagleRay(m,level).build()
+        case .intertidal:KelpBed(m,level).rock()
+        case .eelgrass,.kombu:KelpBed(m,level).canopy(self == .kombu)
+        case .baySand:BayFloor.grain(m,level)
+        case .gravelBar:m.gravelBar(level)
+        case .murasoi,.chigodara:BayFish(m,level,cod:self == .chigodara).solid()
+        case .isoFins,.moridFins:BayFish(m,level,cod:self == .moridFins).fins(true)
+        case .dace:m.dace(level)
+        case .finRays:m.finRays(level)
+        case .hewnBowl:m.hewnBowl(level)
+        case .kakehi:m.kakehi(level)
+        case .springWater:m.springWater(level)
+        case .streamlet:m.streamlet(level)
+        case .accessCover:m.manhole(level)
+        case .tarmac:m.tarmac(level)
+        case .channel:m.channel(level,false)
+        case .grate:m.channel(level,true)
+        case .columnLamp:m.columnLamp(level)
+        case .carrier:m.coach(level,0,false)
+        case .hatch:m.coach(level,1,false)
+        case .minibus:m.coach(level,2,false)
+        case .carrierGlass:m.coach(level,0,true)
+        case .hatchGlass:m.coach(level,1,true)
+        case .busGlass:m.coach(level,2,true)
+        case .castWheel:m.roadWheel(level,false)
+        case .piercedWheel:m.roadWheel(level,true)
+        case .upperTeeth:m.incisors(level,true)
+        case .lowerTeeth:m.incisors(level,false)
+        case .limb:m.twigMesh(level)
+        case .undergrass:m.lawn(level)
+        case .trefoil:m.shamrock(level,false)
+        case .clover:m.shamrock(level,true)
+        case .shingle:m.flake(level)
+        case .dogPads:m.pawSole(level,false)
+        case .catPads:m.pawSole(level,true)
+        case .wristPad:m.carpalPad(level)
+        case .fastener:m.fastener(level)
+        case .tabi:m.footwear(level,false)
+        case .leatherBoot:m.footwear(level,true)
+        case .staves:m.washTub(level)
+        case .basinWater:m.liquidGrid(level,false)
+        case .yunomi:m.kiln(level)
+        case .inside:m.liquidGrid(level,true)
+        case .shorePine:m.headlandTree(level,true)
+        case .oakCopse:m.headlandTree(level,false)
+        case .reef:m.strandRock(level)
+        case .quayside:m.stoneSlab(level)
+        case .mooring:m.belayingPin(level)
+        case .buffer:m.dockRubber(level)
+        case .netting:m.dryNet(level)
+        case .basket:m.weaveBasket(level)
+        case .coil:m.laidCoil(level)
+        case .floatBall:m.glassFloat(level)
+        case .wabune:m.hull(level,false)
+        case .motorLaunch:m.hull(level,true)
+        case .freight:m.provisions(level)
         case .oakPerch:m.branchPerch(level,false)
         case .winterPerch:m.branchPerch(level,true)
         case .divingPerch:m.divingPerch(level)
@@ -83,6 +373,7 @@ enum Piece:Int,CaseIterable {
         case .forewing:m.scales(true,level)
         case .hindwing:m.scales(false,level)
         case .kasa:m.weaveHat(level)
+        case .hatCord:m.weaveCord(level)
         case .board:m.bridgePlank(level)
         case .newel:m.bridgeNewel(level)
         case .handrail:m.bridgeRail(level)
@@ -112,6 +403,55 @@ enum Piece:Int,CaseIterable {
         case .pantile:m.kawara(level,false)
         case .eaveTile:m.kawara(level,true)
         case .crownTile:m.ridgeCap(level)
+        case .pondFrog,.wrinkledFrog:Anura(m,level,self == .wrinkledFrog).build()
+        case .graniteShelf:FrogBank.rock(m,level)
+        case .skink,.grassLizard:Lacertid(m,level,self == .skink).build()
+        case .driftwood:Driftwood.log(m,level)
+        case .redClaw:Decapod(m,level,.red).build()
+        case .fiddle:Decapod(m,level,.fiddler).build()
+        case .bubbler:Decapod(m,level,.bubbler).build()
+        case .redSlope:Decapod(m,level,.red).dune()
+        case .tidalHood:Decapod(m,level,.fiddler).dune()
+        case .pellets:Decapod(m,level,.bubbler).dune()
+        case .ezo:Gastropod(m,level,.ezo).build()
+        case .leafMould:Ringless.litter(m,level)
+        case .stipes:Fruiting.stem(m,level)
+        case .honeyCap:HoneyCap(m,level,false).hood()
+        case .honeyButton:HoneyCap(m,level,true).hood()
+        case .bellisHead:Bellis(m,level).head()
+        case .bellisStem:Bellis(m,level).rosette(true)
+        case .bellisLeaves:Bellis(m,level).rosette(false)
+        case .shaga:Tepal(m,level).flag()
+        case .oni:Tepal(m,level).lily()
+        case .shagaStem:Tepal(m,level).branch(.iris)
+        case .irisFan:Tepal(m,level).foliage(.iris)
+        case .oniStem:Tepal(m,level).branch(.tigerLily)
+        case .azaleaWood:Nectar(m,level).plant(.azalea)
+        case .azaleaFan:Nectar(m,level).fans(.azalea)
+        case .azaleaFlower:Nectar(m,level).corolla()
+        case .hawkTuft:Nectar(m,level).plant(.orange)
+        case .hawkLeaf:Nectar(m,level).fans(.orange)
+        case .hawkHead:Nectar(m,level).hawkweed(false)
+        case .hawkBud:Nectar(m,level).hawkweed(true)
+        case .peacock:PapilioBody(m,level,.maackii).build()
+        case .tiger:PapilioBody(m,level,.xuthus).build()
+        case .peacockFront:Tailwing(m,level,true,.maackii).build()
+        case .peacockBack:Tailwing(m,level,false,.maackii).build()
+        case .tigerFront:Tailwing(m,level,true,.xuthus).build()
+        case .tigerBack:Tailwing(m,level,false,.xuthus).build()
+        case .winkle:Gastropod(m,level,.batillaria).build()
+        case .stripe:StripedSnake(m,level).build()
+        case .snakeBank:StripedSnake(m,level).bank()
+        case .pondTurtle,.sliderTurtle:Terrapin(m,level,self == .sliderTurtle).body()
+        case .pondSnout,.sliderSnout:Terrapin(m,level,self == .sliderSnout).head()
+        case .darner,.damsel:Odonate(m,level,self == .damsel).build()
+        case .dragonReed:DragonReed.blade(m,level)
+        case .darnerFront,.darnerBack,.damselFront,.damselBack:
+            let a=self == .damselFront || self == .damselBack
+            LaceWing(m,level,a,self == .darnerFront || self == .damselFront).veins()
+        case .darnerPane,.darnerFan,.damselPane,.damselFan:
+            let a=self == .damselPane || self == .damselFan
+            LaceWing(m,level,a,self == .darnerPane || self == .damselPane).membrane()
         }
         return m
     }
@@ -176,6 +516,17 @@ extension Mesh {
             }
         }
     }
+    // Reserve the same 1.16 m lane either side of the stream that the
+    // ecology uses, plus the projection of a half-length in a bend.
+    // Lower only stones whose ellipsoidal envelope can enter that lane.
+    func streamSeat(_ p:V,_ axes:V)->V {
+        guard instanced,p.z>1.57,p.z<28.67 else {return p}
+        let margin=max(0,abs(p.x-stream(p.z))-1.28)
+        let lateral=margin/(max(axes.x,axes.z)*1.28)
+        guard lateral<1 else {return p}
+        let roof=1.267*axes.y*sqrt(1-lateral*lateral)
+        return V(p.x,min(p.y,-0.091-roof),p.z)
+    }
     func rock(_ p:V,_ size:V,_ col:V,_ moss:Float,_ legacy:Float) {
         if !instanced {oval(p,size,col,legacy,8,legacy==3 ? 0.25:0.27);return}
         let angle=dot(p,V(10.932,27.727,17.52))
@@ -197,6 +548,31 @@ final class Parts {
     let items:[Fitting],chunks:[Chunk]
     let transforms:MTLBuffer
     let spans:[(Int,Int,Piece)]
+    private var paved:Parts?
+    private var layout:Paving.Layout?
+    private var checkedRoad=false
+    private lazy var grass=spans.contains{Parts.verge($0.2)}
+    static func verge(_ shape:Piece)->Bool {
+        switch shape {
+        case .sward,.oat,.shingle,.trefoil,.undergrass,.clover:return true
+        default:return false
+        }
+    }
+    // Old short-cycle worlds reuse their original lawn through all
+    // eras. Keep its buffers intact so going back in time restores it.
+    // Only refresh the clips when construction actually reaches a lane.
+    func besideRoad(_ plan:Paving.Plan?,_ device:MTLDevice)->Parts? {
+        if !grass {return self}
+        if checkedRoad && layout==plan?.layout {return paved ?? (hidden ? nil:self)}
+        layout=plan?.layout;checkedRoad=true
+        paved=nil;hidden=false
+        let remain=items.filter{!RoadBed.prunes($0,plan)}
+        if remain.count==items.count {return self}
+        if remain.isEmpty {hidden=true;return nil}
+        paved=Parts(remain,device)
+        return paved
+    }
+    private var hidden=false
     init(_ src:[Fitting],_ device:MTLDevice) {
         struct Bin:Hashable {
             let shape:Piece
@@ -231,68 +607,275 @@ final class Parts {
 
 struct ViewCone {
     let eye,direction,across,vertical:V
-    let width,height,side,top,scale:Float
-    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V) {
+    let width,height,side,top,scale,refraction:Float
+    init(_ camera:Camera,_ w:Int,_ h:Int,_ shift:V,extra:Float=1,refraction:Float=0,magnification:Float=1) {
+        self.refraction=refraction
         eye=camera.eye+shift
         direction=normalize(camera.center-camera.eye)
         across=normalize(cross(direction,up))
         vertical=cross(across,direction)
-        width=Float(w)/Float(h)/2.14
-        height=1/2.14
+        width=extra*Float(w)/Float(h)/2.14/magnification
+        height=extra/2.14/magnification
         side=sqrt(1+width*width);top=sqrt(1+height*height)
-        scale=Float(h)*1.07
+        scale=Float(h)*1.07*magnification
     }
     func sees(_ displacement:V,_ distance:Float,_ r:Float)->Bool {
-        distance+r>0 && abs(dot(displacement,across))<=width*distance+r*side
-            && abs(dot(displacement,vertical))<=height*distance+r*top
+        let lift=refraction*min(0.58,max(0,r-eye.y-displacement.y))
+        let bound=r+lift
+        return distance+bound>0 && abs(dot(displacement,across))<=width*distance+bound*side
+            && abs(dot(displacement,vertical))<=height*distance+bound*top
     }
 }
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth,roof,submerged:MTLRenderPipelineState
+    #if DETAIL_STUDY
+    var rawLeaves=false
+    #endif
+    private var growthDraws=Set<Int>()
+    private var submergedDraws=Set<Int>()
+    private var roofDraws=Set<Int>()
+    private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
+    private var fringes=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
     private var backdrop=[Parts]()
+    private var mirror=[(Batch,MTLBuffer,Int)]()
+    private var reflected=[[Placement]](repeating:[],count:Piece.allCases.count*2)
+    private var hasShelf=false
+    private var droplets:Batch?
+    private(set) var rainTriangles=0
+    func windowPlane(_ view:ViewCone)->F {
+        var best=F.zero
+        var lead:Float=0,runnerUp:Float=0
+        for i in 0..<4 {
+            for b in close[4*Piece.pane.rawValue+i] {
+                let n=b.z.xyz
+                let weight = -dot(view.direction,n)
+                guard weight>0.046 else {continue}
+                let center=b.anchor.xyz-n*0.128
+                let d=center-view.eye
+                let z=dot(view.direction,d)
+                guard z>0, z<10.6, dot(n,d) < -0.033 else {continue}
+                let u=max(0,abs(dot(d,view.across))-0.452*length(b.x.xyz))
+                let v=max(0,abs(dot(d,view.vertical))-0.699*length(b.y.xyz))
+                let aim=max(u/(z*view.width),v/(z*view.height))
+                let pixels=view.scale*length(b.x.xyz)*weight/z
+                let area=smooth(92,247,pixels)*(1-smooth(0.64,1.09,aim))
+                let visible=area*smooth(0.033,0.395,-dot(n,d))*(1-smooth(7.1,10.58,z))
+                if visible<=0 {continue}
+                let priority=visible*(0.2+weight)/(z+0.9)/(0.86+aim)
+                let w=dot(center,n)
+                let same=dot(n,V(best.x,0,best.z))>0.998 && abs(best.w-w)<0.012
+                if priority>lead {
+                    if !same {runnerUp=lead}
+                    best=F(n.x,visible,n.z,w)
+                    lead=priority
+                } else if !same {runnerUp=max(runnerUp,priority)}
+            }
+        }
+        best.y*=smooth(0,0.36,(lead-runnerUp)/max(lead,0.0001))
+        return best
+    }
+    // The reflection is only sampled through actual panes or open bowls.
+    // Bound every consumer on this plane, not just the one which won it.
+    // The tide, roads and shallow puddles use different distortion ranges.
+    func closeMirrorWindow(_ vp:M,_ u:Uniforms,_ width:Int,_ height:Int)->MTLScissorRect {
+        let full=MTLScissorRect(x:0,y:0,width:width,height:height)
+        var low=P(repeating:1),high=P.zero
+        let windows=u.pane.y>0
+        if !windows && u.wash.y<0.64 {return full}
+        let pad:Float=windows && u.time.y>0 ? 0.42:0
+        let blurred=P(repeating:pad)
+        let axis=V(u.pane.x,0,u.pane.z)
+        func cover(_ o:V,_ x:V,_ y:V,_ z:V) {
+            // Four homogeneous interval bounds, including points close
+            // enough to the eye that division could change sign.
+            let m=vp*F(o,1)
+            let r=abs(vp*F(x,0))+abs(vp*F(y,0))+abs(vp*F(z,0))
+            if m.w+r.w<0.0001 {return}
+            let a=P(m.x,-m.y)
+            let b=P(r.x,r.y)
+            let edge=b+(m.w+r.w+0.0001)
+            if any(abs(a) .> edge) {return}
+            if m.w-r.w<0.002 {low = .zero;high=P(repeating:1);return}
+            let near=m.w-r.w,far=m.w+r.w
+            let p=a-b,q=a+b
+            low=min(low,0.5+0.5*min(p/near,p/far)-blurred)
+            high=max(high,0.5+0.5*max(q/near,q/far)+blurred)
+        }
+        for level in 0...3 {
+            if windows {
+                for item in close[Piece.pane.rawValue*4+level] {
+                    let z=item.z.xyz
+                    let o=item.anchor.xyz-z*0.128
+                    if dot(z,axis)<0.992 || abs(dot(o,axis)-u.pane.w)>0.025 {continue}
+                    cover(o,item.x.xyz*0.537,item.y.xyz*0.757,z*0.001)
+                }
+            } else {
+                // |reflect(a,n)-reflect(a,up)| <= 2. The fragment programs
+                // project this difference by up to 116 mm into the mirror.
+                for shape in [Piece.basinWater,.springWater] {
+                    for item in close[shape.rawValue*4+level] {
+                        var o=item.anchor.xyz
+                        if abs(o.y-u.wash.y)>0.032 {continue}
+                        o.y=u.wash.y
+                        let r:Float=shape == .springWater ? 0.477:0.398
+                        cover(o,east*r,up*0.234,south*r)
+                    }
+                }
+            }
+            if all(low .<= P.zero) && all(high .>= P(repeating:1)) {return full}
+        }
+        if any(low .> high) {return full}
+        let x=max(0,(Int(max(0,low.x)*Float(width)) & ~7)-8)
+        let y=max(0,(Int(max(0,low.y)*Float(height)) & ~7)-8)
+        let x1=min(width,(Int(min(1,high.x)*Float(width)) & ~7)+16)
+        let y1=min(height,(Int(min(1,high.y)*Float(height)) & ~7)+16)
+        guard x1>x,y1>y else {return full}
+        return MTLScissorRect(x:x,y:y,width:x1-x,height:y1-y)
+    }
+    func glaze(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,fins:Bool=false) {
+        var ready=false
+        for (model,buffer,n,j) in main where Piece.allCases[j/4].glazing && Piece.allCases[j/4].finWeb==fins {
+            if !ready {e.setRenderPipelineState(state);ready=true}
+            e.setVertexBuffer(model.verts,offset:0,index:0)
+            e.setVertexBuffer(buffer,offset:0,index:3)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:model.count,indexType:.uint32,
+                indexBuffer:model.indices,indexBufferOffset:0,instanceCount:n)
+        }
+    }
+    // Share both the culling decision and placements with the ear.
+    func bristles(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState) {
+        for level in [2,3] {
+            let slot=Piece.oat.rawValue*4+level
+            guard !close[slot].isEmpty,let fringe=fringes[slot],
+                  let (_,buffer,n,_)=main.first(where:{$0.3==slot}) else {continue}
+            e.setRenderPipelineState(state)
+            e.setVertexBuffer(fringe.verts,offset:0,index:0)
+            e.setVertexBuffer(buffer,offset:0,index:3)
+            e.drawIndexedPrimitives(type:.triangle,indexCount:fringe.count,indexType:.uint32,
+                indexBuffer:fringe.indices,indexBufferOffset:0,instanceCount:n)
+        }
+    }
+    func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Bool) {
+        rainTriangles=0
+        if !rain {return}
+        var wet=[Placement]()
+        for var place in close[Piece.spray.rawValue*4+3] {
+            let z=place.z.xyz
+            let delta=place.anchor.xyz+z*0.39-view.eye
+            let width=length(z)
+            let d=length(delta)
+            if d>1.47 || !view.sees(delta,dot(delta,view.direction),width*0.733+0.165) {continue}
+            let pixels=view.scale*width/max(0.046,d)
+            let visibility=smooth(1460,3060,pixels)*(1-smooth(0.89,1.47,d))
+            if visibility<=0.001 {continue}
+            place.anchor.w=visibility
+            wet.append(place)
+        }
+        guard !wet.isEmpty else {return}
+        if droplets==nil {
+            let m=Mesh()
+            m.mapleSpray(3,beads:true)
+            droplets=Batch(m,device,template:true)
+        }
+        guard let model=droplets,
+              let instances=device.makeBuffer(bytes:wet,length:MemoryLayout<Placement>.stride*wet.count) else {return}
+        e.setRenderPipelineState(state)
+        e.setVertexBuffer(instances,offset:0,index:3)
+        e.setVertexBuffer(model.verts,offset:0,index:0)
+        e.drawIndexedPrimitives(type:.triangle,indexCount:model.count,indexType:.uint32,indexBuffer:model.indices,
+            indexBufferOffset:0,instanceCount:wet.count)
+        rainTriangles=wet.count*model.count/3
+    }
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
-         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState) {
+         _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
+         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState,_ submerged:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw
+        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof;self.submerged=submerged
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
         let piece=Piece.allCases[index/4]
         let model=piece.shape(index%4)
-        if !model.v.contains(where:{ v in
-            let m=Int(v.n.w+0.5)
-            return m==1 || m==14 || m==17 || m==18
-        }) { solidDraws.insert(index) }
-        let b=Batch(model,device)
+        if !model.v.contains(where:{DrawRange.masked($0.n.w)}) {solidDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==14 || m==18}) {
+            leafDraws.insert(index)
+        }
+        // The near maple and cedar templates need just four materials.
+        // Check the actual mesh: lower levels can contain cut-out cards.
+        if !model.v.isEmpty && model.v.allSatisfy({$0.n.w>=65 && $0.n.w<=68}) {
+            growthDraws.insert(index)
+        }
+        if !model.v.isEmpty && model.v.allSatisfy({v in
+            v.n.w==7 || v.n.w==56 || v.n.w==61
+        }) {roofDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({v in
+            v.n.w==182 || (v.n.w>=281 && v.n.w<=296)
+        }) {submergedDraws.insert(index)}
+        let b=Batch(model,device,template:true)
+        if let g=model.gauze,!g.i.isEmpty {fringes[index]=Batch(g,device,template:true)}
         template[index]=b
         return b
     }
-    func prepare(_ batches:[Batch],_ view:ViewCone) {
+    private func offshore(_ shape:Piece)->Bool {
+        switch shape {
+        case .shorePine,.oakCopse,.reef:return true
+        default:return false
+        }
+    }
+    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil) {
+        hasShelf=shelf != nil
+        mirror.removeAll(keepingCapacity:true)
+        for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
         main.removeAll(keepingCapacity:true)
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
         for batch in batches {
-            guard let parts=batch.parts else {continue}
+            guard let parts=urban ? batch.parts?.besideRoad(plan,device):batch.parts else {continue}
             backdrop.append(parts)
             for bin in parts.chunks {
                 let p=bin.center-view.eye
+                // The virtual eye below the water sees different patches
+                // of forest. Keep those which lie outside the main lens.
+                let shape=parts.items[bin.start].shape
+                if let tide=shelf, offshore(shape) {
+                    let reflection=V(1,-1,1)
+                    let offset=up*(2*tide)-view.eye
+                    let v=bin.center*reflection+offset
+                    if view.sees(v,dot(v,view.direction),bin.radius) {
+                        for k in bin.start..<bin.end {
+                            let item=parts.items[k]
+                            let d=item.transform.anchor.xyz*reflection+offset
+                            let z=dot(d,view.direction)
+                            if view.sees(d,z,item.radius) {
+                                let detail=view.scale*item.size>max(0.05,z)*44
+                                reflected[shape.rawValue*2+(detail ? 1:0)].append(item.transform)
+                            }
+                        }
+                    }
+                }
                 if !view.sees(p,dot(p,view.direction),bin.radius) {continue}
                 for k in bin.start..<bin.end {
                     let item=parts.items[k]
                     let d=item.transform.anchor.xyz-view.eye
                     let z=dot(d,view.direction)
                     if !view.sees(d,z,item.radius) {continue}
+                    // Millimetre gravel merges with the textured floor
+                    // beyond the close stream lens. Submerged rosettes
+                    // retain a small silhouette from above.
+                    if item.shape == .gravelBar && z>4 {continue}
+                    if item.shape.bayHabitat && z>7.85 {continue}
                     // A branch may extend a whole metre toward the lens.
                     // Its terminal growth gets the same detail as its stem.
                     let along:Float
                     switch item.shape {
+                    case .ribbonWeed:along=min(0,dot(item.transform.z.xyz,view.direction))*0.41
                     case .spray,.sugi,.bough:
                         along=min(0,dot(item.transform.z.xyz,view.direction))*0.74
                     default:along=0
@@ -305,16 +888,96 @@ final class DetailLibrary {
                 }
             }
         }
+        for j in reflected.indices where !reflected[j].isEmpty {
+            let item=model((j/2)*4+j%2),n=reflected[j].count
+            let bytes=device.makeBuffer(bytes:reflected[j],length:n*MemoryLayout<Placement>.stride)!
+            mirror.append((item,bytes,n))
+        }
         for j in close.indices where !close[j].isEmpty {
             let item=model(j),n=close[j].count
             let bytes=device.makeBuffer(bytes:close[j],length:n*MemoryLayout<Placement>.stride)!
             main.append((item,bytes,n,j))
-            submitted[j]=item.count/3*n
+            submitted[j]=(item.count+(fringes[j]?.count ?? 0))/3*n
         }
     }
-    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false) {
+    func cast(_ e:MTLRenderCommandEncoder,_ frame:NearSun,_ all:Bool,_ view:ViewCone) {
+        e.setRenderPipelineState(shadow)
+        // The camera frustum is the wrong volume here. A roof, tree or
+        // moving sail outside the lens can still shade the subject.
+        for parts in backdrop {
+            e.setVertexBuffer(parts.transforms,offset:0,index:3)
+            var first=0,last=0,index = -1
+            func issue() {
+                guard last>first else {return}
+                let b=model(index)
+                guard b.count>0 else {return}
+                e.setVertexBuffer(b.verts,offset:0,index:0)
+                e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,
+                    indexBuffer:b.indices,indexBufferOffset:0,instanceCount:last-first,baseVertex:0,baseInstance:first)
+            }
+            for bin in parts.chunks {
+                if !all && !frame.sees(bin.center,bin.radius) {continue}
+                let item=parts.items[bin.start],kind=item.shape
+                if offshore(kind) || kind.transparentWater || kind.thinFilm || kind == .gravelBar || kind == .baySand {continue}
+                let lod=kind.limits
+                // Clusters span several metres. For a shell in front of
+                // the lens even a one-texel offset in the shadow mesh
+                // looks like a chip of missing stone. Use the actual
+                // receiver level, even when the next rock is much larger.
+                if kind.bayHabitat {
+                    for k in bin.start..<bin.end {
+                        let r=parts.items[k],p=r.transform.anchor.xyz
+                        if !all && !frame.sees(p,r.radius) {continue}
+                        let d=p-view.eye
+                        let pixels=view.scale*r.size/max(0.05,dot(d,view.direction))
+                        let level=pixels<lod.x ? 0:pixels<lod.y ? 1:pixels<lod.z ? 2:3
+                        let j=kind.rawValue*4+level
+                        if last != k || index != j {
+                            issue();first=k;index=j
+                        }
+                        last=k+1
+                    }
+                    continue
+                }
+                let pixels=item.size/frame.settings.x
+                let level:Int
+                switch kind {
+                case .eaveTile,.pantile,.crownTile,.pondFrog,.wrinkledFrog,.graniteShelf,
+                     .pondTurtle,.sliderTurtle,.pondSnout,.sliderSnout,
+                     .skink,.grassLizard,.driftwood,.stripe,.snakeBank,.ezo,.winkle,
+                     .redClaw,.fiddle,.bubbler,.redSlope,.tidalHood,.pellets,
+                     .murasoi,.chigodara,.eagleRay,.stipes,.honeyCap,.honeyButton,.leafMould,
+                     .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
+                     .azaleaFlower,.hawkHead,.hawkBud,
+                     .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
+                     .darner,.damsel,.dragonReed:
+                    // A coarse cross-section can cut across a fine one
+                    // by several mm. A sub-mm shadow texel can resolve
+                    // that difference as a triangle on the glaze.
+                    level=pixels>lod.z ? 3:pixels>lod.y ? 2:pixels>lod.x ? 1:0
+                case .reedBundle,.reedEaves:
+                    level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
+                case .tabi,.leatherBoot,.yunomi,.inside,.staves,.vessel,.fastener,.kasa,.hatCord,.newel,.handrail,.hewnBowl,.kakehi:
+                    level=pixels>lod.y ? 2:pixels>lod.x ? 1:0
+                default:level=pixels>lod.x ? 1:0
+                }
+                let j=kind.rawValue*4+level
+                if last != bin.start || index != j {
+                    issue();first=bin.start;index=j
+                }
+                last=bin.end
+            }
+            issue()
+        }
+    }
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false,reflection:MirrorLens?=nil) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
+        #if DETAIL_STUDY
+        let foliage=rawLeaves ? surface:leaf
+        #else
+        let foliage=leaf
+        #endif
         func issue(_ b:Batch,_ n:Int,_ from:Int) {
             e.setVertexBuffer(b.verts,offset:0,index:0)
             e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,indexBuffer:b.indices,
@@ -322,8 +985,10 @@ final class DetailLibrary {
         }
         if primary {
             var current=surface
-            for (model,buffer,n,index) in main {
-                let state=cut || !solidDraws.contains(index) ? surface:(index/4==Piece.kasa.rawValue ? straw:solid)
+            for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
+                let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
+                          growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
+                          submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
@@ -331,9 +996,61 @@ final class DetailLibrary {
         } else {
             // Coarse silhouettes keep the shadow and the planar reflection
             // independent of the primary lens, including off-camera casters.
+            var current=surface
             for p in backdrop {
                 e.setVertexBuffer(p.transforms,offset:0,index:3)
-                for (first,n,shape) in p.spans {issue(model(shape.rawValue*4),n,first)}
+                if let lens=reflection,!depth {
+                    // Keep the original instance ordering, including coplanar
+                    // features. Join consecutive bins with the same coverage.
+                    var first=0,last=0,index = -1,masked=false
+                    func emit() {
+                        guard last>first else {return}
+                        let b=model(index)
+                        let state=leafDraws.contains(index) ? foliage:
+                            (masked || !solidDraws.contains(index) ? surface:submergedDraws.contains(index) ? submerged:solid)
+                        if state !== current {current=state;e.setRenderPipelineState(state)}
+                        issue(b,last-first,first)
+                    }
+                    for bin in p.chunks {
+                        let side=lens.relation(bin)
+                        if side<0 {continue}
+                        let shape=p.items[bin.start].shape
+                        if shape.indoors || shape.transparentWater || shape.thinFilm || (hasShelf && offshore(shape)) {continue}
+                        if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !dive) {continue}
+                        if shape.bayHabitat && !dive {continue}
+                        if lens.vessel && shape == .basinWater {continue}
+                        let fish=shape.swimming
+                        let j=shape.rawValue*4+(dive && fish ? 1:0)
+                        // A wet road has an additional per-pixel material test.
+                        let test=cut || side==0 || (lens.vessel && bin.center.y-bin.radius<0.71)
+                        if index != j || last != bin.start || test != masked {
+                            emit();first=bin.start;index=j;masked=test
+                        }
+                        last=bin.end
+                    }
+                    emit()
+                    continue
+                }
+                for (first,n,shape) in p.spans {
+                    if shape.indoors || shape.transparentWater || shape.thinFilm || (hasShelf && !depth && offshore(shape)) {continue}
+                    if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
+                    let fish=shape.swimming
+                    if shape.bayHabitat && !depth && !dive {continue}
+                    let index=shape.rawValue*4+(dive && fish ? 1:0)
+                    let b=model(index)
+                    if !depth {
+                        let state=leafDraws.contains(index) ? foliage:surface
+                        if state !== current {current=state;e.setRenderPipelineState(state)}
+                    }
+                    issue(b,n,first)
+                }
+            }
+            if !depth {
+                if current !== surface {e.setRenderPipelineState(surface)}
+                for (item,buffer,count) in mirror {
+                    e.setVertexBuffer(buffer,offset:0,index:3)
+                    issue(item,count,0)
+                }
             }
         }
     }

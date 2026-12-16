@@ -1,24 +1,112 @@
 import MetalKit
 import simd
+
+final class PassiveScrollView:NSScrollView {
+    override func mouseDown(with event:NSEvent) {}
+    override func mouseUp(with event:NSEvent) {}
+    override func mouseDragged(with event:NSEvent) {}
+    override func rightMouseDown(with event:NSEvent) {}
+    override func rightMouseDragged(with event:NSEvent) {}
+}
+
+final class SpeedButton:NSButton {
+    var onRightClick:((NSButton)->Void)?
+    override func rightMouseDown(with event:NSEvent) {
+        onRightClick?(self)
+    }
+}
+
 final class Overlay:NSView {
+    var passthroughViews=[NSView]()
+    var scrollContainers=[NSScrollView]()
     override func hitTest(_ point:NSPoint)->NSView? {
-        let v=super.hitTest(point)
         guard bounds.contains(point) else {return nil}
-        if v is NSButton || v is NSSlider || v is FamilyChart {return v}
-        return subviews.contains(where:{!$0.isHidden && $0.frame.contains(point)}) ? self:nil
+        let v=super.hitTest(point)
+        if v is NSButton || v is NSSlider || v is FamilyChart || v is NSScroller {return v}
+        for scroll in scrollContainers where !scroll.isHidden && scroll.frame.contains(point) {
+            return v ?? scroll
+        }
+        return subviews.contains(where:{ view in
+            !view.isHidden && view.frame.contains(point) && !passthroughViews.contains(where:{$0===view})
+        }) ? self:nil
     }
     override func mouseDown(with event:NSEvent) {}
     override func mouseUp(with event:NSEvent) {}
     override func mouseDragged(with event:NSEvent) {}
     override func rightMouseDown(with event:NSEvent) {}
     override func rightMouseDragged(with event:NSEvent) {}
-    override func scrollWheel(with event:NSEvent) {
-    }
+    override func scrollWheel(with event:NSEvent) {}
 }
+
 extension Game {
+    var isUnderwaterCamera:Bool {
+        if let id=wildlifeID,world.ecology.animals.contains(where:{$0.id==id && $0.species == .fish}) {return true}
+        if let kind=watchingSite,kind == .aquatic || kind == .naruto || kind == .murasoi || kind == .chigodara {return true}
+        return false
+    }
     private var closestLens:Float {
+        if let closestSite {return closestSite}
         guard let id=wildlifeID else {return 0.24}
         return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
+    }
+    func zoomGarden(_ factor:Float) {
+        cameraTransition=nil
+        let limit:Float=world.setting.volcano ? 6800:230
+        let nextRadius=max(closestLens,min(limit,renderer.camera.radius*factor))
+        renderer.camera.radius=nextRadius
+        // Lift an underground overview pivot (e.g. y = -4) onto local ground as the viewer zooms in.
+        if follow==nil && wildlifeID==nil && watchingSite==nil && !watchBird && !watchFerry && !watchTalk && !world.setting.volcano && factor<1 {
+            let p=P(renderer.camera.center.x,renderer.camera.center.z)
+            let targetY=floorY(p)+min(1.4,max(0.45,nextRadius*0.06))
+            if renderer.camera.center.y<targetY {
+                let pull=smooth(95,18,nextRadius)*min(1,max(0.12,(1-factor)*3.2))
+                renderer.camera.center.y+=(targetY-renderer.camera.center.y)*pull
+            }
+        }
+        if let floor=sitePitchFloor {renderer.camera.pitch=max(floor,renderer.camera.pitch)}
+        if follow==nil && wildlifeID==nil && watchingSite==nil && !watchBird && !watchFerry && !watchTalk {
+            renderer.camera=renderer.camera.aboveGround(world,underwater:isUnderwaterCamera)
+        }
+    }
+    func panCamera(dx:Float,dy:Float) {
+        guard creation==nil,renderer.underground.mode==0 else {return}
+        detachCameraTracking(keepDetails:true)
+        let cam=renderer.camera
+        let scaleH=(2*cam.radius/2.14)/max(1,Float(bounds.height))
+        let pitchFactor=max(0.32,sin(max(0.08,cam.pitch)))
+        let scaleV=scaleH/pitchFactor
+        let change=cross(up,dir(cam.yaw))*(dx*scaleH)+dir(cam.yaw)*(dy*scaleV)
+        if world.setting.volcano {
+            let q=cam.center-change
+            let p=simd_clamp(P(q.x,q.z),P(repeating:-1496),P(repeating:1496))
+            renderer.camera.center=Cone.point(p)+up*1.3
+        } else {
+            let edge:Float=world.setting.coastline ? -83:-32
+            let nx=max(-32,min(32,cam.center.x-change.x))
+            let nz=max(edge,min(32,cam.center.z-change.z))
+            let groundH=floorY(P(nx,nz))
+            let desiredY=groundH+min(1.4,max(0.45,cam.radius*0.06))
+            let travel=length(P(change.x,change.z))
+            let blend=min(1,0.18+travel*0.35)
+            let ny=max(-4,min(32,cam.center.y+(desiredY-cam.center.y)*blend))
+            renderer.camera.center=V(nx,ny,nz)
+            renderer.camera=renderer.camera.aboveGround(world,underwater:false)
+        }
+    }
+    func updateToolCursor() {
+        guard !testing,watchPanel==nil else {return}
+        let active=tool>0 && creation==nil && replay==nil && renderer.underground.mode==0
+        if active {NSCursor.crosshair.set()} else {NSCursor.arrow.set()}
+    }
+    override func cursorUpdate(with event:NSEvent) {
+        updateToolCursor()
+    }
+    override func resignFirstResponder()->Bool {
+        heldCameraKeys.removeAll()
+        return super.resignFirstResponder()
+    }
+    override func keyUp(with event:NSEvent) {
+        heldCameraKeys.remove(event.keyCode)
     }
     override func keyDown(with event:NSEvent){
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
@@ -27,10 +115,52 @@ extension Game {
         if !event.modifierFlags.intersection([.command,.control,.option]).isEmpty {return}
         if event.keyCode==53 {back();return}
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if creation != nil {planetKey(key);return}
+        let chars=event.characters ?? ""
+        if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        // Arrow keys: pan in garden mode, move forward/back in cave mode.
+        if (123...126).contains(event.keyCode) {
+            if renderer.underground.mode==2 {
+                let delta:Float=event.keyCode==126 ? 0.03:event.keyCode==125 ? -0.03:0
+                if delta != 0 {renderer.underground.progress=sat(renderer.underground.progress+delta)}
+                return
+            }
+            if renderer.underground.mode==0 {
+                cameraTransition=nil
+                if !event.isARepeat {
+                    let step=Float(max(24,bounds.height*0.045))
+                    let dx:Float=event.keyCode==123 ? step:event.keyCode==124 ? -step:0
+                    let dy:Float=event.keyCode==126 ? step:event.keyCode==125 ? -step:0
+                    panCamera(dx:dx,dy:dy)
+                }
+                heldCameraKeys.insert(event.keyCode)
+            }
+            return
+        }
+        // Zoom with + / = / - (JIS & US keyboard safe via characters + keyCode).
+        if chars=="+" || chars=="=" || event.keyCode==69 {
+            if renderer.underground.mode==0 {
+                if watchBird || watchTalk {watchBird=false;watchTalk=false}
+                zoomGarden(0.84)
+            }
+            return
+        }
+        if chars=="-" || event.keyCode==78 {
+            if renderer.underground.mode==0 {
+                if watchBird || watchTalk {watchBird=false;watchTalk=false}
+                zoomGarden(1.19)
+            }
+            return
+        }
         if let n=Int(key), n<=5 { command(n);return }
         switch key {
-        case "c":toggleTalk()
+        case "c":
+            let installed=FileManager.default.fileExists(atPath:residentChoice.file(modelFolder).path)
+            if !testing && !useTalk && !modelReady && !installed {
+                say("住民会話の初回有効化は「里山 → 設定…」から行えます",5)
+                refresh()
+            } else {
+                toggleTalk()
+            }
         case "a":command(26)
         case "q":if guide {guidePage+=1;renderer.compareLineage=nil;refresh()}
         case "x":if guide,let b=selectedBranch(world),b.kind != .fish {
@@ -41,20 +171,19 @@ extension Game {
             if showTalk {command(47);return}
             if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id && $0.canObserve}) {
                 renderer.compareLineage=nil
-                watchBird=false;follow=nil;wildlifeID=a.id
-                renderer.camera=renderer.wildlifeLens(a,world)
+                watchFerry=false;watchBird=false;follow=nil;wildlifeID=a.id
+                transitionCamera(to:renderer.wildlifeLens(a,world))
             }
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
         case "o":command(43)
-        case "l":command(42)
-        case "w":renderer.showWater.toggle()
+        case "l":command(event.modifierFlags.contains(.shift) ? 52:42)
+        case "w":command(44)
         case "u":command(17)
         case "i":command(18)
         case "\t","\u{19}":
             if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
             else {nextSparrow(reverse:event.modifierFlags.contains(.shift))}
-        case "n":presentAtlas()
         case "b":command(19)
         case "v":command(20)
         case " ":command(6)
@@ -66,91 +195,247 @@ extension Game {
         case "m":command(13)
         case "s":command(14)
         case "h":command(15)
-        case "p":stats.toggle()
+        case "p":command(45)
         case "[":chooseSpeed(max(0,speed-1))
         case "]":chooseSpeed(min(Self.watchRates.count-1,speed+1))
-        default: super.keyDown(with:event)
+        default: break // Absorb unassigned regular keys cleanly without NSBeep.
         }
     }
     override func scrollWheel(with event:NSEvent) {
-        if renderer.underground.mode==1 {renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*0.18));return}
-        if renderer.underground.mode==2 {renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*0.004);return}
-        if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*0.034)));creation=g;renderer.globe=g;return}
-        renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.scrollingDeltaY)*(event.hasPreciseScrollingDeltas ? 0.008:0.085))))
+        let momentum = !event.momentumPhase.isEmpty
+        if renderer.underground.mode==1 {
+            let scale:Float=event.hasPreciseScrollingDeltas ? 0.04:0.6
+            let damp:Float=momentum ? 0.45:1
+            renderer.underground.depth=max(0,min(47,renderer.underground.depth-Float(event.scrollingDeltaY)*scale*damp))
+            return
+        }
+        if renderer.underground.mode==2 {
+            let scale:Float=event.hasPreciseScrollingDeltas ? 0.002:0.04
+            let damp:Float=momentum ? 0.45:1
+            renderer.underground.progress=sat(renderer.underground.progress+Float(event.scrollingDeltaY)*scale*damp)
+            return
+        }
+        if creatingAt != nil {return}
+        if var g=creation {
+            let scale:Double=event.hasPreciseScrollingDeltas ? 0.008:0.085
+            let damp:Double=momentum ? 0.35:1
+            let sign:Double=invertZoom ? -1:1
+            g.zoom=max(0.72,min(7200,g.zoom*exp(event.scrollingDeltaY*scale*damp*sign)))
+            creation=g;renderer.globe=g;return
+        }
+        cameraTransition=nil
+        if watchBird || watchTalk {watchBird=false;watchTalk=false}
+        if event.hasPreciseScrollingDeltas && trackpadScrollPans && !event.modifierFlags.contains(.option) {
+            let damp:Float=momentum ? 0.45:1
+            panCamera(dx:Float(event.scrollingDeltaX)*damp,dy:Float(event.scrollingDeltaY)*damp)
+        } else {
+            let scale:Float=event.hasPreciseScrollingDeltas ? 0.008:0.085
+            let damp:Float=momentum ? 0.35:1
+            let sign:Float=invertZoom ? 1:-1
+            zoomGarden(exp(sign*Float(event.scrollingDeltaY)*scale*damp))
+        }
     }
-    override func magnify(with event:NSEvent){ if var g=creation {g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)));creation=g;renderer.globe=g;return}; renderer.camera.radius=max(closestLens,min(world.setting.volcano ? 6800:230,renderer.camera.radius*exp(-Float(event.magnification)))) }
-    override func mouseDown(with event:NSEvent) { dragged=false;cursor=event.locationInWindow }
+    override func magnify(with event:NSEvent){
+        if creatingAt != nil {return}
+        if var g=creation {
+            g.zoom=max(0.72,min(7200,g.zoom*exp(event.magnification)))
+            creation=g;renderer.globe=g;return
+        }
+        cameraTransition=nil
+        if watchBird || watchTalk {watchBird=false;watchTalk=false}
+        zoomGarden(exp(-Float(event.magnification)))
+    }
+    override func rotate(with event:NSEvent) {
+        guard creation==nil,renderer.underground.mode==0 else {return}
+        cameraTransition=nil
+        if watchBird || watchTalk {watchBird=false;watchTalk=false}
+        if follow != nil,renderer.portraitLens.isAutomatic {
+            if let pose=renderer.portraitView {
+                renderer.camera.yaw=pose.yaw
+                renderer.camera.pitch=pose.pitch
+                renderer.camera.radius=pose.radius
+            }
+            renderer.portraitLens.manual()
+        }
+        lastManualOrbitAt=CACurrentMediaTime()
+        renderer.camera.yaw+=Float(event.rotation)*(Float.pi/180)
+    }
+    override func mouseDown(with event:NSEvent) {
+        wasWindowKeyOnMouseDown=window?.isKeyWindow ?? true
+        mouseIsDown=true
+        dragged=false;cursor=event.locationInWindow
+        window?.makeFirstResponder(self)
+    }
     override func mouseDragged(with event:NSEvent){
-        if event.modifierFlags.contains(.shift) { rightMouseDragged(with:event);return }
+        if creatingAt != nil {return}
+        if event.modifierFlags.contains(.shift) {
+            if creation==nil && renderer.underground.mode==0 {rightMouseDragged(with:event)}
+            return
+        }
         let d=event.locationInWindow
-        if hypot(d.x-cursor.x,d.y-cursor.y)>3 { dragged=true }
+        if mouseIsDown && !dragged {
+            if hypot(d.x-cursor.x,d.y-cursor.y)<=6 {return}
+            dragged=true
+        } else if hypot(d.x-cursor.x,d.y-cursor.y)>6 {
+            dragged=true
+        }
+        cameraTransition=nil
         if renderer.underground.mode==1 {renderer.underground.cut=max(-30,min(33,renderer.underground.cut+Float(event.deltaX)*0.09));return}
         if renderer.underground.mode==2 {renderer.underground.yaw-=Float(event.deltaX)*0.006;renderer.underground.pitch+=Float(event.deltaY)*0.006;return}
         if var g=creation {
-            let f=128/bounds.height/g.zoom
+            let f=128/max(1,bounds.height)/g.zoom
             g.center(g.lat+event.deltaY*f,g.lon-event.deltaX*f/max(0.06,cos(g.lat*Double.pi/180)))
             creation=g;renderer.globe=g;return
         }
+        if watchBird || watchTalk {watchBird=false;watchTalk=false}
+        if follow != nil,renderer.portraitLens.isAutomatic {
+            if let pose=renderer.portraitView {
+                renderer.camera.yaw=pose.yaw
+                renderer.camera.pitch=pose.pitch
+                renderer.camera.radius=pose.radius
+            }
+            renderer.portraitLens.manual()
+        }
+        lastManualOrbitAt=CACurrentMediaTime()
         renderer.camera.yaw-=Float(event.deltaX)*0.006
-        renderer.camera.pitch=max(0.06,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
+        let fish=wildlifeID.map{id in world.ecology.animals.contains{$0.id==id && $0.species == .fish}} ?? false
+        let clearance=min(0.214,0.091/max(0.001,renderer.camera.radius))
+        let freeMode = follow==nil && wildlifeID==nil && watchingSite==nil
+        let low:Float=sitePitchFloor ?? (fish ? -clearance:portraitMode && renderer.camera.radius<1.24 ? -0.58:freeMode ? -0.35:0.06)
+        renderer.camera.pitch=max(low,min(1.51,renderer.camera.pitch+Float(event.deltaY)*0.006))
+        if freeMode {
+            renderer.camera=renderer.camera.aboveGround(world,underwater:false)
+        }
+    }
+    override func rightMouseDown(with event:NSEvent) {
+        rightDragMoved=false;rightCursor=event.locationInWindow
+        window?.makeFirstResponder(self)
     }
     override func rightMouseDragged(with event:NSEvent){
-        dragged=true;follow=nil
-        let cam=renderer.camera
-        let dx=Float(event.deltaX),dz=Float(event.deltaY)
-        let change=(cross(up,dir(cam.yaw))*dx+dir(cam.yaw)*dz)*cam.radius/Float(bounds.height)
-        if world.setting.volcano {
-            let q=cam.center-change
-            let p=simd_clamp(P(q.x,q.z),P(repeating:-1496),P(repeating:1496))
-            renderer.camera.center=Cone.point(p)+up*1.3
-        } else {renderer.camera.center=simd_clamp(cam.center-change,V(-32,-4,-32),V(32,32,32))}
+        if hypot(event.locationInWindow.x-rightCursor.x,event.locationInWindow.y-rightCursor.y)>4 {rightDragMoved=true}
+        dragged=true
+        panCamera(dx:Float(event.deltaX),dy:Float(event.deltaY))
+    }
+    override func rightMouseUp(with event:NSEvent) {
+        if !rightDragMoved && tool != 0 && creation==nil {
+            command(0)
+        }
+    }
+    override func otherMouseDragged(with event:NSEvent) {
+        dragged=true
+        panCamera(dx:Float(event.deltaX),dy:Float(event.deltaY))
     }
     func ray(_ e:NSEvent)->(V,V) {
         let p=convert(e.locationInWindow,from:nil)
-        let q=renderer.matrix.inverse*F(Float(2*p.x/bounds.width-1),Float(2*p.y/bounds.height-1),1,1)
-        let origin=renderer.camera.eye
+        let ndc=P(Float(2*p.x/max(1,bounds.width)-1),Float(2*p.y/max(1,bounds.height)-1))
+        if renderer.lastMagnification>1 {return renderer.portraitRay(ndc)}
+        let q=renderer.matrix.inverse*F(ndc.x,ndc.y,1,1)
+        let origin=lastView?.eye ?? renderer.camera.eye
         return (origin,normalize(V(q.x,q.y,q.z)/q.w-origin))
     }
-    func pick(_ e:NSEvent)->P? {
+    private func lotHeight(_ j:Int,_ p:P)->Float? {
+        let c=world.site(j), a=abs(p-c)
+        if a.x>3.37 || a.y>3.08 { return nil }
+        let lot=world.lots[j]
+        switch lot.use {
+        case .home,.shop:return 5.2-a.y*0.55
+        case .mill:return 6.3
+        case .flat:return 9.2
+        case .tower:
+            var rng=RNG(seed:UInt64(j+112))
+            return Float(Int(rng.r(5,j<12 ? 8:13)))*2.85+0.56
+        case .farm:return 1.1
+        case .vacant:return lot.work>0 ? 3.5:0.56
+        }
+    }
+    func pick(_ e:NSEvent,allowBuildings:Bool?=nil)->P? {
         let (origin,d)=ray(e)
-        var depth:Float=0.1
-        while depth<200 {
-            let q=origin+d*depth, p=P(q.x,q.z)
-            if max(abs(p.x),abs(p.y))<(tool==4 ? 30:31) {
-                if q.y<=floorY(p) {return p}
-                if tool>=3 {
-                    for j in world.lots.indices {
-                        let c=world.site(j), a=abs(p-c)
-                        if a.x>3.37 || a.y>3.08 { continue }
-                        let lot=world.lots[j]
-                        var h:Float=0.8
-                        switch lot.use {
-                        case .home,.shop:h=5.2-a.y*0.55
-                        case .mill:h=6.3
-                        case .flat:h=9.2
-                        case .tower:
-                            var rng=RNG(seed:UInt64(j+112))
-                            h=Float(Int(rng.r(5,j<12 ? 8:13)))*2.85+0.56
-                        case .farm:h=1.1
-                        case .vacant:h=lot.work>0 ? 3.5:0.56
-                        }
-                        if q.y<=h {return p}
-                    }
+        let buildings=allowBuildings ?? (tool>=3)
+        let limit:Float=tool==4 ? 30:31
+        let maxDepth=max(240,renderer.camera.radius*2.5)
+        // Coarse-to-fine ray march anchored near the ground plane for fast long-range picking.
+        var start:Float=0.1
+        if d.y < -0.001 && origin.y>6 {
+            let approx=(origin.y-42)/(-d.y)
+            if approx>0.1 {start=min(maxDepth,approx)}
+        }
+        let step:Float=max(0.24,min(1.4,renderer.camera.radius*0.012))
+        var prev=start
+        var depth=start
+        func hitAt(_ t:Float)->P? {
+            let q=origin+d*t, p=P(q.x,q.z)
+            guard max(abs(p.x),abs(p.y))<limit else {return nil}
+            if q.y<=floorY(p) {return p}
+            if buildings {
+                for j in world.lots.indices {
+                    if let h=lotHeight(j,p),q.y<=h {return p}
                 }
             }
-            depth+=0.14
+            return nil
+        }
+        while depth<maxDepth {
+            if hitAt(depth) != nil {
+                var lo=prev,hi=depth
+                for _ in 0..<7 {
+                    let mid=(lo+hi)*0.5
+                    if hitAt(mid) != nil {hi=mid} else {lo=mid}
+                }
+                let q=origin+d*hi
+                return P(q.x,q.z)
+            }
+            prev=depth
+            depth+=step
         }
         return nil
     }
+    func updatePreview(for event:NSEvent) {
+        guard creation==nil,replay==nil,renderer.underground.mode==0 else {renderer.preview = .zero;return}
+        switch tool {
+        case 1:
+            if let p=pick(event,allowBuildings:false) {renderer.preview=F(pos(p),0.65)}
+            else {renderer.preview = .zero}
+        case 2:
+            if let p=pick(event,allowBuildings:false),let place=world.bowlPosition(p,target:nil) {
+                renderer.preview=F(pos(place),0.55)
+            } else {renderer.preview = .zero}
+        case 3,4:
+            if let p=pick(event,allowBuildings:true) {renderer.preview=F(pos(p),tool==3 ? 1.3:5.2)}
+            else {renderer.preview = .zero}
+        default:
+            renderer.preview = .zero
+        }
+    }
     override func mouseMoved(with event:NSEvent){
-        if tool>=3,let p=pick(event) { renderer.preview=F(pos(p),tool==3 ? 1.3:5.2) }
-        else { renderer.preview = .zero }
+        updatePreview(for:event)
+        updateToolCursor()
+    }
+    // Vertical capsule distance to ray (origin, dir) returns (rayT, perpDist) if in front.
+    private func hitCapsule(_ o:V,_ d:V,_ base:V,_ height:Float,_ radius:Float)->(t:Float,err:Float)? {
+        var bestT:Float=Float.infinity,bestErr:Float=Float.infinity
+        let samples:[Float]=height>0.6 ? [0.18,0.52,0.88]:[0.5]
+        for f in samples {
+            let q=base+up*(height*f)-o
+            let t=dot(q,d)
+            if t<=0 {continue}
+            let dist=length(q-d*t)
+            let tol=max(radius,t*0.015)
+            if dist<tol {
+                let err=dist/tol
+                if err<bestErr {bestErr=err;bestT=t}
+            }
+        }
+        return bestErr<Float.infinity ? (bestT,bestErr):nil
     }
     override func mouseUp(with event:NSEvent) {
+        defer {mouseIsDown=false}
+        if creatingAt != nil {
+            if !dragged {finishCreation()}
+            return
+        }
         if var g=creation {
             if !dragged {
                 let p=convert(event.locationInWindow,from:nil)
-                if let coord=g.coordinate((p.x-bounds.midX)*2.44/bounds.height,(p.y-bounds.midY)*2.44/bounds.height) {g.center(coord.0,coord.1);creation=g}
+                if let coord=g.coordinate((p.x-bounds.midX)*2.44/max(1,bounds.height),(p.y-bounds.midY)*2.44/max(1,bounds.height)) {g.center(coord.0,coord.1);creation=g}
             }
             updateAtlas();return
         }
@@ -159,19 +444,78 @@ extension Game {
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
-            if tool>=3 { tool=0;renderer.preview = .zero }
+            if tool>=3 { tool=0;renderer.preview = .zero;updateToolCursor() }
+            refresh()
+            return
+        }
+        let (o,d)=ray(event)
+        var bestPerson:(index:Int,score:Float)?
+        for (j,a) in world.people.enumerated() {
+            let h:Float=a.species==0 ? (world.resident(a)?.stature(world.familyTime) ?? 1.0)*1.72 : (a.species==1 ? 0.65:0.50)
+            let r:Float=a.species==0 ? 0.42:0.36
+            if let hit=hitCapsule(o,d,pos(a.p),h,r) {
+                let score=hit.err+hit.t*0.0025
+                if bestPerson==nil || score<bestPerson!.score {bestPerson=(j,score)}
+            }
+        }
+        var bestWild:(animal:Critter,score:Float)?
+        if bestPerson==nil {
+            let nowT=world.seconds+(renderer.fraction-1)*0.1
+            for a in world.ecology.animals where a.canObserve {
+                let c=a.focus(nowT,in:world)
+                let q=c-o
+                let t=dot(q,d)
+                if t<=0 {continue}
+                let r:Float=a.species == .heron || a.species == .fox ? 0.52:0.38
+                let tol=max(r,t*0.018)
+                let dist=length(q-d*t)
+                if dist<tol {
+                    let score=dist/tol+t*0.0025
+                    if bestWild==nil || score<bestWild!.score {bestWild=(a,score)}
+                }
+            }
+        }
+        if let picked=bestPerson {
+            let j=picked.index
+            detachCameraTracking(keepDetails:true)
+            follow=j
+            if event.clickCount>=2 {
+                genealogy=nil
+                familyToggle()
+            } else {
+                // Single click: follow smoothly while keeping the user's viewing angle.
+                genealogy=nil
+                let a=world.people[j]
+                let h=world.resident(a)?.stature(world.familyTime) ?? 0.39
+                var target=renderer.camera
+                target.center=pos(a.p)+up*h
+                if target.radius>6.5 {target.radius=5.2}
+                transitionCamera(to:target)
+                refresh()
+            }
+        } else if let wild=bestWild {
+            detachCameraTracking(keepDetails:true)
+            genealogy=nil
+            wildlifeID=wild.animal.id
+            transitionCamera(to:renderer.wildlifeLens(wild.animal,world))
             refresh()
         } else {
-            let (o,d)=ray(event)
-            var nearest:Float=999
-            follow=nil
-            for (j,a) in world.people.enumerated() {
-                let q=pos(a.p)+up*(a.species==0 ? 0.99:0.34)-o
-                let t=dot(q,d)
-                if t>0 && length(q-d*t)<max(0.49,t*0.014) && t<nearest { nearest=t;follow=j }
+            // Focus-restoring first click on an inactive window must not drop tracking.
+            if !wasWindowKeyOnMouseDown {return}
+            if event.clickCount>=2,let groundP=pick(event,allowBuildings:false) {
+                detachCameraTracking(keepDetails:true)
+                genealogy=nil
+                var target=renderer.camera
+                target.center=pos(groundP)+up*1.0
+                target.radius=max(4.0,min(target.radius*0.55,18.0))
+                target.pitch=max(0.22,target.pitch)
+                transitionCamera(to:target)
+                refresh()
+                return
             }
-            genealogy=nil;wildlifeID=nil;watchBird=false
-            if follow != nil {renderer.camera.radius=min(5,renderer.camera.radius);familyToggle()}
+            detachCameraTracking(keepDetails:true)
+            genealogy=nil
+            refresh()
         }
     }
 }

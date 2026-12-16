@@ -149,7 +149,7 @@ extension Mesh {
             }
         }
     }
-    func plot(_ j:Int,_ lot:Lot,_ parcel:P?=nil){
+    func plot(_ j:Int,_ lot:Lot,_ parcel:P?=nil,_ vine:Pergola = .absent){
         var rng=RNG(seed:UInt64(j+112))
         let p=parcel ?? lotCenter(j)
         pose(V(p.x,0.56,p.y),p.y>0 ? .pi:0)
@@ -222,7 +222,7 @@ extension Mesh {
                     for j in -4...4 { box(V(3.42*s,0.36,Float(j)*0.78),V(0.085,0.76,0.085),timber,2) }
                     for y:Float in [0.23,0.56] { box(V(3.42*s,y,0),V(0.075,0.072,6.62),bark,2) }
                 }
-            default: urban(lot.use,j,&rng)
+            default: urban(lot.use,j,&rng,vine)
             }
         }
         pose()
@@ -230,21 +230,22 @@ extension Mesh {
     func storeys(_ use:Use,_ j:Int,_ rng:inout RNG)->Int {
         use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
     }
-    func urban(_ use:Use,_ j:Int,_ rng:inout RNG){
+    func urban(_ use:Use,_ j:Int,_ rng:inout RNG,_ vine:Pergola = .absent){
         let floors=storeys(use,j,&rng)
         let h=Float(floors)*2.85
         let color=use == .mill ? rgb(0x915c44):rgb([0x455565,0xc9b39a,0xe5e1da,0x687278,0x95847a][j%5])*rng.r(0.84,1)
+        if instanced {
+            modernRooms(use,floors,color,j,&rng)
+            roof(RoofLayout.select(use,j),j,h,color,vine)
+            return
+        }
         if j%4==0 {
             for k in 0..<4 {
                 let y=h+0.3+Float(k)*0.22
                 box(up*y,V(4-Float(k)*0.36,0.24,3.24-Float(k)*0.31),color*0.78)
             }
-            if instanced {
-                fit(.cistern,up*(h+1),east,up,south,V(repeating:1),size:2.2,bounds:2.712)
-            } else {
-                rod(up*(h+1),up*(h+3.1),0.81,0.79,stone,7,18)
-                for i in 1...7 {rod(up*(h+1+Float(i)*0.29),up*(h+1.05+Float(i)*0.29),0.82,0.82,bark,7,18)}
-            }
+            rod(up*(h+1),up*(h+3.1),0.81,0.79,stone,7,18)
+            for i in 1...7 {rod(up*(h+1+Float(i)*0.29),up*(h+1.05+Float(i)*0.29),0.82,0.82,bark,7,18)}
         }
         for side:Float in [-1,1] {
             box(V(side*3.16,h+0.17,0),V(0.11,0.36,5.46),color)
@@ -253,11 +254,10 @@ extension Mesh {
                 if j%3==0 && side>0 {
                     let o=V(2.27,h+0.24,Float(k)*0.86)
                     box(o,V(1.12,0.39,0.86),color)
-                    foliage(o+up*0.43,V(0.61,0.49,0.59),rgb(0x5b7834),21,&rng)
+                    foliage(o+up*0.43,V(0.61,0.49,0.59),rgb(0x5b7834),21,&rng,depth:0.32)
                     continue
                 }
                 let p=V(side*2.24,h+0.18,Float(k)*0.85)
-                if instanced {fit(.outdoor,p,east,up,south,V(repeating:1),size:0.78,bounds:0.696);continue}
                 box(p,V(0.79,0.39,0.72),stone)
                 rod(p+up*0.19,p+up*0.22,0.28,0.28,rgb(0x363739),7,10)
             }
@@ -272,29 +272,26 @@ extension Mesh {
             }
         }
         box(up*(h+0.52),V(2.9,1.04,2.2),color*0.82)
-        if instanced {modernRooms(use,floors,color,j,&rng)}
-        else {
-            box(up*h*0.5,V(6.34,h,5.42),color)
-            for f in 0..<floors {
-                let y=Float(f)*2.85
-                box(up*(y+2.78),V(6.52,0.19,5.62),color*0.8)
-                for s:Float in [-1,1] {
-                    for k in -2...2 {
-                        let x=Float(k)
-                        let c=rgb([0x304859,0x445655,0x33455c][j%3])*rng.r(0.68,1.17)
-                        box(V(x*1.21,y+1.48,s*2.73),V(j%2==0 ? 1.13:0.81,j%3==0 ? 1.41:1.99,0.06),c,11)
-                        box(V(s*3.19,y+1.48,x*1.01),V(0.06,j%2==0 ? 1.51:2.08,0.93),c,11)
-                    }
+        box(up*h*0.5,V(6.34,h,5.42),color)
+        for f in 0..<floors {
+            let y=Float(f)*2.85
+            box(up*(y+2.78),V(6.52,0.19,5.62),color*0.8)
+            for s:Float in [-1,1] {
+                for k in -2...2 {
+                    let x=Float(k)
+                    let c=rgb([0x304859,0x445655,0x33455c][j%3])*rng.r(0.68,1.17)
+                    box(V(x*1.21,y+1.48,s*2.73),V(j%2==0 ? 1.13:0.81,j%3==0 ? 1.41:1.99,0.06),c,11)
+                    box(V(s*3.19,y+1.48,x*1.01),V(0.06,j%2==0 ? 1.51:2.08,0.93),c,11)
                 }
-                if j%3==0 && use == .tower {
-                    box(V(0,y+0.28,2.93),V(6.59,0.17,0.86),color)
-                    box(V(0,y+0.83,3.29),V(6.53,0.81,0.056),rgb(0x536f6f),7)
-                    for k in -3...3 { box(V(Float(k),y+0.84,3.36),V(0.06,1.04,0.06),color) }
-                }
-                if use == .flat {
-                    box(V(0,y+0.12,2.99),V(6.45,0.15,0.86),color)
-                    box(V(0,y+0.6,3.34),V(6.45,0.84,0.1),color)
-                }
+            }
+            if j%3==0 && use == .tower {
+                box(V(0,y+0.28,2.93),V(6.59,0.17,0.86),color)
+                box(V(0,y+0.83,3.29),V(6.53,0.81,0.056),rgb(0x536f6f),7)
+                for k in -3...3 { box(V(Float(k),y+0.84,3.36),V(0.06,1.04,0.06),color) }
+            }
+            if use == .flat {
+                box(V(0,y+0.12,2.99),V(6.45,0.15,0.86),color)
+                box(V(0,y+0.6,3.34),V(6.45,0.84,0.1),color)
             }
         }
         if use == .mill {
