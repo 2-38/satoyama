@@ -5,7 +5,7 @@
 - 林床と草地には Poly Haven の [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) と [Grass Path 2](https://polyhaven.com/a/grass_path_2) を使いました。色、法線、高さ、ARMは2Kです。いずれも [CC0](https://polyhaven.com/license) で、[地表素材の照合用ハッシュ](Research/Ground.sha256) を記録しました。
 - Poly Haven の [Wood Table 001](https://polyhaven.com/a/wood_table_001) と [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) は、色、法線、ARMに1Kの画像を使いました。[CC0](https://polyhaven.com/license) です。
 - [MakeHuman Community / MPFB2](https://github.com/makehumancommunity/mpfb2/tree/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data) の `base.obj` と `asian-{male,female}-young.target.gz` を加工して頭と手を作りました。頬や顎が年齢とともに変わる様子には、同じ系列の `child` と `old` も使っています。[加工手順と照合方法](Research/Portraits.md#年齢による輪郭の変化)を記録しました。[コア素材は CC0](https://github.com/makehumancommunity/mpfb2/blob/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/LICENSE.md) です。元のプログラムは配布物に含めていません。
-- 犬・猫・野ウサギ・キツネの連続面は Art/quadrupeds.py の自作距離場を等値面化し、近距離と遠距離向けに簡略化。その他の立体、葉の切り抜き、天候、音はコード生成。
+- 犬・猫・野ウサギ・キツネの連続面は Art/quadrupeds.py の自作距離場を等値面化し、近距離と遠距離向けに簡略化。その他の立体、葉の切り抜き、天候、環境音（川・風・雨・波）はコード生成。野鳥 5 種の鳴き声は CC0 / CC BY の実録音を使用。
 - [ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) NOAA National Centers for Environmental Information, 2022. ETOPO 2022 15 Arc-Second Global Relief Model, NOAA NCEI, [doi:10.25921/fd45-gt74](https://doi.org/10.25921/fd45-gt74)。60秒角版の氷面を2分角に再標本化し、符号付き平方根を8ビット量子化。全球表示とオフライン代替用。
 - 広島湾・函館湾の派生標高は [Copernicus DEM GLO-30](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)。produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. 樹木や建築物を含む DSM を縮小・丸めて使用。
 - © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. [WorldCover v200 2021](https://esa-worldcover.org/en/data-access)、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。水域クラス80を二値化し2地点を抽出。
@@ -39,9 +39,9 @@
 
 ### 地域の鳥
 
-Joseph Tobias et al. (2022), [AVONET v7](https://doi.org/10.6084/m9.figshare.16586228.v7) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。種の抽出、推定値の除外、列名の変更、日本鳥学会の和名と独立した全長・翼開長資料の追加を行った。個々の出典は [BirdForm](Assets/BirdForm.json)、詳細と再生成は [Research/Birds](Research/Birds/README.md)。本体とセーバーに BirdCredits.txt を同梱。
+Joseph Tobias et al. (2022), [AVONET v7](https://doi.org/10.6084/m9.figshare.16586228.v7) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。種の抽出、推定値の除外、列名の変更、日本鳥学会の和名と独立した全長・翼開長資料の追加を行った。個々の出典は [BirdForm](Assets/BirdForm.json)、詳細と再生成は [Research/Birds](Research/Birds/README.md)。スズメ・メジロ・ハクセキレイ・カワセミ・ツバメの 5 種の鳴き声（`Assets/Audio/*.m4a`）は iNaturalist の研究グレード実録音（CC0 1.0 / CC BY 4.0）からトリミング・48 kHz モノラル変換・音量調整して収録。各録音の録音者・ID・出典 URL・ライセンス・加工内容の詳細は本体とセーバーに同梱の [BirdCredits.txt](Assets/BirdCredits.txt) に記載。
 
 ## 紹介映像（MIT ライセンス対象外）
 
 - `Art/Film/Satoyama.mp4` は里山の紹介用プロモーション映像（ゲームの環境音に ElevenLabs で制作したピアノ・川音・鳥の声の音声を重ねて編集したもの）であり、**All Rights Reserved** です。リポジトリのコードに適用される [MIT License](LICENSE) の対象外であり、映像・音声の再配布や二次利用は許諾されていません。
-- 上記に記載した各第三者のデータセット・テクスチャ・3D 素材・モデル・ライブラリは、それぞれ記載の原ライセンスに従います。
+- 上記に記載した各第三者のデータセット・テクスチャ・3D 素材・音源・モデル・ライブラリは、それぞれ記載の原ライセンスに従います。

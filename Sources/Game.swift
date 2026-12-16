@@ -128,7 +128,7 @@ final class Game:MTKView,MTKViewDelegate {
         if index>=Self.watchRates.count {say(Season.speedLabel(effectiveRate)+"　F で等速に戻る",4)}
     }
     var previous=World()
-    var last=0.0, carry=0.0, savedAt=0.0, drainedAt=0.0, hudAt=0.0, timer=0.0
+    var last=0.0, carry=0.0, savedAt=0.0, drainedAt=0.0, hudAt=0.0, soundAt=0.0, timer=0.0
     var status="",until=0.0, journal=false, stats=false, measured=0.0
     var frames=0, dragged=false
     var cursor=NSPoint.zero
@@ -932,7 +932,6 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if now-hudAt>0.15 {
             refresh();hudAt=now
-            if !testing { sound.update(world,renderer.camera.center,creation==nil ? 1:smooth(0.23,0.89,renderer.transition)) }
         }
         if now-timer>=1 { measured=Double(frames)/(now-timer);timer=now;frames=0 }
         let t=Float(carry)
@@ -987,6 +986,16 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
+        if !testing && now-soundAt>0.05 {
+            soundAt=now
+            let fade:Float=creation==nil ? 1:smooth(0.23,0.89,renderer.transition)
+            sound.update(w,camera:renderer.camera,time:w.seconds+(t-1)*0.1,
+                         fade:fade,paused:frozen || (creation != nil && creatingAt == nil),
+                         steadyDaylight:renderer.steadyDaylight,
+                         underground:renderer.underground.mode != 0,
+                         trackedSparrow:watchBird && birdSlot==4 ? observedSparrow:wildlifeID,
+                         trackedSlot:watchBird ? birdSlot:nil)
+        }
         // Never block AppKit's main thread when 3 GPU frames are already in flight during interactive play.
         if !testing && measurements==nil {
             guard gate.wait(timeout:.now()) == .success else { skippedBusyFrames+=1; return }
