@@ -9,6 +9,7 @@ struct U {
     float4 penumbra;
     float4x4 cars;
     float4 dive,pane,sunGrid,optics;
+    float4x4 porch,outward;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -356,6 +357,36 @@ float skinDome(float2 mantle,float3 r,float3 axis,float ao,float nv,float rain,f
     return sheen*.073*(1.+1.17*edge)/(width*width+.032);
 }
 
+// Four paper lanterns in world space. The dark band of the eaves
+// cuts off light inside the wall. Width is the apparent size of the
+// source seen by an eye at p. One direction serves skin, wet cornea,
+// cloth and the translucent ends of the hair.
+struct LanternRay {
+    float3 ray,light;
+    float width,reach;
+};
+float porchRange(float r) {return 1.-smoothstep(5.7,8.6,r);}
+LanternRay hanging(uint i,float3 p,constant U& u) {
+    float4 lamp=u.porch[i],axis=u.outward[i];
+    float3 d=lamp.xyz-p;
+    float r2=max(.0001,dot(d,d));
+    float r=sqrt(r2);
+    float screen=smoothstep(-1.08,-.02,-dot(d,axis.xyz));
+    float source=lamp.w*porchRange(r)*screen*(1.-smoothstep(.1,.84,-d.y));
+    float power=source*(u.screen.w>=3. ? 1.017:1.16)/(.93+r2);
+    float3 tint=mix(float3(1.07,.242,.084),float3(1.03,.682,.419),smoothstep(.21,.81,axis.w));
+    return {d/r,tint*power,clamp(.019/r2,.000238,.21),source};
+}
+float3 lanternTint(float3 n,float3 v,float3 ray,float2 mantle,float extent,float years) {
+    float3 h=v+ray;
+    h*=rsqrt(max(.0001,dot(h,h)));
+    float nl=dot(n,ray);
+    float nv=saturate(dot(n,v));
+    float nh=saturate(dot(n,h));
+    mantle.x=sqrt(mantle.x*mantle.x+.419*extent);
+    float reflectance=skinReflectance(mantle,nh,saturate(nl),nv,dot(v,h),years);
+    return float3(reflectance*saturate(nl));
+}
 // Spread diffuse visibility in the local tangent plane, leaving the
 // surface reflection sharp. The shadow texture spans 180 m along the
 // light. Resolve the shadow of a nose or chin over millimetres of skin
@@ -4708,6 +4739,9 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color*=.809+.236*grain+.17*warmth-.15*channel;
         }
         color*=day*damp;
+        // The night pass sees only the mouth opening. It should not
+        // illuminate each tooth and the gums as if they were outside.
+        albedo*=mix(.064,.57,arch*arch)*(.586+.414*exposure)*(m==141 ? 1.:.57)*float3(.963,1.104,1.004);
         ao=.97;
     }
     if(m==228 || m==229) {
@@ -4967,22 +5001,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float wet=smoothstep(.25,.81,.68*noise(float2(in.local.x*5.38,.17))+.32*jitter);
         color+=day*float3(.92,.81,.69)*edge*curve*(.066+.327*wet*wet);
         // The lighting that follows is diffuse moonlight, windows and
-        // lamps. They must also pass under the upper lid. Approximate
-        // the nearest lit facade in the same street-space as the lane.
+        // lamps. They must also pass under the upper lid.
         if(day<1.) {
             albedo*=mix(float3(.246,.152,.115),float3(.867,.774,.676),(.22+.78*skyClear)*(.45+.55*shell));
             float3 moon=normalize(float3(.78,.64,-.36));
             float disk=pow(saturate(dot(r,moon)),373.);
             float3 glow=float3(.19,.274,.447)*disk*(1.-.86*rain);
-            if(u.lens.w==0. && abs(p.z)<4. && abs(p.x)<14. && p.y<3.8) {
-                float2 d=float2(sign(p.x)*(abs(p.x)<7.9 ? 5.:10.8)-p.x,-1.95-p.z);
-                float3 side=float3(d.x,2.36-p.y,d.y);
-                float3 facade=float3(d.x*.58,1.867-p.y,3.36-p.z);
-                float tune=u.screen.w>=3. ? .14:1.;
-                float lamp=pow(saturate(dot(r,side)*rsqrt(dot(side,side)+.0001)),298.);
-                float paper=pow(saturate(dot(r,facade)*rsqrt(dot(facade,facade)+.0001)),136.);
-                glow+=tune*float3(1.,.71,.42)*(.45*lamp+.69*paper);
-            }
+            float ridge=smoothstep(.062,.81,r.y)*(.009+.014*groove);
+            glow+=float3(.23,.38,.69)*curve*edge*(.071+.121*wet*wet);
+            glow+=float3(.648,.766,1.053)*(2.64*ridge+.397*focus+.306*leak);
             color+=(1.-day)*glow*sqrt(clear);
         }
     }
@@ -4999,7 +5026,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color+=day*light*(sun*.036+.007)*(.58*shine+.42*broad)*(.64+.36*nv)*(.36+3.*base);
     }
     if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
-    color+=albedo*float3(.084,.139,.266)*(1.-day)+emission;
+    float nocturnal=1.;
+    if(day<1. && figures && (m==31 || m==30 || m==118)) {
+        float moon=saturate(dot(n,normalize(float3(.78,.64,-.36))));
+        nocturnal=(1.07+.67*moon+.39*n.y)*ao;
+        if(m==30)nocturnal*=.74;
+    }
+    if(day<1. && (m==141 || m==142))nocturnal*=.42;
+    color+=albedo*float3(.084,.139,.266)*(1.-day)*nocturnal+emission;
     if(u.saver.w>0. && day<1.) {
         // Without occupied houses there is no lamplight. Keep a cool diffuse
         // skylight and graze the grass, fur and canopy from the moonward side.
@@ -5117,10 +5151,68 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                          *smoothstep(-51.2,-49.8,p.z)*(1.-smoothstep(-44.,-38.,p.z));
         color+=albedo*float3(1.,.56,.25)*((1.-day)*ao*e*leak);
     }
+    // Kasa and teeth use the instanced pipeline. Include them
+    // with the skin and clothes lit by the same source.
+    bool face=m==141 || m==142 || m==86 || (figures &&
+              ((m>=30 && m<=34) || m==37 || m==38 || m==20 || m==118));
+    float nearPorch=face ? 1.-smoothstep(5.9,11.,dist):0.;
+    if(day<1. && nearPorch>0. && u.porch[0].w>0.) {
+        float3 sum=0.;
+        float footprint=0.;
+        if(m==30) {
+            float3 direction=reflect(-view,n);
+            footprint=.132*(dot(dfdx(direction),dfdx(direction))+dot(dfdy(direction),dfdy(direction)));
+        }
+        for(uint i=0;i<4;i++) {
+            if(u.porch[i].w<=0.)break;
+            LanternRay lamp=hanging(i,p,u);
+            float direct=dot(n,lamp.ray);
+            float diffuse=.23+.77*saturate(direct);
+            float3 accent=reflect(-view,n);
+            float3 shine=0.;
+            if(m==31 || m==118) {
+                float3 wrap=float3(.39,.25,.18);
+                float3 scatter=saturate((direct+wrap)/(1.+wrap));
+                float years=m==31 ? round(in.c.w):27.;
+                shine=albedo*(scatter-saturate(direct))*.87;
+                shine+=lanternTint(n,view,lamp.ray,mantle,lamp.width,years)*smoothstep(.14,.59,base.x);
+            } else if(m==30) {
+                float upper=(length(in.c.xyz)-1.)*32.,lower=in.c.w;
+                float gap=smoothstep(.016,.61,upper)*smoothstep(.009,.18,lower);
+                // Reflected radiance is independent of range. The
+                // projected light shrinks under the pixel footprint.
+                float width=lamp.width+.53*footprint;
+                float edge=1.-saturate(dot(lamp.ray,accent));
+                float point=exp(-1.96*edge/width)*lamp.width/width;
+                float blur=exp(-.31*edge/width)*lamp.width/width;
+                float3 side=lamp.ray-float3(0.,5.84*sqrt(lamp.width),0.);
+                side*=rsqrt(max(.001,dot(side,side)));
+                float shape=1.-saturate(dot(side,accent));
+                float glow=6.83*lamp.width;
+                float y=accent.y-side.y;
+                float paper=exp(-(shape+3.7*y*y)/(glow+footprint))*glow/(glow+footprint);
+                float3 jamb=cross(u.outward[i].xyz,float3(0.,1.,0.));
+                float gapX=dot(accent-side,jamb)*rsqrt(lamp.width);
+                float frame=1.-.27*smoothstep(.21,.47,abs(fract(.53*gapX)-.5))/
+                                  (1.+9.3*footprint/lamp.width);
+                sum+=float3(1.,.811,.576)*gap*lamp.reach*(1.79*point+.137*blur+.105*paper*frame);
+                float tear=1.-smoothstep(.06,.215,abs(lower-.139));
+                shine+=tear*smoothstep(.13,1.14,upper)*(.126+.47*saturate(dot(accent,lamp.ray)));
+            } else if(m==141 || m==142) {
+                float gloss=pow(saturate(dot(lamp.ray,accent)),82.);
+                diffuse=.44+.34*saturate(direct);
+                shine=.186*albedo*gloss;
+            } else if(m==38 || m==32) {
+                shine=sqrt(albedo)*pow(saturate(dot(lamp.ray,accent)),6.)*.12;
+            }
+            sum+=lamp.light*ao*(albedo*diffuse+shine);
+        }
+        color+=sum*((1.-day)*nearPorch);
+    }
     if(u.lens.w==0. && abs(p.z)<4. && abs(p.x)<14. && p.y<3.8 && m!=8){
         float2 lantern=float2(min(abs(abs(p.x)-5.),abs(abs(p.x)-10.8)),p.z+1.95);
         float glow=(.13+.96*exp(-.104*dot(lantern,lantern)))*(1.-day);
-        color+=albedo*glow*float3(.98,.71,.44)*(.69+.31*max(0.,n.y))*(u.screen.w>=3. ? .14:1.);
+        color+=albedo*glow*float3(.98,.71,.44)*(1.-nearPorch)*(.69+.31*max(0.,n.y))*(u.screen.w>=3. ? .14:1.);
     }
     if(m==164 || m==165 || m==167) {
         float3 r=reflect(-view,n);
@@ -5199,6 +5291,10 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 float irradiance=8.98*(cone+spill)/(2.57+r2);
                 float incidence=saturate(dot(n,ray));
                 float3 b=albedo*(incidence+.14)*ao;
+                if(figures && m==31) {
+                    float3 add=lanternTint(n,view,ray,mantle,.013,round(in.c.w));
+                    b+=add*ao*smoothstep(.24,.66,base.x);
+                }
                 if(figures && m==30) {
                     float clear=smoothstep(.09,1.94,(length(in.c.xyz)-1.)*32.)*smoothstep(.01,.21,in.c.w);
                     b+=.97*clear*pow(saturate(dot(reflect(-view,n),ray)),362.);

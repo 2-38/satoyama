@@ -362,6 +362,33 @@ final class StageClock {
         }
     }
 
+    // Move the same sitter and neutral camera together, under a lamp
+    // attached to a completed home in a calendar-driven world.
+    static func doorstep(_ world:inout World,_ renderer:Renderer) {
+        let home=early(),mesh=Mesh(instanced:true)
+        mesh.build(0,home)
+        Study.require(world.people.count==1 && world.people[0].species==0)
+        let porch=Study.value(mesh.parts.first{$0.shape == .light}).transform
+        let across=CommandLine.arguments.contains("--lane")
+        let delta=P(home.site(0).x>porch.anchor.x ? 0.86:-0.86,across ? 2.63:-0.21)
+        let place=P(porch.anchor.x,porch.anchor.z)+delta
+        let before=world.footing(world.people[0].p),now=world.familyTime
+        world.setting=home.setting
+        world.season=home.season
+        world.season?.elapsed=(now*Season.year+yearTicks-1)/yearTicks
+        world.lots=home.lots
+        world.era=1
+        world.people[0].p=place;world.people[0].goal=place
+        Study.require(world.familyTime==now)
+        renderer.camera.center+=world.footing(place)-before
+        if CommandLine.arguments.contains("--toward") {
+            let pivot=world.footing(place)
+            world.people[0].heading += .pi
+            renderer.camera.yaw += .pi
+            renderer.camera.center=pivot+(renderer.camera.center-pivot)*V(-1,1,-1)
+        }
+        print("porch",porch.anchor.xyz,"sitter",place)
+    }
     static func setup(_ name:String,_ renderer:Renderer)->World {
         var world=World()
         world.tick=88
@@ -1609,6 +1636,64 @@ final class StageClock {
             Study.require(changed==0)
         }
     }
+    static func eavesLights() {
+        let device=Study.value(MTLCreateSystemDefaultDevice(),"Metal required")
+        var world=early()
+        var count=0
+        func verify(_ lot:Lot,_ expected:Int) {
+            world.lots[0]=lot
+            let mesh=Mesh(instanced:true)
+            mesh.build(0,world)
+            let fitted=mesh.parts.filter{$0.shape == .light}
+            Study.require(fitted.count==expected,"lamp on an unbuilt eave")
+            var lanterns=Lanterns()
+            if !mesh.parts.isEmpty {
+                let parts=Parts(mesh.parts,device)
+                lanterns.collect(parts,pos(world.site(0)))
+            }
+            let (lights,directions)=lanterns.exposure(1)
+            Study.require(lanterns.nearby.count==expected)
+            for j in 0..<4 {
+                if j>=expected {Study.require(lights[j] == .zero);continue}
+                let lamp=lights[j]
+                let source=Study.value(fitted.first{$0.transform.anchor.xyz==lamp.xyz}).transform
+                Study.require(lamp.w>0 && distance(normalize(source.z.xyz),directions[j].xyz)<0.00001)
+                count+=1
+            }
+        }
+        verify(Lot(use:.home),1)
+        verify(Lot(use:.home,damage:1),0)
+        verify(Lot(plan:.home,work:1),0)
+        verify(Lot(use:.shop),2)
+        verify(Lot(use:.home),1)
+        let group=Mesh(instanced:true)
+        for x:Float in [-6,-2,0,2,6] {
+            group.fit(.light,V(x,2,0),east,up,south,V(repeating:1),size:0.54,bounds:0.42)
+        }
+        let pieces=Parts(group.parts,device)
+        var prior=[Float](repeating:0,count:5)
+        var peak:Float=0
+        for j in -100...100 {
+            var lights=Lanterns()
+            lights.collect(pieces,V(Float(j)*0.011,2,0))
+            let (lamp,_)=lights.exposure(1)
+            var next=[Float](repeating:0,count:5)
+            for i in 0..<4 where lamp[i].w>0 {
+                let idx=Study.value(group.parts.firstIndex{$0.transform.anchor.xyz==lamp[i].xyz})
+                next[idx]=lamp[i].w
+            }
+            Study.require(next[2]>0.9999)
+            if j > -100 {
+                for k in next.indices {peak=max(peak,abs(prior[k]-next[k]))}
+            }
+            prior=next
+            let (far,_)=lights.exposure(14)
+            for i in 0..<4 {Study.require(far[i].w==0)}
+        }
+        Study.require(peak<0.02)
+        print("lamps",count,"steps",201,"peak",peak)
+    }
+
     static func ledger(_ renderer:Renderer,_ out:MTLTexture,_ selected:[String]) {
         let groom=Study.value(renderer.groom)
         groom.measure=true
@@ -5802,6 +5887,7 @@ final class StageClock {
         if args==["--marsh-fit"] {marshFit();return}
         if args==["--sika-fit"] {sikaFit();return}
         if args==["--fauna-fit"] {castTest(wildOnly:true);return}
+        if args==["--lamp-fit"] {eavesLights();return}
         if args==["--cast-fit"] {castTest();return}
         if args==["--stability"] {try stability();return}
         let mirrorTest=args.contains("--mirror-test")
@@ -5879,6 +5965,7 @@ final class StageClock {
                 for _ in 0..<(base.tick-15) {start.step()}
                 base=start
             }
+            if CommandLine.arguments.contains("--porch") {doorstep(&base,renderer)}
             if dark {renderer.studySunHour=20.5}
             if wet {base.rain=true}
             if saturated || drying {
@@ -5893,7 +5980,14 @@ final class StageClock {
                 renderer.portraitLens.elapsed=1/30
                 if fixedPortrait {
                     // The same in-game portrait lens, after a drag to the
-                    // exact yaw, pitch and zoom chosen for this view.
+                    // exact yaw and pitch chosen for this view. Macro
+                    // studies aimed at the lid or mouth are closer than
+                    // the orbit about the head. Match Input.closestLens
+                    // when asking for a playable portrait of that person.
+                    if renderer.camera.radius<0.24 {
+                        print("portrait limit",key,renderer.camera.radius,"->",0.24)
+                        renderer.camera.radius=0.24
+                    }
                     renderer.portraitLens.manual()
                 } else {renderer.camera=Camera.portrait(base,base.people[member])}
             }

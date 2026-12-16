@@ -1002,6 +1002,20 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
         col+=pigment*float3(.19,.12,.091)*halo*halo*edge*day;
     }
     col=col*day+a*float3(.084,.139,.266)*(1.-day);
+    if(day<1. && lock && u.porch[0].w>0.) {
+        float3 added=0.;
+        for(uint i=0;i<4;i++){
+            if(u.porch[i].w<=0.)break;
+            LanternRay lamp=hanging(i,in.p,u);
+            float3 h=lamp.ray+v;
+            h*=rsqrt(max(.0001,dot(h,h)));
+            float angle=dot(fiber,h)+.14*dot(n,h);
+            float highlight=exp(-46.*angle*angle);
+            float diffuse=.21+.79*saturate(dot(lamp.ray,n));
+            added+=lamp.light*diffuse*(a+.079*highlight*(.58+pigment));
+        }
+        col+=added*((1.-day)*(1.-smoothstep(5.9,11.,distance(in.p,u.eye.xyz))));
+    }
     if(u.saver.w>0. && day<1.){
         float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
         col+=float3(.47,.64,1.)*(1.-day)*(1.-.41*rain)*(a*(.20+.26*lunar)+pigment*(.026+.044*lunar));

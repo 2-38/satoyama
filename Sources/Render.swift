@@ -26,6 +26,38 @@ struct Uniforms {
     var cars=M(diagonal:.zero)
     var dive=F.zero,pane=F.zero,sunGrid=F.zero
     var optics=F(1,0,0,0)
+    var porch=M(diagonal:.zero),outward=M(diagonal:.zero)
+}
+// Collect the lanterns actually hanging under the eaves, including a
+// cottage's random yaw. The batches are rebuilt at completion or damage.
+// Placing the fifth just outside the falloff keeps the fourth from
+// popping when the camera passes between two streets.
+struct Lanterns {
+    var nearby=[(Float,Placement)]()
+    mutating func collect(_ parts:Parts,_ target:V) {
+        for (start,count,shape) in parts.spans where shape == .light {
+            for item in parts.items[start..<(start+count)] {
+                let place=item.transform
+                let d=distance(place.anchor.xyz,target)
+                if d<14 {nearby.append((d,place))}
+            }
+        }
+    }
+    mutating func exposure(_ radius:Float)->(M,M) {
+        var lamps=M(diagonal:.zero),directions=M(diagonal:.zero)
+        nearby.sort{$0.0<$1.0}
+        let cutoff=min(nearby.count>4 ? nearby[4].0:14,14)
+        let close=1-smooth(7.5,14,radius)
+        for (j,pair) in nearby.prefix(4).enumerated() {
+            let (d,source)=pair
+            let axis=source.z.xyz
+            let fade=(1-smooth(cutoff-1.85,cutoff,d))*close
+            let area=length(source.x.xyz)*length(source.y.xyz)
+            lamps[j]=F(source.anchor.xyz,fade*sqrt(area))
+            directions[j]=F(normalize(axis),source.tint.y)
+        }
+        return (lamps,directions)
+    }
 }
 struct Batch {
     var verts:MTLBuffer
@@ -664,6 +696,13 @@ class Renderer {
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
         u.optics.x=focal
+        if u.sun.w<1 && radius<14 {
+            var paper=Lanterns()
+            for batch in batches {
+                if let parts=batch.parts {paper.collect(parts,camera.center)}
+            }
+            (u.porch,u.outward)=paper.exposure(radius)
+        }
         let bayDive=coast != nil && camera.eye.z < -34 && camera.eye.z > -84 &&
             abs(camera.eye.x)<36 && camera.eye.y<world.tide
         let channelDive=camera.eye.y<0 && abs(camera.eye.x-stream(camera.eye.z))<1.95 && abs(camera.eye.z)<34
