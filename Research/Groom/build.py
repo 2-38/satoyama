@@ -182,6 +182,12 @@ class Groom:
             fore = ramp((np.cos(lon)-.42)/.4)
             sink = (skin.volume(d)-2.8+.53*furrow)*ramp((theta-lip)*3.1)-6.8*(1.-rise)
             radius += fore*(sink-radius)
+        if not skin.female:
+            # Stop short of the helix. Let the short growing fibres
+            # break the edge over the notch in front of the ear.
+            turn = ramp((abs(lon)-.84)*4.71)*ramp((1.998-abs(lon))*4.)
+            edge = 1.-ramp((theta-lip)/.31)
+            radius -= turn*edge*(4.75+1.187*np.cos(lon*24.63))
         p = skin.scalp(d,radius)
         shade = (.99+.108*furrow*(1-t))*(1-.13*(1-rise))
         self.patch(p,d,83*tuft,93*(theta-lip),shade,True)
@@ -222,6 +228,14 @@ class Groom:
         if skin.fringe:
             rolled = -1.29+(4.91+skin.volume(d)*.51)*ramp(t*1.33)-4.93*ramp((t-.64)*2.53)
             r += forehead*(rolled-r)
+        if not skin.female:
+            turn = ramp((abs(a)-.934)*4.27)*ramp((1.841-abs(a))*3.18)
+            # Tilt the small hairs along the upper rim, softening the
+            # corner where they meet the longer sweep from above.
+            lon -= turn*.062*np.sign(a)*np.cos(11.526*a)*t
+            theta += turn*(.041*t-.026+.053*np.sin(55*a))
+            d = direction(lon,theta)
+            r += turn*(1.32+1.76*t)
         p = skin.scalp(d,r)
         for j in range(count):
             self.patch(p[j],d[j],s[0]*.2+81*a[j],t[0]*34-113,self.rng.uniform(1.25,1.89))
@@ -419,6 +433,19 @@ class Locks(Groom):
             diameter = (.27+.69*np.sin(PI*u)**.74)*min(.59,width/quills*.673)
             if (self.tied or self.short) and veil < .71:
                 diameter *= .71
+            if bangs and veil == 1.:
+                # Some of the fibres leave each vane above its tip.
+                # Vary both the length and the direction of their exit.
+                lean = np.sin(j*5.38+u0*2.18)
+                wispy = np.cos(j*1.84+u0*.83)
+                clip = ramp((u-.36)/.64)
+                clip2 = ramp((u-.24)/.75)
+                fan = .592 if self.bob else .914
+                breadth = 4.42+2.91*np.sin(u0*1.113)
+                root += (fan*clip2*(a*breadth+lean*2.31))[:,None]*side[h]
+                root += (fan*clip*(.8+5.38*wispy+2.5*lean))[:,None]*unit(delta[h])
+                root += (fan*clip*(3.56+1.47*lean))[:,None]*normal[h]
+                diameter *= .93
             bar = diameter[:,None]*side[h]
             p = np.stack([root-bar,root+bar],axis=1)
             # The U island below -0.287 m identifies swept guides in lashMS.
@@ -468,11 +495,25 @@ class Locks(Groom):
                     h += (.33+2.41*rear)*np.sin(8.19*a+1.721*layer)*t
                     h -= 5.61*ramp(t*3.)*ramp((theta-.83)*2.43)
                     h -= rear*t*t*4.81
+                    h -= ramp((theta-.768)*2.1)*(1.94*curl+5.2*t)+.71*curl
                 else:
                     h += 1.84*curl*rear + t*t*rng.uniform(.51,2.7)
                     if skin.female:
                         h -= 5.3*ramp((theta-.69)*3.6)
                 p = skin.scalp(d,h)
+                # Comb the top layer from the part back towards
+                # the ear, where it overlaps the shorter hair below.
+                band = ramp((abs(a)-.768)/.58)*ramp((2.112-abs(a))/.481)
+                if not skin.female and layer and band > 0:
+                    splay = np.sign(a)
+                    pth = a - splay*(.727-.169*layer)*(1-v)
+                    pth += splay*(.028*layer*curl+.071*v-.061*np.sin(t*5+a))
+                    low = .563-.159*layer+.023*np.cos(a*17.+layer)
+                    lat = start+(low-start)*(.78*t+.22*ramp(t))
+                    longArc = direction(pth,lat)
+                    q = skin.scalp(longArc,skin.volume(longArc)*.89+2.8*t+curl*(8.+3.37*np.cos(a*26.)))
+                    d = unit(d+(longArc-d)*band)
+                    p += (q-p)*band
                 self.lock(p,d,rng.uniform(3.84,9.7),rng.uniform(.86,1.23),
                           6 if self.short else 5,rng.uniform(1.25,2.6))
 
@@ -603,70 +644,63 @@ class Locks(Groom):
         count = 63 if self.short or self.bob else 53
         for i in range(count):
             u = ((i+rng.random()*.87)/count)*2-1
-            crease = np.tanh((u+.041)*5)
             a = skin.part*.37+1.057*u
-            lat = skin.line(a)
             lobe = .5*np.sin(12*u+.74)+.5*np.cos(7*u+.58)
             if self.bob:
-                # Soft curved fringe. Open a gap at the root of each
-                # tapered sweep, with longer side pieces over the cheek.
+                # Soft curved fringe with longer side pieces over the cheek.
+                crease = np.tanh((u+.041)*5)
                 group = np.sin(19.*u-.16)+.53*np.sin(38.*u+1.22)
                 end = .147+.023*lobe-.207*abs(u)**4+rng.uniform(-.026,.033)
                 end += .034*np.exp(-((u-.03)/.21)**2)
                 root = .147+.617*u
                 bend = .061*crease+.013*group-.076
                 a += .016*group
-            elif not self.short:
-                # Side part. The high sweep leaves an opening above the
-                # brow with shorter, curling tips towards the temples.
-                v = abs(u)
-                s = np.sign(u)
-                part = skin.part
-                ring = np.cos(u*22.+.51)
-                end = .132+.038*np.cos(14.*v)-.165*v*v+.043*ring+rng.uniform(-.078,.064)
-                if i%7==3:
-                    end += .116
-                a = part*.52+s*(.102+v*.957+.026*ring)
-                root = part*.81+u*.382
-                bend = s*(.091+.029*np.sin(16*u))-.039
-            # Both lobes of the short fringe issue from a
-            # slightly offset part. Undulate the comb sideways
-            # so small gaps form between groups of filaments.
-            if self.short:
-                crease = np.tanh(6.49*(u+.082))
-                lobe = np.sin(18.*u+.472)
-                root = -.083+.327*u+.072*crease
-                a += .016*lobe+.017*np.cos(12*u)
-                bend = .042*crease+.014*np.sin(7.*u)-.051
-                drift = .038*np.sin(21.*u-.44)
-                end = .078+drift+.041*np.cos(6.01*u+.784)
-                end += .108*abs(u)**2 + .062*np.cos(i*2.48)
-                end += .051*np.exp(-((u+.02)/.27)**2)+rng.uniform(-.029,.044)
-                end = np.clip(end,-.006,.254)
+            else:
+                v,s = abs(u),np.sign(u)
+                split = rng.random()-.5
             start = .879+.098*abs(u)+rng.uniform(-.071,.24)
-            lon = root+(a-root)*t + wave*(bend+.045*np.sin(t*5+u*6))
-            lon += rng.uniform(-.092,.136)*t**3*(.38 if self.short else 1.)
-            tip = np.clip((t-.58)/.42,0,1)
-            lon += tip**2*(crease*.043-.027+.025*lobe)
-            if self.bob:
+            # Use an unbroken arc through the crown. A lightly swept
+            # fringe falls in groups of unequal length. Neighbouring
+            # fine hairs each come to rest at a different station.
+            flip = rng.uniform(-.092,.136)
+            touch = np.sin(i*2.913+.16)
+            noise = np.cos(i*1.712+.98)
+            drift = np.sin(9.1*u+.67)
+            if not self.bob:
+                gate = ramp((t-.28)/.72)
+                curl = np.sin(PI*t)*t
+                fibre = touch+.49*noise+.41*flip+.41*split
+                if self.short:
+                    divide = np.tanh((u+.159)*5.19)
+                    a = 1.132*u-.031+.012*divide-.033*drift
+                    root = -.161+.351*u+.064*divide
+                    end = .083-.027*drift+.057*abs(u)**3
+                    end += .024*np.cos(6.4*u)+.059*fibre+.011
+                    end += .016*np.sin(16.42*u+.505)+.06*np.exp(-((u+.06)/.21)**2)
+                    lon = root+(a-root)*(.81*t+.19*ramp(t))+.086*curl*divide
+                    lon += .017*wave+.045*curl*drift+.058*gate*fibre
+                    lon += .031*wave*touch-.027*(.46+noise)*t**4
+                else:
+                    fly = .5+.5*touch
+                    a = -.069+.922*u+.158*s+.025*np.cos(u*8.52)
+                    root = -.116+.478*u
+                    start += .039+.109*v+.035*fly
+                    lon = root+(a-root)*(.721*t+.279*ramp(t))
+                    lon += s*(.037*wave-.069*curl+.034*np.sin(u*12)*t)
+                    lon += (.044*fibre+.52*flip)*gate+.033*wave*noise
+                    lon -= s*(-.036+.028*drift)*t**4+.011*t
+                    lon += (.043*noise-.038)*wave*np.exp(-((u+.161)/.27)**2)
+                    lon += .038*noise*gate
+                    end = .016+.031*np.sin(8.51*u)+.062*fibre-.034*v*v
+                    end += .024*np.exp(-((u+.041)/.21)**2)
+                end = np.clip(end,-.091,.274)
+            else:
+                lon = root+(a-root)*t + wave*(bend+.045*np.sin(t*5+u*6))
+                lon += flip*t**3
+                tip = np.clip((t-.58)/.42,0,1)
+                lon += tip**2*(crease*.043-.027+.025*lobe)
                 lon += (.016*np.cos(12*u-.42)+.063+.021*np.sin(21*u+1.4))*ramp(t)
                 lon -= .067*np.exp(-((u-.14)/.31)**2)*wave
-            if self.short:
-                lon += (.024*crease+.041*np.sin(14.2*u+.54))*ramp(t)
-                lon -= wave*crease*.063
-                lon += .026*np.cos(i*4.76)*ramp(t)
-            if not self.short and not self.bob:
-                # Break wide parted locks into staggered tufts with
-                # independent exits and a wider, lifted crest behind.
-                phase = 1.4*i+.463
-                fly = .5+.5*np.sin(phase*3.2)
-                lon += (.079*np.sin(phase)+.039*np.cos(1.328*i)) * t
-                lon += s*(.062*np.sin(8.*t+.65*u)-.055)*t*t
-                lon += .039*np.sin(27*u+2.*t)+.011*s*ramp((t-.18)/.53)
-                start += .041+.147*v+.048*fly
-                end += .048*np.sin(phase+.57)+.029*fly
-                lon += (.073*fly-.034)*s*wave + .041*np.sin(8*t-.068*i)*t
-                lon += .061*s*ramp((t-.336)/.518)+.027*t*np.sin(phase*3.+4*t)
             theta = start+(end-start)*(.737*t+.263*ramp(t))
             d = direction(lon,theta)
             rise = ramp((theta-skin.line(lon)+.036)*6.)
@@ -675,29 +709,26 @@ class Locks(Groom):
             h = skin.volume(d)*(.56+.44*rise if thick else rise)
             h += -3.1+arch*wave+t*rng.uniform(3.7,6.5)
             h += (1.44+1.16*lobe)*np.sin(2*PI*t+1.32)*t
-            if not self.short and not self.bob:
-                h += 1.57+wave*(1.83+2.81*ring)+1.95*np.sin(18*u+3.3*t)
-                h += (.7+v)*2.18*np.sin(6.7*t+.71*ring)
-                h -= 8.2*ramp(1.-t*1.94)
-                h += (1.76-4.49*fly)*np.sin(PI*t)+.78*ring
-                h += 1.7*wave*np.sin(7.5*t+phase)
-                h -= (6.48+1.23*s)*np.exp(-((lon+.047)/.318)**2)*ramp((theta-.364)/.529)
-            if self.bob:
+            if not self.bob:
+                # Project over the brow and spare a few light tips
+                # between solid sweeps. Preserve the root at the scalp.
+                h = (h-3.)*.79+4.74+wave*(3.9*noise+3.81*np.sin(u*12.7))
+                h += (1.12+1.36*touch)*wave+1.1*np.sin(5*t+3*noise)
+                h -= 4.*ramp(1.-t*1.94)
+                if not self.short:
+                    h += 1.84+1.71*np.cos(9*u)
+                    h -= 5.32*np.exp(-((lon+.113)/.218)**2)*ramp((theta-.389)/.542)
+            else:
                 h *= .853
                 h += 1.96*wave*np.cos(5.1*u+.84)
-            if self.short:
-                h *= .82
-                h += .926*np.sin(i*1.603+4*t)+2.38*wave*np.sin(u*17.+.462)
             p = skin.scalp(d,h)
             width = rng.uniform(2.26,5.8) if thick else rng.uniform(1.82,5.2)
-            if not self.short and not self.bob:
-                soft = gaussian_filter1d(p,1.16,axis=0,mode='nearest')
-                p += ramp(3.74*(1.-t))[:,None]*(soft-p)
-                width *= (.69+.28*v)*(.89-.26*fly)
             if self.bob:
                 width *= .652+.205*ramp((abs(u)-.48)*2.47)
-            if self.short:
-                width *= .365+.141*ramp((u+.94)*.61)
+            else:
+                soft = gaussian_filter1d(p,1.42,axis=0,mode='nearest')
+                p += ramp(6.*t)[:,None]*ramp(6.*(1.-t))[:,None]*(soft-p)
+                width *= (.59 if self.short else .625)*(.923+.252*noise)
             self.lock(p,d,width,
                       rng.uniform(.96,1.45),16 if thick else 14,1.077,.21,True)
 
@@ -717,7 +748,32 @@ class Locks(Groom):
                 h = skin.volume(d)*ramp((lat-skin.line(a)+.084)*6.)
                 h += 3.2*np.sin(t*PI)-3.73+t*5.79
                 p = skin.scalp(d,h)
-                self.lock(p,d,rng.uniform(.257,.847),rng.uniform(.94,1.31),12,.316,.15,True,veil=.589)
+                # Below the sweep, let wisps end in front of the
+                # ear and follow the curve over its upper edge.
+                bias = ramp((i-2)/6)
+                splay = (i+phase)/12
+                longArc = side*(.74+.261*splay+.071*np.cos(phase*4.)
+                                +t*(.257+.55*splay)-.084*np.sin(t*4+phase))
+                endAt = .201+.096*splay+.028*np.sin(i*2.44+phase)
+                height = (.758+.318*phase)*(1.-t)+endAt*t
+                n = direction(longArc,height)
+                length = skin.volume(n)*.82+1.84+t*t*1.42+6.7*np.sin(t*PI)
+                q = skin.scalp(n,length)
+                d = unit(d+(n-d)*bias)
+                p += (q-p)*bias
+                # Angle the temple tuft forwards below the brow. Block
+                # in the narrow gap before the very short sideburn.
+                temple = ramp((6.-i)/4)
+                flow = .651+.293*splay+.082*np.cos(i+3.726)
+                outward = .553*t-.066*np.sin(PI*t)
+                fall = direction(side*(flow+outward),
+                                 (.971+.38*phase)*(1.-t)+(-.066+.18*phase)*t)
+                q = skin.scalp(fall,skin.volume(fall)*.68+3.41*t+5.81*np.sin(PI*t))
+                p += (q-p)*temple
+                p[:,0] += side*(.92+.74*np.cos(phase*7))*ramp(3.*t-1.2)*temple
+                d = unit(d+(fall-d)*temple)
+                self.lock(p,d,rng.uniform(.257,.847)*(1.081+1.941*bias+1.311*temple),
+                          rng.uniform(.94,1.31),12,.316,.15,True,veil=.589+.08*bias)
 
     @staticmethod
     def pinna(p):
