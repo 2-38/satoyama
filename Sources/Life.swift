@@ -460,6 +460,39 @@ extension Mesh {
                         let layer=blend*contrast*smooth(0.003,0.011,rest.z)
                         vertex.c+=F(shade*(layer*0.91),0)
                     }
+                    // Lift the baked dark orbit/eyeliner stain along the lid
+                    // margins and both canthi so the flesh rim reads softly.
+                    if abs(rest.y)<0.016 && rest.z > -0.002 && abs(rest.x)>0.015 && abs(rest.x)<0.056 {
+                        let lum=vertex.c.x*0.3+vertex.c.y*0.59+vertex.c.z*0.11
+                        if lum<0.65 {
+                            let ux=abs(rest.x)
+                            let bandX=smooth(0.015,0.022,ux)*(1-smooth(0.048,0.056,ux))
+                            let bandY=smooth(-0.016,-0.006,rest.y)*(1-smooth(0.007,0.016,rest.y))
+                            let bandZ=smooth(-0.002,0.005,rest.z)
+                            let dark=1-smooth(0.36,0.65,lum)
+                            let cornerBoost:Float=1+0.36*max(smooth(0.036,0.044,ux),1-smooth(0.021,0.026,ux))
+                            let lidSkin=V(0.808,0.586,0.476)
+                            let lift=min(1,bandX*bandY*bandZ*dark*(0.72+0.24*youth)*cornerBoost)
+                            vertex.c+=F((lidSkin-vertex.c.xyz)*lift,0)
+                        }
+                    }
+                    // Lift painted dark pigment from the visible columella,
+                    // subnasale and outer nostril sill while keeping the
+                    // recessed interior of both nostrils genuinely dark.
+                    if abs(rest.x)<0.021 && rest.y > -0.059 && rest.y < -0.036 && rest.z > 0.012 && vertex.c.x<0.78 {
+                        let ux=abs(rest.x)
+                        let rn=k-facial<neutral.count ? neutral[k-facial].n.xyz:V(0,0,1)
+                        let col=1-smooth(0.0040,0.0058,ux)
+                        let exposed=smooth(0.45,0.65,vertex.c.x)
+                        let sillFront=smooth(-0.52,-0.10,rn.y)*smooth(0.25,0.72,rn.z)*exposed
+                        let outside=max(col*smooth(-0.96,-0.55,rn.y)*smooth(0.36,0.58,vertex.c.x),sillFront)
+                        let sill=smooth(-0.059,-0.050,rest.y)*(1-smooth(-0.043,-0.036,rest.y))
+                        let span=1-smooth(0.014,0.021,ux)
+                        let dark=1-smooth(0.56,0.78,vertex.c.x)
+                        let warmSkin=V(0.808,0.582,0.468)
+                        let lift=min(1,outside*sill*span*smooth(0.012,0.020,rest.z)*dark*(0.58+0.34*youth))
+                        vertex.c+=F((warmSkin-vertex.c.xyz)*lift,0)
+                    }
                     if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
                         // Replace the low painted shadow on the original model. All
                         // new fibres and pigment travel on the same brow.

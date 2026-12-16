@@ -95,12 +95,12 @@ enum Eyelid {
         // above the lashes in primary gaze (doi:10.1038/s41598-017-14829-4, Fig. 1)
         // as a visual guide rather than the height on a closed lid.
         let hem=upper+(woman ? 4.61:4.51)+0.573*u-2.218*u*u
-        let tail=1-smooth(0.743,1.045,u)
+        let tail=1-smooth(0.70,1.12,u)
         let span=smooth(-1.07,-0.42,u)*tail
         func crease(_ t:Float)->P {
-            let shelf=0.258*bell(t+1.67,1.18)+0.684*bell(t-2.14,2.37)
-            let shade=bell(t,0.814)
-            return P(shelf-0.697*bell(t,1.07),shade)
+            let shelf=0.14*bell(t+1.85,1.75)+0.46*bell(t-2.45,3.05)
+            let shade=bell(t,1.28)
+            return P(shelf-0.42*bell(t,1.46),shade)
         }
         let free=crease(y-hem)*span
         let slope=1.16+1.58*smooth(0.41,0.8,-u)-0.59*smooth(0,0.71,u)
@@ -110,17 +110,17 @@ enum Eyelid {
         let pouch=0.76*bag*bell(y-height,2.86)-0.082*bell(y-height+2.81,1.57)
         // Turn the inferior rim into the same commissure as the
         // upper lid. Carry the outer fold through a full blink.
-        let rim=0.851*bell(x-10.37,2.65)*bell(y+1.73,2.19)
+        let rim=0.42*bell(x-10.37,3.55)*bell(y+1.73,2.95)
         let q=y+(woman ? 0:1.218)+0.09*(x-12)
-        let tailEnd=smooth(9.31,12.03,x)*(1-smooth(14.87,19.69,x))*smooth(2.01,5.43,z)
-        let canthus=(woman ? Float(0.951):1.163)*tailEnd*bell(q,1.395)
+        let tailEnd=smooth(8.8,13.0,x)*(1-smooth(14.5,20.8,x))*smooth(1.5,6.8,z)
+        let canthus=(woman ? Float(0.32):0.38)*tailEnd*bell(q,2.65)
         // A low fold drapes over the inner corner and only catches
         // the light near the temple. Its crease and the high fold
         // both unroll with the blink. All widths are in mm.
-        let crescent=bell(y-hem-1.32,3.54)
-        let turn=bell(y-hem,1.97)
-        let hooded=(0.574*crescent+0.26*turn)*bell(x+2,12.64)
-        let hoodLine=0.44*joined.x*smooth(-0.073,0.843,u)
+        let crescent=bell(y-hem-1.32,3.85)
+        let turn=bell(y-hem,2.35)
+        let hooded=(0.24*crescent+0.14*turn)*bell(x+1.2,9.8)
+        let hoodLine=0.26*joined.x*smooth(-0.073,0.843,u)
         let bridge=bell(x+10.32,3.47)*bell(y-0.59,4.96)
         let drape=0.577*bridge+hooded+hoodLine
         let cover=bell(x+10.17,3.24)*bell(y+0.45,5.16)
@@ -137,7 +137,12 @@ enum Eyelid {
         }
         let soft=(woman ? Float(0.834):0.431)*bell(x+10.76,4.2)*bell(y-7.47,4.85)
         let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
-        let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus
+        // Follow the backward curve of the lateral orbital rim where
+        // the widened eye opening stretches upper-lid skin toward the temple.
+        let templeCurve=smooth(7.5,14.5,x)*(1-smooth(16.5,24.0,x))*smooth(-1.5,6.5,y)
+            * (1-smooth(12.5,18.5,y))*smooth(0.5,7.2,z)
+        let lateralTuck = -(woman ? Float(0.48):0.25)*templeCurve
+        let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus+lateralTuck
         return (F(common,free.x*gate,(drape+0.17*cover)*gate,joined.x*gate),P(free.y,joined.y)*gate)
     }
     // Both margins follow vertical gaze. Carry the displacement
@@ -1014,11 +1019,12 @@ extension Mesh {
         // matching normal tilt in metres. Lash roots share this field.
         let center=base+rotate(origin)+axes.columns.1*0.00015
         let curvature:Float=1/0.0142
+        let creaseSoft:Float=0.52+0.48*smooth(4,18,Float(age))
         for d in pose.eyelid {
             let k=Int(first)+d.index
             let delta=d.ridge+d.turn*fold+d.drape*hood+d.inner*buckle
-            let shade=d.pigment.x*fold+d.pigment.y*buckle
-            v[k].c*=F(1-0.31*shade,1-0.371*shade,1-0.342*shade,1)
+            let shade=(d.pigment.x*fold+d.pigment.y*buckle)*creaseSoft
+            v[k].c*=F(1-0.145*shade,1-0.198*shade,1-0.186*shade,1)
             let y=d.lifted+d.travel*eyes.lids+height*d.open
             let dy=d.slide*slide
             let r=dot(v[k].p.xyz-center,axes.columns.1)+y

@@ -353,9 +353,32 @@ struct HeadProfile:Sendable {
             let roundOff=Weight(-0.060,-0.029,p.z,south)*Weight(0.024,0.003,p.z,south)
             x=x+Weight(tender*s)*jawBack*mass*returnToEar*Weight(woman ? 0.00146:-0.00091)
             y=y+Weight(tender*chin)*jawPad*roundOff*Weight(woman ? 0.00176:-0.00168)
+            // Round the mandibular angle farther back than the dimple
+            // while keeping the plump cheek pad in front of it.
+            let taper=Weight(woman ? -0.039:-0.046,woman ? -0.079:-0.086,p.y,up)
+            let corner=Weight(woman ? -0.108:-0.122,woman ? -0.089:-0.093,p.y,up)
+            let ramus=Weight(0.022,0.049,h,axis)*Weight(0.082,0.066,h,axis)
+            let edgeFace=Weight(-0.098,-0.061,p.z,south)*Weight(0.016,-0.022,p.z,south)
+            let jawRim=taper*corner*ramus*edgeFace*Weight(tender*(1-0.51*suckling))
+            x=x+jawRim*Weight(s*front*(woman ? -0.0026:-0.0014))
+            y=y+jawRim*Weight(chin*(woman ? 0.0012:0.00075))
             let flank=Weight(0.005,0.021,h,axis)*Weight(0.034,0.021,h,axis)
             let upperMouth=Weight(-0.031,-0.052,p.y,up)*Weight(-0.076,-0.056,p.y,up)
             z=z+soft*(flank*upperMouth*Weight(0.00069)+jawPad*Weight(0.00193))
+            // Gently fill the baked adult alar groove and mouth-corner
+            // dimple on young cheeks using wide, smooth cushions so the
+            // nose wing flows seamlessly into the plump buccal fat pad.
+            let youngFace=Weight(tender*(1-0.88*suckling))*Weight(front)
+            let alarY:Float=woman ? -0.042:-0.045
+            let alarCushion=Weight(0.008,0.017,h,axis)*Weight(0.032,0.020,h,axis)
+                * Weight(alarY+0.011,alarY-0.002,p.y,up)*Weight(alarY-0.022,alarY-0.007,p.y,up)
+                * Weight(0.000,0.014,p.z,south)
+            let mouthLine:Float=woman ? -0.0685:-0.0768
+            let dimpleY=Weight(mouthLine+0.015,mouthLine+0.002,p.y,up)
+                * Weight(mouthLine-0.015,mouthLine-0.002,p.y,up)
+            let dimpleX=Weight(0.013,woman ? 0.023:0.025,h,axis)*Weight(0.038,woman ? 0.026:0.028,h,axis)
+            let cornerFill=dimpleX*dimpleY*Weight(-0.006,0.012,p.z,south)
+            z=z+youngFace*(alarCushion*Weight(woman ? 0.00128:0.00105)+cornerFill*Weight(woman ? 0.00062:0.00052))
             // Projection is measured from the brow to the chin. Carry
             // the upper lip and the fold beneath the nose forward with
             // the maxilla. The jaw lags behind the central profile.
@@ -405,6 +428,24 @@ struct HeadProfile:Sendable {
                 let nasal=Weight(-0.018,-0.045,p.y,up)*Weight(-0.075,-0.055,p.y,up)
                 let septum=Weight(small*chin*tender)*nasal*cushion
                 y=y+septum*(Weight(woman ? 0.00386:0.00216)+core*Weight(-0.0026))
+                // Round the young nasal base and soften the flat overhang
+                // above the philtrum without collapsing the nostrils.
+                let column=Weight(0.016,0.005,h,axis)
+                let centre=column*Weight(-0.015,-0.031,p.y,up)*Weight(-0.061,-0.048,p.y,up)
+                let under=Weight(-0.036,-0.050,p.y,up)*Weight(-0.070,-0.055,p.y,up)
+                let surround=Weight(0.006,0.014,h,axis)*Weight(0.033,0.019,h,axis)
+                let roll=Weight(0.035,0.016,p.z,south)*snout
+                let bridgeLight=snout*Weight(-0.048,-0.014,p.y,up)*Weight(0.01,-0.003,p.y,up)
+                let plumpAlar=roll*(nasal*surround+column*under*Weight(0.32))
+                let young=Weight(tender*(1-0.95*suckling))
+                let dome=plumpAlar*Weight(0.00172)+centre*core*Weight(-0.00076)
+                z=z+young*Weight(front)*(dome+bridgeLight*column*Weight(-0.00084))
+                let dip=Weight(-0.030,-0.045,p.y,up)*Weight(-0.065,-0.050,p.y,up)
+                let septalEdge=dip*Weight(0.0104,0.0011,h,axis)
+                let notch=dip*Weight(0.006,0.012,h,axis)*Weight(0.020,0.013,h,axis)
+                let tipSeat=septalEdge*Weight(woman ? -0.00115:-0.00068)
+                y=y+young*Weight(chin)*snout*(tipSeat+notch*Weight(0.00095))
+                x=x+young*Weight(front)*centre*core*Weight(0.00065*s)*Weight(0.00001,0.007,h,axis)
                 let gainSn=Weight(small*front*tender)*cushion
                 let fill=Weight(-0.032,-0.059,p.y,up)*Weight(-0.089,-0.063,p.y,up)
                 z=z+gainSn*(fill*Weight(0.00043)+core*nasal*Weight(woman ? 0.00007:0.00029))
