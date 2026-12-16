@@ -1002,7 +1002,7 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
         col+=pigment*float3(.19,.12,.091)*halo*halo*edge*day;
     }
     col=col*day+a*float3(.084,.139,.266)*(1.-day);
-    if(day<1. && lock && u.porch[0].w>0.) {
+    if(day<1. && (u.porch[0].w>0. || u.lens.w==0.)) {
         float3 added=0.;
         for(uint i=0;i<4;i++){
             if(u.porch[i].w<=0.)break;
@@ -1012,9 +1012,14 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
             float angle=dot(fiber,h)+.14*dot(n,h);
             float highlight=exp(-46.*angle*angle);
             float diffuse=.21+.79*saturate(dot(lamp.ray,n));
-            added+=lamp.light*diffuse*(a+.079*highlight*(.58+pigment));
+            float through=saturate(dot(-v,lamp.ray));
+            float3 rim=pigment*edge*(.066+.256*through);
+            float3 glint=lock ? .079*highlight*(.58+pigment):.046*highlight*pigment;
+            added+=lamp.light*(diffuse*(a+glint)+rim);
         }
-        col+=added*((1.-day)*(1.-smoothstep(5.9,11.,distance(in.p,u.eye.xyz))));
+        float nearPorch=1.-smoothstep(5.9,11.,distance(in.p,u.eye.xyz));
+        col+=a*paperBounce(in.p,n,nearPorch,u);
+        col+=added*((1.-day)*nearPorch);
     }
     if(u.saver.w>0. && day<1.){
         float lunar=saturate(dot(n,normalize(float3(.78,.64,-.36))));
