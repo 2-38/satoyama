@@ -53,8 +53,11 @@ func serve(){
         guard let msg else {error(-32700,"Parse error");continue}
         guard msg["jsonrpc"] as? String=="2.0",let method=msg["method"] as? String else {error(-32600,"Invalid Request");continue}
         guard msg["id"] != nil else {continue}
+        if let raw=msg["params"],!(raw is Object || raw is NSNull) {error(-32602,"Invalid params");continue}
         let p=msg["params"] as? Object ?? [:]
+        if let raw=p["_meta"],!(raw is Object || raw is NSNull) {error(-32602,"Invalid params");continue}
         let meta=p["_meta"] as? Object
+        if let raw=meta?[prefix+"protocolVersion"],!(raw is String) {error(-32602,"Invalid params");continue}
         let version=meta?[prefix+"protocolVersion"] as? String
         let modern=version != nil || (!legacy && method != "initialize")
         if modern && version != api {
@@ -85,12 +88,29 @@ func serve(){
         var o=base;o["result"]=result;print(json(o));fflush(stdout)
     }
 }
-if args==["mcp"] {serve()}
-else if args.count==1 && args[0]=="observe" {let r=call(["op":"observe"]);print(json(r));if r["ok"] as? Bool != true {exit(1)}}
-else if args.count==2,var a=object(args[1]) {
-    a["op"]=args[0]
-    let r=call(a);print(json(r));if r["ok"] as? Bool != true {exit(1)}
-} else {
+let toolNames=Set(specs.map(\.0))
+func cliFail(_ reason:String)->Never {
+    print(json(failure(reason)))
+    exit(2)
+}
+func usage() {
     print("satoyama observe | satoyama mcp | satoyama <tool> '<JSON arguments>'")
     print(json(definitions))
+}
+if (!testing && args.isEmpty) || args==["--help"] || args==["-h"] {
+    usage()
+} else if args.first=="mcp" {
+    guard args.count==1 else {cliFail("unexpected arguments for mcp")}
+    serve()
+} else if args.count==1 && args[0]=="observe" {
+    let r=call(["op":"observe"]);print(json(r));if r["ok"] as? Bool != true {exit(1)}
+} else if let tool=args.first {
+    guard toolNames.contains(tool) else {cliFail("unknown tool: \(tool)")}
+    guard args.count==2 else {cliFail("expected '<JSON arguments>' for \(tool)")}
+    guard var a=object(args[1]) else {cliFail("arguments must be a JSON object")}
+    guard a["op"]==nil else {cliFail("reserved argument: op")}
+    a["op"]=tool
+    let r=call(a);print(json(r));if r["ok"] as? Bool != true {exit(1)}
+} else {
+    cliFail("missing command")
 }
