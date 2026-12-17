@@ -18,6 +18,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
     }
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
+        if menu.title=="登録した視点" {
+            populateSavedViewpointsMenu(menu,includeShortcuts:menu===savedViewpointsMenu)
+            return
+        }
         if menu.title=="野生動物を選ぶ" {
             for kind in Species.allCases {
                 let group=world.ecology.animals.filter{$0.species==kind}
@@ -106,21 +110,44 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let danger=NSMenu(title:"破壊")
         care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
         populate(danger,[(3,"解体する場所を選ぶ　3",""),(4,"隕石の落下地点を選ぶ　4","")])
-        let observe=group("観察",[(9,"全景　G",""),(10,"橋のそば　R",""),(42,"住民を追う　L",""),(20,"野生動物を追う　V",""),(43,"野鳥を追う　O",""),(-1,"",""),(23,"家系図　K",""),(22,"図鑑　Y",""),(19,"生態系　B",""),(-1,"",""),(17,"地下断面　U",""),(18,"洞窟　I",""),(44,"水の経路　W","")])
-        let birds=NSMenu(title:"野鳥を選ぶ")
-        birds.delegate=self
-        observe.insertItem(withTitle:birds.title,action:nil,keyEquivalent:"",at:5).submenu=birds
-        let animals=NSMenu(title:"野生動物を選ぶ")
-        animals.delegate=self
-        observe.insertItem(withTitle:animals.title,action:nil,keyEquivalent:"",at:4).submenu=animals
-        let harbour=NSMenu(title:"港を眺める")
-        harbour.delegate=self
-        observe.insertItem(withTitle:harbour.title,action:nil,keyEquivalent:"",at:7).submenu=harbour
-        let portrait=observe.insertItem(withTitle:"住民や犬猫の顔を見る　⇧L",action:#selector(menuCommand(_:)),keyEquivalent:"",at:3)
-        portrait.tag=52;portrait.target=self
-        let close=NSMenu(title:"小さな景色")
-        close.delegate=self
-        observe.insertItem(withTitle:close.title,action:nil,keyEquivalent:"",at:9).submenu=close
+        let observe=group("観察",[])
+        func addObserve(_ id:Int,_ label:String,_ key:String="",_ mods:NSEvent.ModifierFlags=[.command]) {
+            let item=observe.addItem(withTitle:label,action:#selector(menuCommand(_:)),keyEquivalent:key)
+            item.target=self;item.tag=id
+            if !key.isEmpty {item.keyEquivalentModifierMask=mods}
+        }
+        func addObserveSub(_ title:String)->NSMenu {
+            let sub=NSMenu(title:title)
+            sub.delegate=self
+            observe.addItem(withTitle:title,action:nil,keyEquivalent:"").submenu=sub
+            return sub
+        }
+        addObserve(200,"前の視点へ戻る","[")
+        addObserve(201,"次の視点へ進む","]")
+        observe.addItem(.separator())
+        addObserve(202,"この視点を登録","d")
+        let savedViews=addObserveSub("登録した視点")
+        savedViewpointsMenu=savedViews
+        populateSavedViewpointsMenu(savedViews,includeShortcuts:true)
+        observe.addItem(.separator())
+        addObserve(9,"全景　G")
+        addObserve(10,"橋のそば　R")
+        addObserve(42,"住民を追う　L")
+        addObserve(52,"住民や犬猫の顔を見る　⇧L")
+        addObserve(20,"野生動物を追う　V")
+        _=addObserveSub("野生動物を選ぶ")
+        addObserve(43,"野鳥を追う　O")
+        _=addObserveSub("野鳥を選ぶ")
+        _=addObserveSub("港を眺める")
+        _=addObserveSub("小さな景色")
+        observe.addItem(.separator())
+        addObserve(23,"家系図　K")
+        addObserve(22,"図鑑　Y")
+        addObserve(19,"生態系　B")
+        observe.addItem(.separator())
+        addObserve(17,"地下断面　U")
+        addObserve(18,"洞窟　I")
+        addObserve(44,"水の経路　W")
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -134,6 +161,44 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
     func validateMenuItem(_ item:NSMenuItem)->Bool {
         let id=item.tag
         if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
+        let editingText=(NSApp.keyWindow?.firstResponder is NSText) || (window?.firstResponder is NSText)
+        if id==200 {
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && viewpoints.history.canGoBack
+        }
+        if id==201 {
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && viewpoints.history.canGoForward
+        }
+        if id==202 {
+            item.state = .off
+            return !editingText && !preferences.window.isKeyWindow && canRegisterViewpoint
+        }
+        if (210..<(210+ViewpointBook.maxBookmarks)).contains(id) {
+            let idx=id-210
+            let active=currentViewpointPose().flatMap { viewpoints.activeIndex(for:$0,in:world) }
+            item.state = active==idx ? .on:.off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && viewpoints.bookmarks.indices.contains(idx)
+        }
+        if (230..<(230+ViewpointBook.maxBookmarks)).contains(id) {
+            let idx=id-230
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && renderer.underground.mode==0 && !readonly && viewpoints.bookmarks.indices.contains(idx) && currentViewpointPose() != nil
+        }
+        if (250..<(250+ViewpointBook.maxBookmarks)).contains(id) {
+            let idx=id-250
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
+        }
+        if (270..<(270+ViewpointBook.maxBookmarks)).contains(id) {
+            let idx=id-270
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
+        }
+        if id==290 {
+            item.state = .off
+            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && !viewpoints.bookmarks.isEmpty
+        }
         if id==46 {
             let ongoing = activeMovie?.job != nil
             item.title = ongoing ? "書き出しの進み具合を表示" : "タイムラプスを書き出す…"

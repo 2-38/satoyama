@@ -77,6 +77,7 @@ extension Game {
         refresh()
     }
     func selectFamily(_ s:Selection) {
+        recordViewpointBeforeJump()
         genealogy=s;journal=false;census=false;wildlifeID=nil;follow=nil;tool=0
         renderer.underground.mode=0
         watchFerry=false;watchBird=false;observedSparrow=nil;watchTalk=false

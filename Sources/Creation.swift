@@ -68,6 +68,10 @@ extension Game {
         renderer.underground=Subsurface();genealogy=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
+        if !testing {
+            viewpointStore=ViewpointStore(directory:ViewpointStore.folder(beside:store.url))
+        }
+        reloadViewpoints()
         if !testing && !readonly {sceneryFeed.publish(archive,flush:true)}
     }
     func createSlot(_ next:Archive) throws {

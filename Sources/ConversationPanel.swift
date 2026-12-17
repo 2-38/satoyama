@@ -226,6 +226,7 @@ extension Game {
         autoTalkEnd=nil
         watchTalk.toggle()
         if watchTalk {
+            recordViewpointBeforeJump()
             follow=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
         }
     }

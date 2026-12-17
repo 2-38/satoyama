@@ -56,6 +56,7 @@ XcodeGen の定義は project.yml。Release ビルドに Assets を同梱し、�
 普段使う時刻、停止、倍率、食事、水をひとつの操作面に集めました。設定は専用のウインドウで開きます。設計の参考は Apple HIG の[設定](https://developer.apple.com/design/human-interface-guidelines/settings)、[ツールバー](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[マテリアル](https://developer.apple.com/design/human-interface-guidelines/materials)、[アクセシビリティ](https://developer.apple.com/design/human-interface-guidelines/accessibility)です。
 
 * R で川辺へ、G で全景へ移ります。人が訪れたら、L で住民を追えます。左ドラッグで旋回、右または Shift ドラッグで平行移動、スクロールやピンチで拡縮します。鑑賞時に人物をクリックすると追跡します。
+* ⌘D で今の視点を登録し、⌘1〜⌘9 または「観察」→「登録した視点」からすぐ戻れます（世界ごとに最大12件保存。上書き・名前変更・削除に対応）。移動や追跡のあとも ⌘[ で前の視点へ戻り、⌘] で次の視点へ進めます。視点の操作や登録では時間や世界の記録は変わりません。
 * H で画面表示、M で音、P で統計を切り替えます。スペースキーで一時停止と再開。F を押すたびに等速、4倍、16倍、48倍、120倍の順に切り替わります。左右の角括弧キーでも速度を変えられます。
 * 「時間」メニューでは、1秒で1時間、1日、1週間の早送りも選べます。1日と1週間の早送り中は昼の景色が映ります。F で等速に戻ります。早送りした分も保存されます。
 * 0 は鑑賞、1 は食べ物、2 は水、3 は解体、4 は隕石です。対象をクリックすると実行します。破壊は予告円を確認してください。Esc で解除します。5 は天候を一時的に切り替えます。
