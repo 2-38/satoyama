@@ -138,8 +138,16 @@ float3 sway(float4 p,constant U& u){
     float wind=p.w*(1.+u.time.y)*sin(p.x*1.25+p.z*.61+u.time.x*2.1);
     return p.xyz+wind*float3(1.,.16,.3);
 }
+inline float vistaBlend(constant U& u) {
+    if(u.cave.x>0.)return 0.;
+    if(u.stage.y>0.)return 1.-smoothstep(420.,1100.,u.screen.z);
+    float rFade=1.-smoothstep(52.,94.,u.screen.z);
+    float yFade=1.-smoothstep(38.,66.,abs(u.eye.y));
+    return rFade*yFade;
+}
 struct Mask { float4 p [[position]]; float2 uv; };
 vertex Mask depthVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
+    if(v[j].n.w==297. && vistaBlend(u)<.55) return {float4(2.,2.,2.,1.),float2(0.)};
     return {u.light*float4((v[j].n.w>=29.5 ? v[j].p.xyz:sway(v[j].p,u)),1),float2((v[j].n.w-14.)*2.5,v[j].c.w)};
 }
 // The same opacity test for colour, reflection and directional shadow.
@@ -216,6 +224,11 @@ inline float4 surfacePosition(float3 p,constant U &u) {
 }
 Out projectScene(V a,constant U& u){
     float3 p=a.n.w>=29.5 ? a.p.xyz:sway(a.p,u);
+    if(a.n.w==297.) {
+        float wm=vistaBlend(u);
+        if(wm<.55)return {float4(2.,2.,2.,1.),p,a.n.xyz,a.c,a.n.w,float2(a.p.w,a.c.w)};
+        if(wm<.92)p.y=mix(u.stage.z-.35,p.y,smoothstep(.55,.92,wm));
+    }
     float2 st=float2(a.p.w,a.c.w);
     if((a.n.w>=41. && a.n.w<42.5) || (a.n.w>=53. && a.n.w<54.5) || (a.n.w>=220.5 && a.n.w<221.5)) {
         uint angles=uint(a.c.z);
@@ -465,18 +478,86 @@ float3 dermal(float3 p,float3 n,float raw,depth2d<float> spot,constant U& u) {
     response*=1./7.;
     return saturate(raw+reach*(float3(.362,.36,.288)*(response.x-raw)+float3(.38,.175,.108)*(response.y-raw)));
 }
+struct VistaWeather {
+    float alt,day,sunVis,lowSun,twilight,cloudMass,rain,overcast,wetAir,directClear;
+};
+inline VistaWeather vistaWeather(constant U& u) {
+    VistaWeather w;
+    w.alt=clamp(u.time.z,-1.,1.);
+    w.day=u.sun.w;
+    w.sunVis=smoothstep(-.03,.16,w.alt);
+    w.lowSun=(1.-smoothstep(.04,.52,max(0.,w.alt)))*smoothstep(-.15,.04,w.alt);
+    w.twilight=smoothstep(-.19,-.02,w.alt)*(1.-smoothstep(.0,.22,w.alt));
+    w.cloudMass=smoothstep(.05,4.9,u.air.x);
+    w.rain=u.time.y;
+    w.overcast=saturate(max(w.cloudMass,w.rain*.94));
+    w.wetAir=(1.-w.rain)*saturate(smoothstep(.55,.96,u.moisture.x)*(.55+.45*smoothstep(.04,.16,u.air.y)));
+    w.directClear=(1.-.60*w.cloudMass*w.cloudMass)*(1.-.85*w.rain)*w.sunVis;
+    return w;
+}
+inline void vistaLighting(float3 n,float3 p,constant U& u,VistaWeather w,
+                          thread float3& light,thread float3& ambient,
+                          thread float& directGain,thread float& ambGain) {
+    // Preserve exact midday clear calibration while adapting smoothly to
+    // oblique sun, twilight, cloud cover, post-rain moisture and rain.
+    float3 warmSun=mix(float3(1.60,.74,.34),float3(1.10,.84,.68),w.overcast*.72);
+    light=mix(float3(1.23,1.08,.84),warmSun,w.lowSun);
+    float3 clearTop=float3(.53,.61,.73);
+    float3 clearBot=float3(.21,.202,.18);
+    // Warm-key / cool-shadow hemisphere wrap under oblique light.
+    float sunSide=dot(n.xz,normalize(u.sun.xz+float2(1e-5,0.)))*.5+.5;
+    float3 lowTop=mix(float3(.33,.43,.66),float3(.56,.44,.38),sunSide*.55);
+    float3 lowBot=float3(.22,.185,.155);
+    float3 topCol=mix(clearTop,lowTop,w.lowSun*(1.-w.overcast*.75));
+    float3 botCol=mix(clearBot,lowBot,w.lowSun*(1.-w.overcast*.75));
+    // Cool cobalt-indigo dusk ambient as solar altitude dips toward/below horizon.
+    float3 duskTop=mix(float3(.19,.27,.46),float3(.42,.31,.33),sunSide*.35);
+    topCol=mix(topCol,duskTop,w.twilight*(1.-w.sunVis)*.78);
+    // Overcast & rain desaturate and cool sky fill continuously.
+    float3 cloudTop=mix(float3(.43,.47,.52),float3(.28,.33,.39),w.rain);
+    float3 cloudBot=mix(float3(.17,.175,.17),float3(.12,.135,.145),w.rain);
+    float coverMix=smoothstep(.15,1.,w.overcast);
+    topCol=mix(topCol,cloudTop,coverMix*.82);
+    botCol=mix(botCol,cloudBot,coverMix*.75);
+    // Subtle crisp post-rain sky lift.
+    topCol=mix(topCol,topCol*float3(.96,1.01,1.06),w.wetAir*.35);
+    ambient=mix(botCol,topCol,n.y*.5+.5);
+    // Keep subtle directional sky gradient away from sun for 3D relief on distant hills.
+    ambient*=1.+.08*(1.-w.overcast)*(sunSide-.5)*(1.-abs(n.y));
+    directGain=1.13*w.directClear;
+    ambGain=.72+.08*w.overcast-.10*w.rain;
+}
+inline float cloudDapple(float3 p,constant U& u,VistaWeather w) {
+    float wm=vistaBlend(u);
+    float strength=w.cloudMass*wm*(1.-.65*w.rain);
+    if(strength<=.001 || u.cave.x>0. || u.drip.y>0.)return 1.;
+    float windSpeed=.55+.85*clamp(u.air.z,0.,1.5);
+    float2 drift=float2(.011,.0028)*(u.time.x*windSpeed);
+    float localCloud=noise(p.xz*.047+drift);
+    if(u.stage.y>0.) {
+        float macroCloud=noise(p.xz*.0026+drift*.14)*.68+noise(p.xz*.0068-drift*.08)*.32;
+        localCloud=mix(localCloud,macroCloud,.72);
+    } else if(u.stage.w>0.) {
+        float bayCloud=noise(p.xz*.016+drift*.42);
+        localCloud=mix(localCloud,bayCloud,.48);
+    }
+    return 1.-strength*(.08+.36*smoothstep(.28,.76,localCloud));
+}
 float3 sky(float3 d,constant U& u) {
-    float day=u.sun.w,rain=u.time.y, h=saturate(d.y);
+    float day=u.sun.w,rain=u.time.y,h=saturate(d.y);
+    float ov=saturate(max(smoothstep(.05,4.9,u.air.x),rain*.94));
+    float sunset=(1.-smoothstep(.0,.36,max(0.,u.time.z)))*smoothstep(-.15,.04,u.time.z);
     float3 color=mix(float3(.94,1.12,1.22),float3(.14,.43,.87),pow(h,.47));
-    float sunset=1.-smoothstep(.0,.36,abs(u.time.z));
-    color=mix(color,float3(1.32,.59,.29),sunset*(1.-h)*.75);
-    color=mix(color,float3(.41,.52,.6),rain*.85);
-    float2 q=d.xz/max(.08,d.y)*2.+u.time.x*.006;
-    float cloud=noise(q)*.6+noise(q*2.7)*.27+noise(q*6.8)*.13;
-    color=mix(color,float3(1.45),smoothstep(.47,.69,cloud)*smoothstep(0.,.28,h)*.68);
+    color=mix(color,float3(1.32,.59,.29),sunset*(1.-h)*.75*(1.-ov*.6));
+    float2 q=d.xz/(h+.14)*.62+float2(1.,.28)*(u.time.x*.004);
+    float cloud=noise(q)*.68+noise(q*2.7)*.32;
+    float cov=smoothstep(mix(.64,.24,ov),mix(.90,.62,ov),cloud)*smoothstep(0.,.22,h+.02);
+    float3 cloudCol=mix(float3(1.16,1.12,1.06),mix(float3(.48,.52,.56),float3(.28,.33,.39),rain),ov);
+    color=mix(color,cloudCol*(.80+.28*cloud),cov*(.32+.64*ov));
+    color=mix(color,mix(float3(.44,.48,.53),float3(.26,.31,.37),rain),saturate(smoothstep(.45,1.,ov)*.58+rain*.32));
     float g=max(0.,dot(d,u.sun.xyz));
-    color+=float3(1,.8,.52)*(pow(g,24.)*.74+pow(g,650.)*5.)*(1.-rain);
-    return mix(float3(.021,.039,.084)*(1.-h*.7),color,day);
+    color+=float3(1.,.82,.54)*(pow(g,24.)*.52+pow(g,650.)*4.)*(1.-cov*.85)*(1.-ov*.75)*(1.-rain);
+    return mix(mix(float3(.011,.022,.048),float3(.004,.009,.022),h),color,day);
 }
 
 // A nearby grove, a luminous sky and a broad horizon. The approximate
@@ -526,38 +607,241 @@ float4 clearSkySample(texture3d<half,access::sample> lut, float3 d, float2 h, fl
     float3 idx = float3(95.0f*sqrt(elevation),71.0f*sqrt(bearing),16.0f+(below ? -16.0f : 47.0f)*t);
     return float4(lut.sample(linearClamp,(idx+0.5f)/float3(96.0f,72.0f,64.0f)));
 }
-float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
-    float h=clamp(u.time.z,-1.,1.);
-    float4 air=clearSkySample(lut,d,u.sun.xz,h);
+inline float3 horizonSkyBase(texture3d<half> lut,float3 d,VistaWeather w,constant U& u) {
+    float elev=saturate(d.y);
+    float3 dUp=normalize(float3(d.x,max(1e-5,d.y),d.z));
+    float4 air=clearSkySample(lut,dUp,u.sun.xz,w.alt);
     float gain=14.*min(4.,sqrt(.019/max(.0004,air.a)));
-    float3 night=float3(.006,.012,.029)*(1.-.7*saturate(d.y));
-    float twilight=smoothstep(-.19,-.025,h);
-    float3 clear=mix(night,air.rgb*gain,twilight);
-    float2 q=d.xz/max(.09,d.y)*1.4+u.time.x*.003;
-    float mist=noise(q)*.55+noise(q*2.9)*.29+noise(q*6.4)*.16;
-    float mass=smoothstep(.05,4.9,u.air.x);
-    float haze=smoothstep(.61-.36*mass,.88-.23*mass,mist)*smoothstep(.01,.24,d.y);
-    float3 overcast=mix(night,float3(.33,.38,.43),u.sun.w)*(.74+.33*mist);
-    clear=mix(clear,overcast*(2.25-.89*mass),haze*(.12+.82*mass));
-    clear=mix(clear,overcast,.24*mass);
-    float3 sun=float3(0.,h,0.);
-    sun.xz=normalize(u.sun.xz)*sqrt(max(0.,1.-h*h));
-    clear+=float3(1.,.83,.57)*3.*pow(saturate(dot(d,sun)),2200.)*smoothstep(-.01,.1,h);
-    return mix(clear,overcast,u.time.y*.91);
+    float3 night=mix(float3(.023,.041,.078),float3(.007,.015,.034),pow(elev,.52));
+    float3 moonDir=normalize(float3(.78,.64,-.36));
+    night+=float3(.028,.044,.076)*pow(saturate(dot(dUp,moonDir)),8.)*(1.-w.overcast*.85);
+    float twi=smoothstep(-.21,-.02,w.alt);
+    float3 clear=mix(night,air.rgb*gain,twi);
+    // Warm golden/coral horizon richness at low sun angles.
+    float sunAz=saturate(dot(normalize(dUp.xz+float2(1e-5,0.)),normalize(u.sun.xz+float2(1e-5,0.))));
+    float band=exp(-elev*7.5);
+    clear+=float3(.48,.19,.07)*band*w.lowSun*(.28+.72*pow(sunAz,2.5))*(1.-w.overcast*.80)*twi;
+    float3 overcastDay=mix(float3(.44,.48,.54),float3(.22,.27,.33),w.rain);
+    overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
+    overcastDay*=mix(.90,1.06,1.-elev);
+    float3 deck=mix(night*(1.08+.25*(1.-elev)),overcastDay,w.day);
+    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    return mix(clear,deck,saturate(veil));
+}
+float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
+    VistaWeather w=vistaWeather(u);
+    float elev=saturate(d.y);
+    float3 dUp=normalize(float3(d.x,max(1e-5,d.y),d.z));
+    float4 air=clearSkySample(lut,dUp,u.sun.xz,w.alt);
+    float gain=14.*min(4.,sqrt(.019/max(.0004,air.a)));
+    float3 night=mix(float3(.023,.041,.078),float3(.007,.015,.034),pow(elev,.52));
+    float3 moonDir=normalize(float3(.78,.64,-.36));
+    night+=float3(.028,.044,.076)*pow(saturate(dot(dUp,moonDir)),8.)*(1.-w.overcast*.85);
+    if(u.eye.w>0. && w.day<.80 && elev>.12 && w.overcast<.85) {
+        // Smooth circular sub-cell stars on clear nights (primary pass only, no mirror dots).
+        float2 sp=(dUp.xz/(elev+.32))*128.;
+        float2 cell=floor(sp),f=fract(sp);
+        float s0=hash(cell);
+        float2 jitter=.22+.56*float2(hash(cell+11.3),hash(cell+27.9));
+        float dotStar=exp(-dotSelf((f-jitter)*6.5));
+        float twinkle=.78+.22*sin(u.time.x*1.4+s0*41.);
+        float star=smoothstep(.988,.9985,s0)*dotStar*twinkle*smoothstep(.12,.42,elev)*(1.-w.day)*(1.-w.overcast*.92);
+        night+=float3(.82,.89,1.)*star*.65;
+    }
+    float twi=smoothstep(-.21,-.02,w.alt);
+    float3 clear=mix(night,air.rgb*gain,twi);
+    float sunAz=saturate(dot(normalize(dUp.xz+float2(1e-5,0.)),normalize(u.sun.xz+float2(1e-5,0.))));
+    float band=exp(-elev*7.5);
+    clear+=float3(.48,.19,.07)*band*w.lowSun*(.28+.72*pow(sunAz,2.5))*(1.-w.overcast*.80)*twi;
+    // Spherical-layer clouds with wind drift and sun-facing self-shadowing.
+    float invH=1./(elev+.145);
+    float windRate=.0024+.0046*clamp(u.air.z,0.,1.5);
+    float2 drift=float2(1.,.28)*(u.time.x*windRate);
+    float2 cq=dUp.xz*(invH*.48)+drift;
+    float warp=noise(cq*1.25-drift*.35);
+    float c1=noise(cq+.32*float2(warp,1.-warp));
+    float c2=noise(cq*2.45-drift*.30);
+    float c3=noise(cq*5.6+drift*.18);
+    float fbm=c1*.56+c2*.29+c3*.15;
+    float2 sunStep=normalize(u.sun.xz+float2(1e-5,0.))*(.13*min(invH,3.4));
+    float cSun=noise(cq+sunStep)*.62+noise((cq+sunStep)*2.45-drift*.30)*.38;
+    float thick=saturate((cSun-fbm)*2.6+.46);
+    float covLow=mix(.56,.20,w.overcast);
+    float covHigh=mix(.86,.58,w.overcast);
+    float cloudAlpha=smoothstep(covLow,covHigh,fbm)*smoothstep(.008,.17,elev);
+    float3 sunDir=float3(0.,w.alt,0.);
+    sunDir.xz=normalize(u.sun.xz+float2(1e-5,0.))*sqrt(max(0.,1.-w.alt*w.alt));
+    float g=saturate(dot(dUp,sunDir));
+    float3 sunCol=mix(float3(1.18,1.06,.92),float3(1.56,.68,.30),w.lowSun);
+    float3 cloudShade=mix(mix(float3(.38,.47,.62),float3(.32,.30,.44),w.lowSun),
+                          mix(float3(.26,.30,.36),float3(.16,.20,.26),w.rain),w.overcast);
+    float3 cloudLit=mix(sunCol*(1.08-.42*w.overcast),
+                        mix(float3(.52,.56,.62),float3(.26,.31,.38),w.rain),w.overcast*.78);
+    float silver=(pow(g,8.)*.34+pow(g,36.)*.48)*(1.-.78*w.rain)*w.sunVis;
+    float3 cloudDay=mix(cloudShade,cloudLit,(1.-thick*.72)*(1.-.45*w.rain))+sunCol*silver*(1.-cloudAlpha*.38);
+    // Dusk/twilight clouds carry soft rose-indigo afterglow fading calmly into night.
+    float3 duskCloud=mix(night*(1.15+.32*fbm),float3(.32,.21,.24)*(.7+.5*sunAz),w.twilight*(1.-w.overcast*.6));
+    float3 cloudCol=mix(duskCloud,cloudDay,smoothstep(.05,.65,w.day)*(.25+.75*w.sunVis));
+    float3 skyCol=mix(clear,cloudCol,saturate(cloudAlpha*(.34+.66*w.overcast)));
+    // Smooth overcast/rain deck veiling clear gaps and merging cleanly into horizonSkyBase.
+    float3 overcastDay=mix(float3(.44,.48,.54),float3(.22,.27,.33),w.rain)*(.86+.28*fbm);
+    overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
+    overcastDay*=mix(.90,1.06,1.-elev);
+    float3 deck=mix(night*(1.08+.25*(1.-elev)),overcastDay,w.day);
+    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    skyCol=mix(skyCol,deck,saturate(veil));
+    // Solar disk & corona, properly occluded by clouds and rain.
+    float sunClear=(1.-cloudAlpha*.88)*(1.-smoothstep(.45,.95,w.overcast))*(1.-w.rain);
+    skyCol+=mix(float3(1.,.86,.62),float3(1.38,.62,.26),w.lowSun)
+            *(2.8*pow(g,1800.)+.28*pow(g,42.))*sunClear*smoothstep(-.01,.10,w.alt);
+    return skyCol;
+}
+inline float3 horizonAirFast(float3 ray,VistaWeather w,constant U& u) {
+    // Fast analytical horizon air calibrated to Daylight.rgba16f (zero 3D LUT/trig in sceneFS & streamFS).
+    float sunAz=dot(normalize(ray.xz+float2(1e-5,0.)),normalize(u.sun.xz+float2(1e-5,0.)))*.5+.5;
+    float elev=clamp(ray.y*.32+.035,.006,.32);
+    float high=smoothstep(.08,.68,w.alt);
+    float3 noonHor=mix(float3(.60,.94,1.14),float3(.76,1.12,1.30),sunAz*.65);
+    float3 noonUp=mix(float3(.34,.68,1.14),float3(.46,.82,1.22),sunAz*.5);
+    float3 noon=mix(noonHor,noonUp,smoothstep(.02,.20,elev));
+    float3 low=mix(float3(.58,.68,.64),float3(2.15,1.36,.68),pow(sunAz,2.2));
+    float3 dusk=mix(float3(.08,.06,.10),float3(1.10,.34,.14),pow(sunAz,2.8));
+    float3 clear=mix(dusk,mix(low,noon,high),smoothstep(-.05,.12,w.alt));
+    float3 night=float3(.023,.041,.078);
+    clear=mix(night,clear,smoothstep(-.18,-.02,w.alt));
+    float3 overcastDay=mix(float3(.46,.50,.56),float3(.23,.28,.34),w.rain);
+    overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
+    float3 deck=mix(night*1.2,overcastDay,w.day);
+    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    float3 air=mix(clear,deck,saturate(veil));
+    float g=saturate(dot(ray,u.sun.xyz));
+    float3 sunTint=mix(float3(1.18,1.02,.82),float3(1.52,.72,.34),w.lowSun);
+    float mie=pow(g,5.)*(.12+.28*w.lowSun+.16*w.wetAir)*(1.-.82*w.rain)*(1.-.55*w.overcast)*w.sunVis*w.day;
+    return air+sunTint*mie;
+}
+inline float4 aerialHaze(float3 p,float3 view,float dist,int m,constant U& u,VistaWeather w) {
+    if(u.dive.x>0.)return float4(0.);
+    float wm=vistaBlend(u);
+    float fog=0.;
+    if(u.stage.y>0.) {
+        float dEff=max(0.,dist-18.);
+        float valley=exp(-max(0.,p.y)*.010);
+        // After-rain mist hugs low valleys while leaving upper slopes luminous & clear.
+        float lowMist=exp(-max(0.,p.y)*.042)*w.wetAir;
+        float k=(.00054+.00046*w.overcast+.00092*w.rain+.00014*w.wetAir)*(.66+.56*valley)+.00062*lowMist;
+        float tableFog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00024+w.rain*.00028)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
+        fog=mix(tableFog,1.-exp(-dEff*k),wm);
+    } else {
+        float tableFog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0028+w.rain*.0048),1.68));
+        bool bayFeature=(m>=114 && m<=117) || m==297 || m==1114;
+        if(u.stage.w>0. && bayFeature) {
+            float dBay=max(0.,dist-14.);
+            float kBay=.0036+.0036*w.overcast+.0074*w.rain+.0022*w.wetAir;
+            float vistaFog=1.-exp(-pow(dBay*kBay,1.16));
+            float bayTable=1.-(1.-tableFog)*exp(-max(0.,dist-8.)*(.00055+.0021*w.rain));
+            fog=mix(bayTable,vistaFog,wm);
+        } else {
+            float dGen=max(0.,dist-16.);
+            float kGen=.0025+.0024*w.overcast+.0062*w.rain+.0018*w.wetAir;
+            float vistaFog=1.-exp(-pow(dGen*kGen,1.28));
+            fog=mix(tableFog,vistaFog,wm);
+        }
+    }
+    if(fog<=.001)return float4(0.);
+    if(wm<=.001) {
+        return float4(mix(float3(.018,.037,.072),float3(.58,.73,.84),w.day),saturate(fog));
+    }
+    return float4(horizonAirFast(-view,w,u),saturate(fog));
+}
+inline float ridgeProfile(float x) {
+    float a=noise(float2(x,1.7))*.52+noise(float2(x*2.17+3.4,4.2))*.29+noise(float2(x*4.83-1.9,7.1))*.13+noise(float2(x*10.4+2.1,2.8))*.06;
+    return a;
+}
+inline float3 shadeDistantRidge(float3 d,float az,float h,float dh,float distM,float3 baseCol,
+                                float3 horizAir,VistaWeather w,constant U& u) {
+    // 2D forested slope & spur relief on the mountain body (avoids flat cardboard bands).
+    float depthBelow=max(0.,h-d.y);
+    float2 mUV=float2(az*18.,depthBelow*85.);
+    float spur=noise(mUV*.45+float2(distM*.003,1.2))-.5;
+    float canopy=noise(mUV*2.3+float2(3.1,7.4))*.62+noise(mUV*5.1-float2(1.7,2.9))*.38;
+    float3 rightDir=normalize(float3(-d.z,0.,d.x));
+    float3 horizDir=normalize(float3(d.x,0.,d.z));
+    float3 n=normalize(float3(0.,1.,0.) - rightDir*(dh*2.8+spur*1.1) - horizDir*(.35+.35*spur));
+    float3 col=baseCol*(.68+.62*canopy);
+    float3 light,ambient;
+    float directGain,ambGain;
+    vistaLighting(n,u.eye.xyz+d*distM,u,w,light,ambient,directGain,ambGain);
+    float nl=saturate(dot(n,u.sun.xyz));
+    float3 lit=(col*ambient*ambGain+col*light*nl*directGain)*w.day
+               +col*float3(.084,.139,.266)*(1.-w.day);
+    float g=saturate(dot(d,u.sun.xyz));
+    float3 sunTint=mix(float3(1.18,1.02,.82),float3(1.52,.72,.34),w.lowSun);
+    float3 air=horizAir+sunTint*pow(g,5.)*(.10+.26*w.lowSun+.14*w.wetAir)*(1.-.82*w.rain)*(1.-.55*w.overcast)*w.sunVis*w.day;
+    // Slight valley mist thickening toward the foot of each ridge.
+    float footMist=smoothstep(.0,.055,depthBelow)*.18*(.6+.9*w.wetAir+.5*w.overcast);
+    float k=.00058+.00052*w.overcast+.00105*w.rain+.00024*w.wetAir;
+    float fog=saturate((1.-exp(-distM*k))+footMist*(1.-smoothstep(.045,.11,depthBelow)));
+    return mix(lit,air,fog);
+}
+inline float3 openSeaColor(float3 d,VistaWeather w,constant U& u,texture3d<half> lut) {
+    float3 horizSky=horizonSkyBase(lut,normalize(float3(d.x,.006,d.z)),w,u);
+    float seaT=max(0.,(u.stage.z-u.eye.y)/min(-.0005,d.y));
+    float2 seaXZ=u.eye.xz+d.xz*seaT;
+    float damp=1./(1.+seaT*.028);
+    // Non-orthogonal multi-octave wave normals (no regular horizontal banding).
+    float2 v1=float2(.932,.362),v2=float2(-.362,.932);
+    float2 v3=float2(.618,-.786),v4=float2(.786,.618);
+    float2 q1=float2(dot(seaXZ,v1),dot(seaXZ,v2))*.33+float2(.09,-.47)*u.time.x;
+    float2 q2=float2(dot(seaXZ,v3),dot(seaXZ,v4))*.79+float2(-.31,-.22)*u.time.x;
+    float2 q3=seaXZ*1.63+float2(.24,-.51)*u.time.x;
+    float nA=noise(q1),nB=noise(q2+13.7),nC=noise(q3+29.4);
+    float nA2=noise(q1+float2(.17,.0)),nB2=noise(q2+float2(.0,.19)+13.7);
+    float2 wSlope=float2(
+        (nA2-nA)*.24+(nB-.5)*.052+(nC-.5)*.024,
+        (nB2-nB)*.24+(nA-.5)*.052-(nC-.5)*.024
+    )*damp*(1.+.35*w.rain);
+    float3 wn=normalize(float3(-wSlope.x,1.,-wSlope.y));
+    float horFade=smoothstep(-.024,0.,d.y);
+    float3 reflCol=horizSky;
+    if(horFade<.98) {
+        float3 wRefl=reflect(d,wn);
+        wRefl.y=max(.005,wRefl.y);
+        reflCol=daylightSky(lut,normalize(wRefl),u);
+    }
+    float wNv=saturate(dot(wn,-d));
+    float wFres=.061+.88*pow(1.-wNv,3.74);
+    // Smoothly match the shallow southern shipping channel outside x=+-36 so water stays seamless.
+    float channel=smoothstep(-52.,-45.,seaXZ.y)*(1.-smoothstep(35.,52.,abs(seaXZ.x)));
+    float optical=mix(1.26,.76,channel)/max(.66,sqrt(.426+.574*wNv*wNv));
+    float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
+    float3 deepCol=float3(.022,.092,.115)*mix(float3(1.),float3(1.12,.92,.82),w.lowSun*(1.-w.overcast*.7));
+    deepCol=mix(deepCol,float3(.022,.092,.115)*float3(.82,.88,.94),w.overcast*.45);
+    float3 bedTint=float3(.082,.079,.058)*(.31+.69*w.directClear)*(.095+w.day);
+    float3 deepTint=bedTint*transmit+(1.-transmit)*deepCol*(.31+.69*w.directClear)*(.095+w.day);
+    float3 openSea=mix(deepTint,reflCol,wFres);
+    float3 halfV=normalize(-d+u.sun.xyz);
+    float glint=pow(saturate(dot(wn,halfV)),mix(340.,130.,w.rain))*w.directClear*w.day;
+    openSea+=glint*mix(float3(2.4,2.05,1.65),float3(2.8,1.35,.65),w.lowSun);
+    // Gentle cool moonlit shimmer on open sea at night.
+    float3 moonDir=normalize(float3(.78,.64,-.36));
+    float moonGlint=pow(saturate(dot(wn,normalize(-d+moonDir))),64.)*(1.-w.day)*(1.-w.overcast*.85);
+    openSea+=float3(.045,.075,.125)*moonGlint;
+    // Match streamFS aerialHaze color at the bay boundary (z=-84) so sea-to-openSea stays seamless.
+    float dBay=max(0.,seaT-14.);
+    float kBay=.0036+.0036*w.overcast+.0074*w.rain+.0022*w.wetAir;
+    float seaFog=saturate(1.-exp(-pow(dBay*kBay,1.16)));
+    float3 hazeAir=horizonAirFast(d,w,u);
+    return mix(mix(openSea,hazeAir,seaFog),horizSky,horFade);
 }
 fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture3d<half> lut [[texture(28)]]){
     float4 p=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),u.dive.x>0. ? .984:1.,1);
     float3 d=normalize(p.xyz/p.w-u.eye.xyz);
-    // The tabletop remains visible at steep viewing angles and beneath
-    // the rim. The mirrored pass sees the same low-angle light as the sky.
-    // A rooftop bench can sit higher than the entire canopy. Let a
-    // nearby lens keep its sky at altitude while the overview keeps the table.
-    float close=1.-smoothstep(6.,22.,min(abs(u.eye.y),1.43*u.screen.z));
-    float weight=close*smoothstep(-.15,.025,d.y);
     if(u.dive.x>0. && (u.eye.w<0. || d.y<=.0))
         return float4(float3(.059,.188,.162)*(.076+u.sun.w),1.);
-    if(u.eye.w<0. || (u.stage.y>0. && u.screen.z<380.))
-        return float4(mix(sky(d,u),daylightSky(lut,d,u),close),1);
+    if(u.eye.w<0.)
+        return float4(daylightSky(lut,float3(d.x,max(0.,d.y),d.z),u),1.);
+    float wm=vistaBlend(u);
+    // Tabletop studio backdrop preserved for zoomed-out diorama overviews and cave cutaway.
     float2 point=u.eye.xz+d.xz*(-3.75-u.eye.y)/min(-.0001,d.y);
     float2 extend=float2(u.stage.y*32.,u.stage.w*24.);
     float2 outside=max(abs(point+float2(1.4,-1.8)+extend)-36.-extend,0.);
@@ -569,7 +853,112 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture
         bg=float3(.013,.023,.031)*(1.05+.84*a);
     }
     bg*=shadow*(1.15-.56*length(in.uv-.5));
-    if(weight>0.)bg=mix(bg,daylightSky(lut,d,u),weight);
+    if(wm>0.) {
+        VistaWeather w=vistaWeather(u);
+        float3 skyCol=d.y>=0. ? daylightSky(lut,d,u):float3(0.);
+        float3 worldBg=skyCol;
+        float az=atan2(d.z,d.x);
+        if(u.stage.w>0. && u.stage.y==0.) {
+            // Coastal bay world: seamless open sea below horizon + distant far-strait headlands.
+            if(d.y<0.) {
+                worldBg=openSeaColor(d,w,u,lut);
+            } else if(d.y<.035) {
+                // Ultra-distant hazy opposite-shore mountain silhouettes across the bay/strait.
+                float px=az*2.15+dot(u.eye.xz,float2(.00018,-.00015));
+                float prof=ridgeProfile(px+4.3);
+                float gap=smoothstep(.26,.72,noise(float2(az*1.35+1.1,6.4)));
+                float rH=(.003+.019*pow(prof,1.35))*gap;
+                if(d.y<rH) {
+                    float dh=(ridgeProfile(px+4.36)-prof)/.06;
+                    float3 farAir=horizonSkyBase(lut,normalize(float3(d.x,clamp(rH*.55+.018,.006,.24),d.z)),w,u);
+                    float3 farCol=shadeDistantRidge(d,az,rH,dh,3200.,float3(.07,.105,.075),farAir,w,u);
+                    float edge=1.-smoothstep(rH-.0025,rH,d.y);
+                    worldBg=mix(skyCol,farCol,edge*.72);
+                }
+            }
+        } else if(u.stage.y>0.) {
+            if(d.y<0.) {
+                float3 horizSky=horizonSkyBase(lut,normalize(float3(d.x,.006,d.z)),w,u);
+                worldBg=mix(horizSky,horizSky*float3(.74,.82,.86),smoothstep(0.,.18,-d.y)*.55);
+            }
+        } else {
+            // Inland satoyama vista: 3D ray-space forested valley floor & undulating mountain ridges
+            // so settlements, roads and trees sit naturally inside a continuous wooded basin.
+            if(d.y<.10) {
+                float3 horizSky=horizonSkyBase(lut,normalize(float3(d.x,.02,d.z)),w,u);
+                float par=dot(u.eye.xz,float2(-d.z,d.x));
+                float eyeLift=saturate((u.eye.y-3.)/32.);
+                // Pre-evaluate ridge silhouettes so occluded layers skip shading.
+                float az1=az*3.35+par*.00095-.8;
+                float p1=ridgeProfile(az1);
+                float treeCrest=.0035*(noise(float2(az*92.,3.1))-.5);
+                float h1=(-.032-.092*eyeLift)+.054*p1+treeCrest;
+                float w1=d.y<h1 ? (1.-smoothstep(h1-.0028,h1,d.y))*smoothstep(h1-.075,h1-.015,d.y):0.;
+
+                float az2=az*2.45+par*.00042+2.3;
+                float p2=0.,h2=-1.,w2=0.;
+                if(w1<.99) {
+                    p2=ridgeProfile(az2);
+                    h2=(-.006-.058*eyeLift)+.064*pow(p2,1.15);
+                    if(d.y<h2) w2=(1.-smoothstep(h2-.0026,h2,d.y))*smoothstep(h2-.085,h2-.018,d.y);
+                }
+                float w12=saturate(w1+w2*(1.-w1));
+
+                float az3=az*1.85+par*.00018+5.1;
+                float p3=0.,h3=-1.,w3=0.;
+                if(w12<.99) {
+                    p3=ridgeProfile(az3);
+                    h3=(.018-.030*eyeLift)+.072*pow(p3,1.25);
+                    if(d.y<h3) w3=(1.-smoothstep(h3-.0026,h3,d.y))*smoothstep(h3-.095,h3-.025,d.y);
+                }
+                float wAll=saturate(w12+w3*(1.-w12));
+
+                if(d.y<0. && wAll<.99) {
+                    float tG=clamp((.55-u.eye.y)/min(-.002,d.y),36.,1400.);
+                    float2 gp=u.eye.xz+d.xz*tG;
+                    float fineFade=1./(1.+tG*.0085);
+                    float grove=noise(gp*.036+2.4);
+                    float stand=noise(gp*.095-4.7);
+                    float crown=noise(gp*.24+1.9);
+                    float crownSun=noise(gp*.24+1.9+u.sun.xz*.38);
+                    float detail=mix(.5,crown*.65+noise(gp*.52+7.3)*.35,fineFade);
+                    float woodsMask=smoothstep(.22,.72,grove*.62+stand*.38);
+                    float3 meadow=mix(float3(.088,.124,.052),float3(.132,.148,.066),stand)*(.78+.38*detail);
+                    float3 cedar=mix(float3(.028,.056,.028),float3(.058,.094,.040),detail);
+                    float3 baseValley=mix(meadow,cedar,woodsMask);
+                    float crownSlope=(crownSun-crown)*fineFade*woodsMask;
+                    float3 gn=normalize(float3((stand-.5)*.28-u.sun.x*crownSlope*1.6,1.,(grove-.5)*.28-u.sun.z*crownSlope*1.6));
+                    float3 light,ambient;
+                    float directGain,ambGain;
+                    vistaLighting(gn,float3(gp.x,.55,gp.y),u,w,light,ambient,directGain,ambGain);
+                    float nl=saturate(dot(gn,u.sun.xyz));
+                    float crownAO=.72+.28*smoothstep(.2,.82,detail);
+                    float dapple=cloudDapple(float3(gp.x,.55,gp.y),u,w);
+                    float3 litValley=(baseValley*ambient*ambGain*crownAO+baseValley*light*nl*directGain*dapple)*w.day
+                                     +baseValley*float3(.084,.139,.266)*(1.-w.day);
+                    float kV=.00155+.0018*w.overcast+.0046*w.rain+.0015*w.wetAir;
+                    float fV=saturate(1.-exp(-max(0.,tG-36.)*kV));
+                    worldBg=mix(litValley,horizSky,fV);
+                }
+                if(w3>0. && w12<.99) {
+                    float dh3=(ridgeProfile(az3+.05)-p3)/.05;
+                    float3 r3=shadeDistantRidge(d,az,h3,dh3,2300.,float3(.058,.090,.064),horizSky,w,u);
+                    worldBg=mix(worldBg,r3,w3);
+                }
+                if(w2>0. && w1<.99) {
+                    float dh2=(ridgeProfile(az2+.05)-p2)/.05;
+                    float3 r2=shadeDistantRidge(d,az,h2,dh2,980.,float3(.048,.082,.044),horizSky,w,u);
+                    worldBg=mix(worldBg,r2,w2);
+                }
+                if(w1>0.) {
+                    float dh1=(ridgeProfile(az1+.05)-p1)/.05;
+                    float3 r1=shadeDistantRidge(d,az,h1,dh1,360.,float3(.046,.080,.038),horizSky,w,u);
+                    worldBg=mix(worldBg,r1,w1);
+                }
+            }
+        }
+        bg=mix(bg,worldBg,wm);
+    }
     if(u.dive.x>1.) {
         // Haze closes the low angle left outside the model's water mesh.
         float reach=(meanLevel(u.eye.z,u)-u.eye.y)/max(.0001,d.y);
@@ -1396,10 +1785,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // cave cuts and emissive indicators still follow the original path.
     if(u.eye.w<0. && u.dive.x>1. && u.stage.y==0. && dist>14. &&
        m!=1 && m!=12 && m!=14 && m!=17 && m!=18 && (m<183 || m>191)) {
-        float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
-        if(m>=114 && m<=117)fog=1.-(1.-fog)*exp(-max(0.,dist-8.)*(.00055+.0021*rain));
-        float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
-        return float4(mix(float3(.059,.188,.162)*(.076+day),air,fog),1.);
+        float4 haze=aerialHaze(p,view,dist,m,u,vistaWeather(u));
+        return float4(mix(float3(.059,.188,.162)*(.076+day),haze.rgb,haze.a),1.);
     }
     // Thin, nearly face-on primitives at a common edge can lose helper
     // lanes before a texture sample. Keep a stable footprint in metres on
@@ -1623,7 +2010,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==109) {rough=.216;ao=.94;}
     if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}
-    if(m==114 || m==116) {
+    if(m==114 || m==116 || m==297) {
         // Granite, shingle and the line left by high water. Blend the
         // projections to carry strata round steeper outcrops.
         bool block=m==116;
@@ -4007,6 +4394,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             base+=float3(.187,.189,.16)*pearl;
             n=normalize(n+float3(under-.49,.092,grit-.51)*.34);
         }
+        if(u.dive.x==0.) {
+            // Match submerged wet-sand reflectance of adjacent beach (m=1) and
+            // coastal shelf (m=114) when viewed through the bay surface.
+            float patchTone=.88+.24*slow;
+            base*=float3(.42,.45,.42)*patchTone;
+        }
         rough=.829;
         ao=.914;
     }
@@ -4658,20 +5051,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==31 || m==118) && dot(n,l)>-.28 && day>0. && rain<1.) {
         scattering=dermal(p,n,sun,fineShade,u)-sun;
     }
-    // Only low cameras. Leave the observation section and the overview alone.
-    float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
-    if(mass>.001 && u.cave.x==0. && u.drip.y==0.){
-        float2 drift=float2(u.time.x*.011,u.time.x*.002);
-        float cloud=noise(p.xz*.047+drift);
-        float opacity=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
-        sun*=opacity;
-        scattering*=opacity;
-    }
+    VistaWeather vw=vistaWeather(u);
+    float opacity=cloudDapple(p,u,vw);
+    sun*=opacity;
+    scattering*=opacity;
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
     if(m==137)nl=.28+.72*abs(dot(n,l));
     if(m>=200 && m<=202)nl=.224+.776*max(0.,dot(n,l));
     rough*=1.-rain*.34;
+    if(!figures && m!=30 && m!=31 && m!=118) rough*=1.-vw.wetAir*.14;
     float r2=pow(rough,4.), denom=nh*nh*(r2-1.)+1.;
     float nv=saturate(dot(n,view));
     float k=(rough+1.)*(rough+1.)*.125;
@@ -4689,11 +5078,11 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(figures && (m==39 || m==40 || m==220))spec*=.10;
     if(figures && m==43)spec*=smoothstep(.036,.14,base.x);
     if(figures && (m==41 || m==42 || m==53 || m==54 || m==221))spec*=.49;
-    float sunset=1.-smoothstep(.04,.52,abs(u.time.z));
-    float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),sunset);
-    float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
+    float3 light,ambient;
+    float directGain,ambGain;
+    vistaLighting(n,p,u,vw,light,ambient,directGain,ambGain);
     float3 albedo=pow(max(float3(0.),base),float3(2.2));
-    float3 color=(albedo*ambient*ao*(.72+rain*.2)+light*sun*nl*(albedo+spec)*1.13*(1.-.9*rain))*day;
+    float3 color=(albedo*ambient*ao*ambGain+light*sun*nl*(albedo+spec)*directGain)*day;
     if(figures && m==43) {
         float wet=smoothstep(.04,.67,reflect(-view,n).y);
         float fold=smoothstep(.039,.18,base.x);
@@ -5414,10 +5803,39 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && (m<=3 || (m>=161 && m<=164)))
         color*=contactShadow(p,n,contacts);
-    float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
-    if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
-    float3 air=mix(float3(.018,.037,.072),float3(.58,.73,.84),day);
-    if(m>=114 && m<=117)fog=1.-(1.-fog)*exp(-max(0.,dist-8.)*(.00055+.0021*rain));
+    float4 haze=aerialHaze(p,view,dist,m,u,vw);
+    float fog=haze.a;
+    float3 air=haze.rgb;
+    if(m==297 && (abs(p.x)>36.001 || p.z< -84.001) && u.dive.x==0. && u.eye.w>0.) {
+        float sub=u.stage.z-p.y;
+        if(sub>-.045) {
+            float3 ray=-view;
+            float n1=noise(p.xz*2.7+float2(.28,-.36)*t);
+            float n2=noise(p.xz*7.2-float2(.42,.21)*t);
+            float3 wn=normalize(float3((n1-.5)*.06,1.,(n2-.5)*.06));
+            float3 reflCol=fog>.001 ? air:horizonAirFast(ray,vw,u);
+            float wNv=saturate(dot(wn,view));
+            float wFres=.061+.88*pow(1.-wNv,3.74);
+            float channel=smoothstep(-52.,-45.,p.z)*(1.-smoothstep(35.,52.,abs(p.x)));
+            float optical=mix(1.26,.76,channel)/max(.66,sqrt(.426+.574*wNv*wNv));
+            float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
+            float3 deepCol=float3(.022,.092,.115)*mix(float3(1.),float3(1.12,.92,.82),vw.lowSun*(1.-vw.overcast*.7));
+            deepCol=mix(deepCol,float3(.022,.092,.115)*float3(.82,.88,.94),vw.overcast*.45);
+            float3 bedTint=float3(.082,.079,.058)*(.31+.69*vw.directClear)*(.095+day);
+            float3 deepTint=bedTint*transmit+(1.-transmit)*deepCol*(.31+.69*vw.directClear)*(.095+day);
+            float3 seaCol=mix(deepTint,reflCol,wFres);
+            float depth=max(0.,sub);
+            float3 ext=exp(-depth*float3(2.01,1.14,.98)*4.4);
+            float3 shallowTint=float3(.037,.206,.185)*(.31+.69*vw.directClear)*(.095+day);
+            float3 shallowCol=mix(seaCol,color*ext+shallowTint*(1.-ext),exp(-depth*6.2));
+            float surfMask=exp(-pow((sub-.012+.022*(n1-.5))/.025,2.))*smoothstep(.35,.74,.55*n1+.45*n2);
+            float3 surfTint=mix(float3(.68,.79,.79),float3(.54,.60,.64),vw.overcast*.65)*(.36+.64*vw.directClear)*(.06+day);
+            shallowCol=mix(shallowCol,surfTint,surfMask*.56);
+            float toSea=smoothstep(.022,.165,sub);
+            float3 merged=mix(shallowCol,seaCol,toSea);
+            color=mix(color,merged,smoothstep(-.045,.006,sub));
+        }
+    }
     if(u.dive.x>0.) {
         // Only the segment between the eye and the water surface absorbs.
         // The mirrored distance already includes the segment to the surface.

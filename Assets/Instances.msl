@@ -629,12 +629,23 @@ vertex Mask instanceDepthVS(uint j [[vertex_id]],uint id [[instance_id]],device 
               constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
               texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j];
-    return {u.light*float4(piecePoint(a,data[id],u,aggregate),1.),float2((a.n.w-14.)*2.5,a.c.w)};
+    Placement b=data[id];
+    if(a.n.w>=115. && a.n.w<=117. && (abs(b.anchor.x)>36.001 || b.anchor.z< -84.001 || b.anchor.z> -47.999) && vistaBlend(u)<.55)
+        return {float4(2.,2.,2.,1.),float2(0.)};
+    return {u.light*float4(piecePoint(a,b,u,aggregate),1.),float2((a.n.w-14.)*2.5,a.c.w)};
 }
 vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v [[buffer(0)]],
               constant U& u [[buffer(1)]],device const Placement *data [[buffer(3)]],
               texture2d<float> aggregate [[texture(8)]]) {
     V a=v[j]; Placement b=data[id];
+    if(a.n.w>=115. && a.n.w<=117. && (abs(b.anchor.x)>36.001 || b.anchor.z< -84.001 || b.anchor.z> -47.999)) {
+        float wm=vistaBlend(u);
+        if(wm<.55)return {float4(2.,2.,2.,1.),b.anchor.xyz,float3(0.,1.,0.),a.c,a.n.w,float2(0.)};
+        if(wm<.92) {
+            float s=smoothstep(.55,.92,wm);
+            b.x.xyz*=s;b.y.xyz*=s;b.z.xyz*=s;
+        }
+    }
     float3 x=b.x.xyz,y=b.y.xyz,z=b.z.xyz;
     float3 p=piecePoint(a,b,u,aggregate);
     float3 n=normalize(x*(a.n.x/dot(x,x))+y*(a.n.y/dot(y,y))+z*(a.n.z/dot(z,z)));

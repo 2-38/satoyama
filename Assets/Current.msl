@@ -384,7 +384,9 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
     float nv=saturate(dot(n,view));
-    float sun=sunlight(p,n,.012,shadows,fineShade,u);
+    VistaWeather vw=vistaWeather(u);
+    float sun=sunlight(p,n,.012,shadows,fineShade,u)*cloudDapple(p,u,vw);
+    float sunWater=sun*vw.directClear;
     float4 ray=u.mirror*float4(p.x,-meanLevel(p.z,u),p.z,1.);
     float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
     float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));
@@ -415,9 +417,12 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float3 transmit=refract(-view,-n,1.333);
         float3 loss=exp(-dist*float3(1.79,.897,.81)*(1.+rain*.51));
         float3 haze=float3(.059,.188,.162)*(.076+day)*(1.-loss);
-        float3 source=sky(transmit,u);
-        float3 window=mix(float3(bottom.rgb),source,.37)*float3(.73,.912,1.);
-        float3 seen=mix(glint,window*loss+haze,through);
+        float3 seen=glint;
+        if(through>.0005 && dot(transmit,transmit)>1e-6) {
+            float3 source=sky(normalize(transmit),u);
+            float3 window=mix(float3(bottom.rgb),source,.37)*float3(.73,.912,1.);
+            seen=mix(glint,window*loss+haze,through);
+        }
         seen+=float3(.67,.93,1.)*(.079*splash+.012*lee.y)*day;
         return half4(half3(seen),.18h);
     }
@@ -465,12 +470,20 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     if(bottom.a>=1.25h && bottom.a<1.89h)
         optical=min(optical,max(.0,float(bottom.a)-1.25+p.y)/max(.66,sqrt(.426+.574*nv*nv)));
     float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
-    float3 tint=(1.-transmit)*scatter*(.31+.69*sun)*(.074+day);
+    float3 scatterLit=scatter*mix(float3(1.),float3(1.12,.92,.82),vw.lowSun*(1.-vw.overcast*.7));
+    scatterLit=mix(scatterLit,scatter*float3(.82,.88,.94),vw.overcast*.45);
+    float3 tint=(1.-transmit)*scatterLit*(.31+.69*sunWater)*(.095+day);
     float bands=sin(17.*flow.x+9.*flow.y+n1*5.-t)+sin(17.*flow.y+n2*5.+t*.75);
     float caustic=pow(saturate(1.-abs(bands)*.62),6.);
     float3 bed=min(float3(bottom.rgb),float3(.86));
-    float3 water=bed*transmit*(1.+.52*sun*caustic*close*(1.-rain))+tint;
+    float3 water=bed*transmit*(1.+.52*sunWater*caustic*close)+tint;
     float3 color=mix(water,glint,fresnel);
+    // Gentle cool moonlit water shimmer at night matching the open sea horizon.
+    if(day<1.) {
+        float3 moonDir=normalize(float3(.78,.64,-.36));
+        float moonGlint=pow(saturate(dot(n,normalize(view+moonDir))),64.)*(1.-day)*(1.-vw.overcast*.85);
+        color+=float3(.045,.075,.125)*moonGlint*sea;
+    }
     float fleck=noise(flow*float2(48.,39.)+float2(n2,n1)*1.72);
     float mist=noise(float2(q.x*88.,flow.y*66.)+slope*5.);
     float foam=(.81*lee.x*lee.x+.27*lee.y*lee.y);
@@ -499,9 +512,12 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         }
         spray+=lip*(.047*lace+(.46+.235*lace)*veils)*(.49+1.29*air)*smoothstep(0.,.0036+.0044*(spots-.5),localDepth);
     }
-    color=mix(color,float3(.68,.79,.79)*(.36+.64*sun)*(.06+day),saturate(spray));
-    float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,rain));
-    color+=sun*day*(1.-.92*rain)*highlight*float3(2.87,2.42,1.93)+splash*day;
+    float3 foamTint=mix(float3(.68,.79,.79),float3(.54,.60,.64),vw.overcast*.65);
+    foamTint*=mix(float3(1.),float3(1.12,.92,.78),vw.lowSun*(1.-vw.overcast*.7));
+    color=mix(color,foamTint*(.36+.64*sunWater)*(.06+day),saturate(spray));
+    float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,max(rain,vw.overcast*.5)));
+    float3 sunSpec=mix(float3(2.87,2.42,1.93),float3(3.15,1.52,.72),vw.lowSun);
+    color+=sunWater*day*highlight*sunSpec+splash*day;
     if(u.saver.w>0. && day<1.) {
         float gleam=pow(saturate(dot(n,normalize(view+float3(.2,.6,-.4)))),58.);
         color+=float3(.045,.097,.17)*(1.-day)*(.14+gleam+.085*caustic);
@@ -518,9 +534,8 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float d=distance(q,u.preview.xz);
         color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
-    float fog=1.-exp(-pow(max(0.,dist-u.screen.z*.78)*(.0032+rain*.005),1.68));
-    if(u.stage.y>0.)fog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00029+rain*.00029)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
-    return half4(half3(mix(color,mix(float3(.018,.037,.072),float3(.58,.73,.84),day),fog)),.38h);
+    float4 haze=aerialHaze(p,view,dist,sea>.1 ? 1114:0,u,vw);
+    return half4(half3(mix(color,haze.rgb,haze.a)),.38h);
 }
 
 
