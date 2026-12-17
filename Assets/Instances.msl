@@ -778,7 +778,7 @@ vertex Out instanceVS(uint j [[vertex_id]],uint id [[instance_id]],device const 
     if(a.n.w==62.)c.xyz=b.tint.xyz;
     if(a.n.w==59. || a.n.w==60. || a.n.w==62.)c.w=b.anchor.w;
     if(a.n.w==68. || a.n.w==66.) c.xyz=a.c.xyz;
-    if(a.n.w==107. || a.n.w==117.) c.xyz=a.c.xyz;
+    if(a.n.w==107. || a.n.w==117. || a.n.w==98.) c.xyz=a.c.xyz;
     if(a.n.w==80.)st=float2(b.anchor.w,a.p.y);
     if(a.n.w>=81. && a.n.w<=85.) c.w=b.anchor.w;
     if(a.n.w==84.) c.xyz=a.c.xyz;

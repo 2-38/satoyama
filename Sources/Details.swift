@@ -32,6 +32,7 @@ enum Piece:Int,CaseIterable {
     case staves,basinWater
     case yunomi,inside
     case shorePine,oakCopse,reef
+    case mountainCedar,mountainBroadleaf
     case quayside
     case mooring,buffer,netting,basket,coil,floatBall
     case wabune,motorLaunch,freight
@@ -180,6 +181,8 @@ enum Piece:Int,CaseIterable {
         case .inside:return V(32,122,347)
         case .shorePine:return V(23,66,158)
         case .oakCopse:return V(22,69,168)
+        case .mountainCedar:return V(42,92,195)
+        case .mountainBroadleaf:return V(42,92,195)
         case .reef:return V(22,79,214)
         case .quayside:return V(25,108,195)
         case .mooring:return V(24,93,297)
@@ -353,6 +356,8 @@ enum Piece:Int,CaseIterable {
         case .inside:m.liquidGrid(level,true)
         case .shorePine:m.headlandTree(level,true)
         case .oakCopse:m.headlandTree(level,false)
+        case .mountainCedar:m.mountainTree(level,true)
+        case .mountainBroadleaf:m.mountainTree(level,false)
         case .reef:m.strandRock(level)
         case .quayside:m.stoneSlab(level)
         case .mooring:m.belayingPin(level)
@@ -548,6 +553,8 @@ final class Parts {
     let items:[Fitting],chunks:[Chunk]
     let transforms:MTLBuffer
     let spans:[(Int,Int,Piece)]
+    let bounds:Chunk
+    let forestOnly:Bool
     private var paved:Parts?
     private var layout:Paving.Layout?
     private var checkedRoad=false
@@ -580,11 +587,13 @@ final class Parts {
         }
         var buckets=[Bin:Int](),groups=[[Fitting]]()
         for item in src {
-            let key=Bin(shape:item.shape,cell:SIMD3<Int32>(floor(item.transform.anchor.xyz/3)))
+            let step:Float = (item.shape == .mountainCedar || item.shape == .mountainBroadleaf) ? 32:3
+            let key=Bin(shape:item.shape,cell:SIMD3<Int32>(floor(item.transform.anchor.xyz/step)))
             if let i=buckets[key] {groups[i].append(item)}
             else {buckets[key]=groups.count;groups.append([item])}
         }
         var list=[Fitting](),bounds=[Chunk](),pieces=[(Int,Int,Piece)]()
+        var totalA=V(repeating:1e6),totalB = -totalA
         list.reserveCapacity(src.count)
         for shape in Piece.allCases {
             let head=list.count
@@ -596,11 +605,15 @@ final class Parts {
                     a=min(a,c-s.radius); b=max(b,c+s.radius)
                     list.append(s)
                 }
+                totalA=min(totalA,a); totalB=max(totalB,b)
                 bounds.append(Chunk(start:first,end:list.count,center:(a+b)*0.5,radius:length(b-a)*0.5))
             }
             if head<list.count {pieces.append((head,list.count-head,shape))}
         }
         items=list;chunks=bounds;spans=pieces
+        self.bounds=list.isEmpty ? Chunk(start:0,end:0,center:.zero,radius:0)
+            : Chunk(start:0,end:list.count,center:(totalA+totalB)*0.5,radius:length(totalB-totalA)*0.5)
+        forestOnly = !pieces.isEmpty && pieces.allSatisfy{$0.2 == .mountainCedar || $0.2 == .mountainBroadleaf}
         transforms=device.makeBuffer(bytes:list.map{$0.transform},length:list.count*MemoryLayout<Placement>.stride)!
     }
 }
@@ -629,19 +642,23 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw,leaf,growth,roof,submerged:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth,roof,submerged,forest,forestClip:MTLRenderPipelineState
     #if DETAIL_STUDY
     var rawLeaves=false
     #endif
     private var growthDraws=Set<Int>()
     private var submergedDraws=Set<Int>()
     private var roofDraws=Set<Int>()
+    private var forestDraws=Set<Int>()
+    private var closedDraws=Set<Int>()
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
+    private var reflectionTemplate=[Piece:Batch]()
     private var fringes=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
+    private var directL0=[(MTLBuffer,Int,Int,Int,Bool)]()
     private var backdrop=[Parts]()
     private var mirror=[(Batch,MTLBuffer,Int)]()
     private var reflected=[[Placement]](repeating:[],count:Piece.allCases.count*2)
@@ -795,9 +812,19 @@ final class DetailLibrary {
     private(set) var submitted=[Int](repeating:0,count:Piece.allCases.count*4)
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
-         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState,_ submerged:MTLRenderPipelineState) {
+         _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState,_ submerged:MTLRenderPipelineState,
+         _ forest:MTLRenderPipelineState,_ forestClip:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
         self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof;self.submerged=submerged
+        self.forest=forest;self.forestClip=forestClip
+    }
+    func reflectionModel(_ piece:Piece)->Batch {
+        if let mesh=reflectionTemplate[piece] {return mesh}
+        let m=Mesh()
+        m.mountainTreeReflection(piece == .mountainCedar)
+        let b=Batch(m,device,template:true)
+        reflectionTemplate[piece]=b
+        return b
     }
     func model(_ index:Int)->Batch {
         if let mesh=template[index] {return mesh}
@@ -818,6 +845,12 @@ final class DetailLibrary {
         if !model.v.isEmpty && model.v.allSatisfy({v in
             v.n.w==182 || (v.n.w>=281 && v.n.w<=296)
         }) {submergedDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==97 || m==98}) {
+            forestDraws.insert(index)
+        }
+        if piece == .mountainBroadleaf || (piece == .mountainCedar && index%4 == 0) {
+            closedDraws.insert(index)
+        }
         let b=Batch(model,device,template:true)
         if let g=model.gauze,!g.i.isEmpty {fringes[index]=Batch(g,device,template:true)}
         template[index]=b
@@ -834,11 +867,29 @@ final class DetailLibrary {
         mirror.removeAll(keepingCapacity:true)
         for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
         main.removeAll(keepingCapacity:true)
+        directL0.removeAll(keepingCapacity:true)
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
         for batch in batches {
             guard let parts=urban ? batch.parts?.besideRoad(plan,device):batch.parts else {continue}
             backdrop.append(parts)
+            if parts.forestOnly {
+                let cp=parts.bounds.center-view.eye
+                let cz=dot(cp,view.direction)
+                if !view.sees(cp,cz,parts.bounds.radius) {continue}
+                let farDist=17.0*view.scale/20.0
+                let l0Dist=17.0*view.scale/42.0
+                if cz-parts.bounds.radius > l0Dist {
+                    let ultraFar = cz-parts.bounds.radius > farDist
+                    for (first,count,shape) in parts.spans {
+                        let j=shape.rawValue*4
+                        directL0.append((parts.transforms,first,count,j,ultraFar))
+                        let triCount = (ultraFar ? reflectionModel(shape) : model(j)).count/3
+                        submitted[j] += triCount*count
+                    }
+                    continue
+                }
+            }
             for bin in parts.chunks {
                 let p=bin.center-view.eye
                 // The virtual eye below the water sees different patches
@@ -860,7 +911,23 @@ final class DetailLibrary {
                         }
                     }
                 }
-                if !view.sees(p,dot(p,view.direction),bin.radius) {continue}
+                let bz=dot(p,view.direction)
+                if !view.sees(p,bz,bin.radius) {continue}
+                // Far mountain-forest chunks are guaranteed L0: issue directly from static GPU buffer.
+                if (shape == .mountainCedar || shape == .mountainBroadleaf) &&
+                   bz-bin.radius > 17.0*view.scale/shape.limits.x {
+                    let ultraFar = bz-bin.radius > 17.0*view.scale/20.0
+                    let j=shape.rawValue*4
+                    let count=bin.end-bin.start
+                    if let last=directL0.last, last.0 === parts.transforms && last.3 == j && last.4 == ultraFar && last.1+last.2 == bin.start {
+                        directL0[directL0.count-1].2 += count
+                    } else {
+                        directL0.append((parts.transforms,bin.start,count,j,ultraFar))
+                    }
+                    let triCount = (ultraFar ? reflectionModel(shape) : model(j)).count/3
+                    submitted[j] += triCount*count
+                    continue
+                }
                 for k in bin.start..<bin.end {
                     let item=parts.items[k]
                     let d=item.transform.anchor.xyz-view.eye
@@ -970,7 +1037,7 @@ final class DetailLibrary {
             issue()
         }
     }
-    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false,reflection:MirrorLens?=nil) {
+    func encode(_ e:MTLRenderCommandEncoder,primary:Bool,depth:Bool=false,cut:Bool=false,dive:Bool=false,reflection:MirrorLens?=nil,shadowCenter:V = .zero,shadowReach:Float = 0) {
         if backdrop.isEmpty {return}
         e.setRenderPipelineState(depth ? shadow:surface)
         #if DETAIL_STUDY
@@ -983,32 +1050,75 @@ final class DetailLibrary {
             e.drawIndexedPrimitives(type:.triangle,indexCount:b.count,indexType:.uint32,indexBuffer:b.indices,
                 indexBufferOffset:0,instanceCount:n,baseVertex:0,baseInstance:from)
         }
+        var cullMode:MTLCullMode = .none
+        func setCull(_ mode:MTLCullMode) {
+            if cullMode != mode {cullMode=mode;e.setCullMode(mode)}
+        }
+        defer { if cullMode != .none {e.setCullMode(.none)} }
         if primary {
             var current=surface
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
+                          forestDraws.contains(index) ? forest:
                           growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
                           submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
+                setCull(closedDraws.contains(index) ? .back : .none)
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
+            }
+            for (buffer,from,n,index,ultraFar) in directL0 {
+                let state = cut ? surface : forest
+                if state !== current {current=state;e.setRenderPipelineState(state)}
+                setCull(.back)
+                e.setVertexBuffer(buffer,offset:0,index:3)
+                let b = ultraFar ? reflectionModel(Piece.allCases[index/4]) : model(index)
+                issue(b,n,from)
             }
         } else {
             // Coarse silhouettes keep the shadow and the planar reflection
             // independent of the primary lens, including off-camera casters.
             var current=surface
             for p in backdrop {
-                e.setVertexBuffer(p.transforms,offset:0,index:3)
+                if depth && p.forestOnly && shadowReach>0 {
+                    let dx=p.bounds.center.x-shadowCenter.x,dz=p.bounds.center.z-shadowCenter.z
+                    let maxD=shadowReach*1.65+p.bounds.radius
+                    if dx*dx+dz*dz>maxD*maxD {continue}
+                }
                 if let lens=reflection,!depth {
+                    if p.forestOnly {
+                        let cellSide=lens.relation(p.bounds)
+                        if cellSide<0 {continue}
+                        if cellSide==1 {
+                            e.setVertexBuffer(p.transforms,offset:0,index:3)
+                            let state = cut ? forestClip : forest
+                            if state !== current {current=state;e.setRenderPipelineState(state)}
+                            setCull(.front)
+                            for (first,count,shape) in p.spans {
+                                issue(reflectionModel(shape),count,first)
+                            }
+                            continue
+                        }
+                    }
+                    e.setVertexBuffer(p.transforms,offset:0,index:3)
                     // Keep the original instance ordering, including coplanar
                     // features. Join consecutive bins with the same coverage.
                     var first=0,last=0,index = -1,masked=false
                     func emit() {
                         guard last>first else {return}
-                        let b=model(index)
-                        let state=leafDraws.contains(index) ? foliage:
-                            (masked || !solidDraws.contains(index) ? surface:submergedDraws.contains(index) ? submerged:solid)
+                        let piece=Piece.allCases[index/4]
+                        let isMountainTree = piece == .mountainCedar || piece == .mountainBroadleaf
+                        let b = isMountainTree ? reflectionModel(piece) : model(index)
+                        let state:MTLRenderPipelineState
+                        if isMountainTree {
+                            state = (masked || cut) ? forestClip : forest
+                        } else {
+                            state = leafDraws.contains(index) ? foliage:
+                                (masked || !solidDraws.contains(index) ? surface:submergedDraws.contains(index) ? submerged:solid)
+                        }
                         if state !== current {current=state;e.setRenderPipelineState(state)}
+                        // Planar Y-mirror reverses winding, so .front culls backfaces of closed CW solids.
+                        setCull(isMountainTree ? .front : .none)
                         issue(b,last-first,first)
                     }
                     for bin in p.chunks {
@@ -1029,8 +1139,11 @@ final class DetailLibrary {
                         last=bin.end
                     }
                     emit()
+                    setCull(.none)
                     continue
                 }
+                e.setVertexBuffer(p.transforms,offset:0,index:3)
+                setCull(.none)
                 for (first,n,shape) in p.spans {
                     if shape.indoors || shape.transparentWater || shape.thinFilm || (hasShelf && !depth && offshore(shape)) {continue}
                     if shape == .gravelBar || (shape == .baySand && !dive) || (shape == .ribbonWeed && !depth && !dive) {continue}
@@ -1041,11 +1154,28 @@ final class DetailLibrary {
                     if !depth {
                         let state=leafDraws.contains(index) ? foliage:surface
                         if state !== current {current=state;e.setRenderPipelineState(state)}
+                    } else if shadowReach>0 && (shape == .mountainCedar || shape == .mountainBroadleaf) {
+                        // Cull distant mountain-forest chunks outside the directional shadow volume.
+                        let limit=shadowReach*1.65
+                        var runStart=0,runEnd=0
+                        func flush() {
+                            if runEnd>runStart {issue(b,runEnd-runStart,runStart)}
+                        }
+                        for bin in p.chunks where bin.start>=first && bin.end<=first+n {
+                            let dx=bin.center.x-shadowCenter.x,dz=bin.center.z-shadowCenter.z
+                            let maxD=limit+bin.radius
+                            if dx*dx+dz*dz>maxD*maxD {continue}
+                            if runEnd != bin.start {flush();runStart=bin.start}
+                            runEnd=bin.end
+                        }
+                        flush()
+                        continue
                     }
                     issue(b,n,first)
                 }
             }
             if !depth {
+                setCull(.none)
                 if current !== surface {e.setRenderPipelineState(surface)}
                 for (item,buffer,count) in mirror {
                     e.setVertexBuffer(buffer,offset:0,index:3)

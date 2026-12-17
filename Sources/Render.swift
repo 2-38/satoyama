@@ -310,28 +310,11 @@ class Renderer {
                 let center=V(Float(x)*250+125,50,Float(z)*250+125)
                 let d=distance(camera.eye,center)
                 if d>300 && dot(normalize(center-camera.eye),normalize(camera.center-camera.eye)) < 0.59-208/d {continue}
-                if d<200 {
-                    if details[key]==nil {
-                        while details.count>=16 && !detailOrder.isEmpty {
-                            let oldest=detailOrder.removeFirst()
-                            details.removeValue(forKey:oldest)
-                        }
-                        let trees=Mesh();trees.grove(x,z,true)
-                        if !trees.i.isEmpty {
-                            details[key]=Batch(trees,device)
-                            detailOrder.append(key)
-                        } else { emptyGroves.insert(key) }
-                    } else if let at=detailOrder.firstIndex(of:key) {
-                        detailOrder.remove(at:at);detailOrder.append(key)
-                    }
-                    if let nearby=details[key] {batches.append(nearby)}
-                } else {
-                    if forests[key]==nil {
-                        let trees=Mesh();trees.grove(x,z,false)
-                        if !trees.i.isEmpty {forests[key]=Batch(trees,device)} else { emptyGroves.insert(key) }
-                    }
-                    if let group=forests[key] { batches.append(group) }
+                if forests[key]==nil {
+                    let trees=Mesh(instanced:true);trees.grove(x,z,false)
+                    if !trees.i.isEmpty || !trees.parts.isEmpty {forests[key]=Batch(trees,device)} else { emptyGroves.insert(key) }
                 }
+                if let group=forests[key] { batches.append(group) }
             }
         }
     }
@@ -431,7 +414,8 @@ class Renderer {
         fittings=try DetailLibrary(d,pipeline("instanceVS","sceneFS"),pipeline("instanceDepthVS","depthFS",.invalid),
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
                                    pipeline("instanceVS","sceneFS",kind:-2),pipeline("instanceVS","sceneFS",kind:-4),
-                                   pipeline("instanceVS","sceneFS",kind:-5),pipeline("instanceVS","sceneFS",kind:-6))
+                                   pipeline("instanceVS","sceneFS",kind:-5),pipeline("instanceVS","sceneFS",kind:-6),
+                                   pipeline("instanceVS","sceneFS",kind:-7),pipeline("instanceVS","sceneFS",kind:-8))
         patches=try SunPatches(d,lib)
         currents=try pipeline("streamVS","streamFS")
         pool=try RainPool(d)
@@ -926,7 +910,7 @@ class Renderer {
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
         s.setDepthBias(0.00001,slopeScale:1.5,clamp:0.001)
         for batch in batches { batch.draw(s) }
-        fittings.encode(s,primary:false,depth:true)
+        fittings.encode(s,primary:false,depth:true,shadowCenter:focus,shadowReach:reach)
         s.endEncoding()
         #if DETAIL_STUDY
         stageClock?.lap("shadow")
