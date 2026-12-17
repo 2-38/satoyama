@@ -28,6 +28,7 @@ struct Uniforms {
     var optics=F(1,0,0,0)
     var porch=M(diagonal:.zero),outward=M(diagonal:.zero)
     var field=F.zero
+    var wState=F.zero,wSun=F.zero,wTop=F.zero,wBot=F.zero,wTopSun=F.zero,wAux=F.zero
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -755,6 +756,53 @@ class Renderer {
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
                        air:F(Float(weather.cloud),Float(weather.evaporation),Float(weather.wind),Float(weather.high)),saver:saver,lens:lens)
         u.optics.x=focal
+        do {
+            let wAlt=max(-1,min(1,altitude))
+            let wSunVis=smooth(-0.03,0.16,wAlt)
+            let wLowSun=(1-smooth(0.04,0.52,max(0,wAlt)))*smooth(-0.15,0.04,wAlt)
+            let wTwilight=smooth(-0.19,-0.02,wAlt)*(1-smooth(0,0.22,wAlt))
+            let wCloudMass=smooth(0.05,4.9,Float(weather.cloud))
+            let wOvercast=sat(max(wCloudMass,rain*0.94))
+            let wWetAir=(1-rain)*sat(smooth(0.55,0.96,world.reservoir.wetTop)*(0.55+0.45*smooth(0.04,0.16,Float(weather.evaporation))))
+            let wDirectClear=(1-0.60*wCloudMass*wCloudMass)*(1-0.85*rain)*wSunVis
+            let wVista:Float=underground.mode>0 ? 0:
+                (world.setting.volcano ? (1-smooth(420,1100,apparentRadius)):
+                 (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y))))
+            let warmSun=V(1.60,0.74,0.34)+(V(1.10,0.84,0.68)-V(1.60,0.74,0.34))*(wOvercast*0.72)
+            let wLight=V(1.23,1.08,0.84)+(warmSun-V(1.23,1.08,0.84))*wLowSun
+            let lowMix=wLowSun*(1-wOvercast*0.75)
+            let duskMix=wTwilight*(1-wSunVis)*0.78
+            let coverMix=smooth(0.15,1,wOvercast)
+            let cloudTop=V(0.43,0.47,0.52)+(V(0.28,0.33,0.39)-V(0.43,0.47,0.52))*rain
+            func topAt(_ sunSide:Float)->V {
+                let clearTop=V(0.53,0.61,0.73)
+                let lowTop=V(0.33,0.43,0.66)+(V(0.56,0.44,0.38)-V(0.33,0.43,0.66))*(sunSide*0.55)
+                var top=clearTop+(lowTop-clearTop)*lowMix
+                let duskTop=V(0.19,0.27,0.46)+(V(0.42,0.31,0.33)-V(0.19,0.27,0.46))*(sunSide*0.35)
+                top+=(duskTop-top)*duskMix
+                top+=(cloudTop-top)*(coverMix*0.82)
+                top+=(top*V(0.96,1.01,1.06)-top)*(wWetAir*0.35)
+                return top
+            }
+            let wTop0=topAt(0),wTop1=topAt(1)
+            var wBot=V(0.21,0.202,0.18)+(V(0.22,0.185,0.155)-V(0.21,0.202,0.18))*lowMix
+            let cloudBot=V(0.17,0.175,0.17)+(V(0.12,0.135,0.145)-V(0.17,0.175,0.17))*rain
+            wBot+=(cloudBot-wBot)*(coverMix*0.75)
+            let sunXZ=normalize(P(sun.x+1e-5,sun.z))
+            let dappleStrength:Float=(underground.mode>0 || showWater) ? 0:wCloudMass*wVista*(1-0.65*rain)
+            let skyAngle=asin(wAlt)/Float.pi
+            let skyBelow=skyAngle<0
+            let skyF=sat(abs(skyAngle)*(skyBelow ? 15:2))
+            let skyB:Float=skyBelow ? 0.25:0.10
+            let skyT=2*skyF/(skyB+sqrt(skyB*skyB+4*(1-skyB)*skyF))
+            let skyLutZ=(16+(skyBelow ? -16:47)*skyT+0.5)/64
+            u.wState=F(wOvercast,wDirectClear,wWetAir,wVista)
+            u.wSun=F(wLight,1.13*wDirectClear)
+            u.wTop=F(wTop0,0.72+0.08*wOvercast-0.10*rain)
+            u.wBot=F(wBot,0.08*(1-wOvercast))
+            u.wTopSun=F(wTop1-wTop0,wLowSun)
+            u.wAux=F(sunXZ.x,sunXZ.y,dappleStrength,skyLutZ)
+        }
         if u.sun.w<1 && radius<14 {
             var paper=Lanterns()
             for batch in batches {

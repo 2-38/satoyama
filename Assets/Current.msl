@@ -385,9 +385,6 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
     float nv=saturate(dot(n,view));
-    VistaWeather vw=vistaWeather(u);
-    float sun=sunlight(p,n,.012,shadows,fineShade,u)*cloudDapple(p,u,vw);
-    float sunWater=sun*vw.directClear;
     float4 ray=u.mirror*float4(p.x,-meanLevel(p.z,u),p.z,1.);
     float2 uv=ray.xy/max(.001,ray.w)*float2(.5,-.5)+.5;
     float2 normal=float2(dot(n.xz,float2(u.vp[0].x,u.vp[2].x)),dot(n.xz,float2(-u.vp[2].x,u.vp[0].x)));
@@ -427,6 +424,9 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         seen+=float3(.67,.93,1.)*(.079*splash+.012*lee.y)*day;
         return half4(half3(seen),.18h);
     }
+    VistaWeather vw=vistaWeather(u);
+    float sun=sunlight(p,n,.012,shadows,fineShade,u)*cloudDapple(p,u,vw);
+    float sunWater=sun*vw.directClear;
     float fresnel=.061+.88*pow(1.-nv,3.74);
     float3 scatter=mix(float3(.039,.158,.135),float3(.022,.092,.115),sea);
     float shoal=0.,breaker=0.;
