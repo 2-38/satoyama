@@ -1763,7 +1763,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   texture2d<float> dermis [[texture(38)]],
   texture2d<float> undertone [[texture(39)]],texture2d<float> ocular [[texture(40)]]) {
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
-    if(fixedKind==0 || fixedKind == -2 || fixedKind == -3) {
+    if(fixedKind==0 || fixedKind == -2 || fixedKind == -3 || fixedKind == -8) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
         if(u.eye.w==-1. && (u.dive.x>0. ? p.y>meanLevel(p.z,u)+.002:p.y<meanLevel(p.z,u)-.012)) discard_fragment();
         if(u.eye.w==-3. && dot(p.xz,u.pane.xz)<=u.pane.w+.001)discard_fragment();
@@ -1779,6 +1779,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // triangles. Fold out all unrelated room, skin and plant work.
     // On a submerged lens, sand and gravel together fill most of the
     // primary and reflected views. Keep their exact models and response.
+    if(fixedKind == -7 || fixedKind == -8)m=m==98 ? 98:97;
     if(fixedKind == -6)m=m==182 ? 182:clamp(m,281,296);
     if(fixedKind == -5)m=m==7 ? 7:(m==56 ? 56:61);
     if(fixedKind == -4)m=m<=66 ? (m==65 ? 65:66):(m==67 ? 67:68);
@@ -3261,19 +3262,177 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.86; ao=1.;
     }
     if(m==27){
-        float g=noise(p.xz*.004)*.62+noise(p.xz*.023)*.26+noise(p.xz*.092)*.12;
-        float3 soil=mix(float3(.21,.28,.13),float3(.53,.59,.31),g);
-        float2 grid=float2(p.x+.1*p.z+7.*sin(p.z*.012),p.z-.1*p.x+13.*sin(p.x*.008))/float2(37.,61.);
-        float2 edge=abs(fract(grid)-.5);
-        float bund=smoothstep(.462,.489,max(edge.x,edge.y));
-        float3 crop=mix(float3(.32,.46,.21),float3(.77,.68,.34),hash(floor(grid)));
-        float valley=(1.-smoothstep(3.2,6.7,p.y))*(1.-smoothstep(1.,3.,abs(n.x)+abs(n.z)))*(1.-smoothstep(140.,310.,abs(p.z-44.)));
-        soil=mix(soil,mix(crop,float3(.31,.31,.16),bund),valley);
-        soil=mix(float3(.74,.65,.48),soil,smoothstep(.3,1.3,p.y));
-        float rock=smoothstep(124.,278.,p.y+g*40.)*.61+.33*smoothstep(.16,.5,1.-n.y);
-        base=mix(soil,float3(.39,.29,.22),rock)*base.x;
-        base*=.61+.72*maps[0].sample(repeatS,p.xz*.31).rgb+.27*g;
-        base*=.59+.41*smoothstep(.0,1.,n.y);
+        float2 q=p.xz;
+        float tone=base.x, beach=saturate(base.y), nearBox=saturate(base.z);
+        float borderDist=max(abs(q.x),abs(q.y));
+        // Exact match to playable m==1 right across the ±36 m rim, fading swiftly to
+        // non-repeating multi-scale rotated meadow & mountain textures beyond 55 m.
+        float rimMatch=1.-smoothstep(36.,62.,borderDist);
+        float g=noise(q*.0042)*.52+noise(q*.019)*.31+noise(q*.076)*.17;
+        float macro=noise(q*.0019+3.7)*.58+noise(q*.0083-1.4)*.42;
+        float meadowPatch=noise(q*.034+float2(2.3,-1.7))*.55+noise(q*.11-float2(4.1,2.9))*.45;
+        Span2 box=footprint(n,view,pixel);
+
+        float3 villageTurf=float3(0.), nearArm=float3(1.,.86,0.), nearBump=float3(0.,0.,1.);
+        float nearShoreTone=0.5;
+        if(rimMatch>.001){
+            float2 uv=forestUV(q);
+            float tuft=noise(q*1.29);
+            float grassMask=saturate(noise(q*.45)*.75+.49);
+            float2 sod=uv*.84+float2(.061*tuft,.067*noise(q*.73));
+            float3 nearForest=maps[0].sample(repeatS,uv,gradient2d(box.a*.39,box.b*.39)).rgb;
+            float3 nearGrass=maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*float3(.83,1.,.74);
+            nearArm=mix(maps[2].sample(repeatS,uv,gradient2d(box.a*.39,box.b*.39)).rgb,
+                        maps[11].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb,grassMask);
+            nearBump=mix(maps[1].sample(repeatS,uv,gradient2d(box.a*.39,box.b*.39)).xyz*2.-1.,
+                         maps[10].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).xyz*2.-1.,grassMask);
+            float rimWave=mix(.88,.88+.12*sin(q.x*1.8+q.y)*cos(q.y),1.-smoothstep(36.,43.,borderDist));
+            villageTurf=mix(nearForest*1.16,nearGrass,grassMask)*rimWave;
+            nearShoreTone=nearForest.g;
+        }
+
+        // Three non-aligned rotated octaves eliminate repeating tile grids across open plains.
+        float2 warp=float2(noise(q*.041)-.5,noise(q*.037+5.2)-.5)*3.4;
+        float2 q1=float2(.83*q.x-.56*q.y,.56*q.x+.83*q.y)*.115+warp*.08;
+        float2 q2=float2(.42*q.x+.91*q.y,-.91*q.x+.42*q.y)*.039-warp*.04;
+        float3 medGrass=maps[9].sample(repeatS,q1,gradient2d(box.a*.115,box.b*.115)).rgb*float3(.88,1.02,.76);
+        float3 medFloor=maps[0].sample(repeatS,q1*.92,gradient2d(box.a*.106,box.b*.106)).rgb;
+        float3 broadTurf=maps[9].sample(repeatS,q2,gradient2d(box.a*.039,box.b*.039)).rgb*float3(.90,1.,.78);
+        float3 broadFloor=maps[0].sample(repeatS,q2*1.18,gradient2d(box.a*.046,box.b*.046)).rgb;
+        if(rimMatch<=.001){ nearShoreTone=broadFloor.g; }
+
+        float3 organicMeadow=mix(medFloor*1.12,medGrass,.45+.40*meadowPatch)*(.78+.44*mix(broadFloor,broadTurf,.55));
+        float3 lushTint=mix(float3(.84,.92,.72),float3(1.06,1.04,.84),g*.65+macro*.35);
+        float3 valleySoil=organicMeadow*lushTint;
+
+        // Subtle distant valley patchwork only on flat low inland plains far from village.
+        if(p.y>.85 && p.y<7.2 && n.y>.955 && borderDist>105. && beach<.999){
+            float2 grid=float2(q.x+.1*q.y+7.*sin(q.y*.012),q.y-.1*q.x+13.*sin(q.x*.008))/float2(37.,61.);
+            float2 edge=abs(fract(grid)-.5);
+            float bund=smoothstep(.465,.492,max(edge.x,edge.y));
+            float3 crop=mix(float3(.31,.44,.20),float3(.66,.61,.31),hash(floor(grid)));
+            float flat=smoothstep(.955,.992,n.y);
+            float valley=smoothstep(.85,2.2,p.y)*(1.-smoothstep(4.2,7.2,p.y))*flat
+                        *smoothstep(105.,175.,borderDist)*(1.-smoothstep(140.,310.,abs(q.y-44.)))*(1.-beach);
+            valleySoil=mix(valleySoil,mix(crop,float3(.33,.34,.18),bund*.65),valley*.52);
+        }
+
+        // Mountain forest floor, sasa undergrowth, and weathered volcanic rock ribs.
+        float slopeAmt=1.-n.y;
+        float gully=noise(q*.055+float2(p.y*.03,-p.y*.02));
+        float forestFloor=smoothstep(5.,26.,p.y)*(1.-smoothstep(125.,190.,p.y));
+        float3 underCol=mix(float3(.19,.27,.13),float3(.36,.42,.19),g*.6+gully*.4)*(.68+.72*mix(broadFloor,medFloor,.45));
+        float3 hillColor=mix(valleySoil,underCol,forestFloor*.78);
+        float rock=saturate(smoothstep(112.,248.,p.y+g*38.)*.74+smoothstep(.15,.44,slopeAmt+.08*(gully-.5))*.62);
+        float3 basinCol=hillColor;
+        if(rock>.001){
+            float3 rockTex=maps[6].sample(repeatS,q2*2.2,gradient2d(box.a*.086,box.b*.086)).rgb;
+            float3 lavaRock=mix(float3(.31,.25,.20),float3(.47,.37,.28),macro*.6+gully*.4)*(.58+.92*rockTex);
+            basinCol=mix(hillColor,lavaRock,rock);
+        }
+        basinCol*=tone;
+
+        // Blend seamlessly into playable turf at the ±36 m border, and sandy beach only at the coast.
+        float3 groundCol=mix(basinCol,villageTurf,rimMatch*(1.-beach*.85));
+        float wetShore=0.;
+        if(beach>.001){
+            wetShore=(1.-smoothstep(.02,.52,p.y))*beach;
+            float3 sandCol=float3(.73,.65,.50)*(.84+.26*nearShoreTone+.14*g);
+            sandCol=mix(sandCol,sandCol*.64,wetShore);
+            base=mix(groundCol,sandCol,beach);
+        } else {
+            base=groundCol;
+        }
+
+        // Distance-attenuated surface relief bump and realistic moisture response.
+        float bumpFade=1.-smoothstep(.09,1.25,grainPitch);
+        if(bumpFade>.001){
+            float3 medBump=maps[10].sample(repeatS,q1,gradient2d(box.a*.115,box.b*.115)).xyz*2.-1.;
+            float3 rockBump=rock>.001 ? maps[7].sample(repeatS,q2*2.2,gradient2d(box.a*.086,box.b*.086)).xyz*2.-1.:float3(0.,0.,1.);
+            float3 surfBump=mix(mix(medBump*.42,rockBump*.65,rock),nearBump*.65,rimMatch*(1.-rock));
+            float3 tangent=normalize(cross(n,abs(n.x)>.8 ? float3(0,0,1):float3(1,0,0)));
+            n=normalize(n+(tangent*surfBump.y+cross(n,tangent)*surfBump.x)*bumpFade);
+        }
+        float dampGround=saturate(max(rain*.52,smoothstep(.70,.98,u.moisture.x)*.42)*(1.-rock*.35));
+        base*=1.-dampGround*.16;
+        ao*=mix(.92,nearArm.x,rimMatch);
+        rough=clamp(mix(.86,nearArm.y,rimMatch), .34, 1.);
+        rough=mix(rough,.32,wetShore);
+        rough=mix(rough,.48,dampGround*.65);
+    }
+    if(m==29){
+        float2 q=p.xz;
+        float across=base.x, endFade=saturate(base.y), nearV=saturate(base.z);
+        Span2 box=footprint(n,view,pixel);
+        float2 uv=soilUV(q);
+        float3 grit=pathMaps[0].sample(repeatS,uv,gradient2d(box.a*.45,box.b*.45)).rgb;
+        float3 arm=pathMaps[2].sample(repeatS,uv,gradient2d(box.a*.45,box.b*.45)).rgb;
+        float3 bump=pathMaps[1].sample(repeatS,uv,gradient2d(box.a*.45,box.b*.45)).xyz*2.-1.;
+        float macro=noise(q*.055)*.62+noise(q*.21)*.38;
+        float damp=saturate(max(rain*.80,smoothstep(.70,.98,u.moisture.x)*.58));
+        // Compacted gravel/earth country lane with twin wheel ruts.
+        float rut=exp(-pow((across-.44)/.23,2.));
+        float3 dryLane=mix(float3(.73,.64,.48),grit*float3(1.24,1.14,1.00),.58)*(.86+.24*macro)*(1.-.08*rut);
+        float3 laneCol=dryLane*(1.-damp*.32);
+
+        // Matching meadow turf for ragged grassy verges, faint centre grass and village entry fade.
+        float2 fuv=forestUV(q);
+        float tuft=noise(q*1.29), grassMask=saturate(noise(q*.45)*.75+.49);
+        float2 sod=fuv*.84+float2(.061*tuft,.067*noise(q*.73));
+        float3 nearForest=maps[0].sample(repeatS,fuv,gradient2d(box.a*.39,box.b*.39)).rgb;
+        float3 nearGrass=maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*float3(.83,1.,.74);
+        float3 rimTurf=mix(nearForest*1.16,nearGrass,grassMask)*.88;
+        float2 q1=float2(.83*q.x-.56*q.y,.56*q.x+.83*q.y)*.115;
+        float3 medGrass=maps[9].sample(repeatS,q1,gradient2d(box.a*.115,box.b*.115)).rgb*float3(.88,1.02,.76);
+        float3 medFloor=maps[0].sample(repeatS,q1*.92,gradient2d(box.a*.106,box.b*.106)).rgb;
+        float3 plainTurf=mix(medFloor*1.12,medGrass,.58)*float3(.95,.98,.78)*(1.-damp*.16);
+        float3 vergeTurf=mix(plainTurf,rimTurf,nearV);
+
+        // Organic ragged edge & smooth wheel-track dissolution into the village grass.
+        float edgeJitter=(noise(q*.85)-.5)*.22+(noise(q*2.7)-.5)*.10;
+        float edgeKeep=1.-smoothstep(.58,1.06,across+edgeJitter);
+        float trackFade=saturate(endFade*(.45+.55*rut)+smoothstep(.08,.55,endFade)*.62);
+        float centerTuft=exp(-pow(across/.24,2.))*(1.-smoothstep(.35,.85,endFade))*.55;
+        float roadMask=saturate(edgeKeep*trackFade-centerTuft);
+
+        base=mix(vergeTurf,laneCol,roadMask);
+        float bumpFade=1.-smoothstep(.04,.55,grainPitch);
+        float3 tangent=normalize(cross(n,abs(n.x)>.8 ? float3(0,0,1):float3(1,0,0)));
+        n=normalize(n+(tangent*bump.y+cross(n,tangent)*bump.x)*(.44*bumpFade*roadMask));
+        ao*=mix(.91,arm.x,.65*roadMask);
+        rough=mix(.84,mix(clamp(arm.y,.56,.94),.32,damp),roadMask);
+    }
+    if(m==97){
+        // Mountain tree foliage: multi-scale leaf/needle cluster texture faded before aliasing.
+        float detail=1.-smoothstep(.08,.95,grainPitch);
+        if(detail>.001){
+            float fine=1.-smoothstep(.04,.44,grainPitch);
+            float cluster=noise((p.xz+p.y*.73)*.74);
+            float tuft=noise((p.xy+p.z*.81)*2.35);
+            float microOcc=.72+.44*smoothstep(.16,.84,cluster*.65+tuft*.35);
+            float shade=mix(1.,microOcc,detail);
+            float3 dN=detail*.56*float3(cluster-.5,tuft-.42,cluster-tuft);
+            if(fine>.001){
+                float leafDapple=noise((p.xz-p.y*.9)*4.8);
+                shade*=mix(1.,.85+.30*leafDapple,fine);
+                dN+=fine*.26*float3(leafDapple-.5,0.,cluster-.5);
+            }
+            n=normalize(n+dN);
+            base*=shade;
+        }
+        base*=(1.-rain*.12);
+        ao=clamp(ao, .34, 1.);
+        rough=mix(.87,.56,rain*.55);
+    }
+    if(m==98){
+        float grain=1.-smoothstep(.04,.45,grainPitch);
+        if(grain>.001){
+            float barkLine=noise(float2((p.x+p.z)*6.4,p.y*1.4));
+            base*=mix(1.,.82+.34*barkLine,grain);
+        }
+        base*=(1.-rain*.14);
+        ao*=.84;
+        rough=mix(.89,.62,rain*.45);
     }
     if(m==26) {
         float foam=smoothstep(.45,1.03,base.r+.46*noise(p.xz*4.-t*2.));
@@ -5129,6 +5288,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     scattering*=opacity;
     float nl=max(0.,dot(n,l)), nh=max(.001,dot(n,normalize(view+l)));
     if(m==4) nl=.24+.76*abs(dot(n,l));
+    if(m==97) nl=.18+.82*saturate(dot(n,l)+.14);
     if(m==137)nl=.28+.72*abs(dot(n,l));
     if(m>=200 && m<=202)nl=.224+.776*max(0.,dot(n,l));
     rough*=1.-rain*.34;
@@ -5564,6 +5724,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
               *(.16+.586*nv)*mix(1.,.367,smoothstep(-.003,.004,in.local.y));
     }
     if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
+    if(m==97) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.42;
     float nocturnal=1.;
     if(day<1. && figures && (m==31 || m==30 || m==118)) {
         float moon=saturate(dot(n,normalize(float3(.78,.64,-.36))));
@@ -5863,10 +6024,29 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float x=abs(p.x),z=p.z;
         float roadX=29.+smoothstep(29.,138.,z)*(41.*sin(z*.011)+z*.075);
         float roadZ=30.+smoothstep(29.,138.,x)*((p.x<0.?33.:31.)+(p.x<0.?23.:29.)*sin(x*(p.x<0.?.018:.016))+7.*sin(x*.043));
-        float2 across=float2(x-round(x/18.)*18.,z-roadZ);
-        float2 down=float2(z-round(z/18.)*18.,p.x-roadX);
-        float pool=min(dot(across,across),dot(down,down));
-        color+=albedo*(1.-day)*(.165*float3(.7,.83,1.)+float3(1.2,.72,.31)*exp(-.057*pool));
+        float lampPool=0.;
+        // Gate streetlight pools smoothly to actual lantern spans near the 8 hamlet hubs
+        // so dusk lights never climb up the steep volcano flank or extend past road ends.
+        float westGate = (p.x<0. ? 1.:0.) * smoothstep(92.,106.,x) * (1.-smoothstep(196.,210.,x)) * (1.-smoothstep(6.,11.,p.y));
+        float eastGate = (p.x>=0. ? 1.:0.) * (1.-smoothstep(1324.,1338.,x)) * max(
+            max(smoothstep(110.,124.,x)*(1.-smoothstep(318.,332.,x)),
+                smoothstep(418.,432.,x)*(1.-smoothstep(626.,640.,x))),
+            max(smoothstep(792.,806.,x)*(1.-smoothstep(1000.,1014.,x)),
+                smoothstep(1216.,1230.,x)));
+        float southGate = (1.-smoothstep(1136.,1150.,z)) * max(
+            max(smoothstep(208.,222.,z)*(1.-smoothstep(416.,430.,z)),
+                smoothstep(628.,642.,z)*(1.-smoothstep(836.,850.,z))),
+            smoothstep(1026.,1040.,z));
+        float acrossGate=max(westGate,eastGate);
+        if(acrossGate>.001) {
+            float2 across=float2(x-round(x/18.)*18.,z-roadZ);
+            lampPool=max(lampPool,acrossGate*exp(-.057*dot(across,across)));
+        }
+        if(southGate>.001) {
+            float2 down=float2(z-round(z/18.)*18.,p.x-roadX);
+            lampPool=max(lampPool,southGate*exp(-.057*dot(down,down)));
+        }
+        color+=albedo*(1.-day)*(.165*float3(.7,.83,1.)+float3(1.2,.72,.31)*lampPool);
     }
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
     if(u.preview.w>0.){
