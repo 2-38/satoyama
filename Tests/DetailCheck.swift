@@ -121,6 +121,7 @@ final class StageClock {
     static let earScenes=["earEdge","earInside","panicle","panicleTip","panicleSide","wildGrass","inWind"]
     static let buildScenes=["jobsite","slabStep","skeletonStep","cladStep","finalStep","scaffold","joinPin","plank","treadTop","bracing","nettingEdge","plinths","castPier","slabEdge","capGuard","stubCore","underDeck","bars","screenClose","screenWide","screenSide","sheet"]
     static let curbScenes=["carPass","vanPass","lorryPass","sideMirror","laneLook"]
+    static let vistaScenes=["vistaBasin","vistaPeak","vistaHiroshima","vistaHakodate","vistaRiver","vistaBasinWide"]
     static let sitterScenes=["frameM","angleM","sideM","frameF","angleF","sideF","matronF","patronM","vellumM","vellumF","lightRimM","lightRimF","nearM","nearF"]
     static let kinScenes=["kin","kinAngle","kinSide"].flatMap { prefix in
         (0..<12).map{prefix+String($0)}
@@ -128,7 +129,7 @@ final class StageClock {
     static let growing=[0,1,3,4,5,6,8,10,12,15,18,29,45,67,85]
     static let outlines=growing.flatMap {["traceM"+String($0),"traceF"+String($0)]}
     static let straight=growing.flatMap {["ageM"+String($0),"ageF"+String($0)]}
-    static let scenes=outlines+straight+kinScenes+sitterScenes+curbScenes+buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
+    static let scenes=outlines+straight+kinScenes+sitterScenes+curbScenes+vistaScenes+buildScenes+earScenes+grassScenes+dragonScenes+benthosScenes+moridScenes+batoidScenes+shoalScenes+fungusScenes+daisyScenes+tepalScenes+papilioScenes+helixScenes+flatsScenes+coilScenes+sunningScenes+baskScenes+marshScenes+sikaScenes+["dogNose","dogWing","dogFolds","catNose","catWing","catFolds","foxNose","foxWing","foxFolds","hareNose","hareWing","hareFolds","oak0","oak1","oak2","spruce0","spruce2","plum0","plum2","willow1","willow2","oak3","oak9","oak15","willow0","willow3","willow9","willow15","spruce6","plum6","spruce26","plum26","oak6","oak12","oak26","oak45","oak67","oak82","willow6","willow12","willow26","willow45","willow67","willow82","cheekM","cheekF","jawM","jawF","browM","browF","dogLap","catLap","dogLick","catLick","dogSlurp","catSlurp","porcelain","folded","mosaic","sunScreen","munten","warmStone","afternoon","blueRail","fabric","clothPin","potted","greenJar","frameBay","ribs","outerFin","frontDoor","ledger","sideSpan","screenFoot","drying","whiteCap","skyPath","mainGate","passage","shelfGrille","fuji","windHall","tendril","purple","banner","bud","aqueduct","leafy","wilt","rime","shoot","firstBloom","relax","beamPost","pod","shelter","birch","brace","tapDeck","stopValve","sunCell","flue","cisternTop","serviceDeck","ridgeLine","sunDeck","canopyDeck","planter","roofShade","solarBank","cells","workDeck","motorStack","roofAnnex","eaves","smokestack","brickLip","landing","reading","lampShade","kitchen","curtain","dining","loft","rear","doors","entry","court","corner","second","fourth","laundrette","brick","atrium","highrise","goldHour","hamlet","apartments","factory","boulevard","ribbons","gravelDisk","leafbed","blades","floorBed","riffle","school","pike","fledge","dace","goldline","silt","veil","operculum","shoal","fins","caudal","fry","sidelight","ventral","peering","below","topwave","pools","skimming","stoneNE","stoneSE","stoneNW","stoneSW","spring","bowl","inlay","kakehi","trickle","bambooKnot","mossEdge","washHigh","rill","slosh","lanternwell","rinse","poolLip","nozzle","motor","tailgate","mirrorAuto","sideGlass","tire","brake","hub","rimCam","motorDoor","motorSeat","wipers","motorLamp","bonnet","truck","bed","flatDeck","shuttle","passing","roadCurve","northEdge","eastEnd","seal","poleSide","curbView","lampHead","socket","grating","gutter","road","wetTurn","mouth","mouthLady","vowelA","vowelI","vowelO","vowelLady","turnSmile","turnSmileLady","talkProfile","speaker","listener","senior","junior","parted","byway","wetDog","puddle","rimLow","wetPaws","wetRoad","clover","trefoil","meadow","grit","patina","ford","soil","path","verge","dam","rush","tread","thong","laces","flank","heel","reverse","kidsBoot","tabi","tea","drink","thumb","basin","basinEdge","bucket","dip","floating","liquid","lap","kitten","waterline","lightEye","womanEye","lookAside"]+coastViews+lookouts.keys.sorted()+["wingPlate","moorwing","summerGlow","glowOverWater","fireBelly","batWatch","nightwing","membrane","bankBat","lanternfly","glow","wings","fritillary","catPaws","dogPaws","catClaw","dogClaw","catHeel","dogHeel","catPastern","dogPastern","dogPant","dogGrin","dogJaw","dogLaugh","dogTeeth","dog","cat","dogFront","catFront","dogProfile","catProfile","dogIris","catIris","dogPelt","catPelt","dogBrow","catBrow","dogSide","catSide","fox","hare","foxFace","hareFace","foxProfile","foxFront","hareProfile","fish","heron","wade","strike","plume","sparrow","human","gaze","hat","front","hem","alar","flowMan","earLeaf","helixEar","alarLady","flowLady","earLady","earBack","kasaProfile","knot","chin","cord","templeHat","townsman","resident","woman","child","elder","temple","braid","collar","detailEye","hand","nails","handFront","palm","shirtButton","neck","wovenBand","lapel","back","sashKnot","blouse","summer","sleeve","lining","pocket","shoulder","footwear","sandal","outfit","sash","tunic","elbow","collarDetail","river","bank","rain","maple","mapleDew","mapleAutumn","mapleBend","fan","fork","mapleBud","lobes","stem","cedar","sugi","sprig","bark","grass","field","brook","needles","vine","wall","pot","petal","lantern","span","planks","baluster","crestTile","noseTile","tileSeam","tileGroup","thatchFace","thatchSeam","thatchFar","house","tile","door","lamp","logs","cabin","reeds","terrace","stair","rooftop","tower","urban","village","forest","street","bridge"]
     static func main() {
         Thread.current.qualityOfService = .utility
         Study.run {try run()}
@@ -271,6 +272,53 @@ final class StageClock {
         }
     }
     static let coastViews=["littoral","valveInside","beachline","valveWash","valveFan","strand","backwash","inshore","dunes","tideline","lappingSea","beachLow","terraceBeach","saltEdge","upbeach","cove","foreshore","cliff","net","cork","basket","tyre","bollard","portFront","openShed","port","sail","hold","wheel","cabinBoat","sailWake","return","lading","mooring","shed","wharf","launch","island","islandNorth","strait","beach","bayside","northHarbor"]
+    static func vistaScene(_ name:String,_ r:Renderer)->World {
+        switch name {
+        case "vistaBasin","vistaPeak","vistaBasinWide":
+            let bay=Region.japan(false)
+            r.region(bay,2)
+            var w=World(seed:2,setting:Setting(coastline:true,volcano:true,latitude:bay.lat,climate:bay.climate,terrain:1))
+            for _ in 0..<488 {w.step()}
+            w.rain=false
+            w.atmosphere=Atmosphere()
+            w.atmosphere?.cloud=0.45
+            w.atmosphere?.wind=0.52
+            r.studySunHour=10.2
+            if name=="vistaBasin" {
+                r.camera=Camera(center:V(-60,12,0),yaw:1.38,pitch:0.14,radius:135)
+            } else if name=="vistaPeak" {
+                r.camera=Camera(center:V(-26,7.5,-16),yaw:1.56,pitch:0.08,radius:38)
+            } else {
+                r.camera=Camera(center:.zero,yaw:0.23,pitch:0.69,radius:3920)
+            }
+            return w
+        case "vistaHiroshima","vistaHakodate":
+            let north=name=="vistaHakodate"
+            let bay=Region.japan(north)
+            r.region(bay,81)
+            var w=World(seed:81,setting:Setting(coastline:true,latitude:bay.lat,climate:bay.climate,terrain:north ? 2:1))
+            w.tick=165;w.era=2
+            w.ferry.phase=w.tick;w.ferry.cargo=3;w.ferry.passengers=2
+            w.rain=false
+            w.atmosphere=Atmosphere()
+            w.atmosphere?.cloud=0.55
+            w.atmosphere?.wind=0.48
+            r.studySunHour=10.2
+            r.camera=Camera(center:V(-2,2.0,-58),yaw:0.14,pitch:0.36,radius:34)
+            return w
+        default: // vistaRiver
+            r.region(nil,81)
+            var w=World(seed:81)
+            for _ in 0..<488 {w.step()}
+            w.rain=false
+            w.atmosphere=Atmosphere()
+            w.atmosphere?.cloud=0.55
+            w.atmosphere?.wind=0.45
+            r.studySunHour=10.2
+            r.camera=Camera(center:V(-0.2,1.35,-3.5),yaw:0.06,pitch:0.14,radius:11.2)
+            return w
+        }
+    }
     static func moor(_ key:String,_ r:Renderer)->World {
         let north=["cliff","islandNorth","northHarbor"].contains(key)
         let bay=Region.japan(north)
@@ -413,6 +461,7 @@ final class StageClock {
         if baskScenes.contains(name) {return baskScene(name,renderer)}
         if marshScenes.contains(name) {return marshScene(name,renderer)}
         if sikaScenes.contains(name) {return sikaScene(name,renderer)}
+        if vistaScenes.contains(name) {return vistaScene(name,renderer)}
         let fronts:[String:(Int,V,Float,Float,Float)] = [
             "porcelain":(17,V(0,0.559,0),0.476,0.186,38.84),
             "folded":(17,V(0,0.29,2.94),-0.516,-0.317,8.29),
@@ -1338,6 +1387,232 @@ final class StageClock {
             for a in [t.x,t.y,t.z] {Study.require(length_squared(a.xyz)>1e-10 && dot(a,a).isFinite)}
             Study.require(p.radius>0 && p.size>0 && (p.radius+p.size).isFinite)
         }
+    }
+    static func vistaFit() throws {
+        // 1. Validate render-only outer coastal apron geometry without disturbing Shelf.tile / heights.
+        for region in [Region.japan(false),Region.japan(true)] {
+            let site=BayRelief(region)
+            let surface=Shelf(site)
+            let baseMesh=Mesh(instanced:true)
+            surface.tile(baseMesh,81)
+            let fullMesh=Mesh(instanced:true)
+            surface.tile(fullMesh,81)
+            surface.outerShore(fullMesh,81)
+            validate(fullMesh)
+            let apronVerts=fullMesh.v.dropFirst(baseMesh.v.count)
+            Study.require(!apronVerts.isEmpty,"outerShore produced no apron geometry")
+            Study.require(apronVerts.allSatisfy{$0.n.w==297},"outerShore vertices must use material 297")
+            let apronParts=fullMesh.parts.dropFirst(baseMesh.parts.count)
+            Study.require(apronParts.allSatisfy{[Piece.shorePine,.oakCopse,.reef].contains($0.shape)})
+            Study.require(apronParts.allSatisfy{
+                let p=$0.transform.anchor.xyz
+                return abs(p.x)>36.01 || p.z < -84.01 || p.z > -47.99
+            },"apron instances must sit strictly outside interior shelf box")
+            print("vista-apron",region.name ?? "bay","verts",apronVerts.count,"parts",apronParts.count)
+        }
+        // 2. Render key vista, weather, tabletop and regression scenes on offscreen Metal.
+        let device=Study.value(MTLCreateSystemDefaultDevice(),"Metal required")
+        let renderer=try Renderer(device)
+        let w=960,h=540
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
+        desc.usage=[.renderTarget,.shaderRead];desc.storageMode = .shared
+        let out=Study.value(device.makeTexture(descriptor:desc))
+        func renderFrame(_ key:String,hour:Float?=nil,cloud:Double?=nil,wet:Bool=false,afterRain:Bool=false,dark:Bool=false)->[UInt8] {
+            var world=setup(key,renderer)
+            if dark {renderer.studySunHour=20.5}
+            if let hour {renderer.studySunHour=hour}
+            if wet {
+                world.rain=true
+                var a=world.atmosphere ?? Atmosphere()
+                a.cloud=max(a.cloud,5.1);a.wind=max(a.wind,0.82)
+                world.atmosphere=a
+                world.reservoir.wetTop=max(world.reservoir.wetTop,0.96)
+            }
+            if afterRain {
+                world.rain=false
+                var a=world.atmosphere ?? Atmosphere()
+                a.cloud=1.9;a.evaporation=0.14;a.wind=0.58
+                world.atmosphere=a
+                world.reservoir.wetTop=0.95
+                world.reservoir.fast=0.18
+            }
+            if let cloud {
+                var a=world.atmosphere ?? Atmosphere()
+                a.cloud=cloud
+                world.atmosphere=a
+            }
+            let cmd=Study.value(renderer.draw(world,out))
+            cmd.commit();cmd.waitUntilCompleted()
+            Study.require(cmd.status == .completed,"metal draw failed for \(key)")
+            var px=[UInt8](repeating:0,count:w*h*4)
+            out.getBytes(&px,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0)
+            return px
+        }
+        func boxStats(_ px:[UInt8],_ x0:Int,_ y0:Int,_ x1:Int,_ y1:Int)->(r:Double,g:Double,b:Double,lum:Double) {
+            var sr=0.0,sg=0.0,sb=0.0,n=0.0
+            for y in y0..<y1 {
+                for x in x0..<x1 {
+                    let o=(y*w+x)*4
+                    sb+=Double(px[o]);sg+=Double(px[o+1]);sr+=Double(px[o+2]);n+=1
+                }
+            }
+            let r=sr/n,g=sg/n,b=sb/n
+            return (r,g,b,0.2126*r+0.7152*g+0.0722*b)
+        }
+        func maxRowStep(_ px:[UInt8],_ x0:Int,_ x1:Int,_ y0:Int,_ y1:Int,_ dy:Int)->Double {
+            var best=0.0
+            for y in y0..<y1 {
+                var diffs=[Double]()
+                diffs.reserveCapacity(x1-x0)
+                for x in x0..<x1 {
+                    let a=(y*w+x)*4,b=((y+dy)*w+x)*4
+                    let d=(abs(Double(px[a])-Double(px[b]))+abs(Double(px[a+1])-Double(px[b+1]))+abs(Double(px[a+2])-Double(px[b+2])))/3.0
+                    diffs.append(d)
+                }
+                diffs.sort()
+                best=max(best,diffs[diffs.count/2])
+            }
+            return best
+        }
+        // High-vantage bay horizon & z=-84 sea-boundary RMS continuity (clear & rain).
+        func seamLineRMS(_ px:[UInt8],_ x0:Int,_ x1:Int,_ dy:Int)->Double {
+            // Projected z=-84 boundary on island/islandNorth: y_4k = 614 + 0.070 * x_4k (scaled to w×h).
+            let sx=Double(w)/3840.0,sy=Double(h)/2160.0
+            let band=max(3,Int(round(12.0*sy)))
+            var colMax=[Double]()
+            for x in x0...x1 {
+                let x4k=Double(x)/sx
+                let yc=Int(round((614.0+0.070*x4k)*sy))
+                var best=0.0
+                for y in max(dy,yc-band)...min(h-1-dy,yc+band) {
+                    let a=((y-dy)*w+x)*4,b=((y+dy)*w+x)*4
+                    let db=Double(px[a])-Double(px[b])
+                    let dg=Double(px[a+1])-Double(px[b+1])
+                    let dr=Double(px[a+2])-Double(px[b+2])
+                    let rms=sqrt((dr*dr+dg*dg+db*db)/3.0)
+                    if rms>best {best=rms}
+                }
+                colMax.append(best)
+            }
+            colMax.sort()
+            return colMax[colMax.count/2]
+        }
+        for (bay,x0_4k,x1_4k) in [("island",1800,2260),("islandNorth",1300,2400)] {
+            let x0=Int(round(Double(x0_4k)*Double(w)/3840.0))
+            let x1=Int(round(Double(x1_4k)*Double(w)/3840.0))
+            let px=renderFrame(bay)
+            let top=boxStats(px,w/4,h/20,3*w/4,h/6)
+            let step=maxRowStep(px,w/3,2*w/3,h/8,h/2,4)
+            let seam=seamLineRMS(px,x0,x1,2)
+            let rainPx=renderFrame(bay,wet:true)
+            let rainSeam=seamLineRMS(rainPx,x0,x1,2)
+            print("vista-bay",bay,"topLum",String(format:"%.1f",top.lum),
+                  "maxMedStep",String(format:"%.1f",step),
+                  "seamRMS",String(format:"%.2f",seam),
+                  "rainSeamRMS",String(format:"%.2f",rainSeam))
+            Study.require(top.lum>160,"\(bay) top sky/horizon should not be dark studio gray")
+            Study.require(step<16,"\(bay) sea-to-horizon seam jump too sharp: \(step)")
+            Study.require(seam<10.5,"\(bay) clear sea z=-84 boundary line RMS too high: \(seam)")
+            Study.require(rainSeam<10.5,"\(bay) rain sea z=-84 boundary line RMS too high: \(rainSeam)")
+        }
+        // North harbor shallow channel continuity.
+        do {
+            let px=renderFrame("northHarbor")
+            let step=maxRowStep(px,w/4,3*w/4,h/2,3*h/4,4)
+            print("vista-harbor northHarbor maxMedStep",String(format:"%.1f",step))
+            Study.require(step<12,"northHarbor channel seam jump too sharp: \(step)")
+        }
+        // Urban inland depth (no blank white void or dark flat studio backdrop behind tall buildings).
+        do {
+            let px=renderFrame("urban")
+            let leftBand=boxStats(px,w/20,h/5,w/4,2*h/5)
+            let rightBand=boxStats(px,3*w/4,h/5,19*w/20,2*h/5)
+            let midG=(leftBand.g+rightBand.g)*0.5,midR=(leftBand.r+rightBand.r)*0.5,midLum=(leftBand.lum+rightBand.lum)*0.5
+            print("vista-urban midLum",String(format:"%.1f",midLum),"gMinusR",String(format:"%.1f",midG-midR))
+            Study.require(midLum>85 && midLum<220,"urban mid-background should have wooded valley/ridge depth, not blank white or dark gray")
+            Study.require(midG>midR+3.0,"urban distant foothills should carry natural foliage tone")
+        }
+        // Tabletop diorama overview preservation.
+        do {
+            let px=renderFrame("bayside")
+            let studio=boxStats(px,w/10,h/20,9*w/10,h/6)
+            print("vista-diorama bayside studioRGB",String(format:"%.1f/%.1f/%.1f",studio.r,studio.g,studio.b))
+            Study.require(studio.lum>85 && studio.lum<155 && abs(studio.r-studio.b)<14,"bayside must preserve tabletop studio backdrop")
+        }
+        // Weather & time-of-day consistency on vistaBasin.
+        let clearPx=renderFrame("vistaBasin",hour:14.5,cloud:0.5)
+        let obliquePx=renderFrame("vistaBasin",hour:17.55,cloud:0.6)
+        let cloudyPx=renderFrame("vistaBasin",hour:14.5,cloud:4.6)
+        let rainPx=renderFrame("vistaBasin",hour:14.5,cloud:4.6,wet:true)
+        let afterPx=renderFrame("vistaBasin",hour:16.5,afterRain:true)
+        let duskPx=renderFrame("vistaBasin",hour:18.85,cloud:0.6)
+        let clearSky=boxStats(clearPx,w/4,h/24,3*w/4,h/5)
+        let obliqueSky=boxStats(obliquePx,w/4,h/24,3*w/4,h/5)
+        let cloudySky=boxStats(cloudyPx,w/4,h/24,3*w/4,h/5)
+        let rainSky=boxStats(rainPx,w/4,h/24,3*w/4,h/5)
+        let afterSky=boxStats(afterPx,w/4,h/24,3*w/4,h/5)
+        let clearAll=boxStats(clearPx,0,0,w,h)
+        let cloudyAll=boxStats(cloudyPx,0,0,w,h)
+        let rainAll=boxStats(rainPx,0,0,w,h)
+        let duskAll=boxStats(duskPx,0,0,w,h)
+        print("vista-weather clearSky",String(format:"%.1f(B-R:%.1f)",clearSky.lum,clearSky.b-clearSky.r),
+              "obliqueR-B",String(format:"%.1f",obliqueSky.r-obliqueSky.b),
+              "cloudySky",String(format:"%.1f(B-R:%.1f)",cloudySky.lum,cloudySky.b-cloudySky.r),
+              "clearAll",String(format:"%.1f",clearAll.lum),"cloudyAll",String(format:"%.1f",cloudyAll.lum),
+              "rainAll",String(format:"%.1f",rainAll.lum),"afterSky",String(format:"%.1f",afterSky.lum),
+              "duskAll",String(format:"%.1f",duskAll.lum))
+        Study.require(clearSky.b>clearSky.r+8.0,"clear sky should be distinctly blue")
+        Study.require((obliqueSky.r-obliqueSky.b)>(clearSky.r-clearSky.b)+10.0,"oblique sun should warm the horizon relative to midday")
+        Study.require((clearSky.b-clearSky.r)>(cloudySky.b-cloudySky.r)+6.0,"heavy overcast should desaturate sky relative to clear")
+        Study.require(cloudyAll.lum<clearAll.lum-8.0,"heavy overcast should reduce basin sunlit brightness relative to clear")
+        Study.require(rainAll.lum<clearAll.lum*0.92,"rain should visibly dim the basin relative to clear")
+        Study.require(afterSky.lum>rainSky.lum+8.0,"after-rain should brighten above active rain")
+        Study.require(duskAll.lum<clearAll.lum*0.65 && duskAll.lum>12.0,"dusk should darken smoothly without crushing to black")
+        // Regression sanity: face, underwater, night bay.
+        for check in [("human",false),("below",false),("island",true)] {
+            let px=renderFrame(check.0,dark:check.1)
+            let s=boxStats(px,w/8,h/8,7*w/8,7*h/8)
+            print("vista-guard",check.0,check.1 ? "night":"day","lum",String(format:"%.1f",s.lum))
+            if check.1 {
+                Study.require(s.lum>10 && s.lum<105,"night \(check.0) luminance out of range: \(s.lum)")
+            } else {
+                Study.require(s.lum>25 && s.lum<235,"\(check.0) luminance out of range: \(s.lum)")
+                if check.0=="below" {
+                    func nearBlackRatio(_ img:[UInt8],_ y0:Int,_ y1:Int)->Double {
+                        var black=0,total=0
+                        for y in y0..<y1 {
+                            for x in 0..<w {
+                                let o=(y*w+x)*4
+                                if max(img[o],max(img[o+1],img[o+2]))<=2 {black+=1}
+                                total+=1
+                            }
+                        }
+                        return Double(black)/Double(max(1,total))
+                    }
+                    let topSurf=boxStats(px,w/8,h/12,7*w/8,h/3)
+                    let blackTop=nearBlackRatio(px,0,h/2)
+                    print("vista-guard below-surface lum",String(format:"%.1f",topSurf.lum),
+                          "topBlack%",String(format:"%.3f",blackTop*100))
+                    Study.require(topSurf.lum>35,"underwater total-internal-reflection surface must not be black/NaN: \(topSurf.lum)")
+                    Study.require(blackTop<0.005,"underwater upper-half near-black ratio too high: \(blackTop)")
+                    // Second slightly tilted underwater vantage covering both TIR and Snell's window.
+                    let altWorld=setup("below",renderer)
+                    renderer.camera.pitch -= 0.14
+                    renderer.camera.yaw += 0.28
+                    let altCmd=Study.value(renderer.draw(altWorld,out))
+                    altCmd.commit();altCmd.waitUntilCompleted()
+                    Study.require(altCmd.status == .completed)
+                    var altPx=[UInt8](repeating:0,count:w*h*4)
+                    out.getBytes(&altPx,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0)
+                    let altTop=boxStats(altPx,w/8,h/12,7*w/8,h/3)
+                    let altBlack=nearBlackRatio(altPx,0,h/2)
+                    print("vista-guard below-alt lum",String(format:"%.1f",altTop.lum),
+                          "topBlack%",String(format:"%.3f",altBlack*100))
+                    Study.require(altTop.lum>35 && altBlack<0.005,"tilted underwater view failed TIR/Snell guard")
+                }
+            }
+        }
+        print("vista-fit OK")
     }
     static func shelfTest() {
         for region in [Region.japan(false),Region.japan(true),
@@ -6142,6 +6417,7 @@ final class StageClock {
         if args==["--oblique"] {shutterTest(true);return}
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
+        if args==["--vista-fit"] {try vistaFit();return}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
         if args==["--frontage-fit"] {frontageTest();return}
@@ -6176,6 +6452,9 @@ final class StageClock {
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
+        let afterRain=args.contains("--after-rain"),weatherSweep=args.contains("--weather-sweep")
+        let customHour=args.first{$0.hasPrefix("--hour=")}.flatMap{Float($0.dropFirst(7))}
+        let customCloud=args.first{$0.hasPrefix("--cloud=")}.flatMap{Double($0.dropFirst(8))}
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
         let tracking=args.contains("--follow")
         let elevation:Float=args.contains("--below") ? -18:args.contains("--above") ? 8:0
@@ -6245,7 +6524,27 @@ final class StageClock {
             }
             if CommandLine.arguments.contains("--porch") {doorstep(&base,renderer)}
             if dark {renderer.studySunHour=20.5}
-            if wet {base.rain=true}
+            if let customHour {renderer.studySunHour=customHour}
+            if wet {
+                base.rain=true
+                var a=base.atmosphere ?? Atmosphere()
+                a.cloud=max(a.cloud,5.1);a.wind=max(a.wind,0.82)
+                base.atmosphere=a
+                base.reservoir.wetTop=max(base.reservoir.wetTop,0.96)
+            }
+            if afterRain {
+                base.rain=false
+                var a=base.atmosphere ?? Atmosphere()
+                a.cloud=1.9;a.evaporation=0.14;a.wind=0.58
+                base.atmosphere=a
+                base.reservoir.wetTop=0.95
+                base.reservoir.fast=0.18
+            }
+            if let customCloud {
+                var a=base.atmosphere ?? Atmosphere()
+                a.cloud=customCloud
+                base.atmosphere=a
+            }
             if saturated || drying {
                 base.reservoir.wetTop=drying ? 0.986:1
                 base.reservoir.fast=drying ? 0.037:0.49
@@ -6518,6 +6817,19 @@ final class StageClock {
                         if sundown {
                             renderer.studySunHour=16.68+2.91*u
                             renderer.camera.yaw=cam.yaw+(u-0.5)*0.218
+                        }
+                        if weatherSweep {
+                            // Sweep time & weather smoothly across clear -> cloudy -> rain -> post-rain -> golden hour -> dusk.
+                            renderer.studySunHour=11.5+7.35*u
+                            var a=w.atmosphere ?? Atmosphere()
+                            let cloudBuild=smooth(0.08,0.34,u)*(1-smooth(0.56,0.84,u))
+                            a.cloud=Double(0.35+4.95*cloudBuild+0.9*smooth(0.75,0.98,u))
+                            a.evaporation=Double(0.04+0.12*smooth(0.45,0.72,u)*(1-smooth(0.82,1.0,u)))
+                            a.wind=Double(0.42+0.44*cloudBuild)
+                            w.atmosphere=a
+                            w.rain = u>=0.34 && u<0.58
+                            w.reservoir.wetTop=smooth(0.32,0.44,u)*(1-0.25*smooth(0.62,0.98,u))
+                            renderer.camera.yaw=cam.yaw+(smooth(0,1,u)-0.5)*0.34
                         }
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))

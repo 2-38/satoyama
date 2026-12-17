@@ -906,7 +906,9 @@ class Renderer {
         if urban && world.rain && u.wash.w==0 && underground.mode==0 && compareLineage==nil {
             u.wash=RoadBed.mirror(lensView,paving)
         }
-        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving)
+        let outerApron = !world.setting.volcano && underground.mode==0 &&
+            (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron)
         if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
             u.pane=fittings.windowPlane(lensView)
             u.pane.y*=1-smooth(9,14,camera.radius)

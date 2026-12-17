@@ -829,13 +829,16 @@ final class DetailLibrary {
         default:return false
         }
     }
-    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil) {
+    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil,outerShore:Bool=true) {
         hasShelf=shelf != nil
         mirror.removeAll(keepingCapacity:true)
         for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
         main.removeAll(keepingCapacity:true)
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
+        func skipApron(_ shape:Piece,_ p:V)->Bool {
+            !outerShore && offshore(shape) && (abs(p.x)>36.001 || p.z < -84.001 || p.z > -47.999)
+        }
         for batch in batches {
             guard let parts=urban ? batch.parts?.besideRoad(plan,device):batch.parts else {continue}
             backdrop.append(parts)
@@ -851,6 +854,7 @@ final class DetailLibrary {
                     if view.sees(v,dot(v,view.direction),bin.radius) {
                         for k in bin.start..<bin.end {
                             let item=parts.items[k]
+                            if skipApron(item.shape,item.transform.anchor.xyz) {continue}
                             let d=item.transform.anchor.xyz*reflection+offset
                             let z=dot(d,view.direction)
                             if view.sees(d,z,item.radius) {
@@ -863,6 +867,7 @@ final class DetailLibrary {
                 if !view.sees(p,dot(p,view.direction),bin.radius) {continue}
                 for k in bin.start..<bin.end {
                     let item=parts.items[k]
+                    if skipApron(item.shape,item.transform.anchor.xyz) {continue}
                     let d=item.transform.anchor.xyz-view.eye
                     let z=dot(d,view.direction)
                     if !view.sees(d,z,item.radius) {continue}

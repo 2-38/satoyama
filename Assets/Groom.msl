@@ -1025,15 +1025,12 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
     float3 v=normalize(u.eye.xyz-in.p);
     float3 n=float3(in.normal),l=u.sun.xyz;
     float day=u.sun.w,rain=u.time.y;
-    float sun=sunlight(in.p,n,.018,shadows,fineShade,u);
-    float mass=smoothstep(.05,4.9,u.air.x)*(1.-smoothstep(6.,22.,abs(u.eye.y)));
-    if(mass>.001 && u.cave.x==0. && u.drip.y==0.) {
-        float cloud=noise(in.p.xz*.047+u.time.x*float2(.011,.002));
-        sun*=1.-mass*(.09+.34*smoothstep(.29,.78,cloud));
-    }
+    VistaWeather vw=vistaWeather(u);
+    float sun=sunlight(in.p,n,.018,shadows,fineShade,u)*cloudDapple(in.p,u,vw);
     float nl=saturate(dot(n,l));
-    float3 ambient=mix(float3(.21,.202,.18),float3(.53,.61,.73),n.y*.5+.5);
-    float3 light=mix(float3(1.23,1.08,.84),float3(1.6,.74,.34),1.-smoothstep(.04,.52,abs(u.time.z)));
+    float3 light,ambient;
+    float directGain,ambGain;
+    vistaLighting(n,in.p,u,vw,light,ambient,directGain,ambGain);
     float3 pigment=max(float3(in.pigment),float3(.0002));
     float3 a=pow(pigment,float3(2.2));
     float3 fiber=float3(in.comb);
@@ -1043,7 +1040,7 @@ fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],dept
     float edge=pow(1.-saturate(dot(n,v)),3.);
     float halo=saturate(dot(v,-l));
     float shine=exp(-23.*along*along);
-    float3 col=a*(ambient*(.72+rain*.2)+light*(sun*nl*1.13*(1.-.9*rain)));
+    float3 col=a*(ambient*ambGain+light*(sun*nl*directGain));
     col+=a*(.12+.11*saturate(n.y))*(1.-nl)*sun;
     col+=pigment*(.014+edge*(.024+.13*halo)*(.38+.62*sun));
     col+=light*(.001+.022*sun)*pigment*shine*(.23+.77*nl);
