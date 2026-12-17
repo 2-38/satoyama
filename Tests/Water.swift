@@ -393,4 +393,36 @@ func hydrologyTrials() throws {
         Study.require(hiroSummer>hiroWinter && hakoWinter>hiroWinter)
         print("seasonal contrast OK hiroWinter=\(hiroWinter) hiroJunJul=\(hiroSummer) hakoWinter=\(hakoWinter)")
     }
+
+    // 6. Per-parcel farm visual state & Japanese observation label checks (continuity, per-lot contrast, legacy preservation).
+    do {
+        let classic=World(seed:81)
+        Study.require(classic.farmVisualState(2)==nil)
+        Study.require(classic.farmStatusLabel(2)=="畑 #3　Esc 解除")
+        var v8=established.world
+        v8.season?.hydrology=nil
+        Study.require(v8.lots.indices.allSatisfy{v8.farmVisualState($0)==nil})
+        var v9=established.world
+        let farms=v9.lots.indices.filter{v9.lots[$0].use == .farm}.sorted{bank(v9.site($0))<bank(v9.site($1))}
+        Study.require(farms.count>=2)
+        let lowLot=farms.first!, upLot=farms.last!
+        // Distinct moisture values on two parcels in the same world yield distinct visual states & labels.
+        v9.lots[lowLot].moisture=0.64
+        v9.lots[upLot].moisture=0.18
+        v9.rain=false
+        let lowVis=Study.value(v9.farmVisualState(lowLot))
+        let upVis=Study.value(v9.farmVisualState(upLot))
+        Study.require(lowVis.w==1 && upVis.w==1 && lowVis.x>upVis.x+0.4 && lowVis.y>upVis.y)
+        Study.require(v9.farmStatusLabel(lowLot)?.contains("適湿") == true && v9.farmStatusLabel(lowLot)?.contains("川沿い") == true)
+        Study.require(v9.farmStatusLabel(upLot)?.contains("乾燥") == true && v9.farmStatusLabel(upLot)?.contains("高台") == true)
+        // Continuity when rain flag flips off: visual moisture & surface wetness do not jump discontinuously.
+        v9.lots[lowLot].moisture=0.92
+        v9.rain=true
+        let duringRain=Study.value(v9.farmVisualState(lowLot))
+        v9.rain=false
+        let afterRain=Study.value(v9.farmVisualState(lowLot))
+        Study.require(duringRain.x==afterRain.x && duringRain.z==afterRain.z)
+        Study.require(v9.farmStatusLabel(lowLot)?.contains("過湿") == true)
+        print("farm visual state & observation label OK",v9.farmStatusLabel(lowLot) ?? "",v9.farmStatusLabel(upLot) ?? "")
+    }
 }

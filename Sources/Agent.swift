@@ -35,7 +35,12 @@ extension Game {
         }
         if section=="lots" || section=="all" {
             out["lots"]=w.lots.enumerated().map{i,b -> Object in
-                ["id":i,"x":w.site(i).x,"z":w.site(i).y,"use":String(describing:b.use),"damage":b.damage]
+                var entry:Object=["id":i,"x":w.site(i).x,"z":w.site(i).y,"use":String(describing:b.use),"damage":b.damage]
+                if w.season?.hydrology != nil && b.use == .farm, let m=b.moisture {
+                    entry["moisture"]=m
+                    entry["yieldFactor"]=w.farmYieldFactor(m,i)
+                }
+                return entry
             }
         }
         if section=="events" || section=="all" {

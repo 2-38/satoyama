@@ -163,6 +163,37 @@ extension World {
         return max(0.12,moistureScore*warmth*lightMod)
     }
 
+    // Continuous per-parcel visual moisture/vigor tuple for v9 farms (nil for legacy/classic).
+    func farmVisualState(_ j:Int)->F? {
+        guard season?.hydrology != nil, lots.indices.contains(j) else {return nil}
+        let lot=lots[j]
+        guard lot.damage==0 else {return nil}
+        let m:Float
+        if lot.use == .farm {
+            guard let raw=lot.moisture else {return nil}
+            m=sat(raw)
+        } else if lot.plan == .farm && lot.work>0 {
+            m=sat(initialFarmMoisture(j))
+        } else {return nil}
+        let yieldNorm=sat((farmYieldFactor(m,j)-0.15)/1.0)
+        let surfWet=sat(m*0.78+reservoir.wetTop*0.22+min(0.12,Float(reservoir.fast)*0.40))
+        return F(m,yieldNorm,surfWet,1)
+    }
+
+    // Short Japanese status line for observing a productive farm lot.
+    func farmStatusLabel(_ j:Int)->String? {
+        guard lots.indices.contains(j), lots[j].use == .farm, lots[j].damage==0, lots[j].work==0 else {return nil}
+        guard season?.hydrology != nil, let raw=lots[j].moisture else {return "畑 #\(j+1)　Esc 解除"}
+        let m=sat(raw), pct=Int((m*100).rounded())
+        let siteTag=farmTerrain(j).riparian>=0.5 ? "川沿い":"高台"
+        let state:String
+        if m<0.25 {state="土が乾燥 \(pct)%・収穫低下"}
+        else if m<0.45 {state="土がやや乾き \(pct)%・水やり要"}
+        else if m<=0.80 {state="土が適湿 \(pct)%・収穫良好"}
+        else {state="土が過湿 \(pct)%・湿害気味"}
+        return "畑 #\(j+1)（\(siteTag)）　\(state)　Esc 解除"
+    }
+
     mutating func enableHydrology() {
         guard season != nil, season?.hydrology == nil else {return}
         season?.hydrology=1

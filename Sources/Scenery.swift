@@ -247,7 +247,8 @@ struct Scenery:Codable {
         w.season=season
         w.tick=moment ?? time;w.rain=rain;w.era=era
         if let figures,let plots,let wild {
-            guard plots.count==36,figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
+            guard plots.count==36,plots.allSatisfy({$0.moisture.map{$0.isFinite && $0>=0 && $0<=1} ?? true}),
+                  figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
                   districts==nil || districts?.count==Trail.hubs.count,
                   wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true)}) else {return nil}
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()

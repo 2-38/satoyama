@@ -45,7 +45,7 @@ final class Game:MTKView,MTKViewDelegate {
     var guide=false {didSet {if !guide {renderer.compareLineage=nil}}}
     var watchFerry=false
     var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?
-    var wildlifeID:Int?,census=false
+    var wildlifeID:Int?,inspectedLot:Int?,census=false
     var archive:Archive
     var replay:Playback? {
         didSet {jump?.cancel();jump=nil}
@@ -100,7 +100,7 @@ final class Game:MTKView,MTKViewDelegate {
     func detachCameraTracking(keepDetails:Bool=true) {
         cameraTransition=nil
         releaseFollow()
-        wildlifeID=nil;watchFerry=false;watchBird=false;watchTalk=false
+        wildlifeID=nil;inspectedLot=nil;watchFerry=false;watchBird=false;watchTalk=false
         if !keepDetails {closeDetails()}
     }
     func releaseFollow() {
@@ -427,7 +427,7 @@ final class Game:MTKView,MTKViewDelegate {
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
-        else if follow != nil || wildlifeID != nil || watchBird || watchFerry || watchTalk || closeLook != nil {
+        else if follow != nil || wildlifeID != nil || inspectedLot != nil || watchBird || watchFerry || watchTalk || closeLook != nil {
             let wasVeryClose = closeLook != nil && renderer.camera.radius<0.8
             detachCameraTracking(keepDetails:true)
             if !testing && wasVeryClose {
@@ -451,7 +451,7 @@ final class Game:MTKView,MTKViewDelegate {
         closeDetails();summaryOpen=false
         tool=0;renderer.preview = .zero;updateToolCursor()
         renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false
-        wildlifeID=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false
+        wildlifeID=nil;inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false
         closeLook=nil;follow=nil;followSpringRadius=nil
     }
     @objc func menuCommand(_ sender:NSMenuItem){command(sender.tag)}
@@ -765,6 +765,9 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if let look=closeLook,msg.isEmpty {
             msg="観察　\(look.kind.title)　Esc 解除"
+        }
+        if let lot=inspectedLot,msg.isEmpty {
+            if let label=w.farmStatusLabel(lot) {msg=label} else {inspectedLot=nil}
         }
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}

@@ -502,6 +502,19 @@ extension Game {
         } else {
             // Focus-restoring first click on an inactive window must not drop tracking.
             if !wasWindowKeyOnMouseDown {return}
+            if let groundP=pick(event,allowBuildings:true),
+               let farmIdx=world.lots.indices.first(where:{world.lots[$0].use == .farm && world.lots[$0].damage==0 && world.lots[$0].work==0 && lotHeight($0,groundP) != nil}) {
+                detachCameraTracking(keepDetails:true)
+                genealogy=nil
+                inspectedLot=farmIdx
+                var target=renderer.camera
+                target.center=pos(world.site(farmIdx))+up*0.65
+                target.radius=event.clickCount>=2 ? max(3.6,min(target.radius*0.55,6.2)):min(target.radius,9.5)
+                target.pitch=max(0.28,target.pitch)
+                transitionCamera(to:target)
+                refresh()
+                return
+            }
             if event.clickCount>=2,let groundP=pick(event,allowBuildings:false) {
                 detachCameraTracking(keepDetails:true)
                 genealogy=nil

@@ -27,6 +27,7 @@ struct Uniforms {
     var dive=F.zero,pane=F.zero,sunGrid=F.zero
     var optics=F(1,0,0,0)
     var porch=M(diagonal:.zero),outward=M(diagonal:.zero)
+    var field=F.zero
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -70,6 +71,7 @@ struct Batch {
     let pelts:[Pelt]
     let patches:[Relief]
     let groundGrid:SoilGrid?
+    var field:F?=nil
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false,
          reusedVerts:MTLBuffer?=nil,reusedIndices:MTLBuffer?=nil){
         parcels=dynamic || template ? []:DrawRange.make(mesh)
@@ -591,7 +593,9 @@ class Renderer {
                 } else {mesh.plot(j,lot,world.site(j),vine)}
                 tiles[j]=(key,Batch(mesh,device))
             }
-            batches.append(tiles[j]!.1)
+            var batch=tiles[j]!.1
+            batch.field=world.farmVisualState(j)
+            batches.append(batch)
         }
         let fixedStreets=world.season == nil ? world.era>0:world.era>=3
         if fixedStreets && road?.0 != world.era {
@@ -925,7 +929,19 @@ class Renderer {
         s.setRenderPipelineState(shadow); s.setDepthStencilState(less)
         s.setFragmentTexture(leaves,index:23);s.setFragmentTexture(needles,index:24)
         s.setDepthBias(0.00001,slopeScale:1.5,clamp:0.001)
-        for batch in batches { batch.draw(s) }
+        var shadowField=F.zero
+        for batch in batches {
+            let next=batch.field ?? .zero
+            if next != shadowField {
+                u.field=next;shadowField=next
+                s.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+            }
+            batch.draw(s)
+        }
+        if shadowField != .zero {
+            u.field = .zero
+            s.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+        }
         fittings.encode(s,primary:false,depth:true)
         s.endEncoding()
         #if DETAIL_STUDY
@@ -948,13 +964,23 @@ class Renderer {
             local.setDepthStencilState(less)
             local.setFragmentTexture(leaves,index:23);local.setFragmentTexture(needles,index:24)
             local.setDepthBias(0.000002,slopeScale:1.05,clamp:0.00031)
+            var nearField=F.zero
             for batch in batches {
+                let next=batch.field ?? .zero
+                if next != nearField {
+                    u.field=next;nearField=next
+                    local.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                }
                 var relief:SoilWindow?
                 if batch.groundGrid != nil {
                     relief=topsoil.encode(local,batch,&u,lensView,footpathMask ?? maps[0],caster:frame,keep:all)
                     if relief != nil {local.setRenderPipelineState(shadow)}
                 }
                 batch.cast(local,frame,all,relief)
+            }
+            if nearField != .zero {
+                u.field = .zero
+                local.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             }
             u.light=light
             fittings.cast(local,frame,all,lensView)
@@ -1050,7 +1076,14 @@ class Renderer {
                 let state=land ? (masked ? soilClip:soil):people ? (masked ? figures:actors):(masked ? scene:opaque)
                 if current !== state {e.setRenderPipelineState(state);current=state}
             }
+            var activeField=F.zero
             for batch in batches where batch.count>0 {
+                let nextField=batch.field ?? .zero
+                if nextField != activeField {
+                    u.field=nextField;activeField=nextField
+                    e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                    e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                }
                 var window:SoilWindow?
                 if main,batch.groundGrid != nil {
                     #if DETAIL_STUDY
@@ -1111,6 +1144,11 @@ class Renderer {
                     last=part.end
                 }
                 issue()
+            }
+            if activeField != .zero {
+                u.field = .zero
+                e.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
+                e.setFragmentBytes(&u,length:MemoryLayout<Uniforms>.stride,index:1)
             }
             #if DETAIL_STUDY
             let trimInstances = !main && !wholeScene && !WaterSheet.fullMirror && !alwaysClip

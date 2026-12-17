@@ -10,6 +10,7 @@ struct U {
     float4x4 cars;
     float4 dive,pane,sunGrid,optics;
     float4x4 porch,outward;
+    float4 field;
 };
 struct V { float4 p,n,c; };
 struct Out {
@@ -136,7 +137,12 @@ float noise(float2 p) {
 }
 float3 sway(float4 p,constant U& u){
     float wind=p.w*(1.+u.time.y)*sin(p.x*1.25+p.z*.61+u.time.x*2.1);
-    return p.xyz+wind*float3(1.,.16,.3);
+    float3 q=p.xyz+wind*float3(1.,.16,.3);
+    if(u.field.w>.5) {
+        float dry=1.-smoothstep(.08,.44,u.field.x);
+        q.y-=dry*p.w*.72;
+    }
+    return q;
 }
 struct Mask { float4 p [[position]]; float2 uv; };
 vertex Mask depthVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant U& u [[buffer(1)]]){
@@ -1538,23 +1544,66 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(figures && (m==34)){
         float2 earth=p.xz/2.2+.16*float2(noise(p.xz*.64),noise(p.xz*.74));
-        float moisture=saturate(.39*u.moisture.x+.64*rain);
         float cropEdge=smoothstep(.61,.68,p.y);
         float trench=1.-smoothstep(.61,.685,p.y);
-        float mud=moisture*(.52+.32*trench+.16*noise(p.xz*4.));
         float margin=ao;
         ao=.74+.26*cropEdge;
-        base*=1.-.36*mud;
         // Field edges are often a reflected silhouette. Use a coherent
         // ground footprint even when the adjacent pixel clips to sky.
         Span2 row=footprint(n,view,pixel);
         gradient2d grain=gradient2d(row.a/2.2,row.b/2.2);
-        base*=pathMaps[0].sample(repeatS,earth,grain).rgb*float3(1.08,.96,.87)*(1.-.14*rain);
-        float grass=smoothstep(.06,.75,margin+.36*(noise(p.xz*4.3)-.5));
-        base=mix(base,maps[9].sample(repeatS,p.xz*.33,gradient2d(row.a*.33,row.b*.33)).rgb*float3(.78,.91,.62),grass);
+        float3 tex=pathMaps[0].sample(repeatS,earth,grain).rgb;
         float3 slope=pathMaps[1].sample(repeatS,earth,grain).xyz*2.-1.;
-        n=normalize(n+float3(slope.x,0.,slope.y)*.48);
-        rough=.87-.48*mud;
+        float grass=smoothstep(.06,.75,margin+.36*(noise(p.xz*4.3)-.5));
+        float3 verge=maps[9].sample(repeatS,p.xz*.33,gradient2d(row.a*.33,row.b*.33)).rgb*float3(.78,.91,.62);
+        if(u.field.w>.5){
+            // Continuous per-parcel moisture from Lot.moisture (u.field.x) and
+            // smooth surface wetness (u.field.z), avoiding a binary rain pop.
+            float fm=saturate(u.field.x), surfWet=saturate(u.field.z);
+            // Vertex color encodes local ridge height (0.65 furrow bottom .. 0.84 ridge crown),
+            // independent of lot terrain elevation.
+            float ridge=smoothstep(.655,.835,in.c.r);
+            float furrow=1.-ridge;
+            float patch=noise(p.xz*1.15)*.62+noise(p.xz*3.1+float2(4.7,-2.3))*.38;
+            float clod=noise(p.xz*4.2);
+            float micro=dot(tex,float3(.33,.34,.33));
+            float localM=saturate(fm+furrow*(.12*smoothstep(.08,.55,fm)+.10*surfWet)
+                                  -ridge*.12*(1.-surfWet)+(patch-.5)*.14);
+            float dry=1.-smoothstep(.06,.46,localM);
+            float damp=smoothstep(.20,.84,localM);
+            float soaked=smoothstep(.76,.98,fm)*smoothstep(.68,.98,localM);
+            // Organic broken puddles ONLY when over-wet (fm > 0.76) in deep furrow depressions,
+            // broken along and across furrows by multi-scale undulation and soil clod height.
+            float basin=furrow*smoothstep(.45,.96,furrow)*(1.-grass);
+            float pool=noise(p.xz*float2(2.6,.95)+float2(1.7,-3.1))*.58+noise(p.xz*4.8+float2(-2.1,5.4))*.42;
+            float puddleMask=soaked*basin*(pool*1.15-(micro-.14)*.95);
+            float puddle=smoothstep(.60,.90,puddleMask);
+            float3 soilTint=mix(float3(1.08,.96,.87),float3(1.42,1.28,1.10),dry*(.55+.45*ridge));
+            soilTint=mix(soilTint,float3(.97,.93,.88),soaked*.50);
+            float crownDust=dry*ridge*smoothstep(.36,.84,clod);
+            // Preserve clod/pebble contrast across dry, moist, and over-wet states without black crush.
+            float darken=1.-.24*damp-.13*soaked-.06*puddle+.14*crownDust;
+            base*=tex*soilTint*darken;
+            float3 dryVerge=verge*float3(1.16,1.01,.78);
+            float3 wetVerge=verge*float3(.92,1.03,.90);
+            float3 edgeGrass=mix(mix(verge,dryVerge,dry*.72),wetVerge,damp*.45);
+            base=mix(base,edgeGrass,grass);
+            // Smooth the hard ridge-to-ridge normal crease at furrow bottoms so shading & wet glints stay seamless.
+            float3 baseN=normalize(mix(n,float3(0.,1.,0.),smoothstep(.70,1.,furrow)*.85));
+            float3 detailN=normalize(baseN+float3(slope.x,0.,slope.y)*(.48+.12*dry-.10*soaked));
+            n=normalize(mix(detailN,float3(0.,1.,0.),puddle*.68));
+            rough=clamp(.90+.06*dry-.26*damp-.18*soaked-.28*puddle,.20,.97);
+            // Gentle earthy water glint strictly in sparse over-wet furrow hollows (none at optimal moisture).
+            film=puddle*(.12+.08*surfWet);
+        } else {
+            float moisture=saturate(.39*u.moisture.x+.64*rain);
+            float mud=moisture*(.52+.32*trench+.16*noise(p.xz*4.));
+            base*=1.-.36*mud;
+            base*=tex*float3(1.08,.96,.87)*(1.-.14*rain);
+            base=mix(base,verge,grass);
+            n=normalize(n+float3(slope.x,0.,slope.y)*.48);
+            rough=.87-.48*mud;
+        }
     }
     // Exit before unpremultiplying a masked texel. With just the
     // discard, some transparent areas of overlapping foliage cards
@@ -1946,7 +1995,30 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.91-.2*rain;
         ao=.98;
     }
-    if(m==4) rough=.62;
+    if(m==4) {
+        rough=.62;
+        if(u.field.w>.5) {
+            float fm=saturate(u.field.x), surfWet=saturate(u.field.z);
+            float stalkH=saturate((p.y-.64)/.95);
+            float clump=noise(p.xz*2.1);
+            float isLeaf=smoothstep(-.04,.08,base.g-base.r);
+            float dryCrop=1.-smoothstep(.08,.44,fm);
+            float lush=smoothstep(.42,.62,fm)*(1.-smoothstep(.80,.96,fm));
+            float wetCrop=smoothstep(.68,.98,max(fm,surfWet));
+            float waterlog=smoothstep(.84,.99,fm);
+            float3 parched=base*float3(1.24,1.03,.66);
+            float3 thriving=base*float3(.91,1.09,.87);
+            float3 soggy=base*float3(1.04,.96,.72);
+            float dryMix=isLeaf*dryCrop*(.36+.46*stalkH+.18*clump);
+            float lushMix=isLeaf*lush*(.42+.28*clump);
+            float logMix=isLeaf*waterlog*(1.-.55*stalkH)*(.42+.24*clump);
+            base=mix(base,parched,dryMix);
+            base=mix(base,thriving,lushMix);
+            base=mix(base,soggy,logMix);
+            base*=1.-.14*wetCrop;
+            rough=clamp(.62+.15*dryCrop-.06*lush-.28*wetCrop,.26,.82);
+        }
+    }
     if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
     if(m==62) {
         float2 q=in.local;
