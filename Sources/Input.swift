@@ -109,6 +109,7 @@ extension Game {
         heldCameraKeys.remove(event.keyCode)
     }
     override func keyDown(with event:NSEvent){
+        if window?.firstResponder is NSText || NSApp.keyWindow?.firstResponder is NSText {return}
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
         // An unhandled shortcut such as ⌘C must never fall through to C and
         // start a model download, or to the other single-key game commands.
@@ -170,9 +171,11 @@ extension Game {
         case "d":
             if showTalk {command(47);return}
             if guide,let b=selectedBranch(world),let a=world.ecology.animals.first(where:{$0.branch==b.id && $0.canObserve}) {
+                let target=renderer.wildlifeLens(a,world)
+                recordViewpointBeforeJump(to:target)
                 renderer.compareLineage=nil
                 watchFerry=false;watchBird=false;follow=nil;wildlifeID=a.id
-                transitionCamera(to:renderer.wildlifeLens(a,world))
+                transitionCamera(to:target)
             }
         case "k":command(23)
         case "\r":if guide {registerName()} else {familyMenu()}
@@ -477,6 +480,12 @@ extension Game {
         }
         if let picked=bestPerson {
             let j=picked.index
+            let a=world.people[j]
+            let h=world.resident(a)?.stature(world.familyTime) ?? 0.39
+            var target=renderer.camera
+            target.center=pos(a.p)+up*h
+            if target.radius>6.5 {target.radius=5.2}
+            recordViewpointBeforeJump(to:target)
             detachCameraTracking(keepDetails:true)
             follow=j
             if event.clickCount>=2 {
@@ -485,30 +494,28 @@ extension Game {
             } else {
                 // Single click: follow smoothly while keeping the user's viewing angle.
                 genealogy=nil
-                let a=world.people[j]
-                let h=world.resident(a)?.stature(world.familyTime) ?? 0.39
-                var target=renderer.camera
-                target.center=pos(a.p)+up*h
-                if target.radius>6.5 {target.radius=5.2}
                 transitionCamera(to:target)
                 refresh()
             }
         } else if let wild=bestWild {
+            let target=renderer.wildlifeLens(wild.animal,world)
+            recordViewpointBeforeJump(to:target)
             detachCameraTracking(keepDetails:true)
             genealogy=nil
             wildlifeID=wild.animal.id
-            transitionCamera(to:renderer.wildlifeLens(wild.animal,world))
+            transitionCamera(to:target)
             refresh()
         } else {
             // Focus-restoring first click on an inactive window must not drop tracking.
             if !wasWindowKeyOnMouseDown {return}
             if event.clickCount>=2,let groundP=pick(event,allowBuildings:false) {
-                detachCameraTracking(keepDetails:true)
-                genealogy=nil
                 var target=renderer.camera
                 target.center=pos(groundP)+up*1.0
                 target.radius=max(4.0,min(target.radius*0.55,18.0))
                 target.pitch=max(0.22,target.pitch)
+                recordViewpointBeforeJump(to:target)
+                detachCameraTracking(keepDetails:true)
+                genealogy=nil
                 transitionCamera(to:target)
                 refresh()
                 return

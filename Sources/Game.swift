@@ -52,6 +52,9 @@ final class Game:MTKView,MTKViewDelegate {
     }
     var jump:ReplayJump?
     var lastView: Camera?
+    var viewpoints=ViewpointBook()
+    var viewpointStore=ViewpointStore(directory:nil)
+    weak var savedViewpointsMenu:NSMenu?
     var activeMovie: MoviePanel?
     var moviePanel: MoviePanel {
         if let activeMovie { return activeMovie }
@@ -186,6 +189,10 @@ final class Game:MTKView,MTKViewDelegate {
         delegate=self
         buildHUD()
         renderer.region(archive.region,archive.origin);renderer.camera=defaultCamera
+        if !test {
+            viewpointStore=ViewpointStore(directory:ViewpointStore.folder(beside:store.url))
+            reloadViewpoints()
+        }
         if !test {
             if !readonly {sceneryFeed.publish(archive)}
             sound.start()
@@ -395,6 +402,13 @@ final class Game:MTKView,MTKViewDelegate {
             let i=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
             i.target=self;i.tag=tag;i.isEnabled=enabled;i.state=checked ? .on:.off
         }
+        addItem("前の視点へ戻る　⌘[",200,viewpoints.history.canGoBack)
+        addItem("次の視点へ進む　⌘]",201,viewpoints.history.canGoForward)
+        addItem("この視点を登録　⌘D",202,canRegisterViewpoint)
+        let savedSub=NSMenu(title:"登録した視点")
+        savedSub.delegate=self
+        menu.addItem(withTitle:savedSub.title,action:nil,keyEquivalent:"").submenu=savedSub
+        menu.addItem(.separator())
         addItem("全景　G",9)
         addItem(world.hasBridge ? "橋のそば　R":"川のそば　R",10)
         addItem("住民を追う　L",42,world.population>0,follow != nil && !portraitMode)
@@ -458,6 +472,7 @@ final class Game:MTKView,MTKViewDelegate {
     @objc func choose(_ sender:NSButton){ command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag);window?.makeFirstResponder(self) }
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
+        let preJumpPose=currentViewpointPose()
         if hudHidden && [1,2,3,4,8,11,16,19,22,23,26,40].contains(j) {command(15)}
         if [11,19,22,23,26].contains(j) {
             let open=(j==11 && journal)||(j==19 && census)||(j==22 && guide)||(j==23 && genealogy != nil)||(j==26 && showTalk)
@@ -500,16 +515,19 @@ final class Game:MTKView,MTKViewDelegate {
                 }
             }
             let view=sites[selected]
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:view.viewpointPose,in:world)}
             resetForTarget();until=0
             transitionCamera(to:view);closeLook=(entry,selected,view)
         case 50,51:
             guard world.setting.coastline && world.hasHarbour,
                   j==50 || !world.setting.volcano else {return}
+            let target=j==50 ? Passage.camera(world,renderer.fraction):Passage.quay
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             resetForTarget();until=0
             if j==50 {
                 watchFerry=true
-                transitionCamera(to:Passage.camera(world,renderer.fraction))
-            } else {transitionCamera(to:Passage.quay)}
+                transitionCamera(to:target)
+            } else {transitionCamera(to:target)}
         case 6: frozen.toggle()
         case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
@@ -528,8 +546,14 @@ final class Game:MTKView,MTKViewDelegate {
                 conversationReturn=nil
             }
             resize()
-        case 9: follow=nil;followSpringRadius=nil;transitionCamera(to:defaultCamera)
-        case 10: follow=nil;followSpringRadius=nil;transitionCamera(to:Camera())
+        case 9:
+            let target=defaultCamera
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
+            follow=nil;followSpringRadius=nil;transitionCamera(to:target)
+        case 10:
+            let target=Camera()
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
+            follow=nil;followSpringRadius=nil;transitionCamera(to:target)
         case 11: journal.toggle()
         case 12: if !testing { notices.settings(preferences.notifications) }
         case 13: sound.muted.toggle()
@@ -550,9 +574,11 @@ final class Game:MTKView,MTKViewDelegate {
             } else {
                 nextIndex=residents[0]
             }
+            let target=Camera(center:pos(world.people[nextIndex].p)+up,yaw:1.25,pitch:0.25,radius:4)
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             resetForTarget()
             follow=nextIndex
-            transitionCamera(to:Camera(center:pos(world.people[nextIndex].p)+up,yaw:1.25,pitch:0.25,radius:4))
+            transitionCamera(to:target)
         case 52:
             // Keep the current actor on the first press. Cycle people, dogs and
             // cats in turn thereafter so a village can't bury the pets.
@@ -567,13 +593,16 @@ final class Game:MTKView,MTKViewDelegate {
             if let follow,let at=order.firstIndex(of:follow) {
                 k=portraitMode ? (at+1)%order.count:at
             }
+            let target=Camera.portrait(w,w.people[order[k]])
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             resetForTarget();until=0
             follow=order[k];portraitMode=true;renderer.portraitLens.begin()
-            transitionCamera(to:Camera.portrait(w,w.people[order[k]]))
+            transitionCamera(to:target)
         case 43,100...109:
             let slots=Watch.slots(world)
             if !slots.isEmpty && (j==43 || slots.contains(j-100)) {
                 let next=watchBird ? ((slots.firstIndex(of:birdSlot) ?? -1)+1)%slots.count:0
+                if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:nil,in:world)}
                 resetForTarget();until=0;watchBird=true;birdSlot=j==43 ? slots[next]:j-100
                 observedSparrow=birdSlot==4 ? FieldBird.observed(world)?.id:nil
             }
@@ -599,6 +628,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 27:toggleMotion()
         case 16:slots(buttons[40]!)
         case 17,18:
+            if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:nil,in:world)}
             cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero;updateToolCursor()
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
         case 19:census.toggle()
@@ -612,10 +642,20 @@ final class Game:MTKView,MTKViewDelegate {
                 } else if kind != nil {
                     next=animals[renderer.wildlifeEntry(animals,world)]
                 } else {next=animals[0]}
+                let target=renderer.wildlifeLens(next,world)
+                if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
                 resetForTarget()
                 wildlifeID=next.id
-                transitionCamera(to:renderer.wildlifeLens(next,world))
+                transitionCamera(to:target)
             } else {say("いま観察できる個体はいません")}
+        case 200:goBackViewpoint()
+        case 201:goForwardViewpoint()
+        case 202:registerCurrentViewpoint()
+        case 210..<(210+ViewpointBook.maxBookmarks):recallViewpoint(at:j-210)
+        case 230..<(230+ViewpointBook.maxBookmarks):overwriteViewpoint(at:j-230)
+        case 250..<(250+ViewpointBook.maxBookmarks):renameViewpoint(at:j-250)
+        case 270..<(270+ViewpointBook.maxBookmarks):removeViewpoint(at:j-270)
+        case 290:removeAllViewpoints()
         case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero;updateToolCursor()
         default: break
         }

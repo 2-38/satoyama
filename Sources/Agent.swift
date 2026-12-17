@@ -107,6 +107,7 @@ extension Game {
             if rain != world.rain {command(5)}
         case "follow":
             guard j != nil || wild?.canObserve == true else {return failure("target")}
+            recordViewpointBeforeJump()
             watchTalk=false;watchFerry=false;watchBird=false;genealogy=nil;follow=j;wildlifeID=wild?.id
             renderer.camera.radius=4;renderer.camera.pitch=0.74
             if let j {renderer.camera.yaw=world.people[j].p.x<0 ? 1.57:-1.57}
