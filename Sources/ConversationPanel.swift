@@ -227,7 +227,7 @@ extension Game {
         watchTalk.toggle()
         if watchTalk {
             recordViewpointBeforeJump()
-            follow=nil;watchFerry=false;watchBird=false;wildlifeID=nil;renderer.underground.mode=0
+            releaseFollow();watchFerry=false;watchBird=false;wildlifeID=nil;inspectedLot=nil;renderer.underground.mode=0
         }
     }
     func reviewConversation() {

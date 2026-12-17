@@ -482,7 +482,7 @@ final class Game:MTKView,MTKViewDelegate {
         if [0,1,2,3,4,8,9,10,17,18,20].contains(j) {closeDetails();summaryOpen=false}
         if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
         if j==9 || j==10 {renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false}
-        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
+        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
         if j<=4 || [8,9,10,17,18,20,44].contains(j){closeLook=nil}
         switch j {
         case 0...4:
@@ -629,7 +629,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 16:slots(buttons[40]!)
         case 17,18:
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:nil,in:world)}
-            cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;renderer.preview = .zero;updateToolCursor()
+            cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;inspectedLot=nil;renderer.preview = .zero;updateToolCursor()
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
         case 19:census.toggle()
         case 20,120...127:

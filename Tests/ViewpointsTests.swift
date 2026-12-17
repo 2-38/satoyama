@@ -300,6 +300,17 @@ func viewpointsTests() throws {
     }
     Study.require(chain.backStack.count == 3 && chain.forwardStack.isEmpty)
 
+    // Write failure and invalid input/filename safety.
+    let blockedPath = root.appendingPathComponent("not-a-directory")
+    try Data("blocker".utf8).write(to: blockedPath)
+    let brokenStore = ViewpointStore(directory: blockedPath)
+    Study.require(!brokenStore.save(bookB.bookmarks, for: otherWorld), "write to non-directory path must fail safely")
+    Study.require(brokenStore.load(for: otherWorld).isEmpty, "load from non-directory path must return empty")
+    let nastyName = ViewpointBookmark.sanitizeName("../../etc/passwd\u{0000}\r\n\t視点A")
+    Study.require(!nastyName.contains("\u{0000}") && !nastyName.contains("\n") && !nastyName.contains("\r") && nastyName.count <= ViewpointBookmark.maxNameLength)
+    Study.require(devStore.fileURL(for: archive.id)?.lastPathComponent == archive.id.uuidString + ".plist",
+                  "sidecar filename must strictly use UUID, never user-entered bookmark names")
+
     // 6. Simulation & archive immutability verification.
     let worldAfter = try encoder.encode(world)
     let archiveAfter = try encoder.encode(archive)

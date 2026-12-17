@@ -59,6 +59,8 @@ extension Game {
         cameraTransition = nil
         renderer.underground.mode = 0
         detachCameraTracking(keepDetails: true)
+        genealogy = nil
+        renderer.compareLineage = nil
         observedSparrow = nil
         transitionCamera(to: Camera(clean))
     }
@@ -125,7 +127,7 @@ extension Game {
     }
 
     func overwriteViewpoint(at index: Int, confirmed: Bool = false) {
-        guard creation == nil, watchPanel == nil, renderer.underground.mode == 0, !readonly else { return }
+        guard !isEditingText, creation == nil, watchPanel == nil, renderer.underground.mode == 0, !readonly else { return }
         guard viewpoints.bookmarks.indices.contains(index), let pose = currentViewpointPose() else { return }
         let existing = viewpoints.bookmarks[index]
         if !confirmed && !testing {
@@ -145,7 +147,7 @@ extension Game {
     }
 
     func renameViewpoint(at index: Int, to explicitName: String? = nil) {
-        guard creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
+        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
         let existing = viewpoints.bookmarks[index]
         let chosen: String
         if let explicitName {
@@ -177,7 +179,7 @@ extension Game {
     }
 
     func removeViewpoint(at index: Int, confirmed: Bool = false) {
-        guard creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
+        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
         let existing = viewpoints.bookmarks[index]
         if !confirmed && !testing {
             let alert = NSAlert()
@@ -198,7 +200,7 @@ extension Game {
     }
 
     func removeAllViewpoints(confirmed: Bool = false) {
-        guard creation == nil, watchPanel == nil, !readonly, !viewpoints.bookmarks.isEmpty else { return }
+        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, !viewpoints.bookmarks.isEmpty else { return }
         let count = viewpoints.bookmarks.count
         if !confirmed && !testing {
             let alert = NSAlert()

@@ -174,7 +174,8 @@ extension Game {
                 let target=renderer.wildlifeLens(a,world)
                 recordViewpointBeforeJump(to:target)
                 renderer.compareLineage=nil
-                watchFerry=false;watchBird=false;follow=nil;wildlifeID=a.id
+                releaseFollow()
+                watchFerry=false;watchBird=false;inspectedLot=nil;wildlifeID=a.id
                 transitionCamera(to:target)
             }
         case "k":command(23)
@@ -510,13 +511,14 @@ extension Game {
             if !wasWindowKeyOnMouseDown {return}
             if let groundP=pick(event,allowBuildings:true),
                let farmIdx=world.lots.indices.first(where:{world.lots[$0].use == .farm && world.lots[$0].damage==0 && world.lots[$0].work==0 && lotHeight($0,groundP) != nil}) {
+                var target=activeSurfaceCamera
+                target.center=pos(world.site(farmIdx))+up*0.65
+                target.radius=event.clickCount>=2 ? max(3.6,min(target.radius*0.55,6.2)):max(3.6,min(target.radius,9.5))
+                target.pitch=max(0.28,target.pitch)
+                recordViewpointBeforeJump(to:target)
                 detachCameraTracking(keepDetails:true)
                 genealogy=nil
                 inspectedLot=farmIdx
-                var target=renderer.camera
-                target.center=pos(world.site(farmIdx))+up*0.65
-                target.radius=event.clickCount>=2 ? max(3.6,min(target.radius*0.55,6.2)):min(target.radius,9.5)
-                target.pitch=max(0.28,target.pitch)
                 transitionCamera(to:target)
                 refresh()
                 return
