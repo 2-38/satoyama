@@ -464,7 +464,7 @@ final class Game:MTKView,MTKViewDelegate {
     private func resetForTarget() {
         closeDetails();summaryOpen=false
         tool=0;renderer.preview = .zero;updateToolCursor()
-        renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false
+        renderer.underground.mode=0;renderer.clearPortrait();renderer.resetWeatherBlend();portraitMode=false
         wildlifeID=nil;inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false
         closeLook=nil;follow=nil;followSpringRadius=nil
     }
@@ -540,7 +540,7 @@ final class Game:MTKView,MTKViewDelegate {
                 speed=2; follow=nil;tool=0;renderer.preview = .zero;updateToolCursor()
                 until=0
             } else { replay=nil;speed=0;say("現在に戻りました") }
-            frozen=false;carry=0;previous=world
+            frozen=false;carry=0;previous=world;renderer.resetWeatherBlend()
             if replay==nil,let context=conversationReturn {
                 context.apply(self)
                 conversationReturn=nil
@@ -549,11 +549,11 @@ final class Game:MTKView,MTKViewDelegate {
         case 9:
             let target=defaultCamera
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
-            follow=nil;followSpringRadius=nil;transitionCamera(to:target)
+            renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
         case 10:
             let target=Camera()
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
-            follow=nil;followSpringRadius=nil;transitionCamera(to:target)
+            renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
         case 11: journal.toggle()
         case 12: if !testing { notices.settings(preferences.notifications) }
         case 13: sound.muted.toggle()
@@ -663,6 +663,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func seek(){
         guard replay != nil else { return }
+        renderer.resetWeatherBlend()
         let target=Int(scrub.doubleValue)
         if archive.world.season != nil && !testing {
             jump?.cancel()
@@ -951,7 +952,7 @@ final class Game:MTKView,MTKViewDelegate {
             if now-start>=10 {finishCreation()}
         }
         if let seek=jump,let completed=seek.result(in:archive.id) {
-            replay=completed;previous=world;carry=0
+            replay=completed;previous=world;carry=0;renderer.resetWeatherBlend()
             if seek.conversation && showTalk {
                 speed=0;frozen=false;watchTalk=true;autoTalkEnd=nil
                 if let focus=observeDelivery(world) {renderer.camera=focus}
@@ -1119,7 +1120,8 @@ final class Game:MTKView,MTKViewDelegate {
         renderer.glance = replay==nil && !frozen && useTalk && speed<=1 ? glance:nil
         renderer.portraitLens.elapsed=Float(dt)
         renderer.portraitLens.reduced=reduceMotion
-        let cmd=renderer.draw(w,drawable.texture,portrait:watchTalk ? nil:follow)
+        let weatherStep:Float=(!frozen && !testing && creation==nil && jump==nil && cameraTransition==nil) ? Float(dt):0
+        let cmd=renderer.draw(w,drawable.texture,portrait:watchTalk ? nil:follow,weatherFadeStep:weatherStep)
         lastView = renderer.portraitView ?? renderer.camera
         renderer.glance=nil
         renderer.camera=orbit

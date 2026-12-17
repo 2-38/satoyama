@@ -238,6 +238,18 @@ class Renderer {
     var maps=[MTLTexture]()
     var color,depth,ref,refDepth,shade:MTLTexture!
     private var waterMirror,waterDepth,solarDepth,bedImage:MTLTexture?
+    private struct WeatherBlendKey:Equatable {
+        let seed:UInt64,era:Int,volcano:Bool,coastline:Bool,wilderness:Bool,underground:Int,globe:Bool
+    }
+    static let rainFadeDuration:Float=1.6
+    private var rainLinear:Float = -1
+    private var weatherKey:WeatherBlendKey?
+    private var weatherLastTick = -1
+    func resetWeatherBlend() {
+        rainLinear = -1
+        weatherKey = nil
+        weatherLastTick = -1
+    }
     #if DETAIL_STUDY
     var noRefraction=false
     #endif
@@ -329,6 +341,7 @@ class Renderer {
     var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
+        resetWeatherBlend()
         animalWorld=nil
         coast=nil;tile=nil;seafloor=nil
         guard let r else {return}
@@ -498,7 +511,7 @@ class Renderer {
     private(set) var lastMagnification:Float=1
     var fixedMagnification:Float=1
     func clearPortrait() {portraitView=nil;portraitLens.end()}
-    func draw(_ world:World,_ output:MTLTexture,portrait:Int?=nil)->MTLCommandBuffer {
+    func draw(_ world:World,_ output:MTLTexture,portrait:Int?=nil,weatherFadeStep:Float=0)->MTLCommandBuffer {
         let savedView=camera
         dynamicSlot=(dynamicSlot+1)%3
         portraitView=nil
@@ -718,8 +731,25 @@ class Renderer {
                 if opacity>0 {item.write(&contacts,opacity);contacts[0].x+=1}
             }
         }
+        let rainTarget:Float=world.rain ? 1:0
+        let currentWeatherKey=WeatherBlendKey(seed:world.setting.seed,era:world.era,volcano:world.setting.volcano,
+            coastline:world.setting.coastline,wilderness:world.isWilderness,underground:underground.mode,globe:globe != nil)
+        let continuousWeather=weatherFadeStep>0 && weatherFadeStep.isFinite &&
+            rainLinear>=0 && weatherKey==currentWeatherKey &&
+            world.tick>=weatherLastTick &&
+            compareLineage==nil && transition==0 && !captureTransition
+        if continuousWeather {
+            let step=min(1,weatherFadeStep/Self.rainFadeDuration)
+            if rainTarget>rainLinear {rainLinear=min(rainTarget,rainLinear+step)}
+            else if rainTarget<rainLinear {rainLinear=max(rainTarget,rainLinear-step)}
+        } else {
+            rainLinear=rainTarget
+        }
+        weatherKey=currentWeatherKey
+        weatherLastTick=world.tick
+        let rain:Float=rainLinear<=0 ? 0:(rainLinear>=1 ? 1:smooth(0,1,rainLinear))
         var u=Uniforms(vp:mirror,light:light,mirror:mirror,inv:mirror.inverse,eye:F(camera.eye*V(1,-1,1),-1),
-                       sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,world.rain ? 1:0,altitude,world.hour),
+                       sun:F(sun,smooth(-0.16,0.22,altitude)),time:F(world.seconds+(fraction-1)*0.1,rain,altitude,world.hour),
                        screen:F(Float(w),Float(h),apparentRadius,Float(world.era)),blast:blast,preview:preview,globe:F(Float(globe?.lat ?? 0),Float(globe?.lon ?? 0),Float(globe?.zoom ?? 1),Float(globe?.width ?? 16)),stage:F(transition,world.setting.volcano ? 1:0,world.tide,coast==nil ? 0:1),cave:F(Float(underground.mode),underground.cut,Float(world.reservoir.flux),reportHUD != nil || !caption.isEmpty ? 2:showScale ? 1:0),
                        moisture:F(world.reservoir.wetTop,world.reservoir.wetMid,world.reservoir.wetDeep,Float(world.reservoir.fast)),
                        drip:F(world.reservoir.drops,showWater ? 1:0,Float(world.tick%10)*0.1+fraction*0.1,Float(world.reservoir.slow)),
@@ -870,7 +900,7 @@ class Renderer {
         // Share the extra planar pass with the basin. When a basin fills
         // the view it wins and puddles fall back to the overcast sky.
         var pools=underground.mode==0 && compareLineage==nil ?
-            RainPool.pools(world,lensView,footpaths):[]
+            RainPool.pools(world,lensView,footpaths,rain:rain):[]
         #if DETAIL_STUDY
         if hidePools {pools=[]}
         poolSites=pools
@@ -887,8 +917,9 @@ class Renderer {
             let size=lensView.scale*0.54/max(0.033,distance)
             u.wash=F(site.xyz,site.w*smooth(90,216,size))
         }
-        if urban && world.rain && u.wash.w==0 && underground.mode==0 && compareLineage==nil {
+        if urban && rain>0.001 && u.wash.w==0 && underground.mode==0 && compareLineage==nil {
             u.wash=RoadBed.mirror(lensView,paving)
+            u.wash.w*=rain
         }
         let outerApron = !world.setting.volcano && underground.mode==0 &&
             (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55
@@ -941,7 +972,7 @@ class Renderer {
         #else
         let all=false
         #endif
-        if outdoor,let frame=NearSun(camera,sun,u.sun.w,world.rain) {
+        if outdoor,let frame=NearSun(camera,sun,u.sun.w,rain) {
             if solarDepth==nil {solarDepth=texture(NearSun.span,NearSun.span,.depth32Float)}
             u.spot=frame.transform;u.penumbra=frame.settings
             u.light=frame.transform
@@ -1152,7 +1183,7 @@ class Renderer {
                     pool.draw(e,pools,pressure)
                     if pressure.count>1 {pool.splash(e,splash,pools,pressure)}
                 }
-                if urban && world.era==4 && world.rain && u.cave.x==0 && compareLineage==nil {
+                if urban && world.era==4 && rain>0.001 && u.cave.x==0 && compareLineage==nil {
                     pool.spray(e,splash,u.time.x,lensView,paving)
                 }
                 if compareLineage==nil,let meadow,let batch=batches.first(where:{$0.groundGrid != nil}) {
@@ -1180,7 +1211,7 @@ class Renderer {
                 e.setFragmentTexture(waterMirror ?? maps[0],index:30)
                 fittings.glaze(e,windshield)
                 fittings.bristles(e,awns)
-                fittings.scatterRain(e,dewdrop,lensView,world.rain && u.cave.x==0)
+                fittings.scatterRain(e,dewdrop,lensView,u.cave.x==0 ? rain:0)
                 if let a=actorsMesh.gauze,compareLineage==nil,!a.i.isEmpty {
                     e.setRenderPipelineState(gauze)
                     // Water and all opaque subjects are present in the HDR

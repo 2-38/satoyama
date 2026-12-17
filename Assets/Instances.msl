@@ -1097,7 +1097,7 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
         float pitch=distance(in.p,u.eye.xyz)/(1.07*u.screen.y*u.optics.x*max(.23,nv));
         if(rain>0. && pitch<.006) {
             float2 q=float2(dot(in.p.xz,float2(n.z,-n.x)),in.p.y);
-            drops=windowDrops(q+in.c.w*3.94,pitch,u.time.x)*(1.-smoothstep(.0019,.006,pitch));
+            drops=windowDrops(q+in.c.w*3.94,pitch,u.time.x)*(1.-smoothstep(.0019,.006,pitch))*rain;
             wear*=1.-.84*drops.w;
         }
         float3 env=laneDome(in.p,r,u,.036+wear);
@@ -1187,7 +1187,7 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
         float dist=length(drop*float2(1.,.87))/radius;
         float amount=(1.-cleared)*(1.-smoothstep(.63,1.16,dist));
         float fade=1.-smoothstep(2.1,8.,distance(in.p,u.eye.xyz)*(2070./u.screen.y));
-        wet=amount*fade;
+        wet=amount*fade*u.time.y;
         n=normalize(n+wet*float3(drop.yx,drop.x)*4.8);
     }
     float3 r=reflect(-eye,n);

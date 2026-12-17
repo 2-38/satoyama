@@ -1612,6 +1612,255 @@ final class StageClock {
                 }
             }
         }
+        // 3. Fixed-camera real-render rain onset/offset continuity & state-isolation regression check.
+        do {
+            let rw=480,rh=270
+            let rDesc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:rw,height:rh,mipmapped:false)
+            rDesc.usage=[.renderTarget,.shaderRead];rDesc.storageMode = .shared
+            let rOut=Study.value(device.makeTexture(descriptor:rDesc))
+            func grab(_ world:World,_ fadeStep:Float)->[UInt8] {
+                let cmd=Study.value(renderer.draw(world,rOut,weatherFadeStep:fadeStep))
+                cmd.commit();cmd.waitUntilCompleted()
+                Study.require(cmd.status == .completed,"rain transition draw failed")
+                var px=[UInt8](repeating:0,count:rw*rh*4)
+                rOut.getBytes(&px,bytesPerRow:rw*4,from:MTLRegionMake2D(0,0,rw,rh),mipmapLevel:0)
+                return px
+            }
+            func frameDelta(_ a:[UInt8],_ b:[UInt8])->(mae:Double,jump16Pct:Double,maxDiff:Int) {
+                var sum=0.0,jump=0,peak=0
+                let count=rw*rh
+                for i in 0..<count {
+                    let o=i*4
+                    let la=0.2126*Double(a[o+2])+0.7152*Double(a[o+1])+0.0722*Double(a[o])
+                    let lb=0.2126*Double(b[o+2])+0.7152*Double(b[o+1])+0.0722*Double(b[o])
+                    let d=abs(lb-la)
+                    sum+=d
+                    if d>=16.0 {jump+=1}
+                    let ch=max(abs(Int(b[o])-Int(a[o])),max(abs(Int(b[o+1])-Int(a[o+1])),abs(Int(b[o+2])-Int(a[o+2]))))
+                    if ch>peak {peak=ch}
+                }
+                return (sum/Double(count),Double(jump)*100.0/Double(count),peak)
+            }
+            func makeRainScene(_ key:String,cloud:Double)->World {
+                var w=setup(key,renderer)
+                renderer.studySunHour=14.5
+                var a=w.atmosphere ?? Atmosphere()
+                a.cloud=cloud;a.wind=0.62;a.evaporation=0.08
+                w.atmosphere=a
+                w.reservoir.wetTop=0.72
+                w.rain=false
+                return w
+            }
+            // A. Fixed camera clear -> rain -> clear at 30fps on vistaBasin (sky/mountain/ground) and island (sea/sky).
+            for (scene,cloud) in [("vistaBasin",2.8),("island",2.8)] {
+                let base=makeRainScene(scene,cloud:cloud)
+                let baseCam=renderer.camera
+                var wet=base;wet.rain=true
+                renderer.resetWeatherBlend()
+                let refClear=grab(base,0)
+                let refRain=grab(wet,0)
+                let endpointGap=frameDelta(refClear,refRain)
+                Study.require(endpointGap.mae>12.0,"\(scene) rain/clear endpoints should stay distinct: \(endpointGap.mae)")
+
+                renderer.resetWeatherBlend()
+                renderer.camera=baseCam
+                var prev=grab(base,0)
+                Study.require(frameDelta(prev,refClear).maxDiff==0,"\(scene) initial clear frame must match static clear")
+                var onsetMAE=0.0,onsetJump16=0.0
+                for k in 1...60 {
+                    var w=base;w.rain=true;w.tick=base.tick+k/3
+                    renderer.fraction=1+Float(k%3)/3
+                    let cur=grab(w,1.0/30.0)
+                    let d=frameDelta(prev,cur)
+                    onsetMAE=max(onsetMAE,d.mae);onsetJump16=max(onsetJump16,d.jump16Pct)
+                    prev=cur
+                }
+                // Check exact settled rain endpoint at same tick/fraction.
+                var endWet=base;endWet.rain=true;endWet.tick=base.tick+20
+                renderer.fraction=1
+                let settledRain=grab(endWet,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let staticEndWet=grab(endWet,0)
+                let rainEndDiff=frameDelta(settledRain,staticEndWet).maxDiff
+
+                // Continue smoothly from rain -> clear.
+                prev=settledRain
+                var offsetMAE=0.0,offsetJump16=0.0
+                for k in 1...60 {
+                    var w=endWet;w.rain=false;w.tick=endWet.tick+k/3
+                    renderer.fraction=1+Float(k%3)/3
+                    let cur=grab(w,1.0/30.0)
+                    let d=frameDelta(prev,cur)
+                    offsetMAE=max(offsetMAE,d.mae);offsetJump16=max(offsetJump16,d.jump16Pct)
+                    prev=cur
+                }
+                var endClear=endWet;endClear.rain=false;endClear.tick=endWet.tick+20
+                renderer.fraction=1
+                let settledClear=grab(endClear,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let staticEndClear=grab(endClear,0)
+                let clearEndDiff=frameDelta(settledClear,staticEndClear).maxDiff
+
+                print("vista-rain-fade",scene,"endpointMAE",String(format:"%.2f",endpointGap.mae),
+                      "onsetMaxMAE",String(format:"%.2f",onsetMAE),"onsetMaxJ16%",String(format:"%.2f",onsetJump16),
+                      "offsetMaxMAE",String(format:"%.2f",offsetMAE),"offsetMaxJ16%",String(format:"%.2f",offsetJump16),
+                      "rainEndMaxDiff",rainEndDiff,"clearEndMaxDiff",clearEndDiff)
+                Study.require(onsetMAE<4.0 && onsetJump16<1.5,"\(scene) rain onset jumped: MAE=\(onsetMAE) J16=\(onsetJump16)%")
+                Study.require(offsetMAE<4.0 && offsetJump16<1.5,"\(scene) rain offset jumped: MAE=\(offsetMAE) J16=\(offsetJump16)%")
+                Study.require(rainEndDiff==0 && clearEndDiff==0,"\(scene) settled endpoints drifted from static clear/rain")
+            }
+
+            // B. Brief shower mid-transition reversal (fixed camera + while dragging camera) + slow (60fps) + fast-forward (+120 ticks/frame).
+            do {
+                let base=makeRainScene("vistaBasin",cloud:2.8)
+                let cam0=renderer.camera
+                // B1. Pure fixed-camera brief shower reversal (clear -> 18f rain -> 36f clear).
+                renderer.camera=cam0
+                renderer.resetWeatherBlend()
+                var prev=grab(base,0)
+                var maxRevFixedMAE=0.0,maxRevFixedJ16=0.0
+                for k in 1...54 {
+                    var w=base;w.rain = k<=18;w.tick=base.tick+k/3
+                    renderer.fraction=1+Float(k%3)/3
+                    let cur=grab(w,1.0/30.0)
+                    let d=frameDelta(prev,cur)
+                    maxRevFixedMAE=max(maxRevFixedMAE,d.mae);maxRevFixedJ16=max(maxRevFixedJ16,d.jump16Pct)
+                    prev=cur
+                }
+                var wFixedEnd=base;wFixedEnd.rain=false;wFixedEnd.tick=base.tick+18
+                renderer.fraction=1
+                let revFixedSettled=grab(wFixedEnd,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let revFixedStatic=grab(wFixedEnd,0)
+                let revFixedEndDiff=frameDelta(revFixedSettled,revFixedStatic).maxDiff
+
+                // B2. Same brief shower while dragging camera; compare whole-frame mean-luminance step and MAE against steady clear drag.
+                func meanLum(_ img:[UInt8])->Double {
+                    var s=0.0
+                    let n=rw*rh
+                    for i in 0..<n {
+                        let o=i*4
+                        s+=0.2126*Double(img[o+2])+0.7152*Double(img[o+1])+0.0722*Double(img[o])
+                    }
+                    return s/Double(n)
+                }
+                renderer.camera=cam0
+                renderer.resetWeatherBlend()
+                prev=grab(base,0)
+                var prevLum=meanLum(prev)
+                var steadyDragMAE=0.0
+                for k in 1...54 {
+                    var w=base;w.rain=false;w.tick=base.tick+k/3
+                    renderer.fraction=1+Float(k%3)/3
+                    renderer.camera=Camera(center:cam0.center,yaw:cam0.yaw+Float(k)*0.0025,pitch:cam0.pitch+Float(k)*0.0004,radius:cam0.radius)
+                    let cur=grab(w,1.0/30.0)
+                    steadyDragMAE=max(steadyDragMAE,frameDelta(prev,cur).mae)
+                    prev=cur
+                }
+                renderer.camera=cam0
+                renderer.resetWeatherBlend()
+                prev=grab(base,0)
+                prevLum=meanLum(prev)
+                var maxRevDragMAE=0.0,maxRevDragLumStep=0.0
+                for k in 1...54 {
+                    var w=base;w.rain = k<=18;w.tick=base.tick+k/3
+                    renderer.fraction=1+Float(k%3)/3
+                    renderer.camera=Camera(center:cam0.center,yaw:cam0.yaw+Float(k)*0.0025,pitch:cam0.pitch+Float(k)*0.0004,radius:cam0.radius)
+                    let cur=grab(w,1.0/30.0)
+                    let curLum=meanLum(cur)
+                    maxRevDragMAE=max(maxRevDragMAE,frameDelta(prev,cur).mae)
+                    maxRevDragLumStep=max(maxRevDragLumStep,abs(curLum-prevLum))
+                    prev=cur;prevLum=curLum
+                }
+                var wFinal=base;wFinal.rain=false;wFinal.tick=base.tick+18
+                renderer.fraction=1
+                let revSettled=grab(wFinal,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let revStatic=grab(wFinal,0)
+                let revEndDiff=frameDelta(revSettled,revStatic).maxDiff
+
+                // B3. Slow 60fps & fast-forward (+120 ticks/frame, fixed hour/cloud).
+                renderer.camera=cam0
+                renderer.resetWeatherBlend()
+                prev=grab(base,0)
+                var slowMAE=0.0
+                for k in 1...24 {
+                    var w=base;w.rain=true;w.tick=base.tick+k/6
+                    renderer.fraction=1+Float(k%6)/6
+                    let cur=grab(w,1.0/60.0)
+                    slowMAE=max(slowMAE,frameDelta(prev,cur).mae)
+                    prev=cur
+                }
+                renderer.resetWeatherBlend()
+                prev=grab(base,0)
+                var fastMAE=0.0
+                for k in 1...24 {
+                    var w=base;w.rain=true;w.tick=base.tick+k*120
+                    renderer.fraction=1
+                    let cur=grab(w,1.0/30.0)
+                    fastMAE=max(fastMAE,frameDelta(prev,cur).mae)
+                    prev=cur
+                }
+                print("vista-rain-modes revFixedMAE",String(format:"%.2f",maxRevFixedMAE),
+                      "revFixedJ16%",String(format:"%.2f",maxRevFixedJ16),"revFixedEndDiff",revFixedEndDiff,
+                      "dragSteadyMAE",String(format:"%.2f",steadyDragMAE),"revDragMAE",String(format:"%.2f",maxRevDragMAE),
+                      "revDragLumStep",String(format:"%.2f",maxRevDragLumStep),"revDragEndDiff",revEndDiff,
+                      "slow60MaxMAE",String(format:"%.2f",slowMAE),"fastMaxMAE",String(format:"%.2f",fastMAE))
+                Study.require(maxRevFixedMAE<4.0 && maxRevFixedJ16<1.5 && revFixedEndDiff==0,"fixed brief shower reversal failed")
+                Study.require(maxRevDragLumStep<3.5 && maxRevDragMAE<=steadyDragMAE+3.5 && revEndDiff==0,"brief shower + camera drag failed")
+                Study.require(slowMAE<2.5 && fastMAE<4.0,"slow/fast rain fade failed: slow=\(slowMAE) fast=\(fastMAE)")
+            }
+
+            // C. Zero stale rain on pause (dt=0), rewind seek (tick decreases), world switch (seed changes), and cut (resetWeatherBlend).
+            do {
+                let base=makeRainScene("vistaBasin",cloud:2.8)
+                let cam0=renderer.camera
+                func primeMidFade()->World {
+                    renderer.camera=cam0
+                    renderer.resetWeatherBlend()
+                    _=grab(base,0)
+                    var w=base;w.rain=true
+                    for k in 1...20 {
+                        w.tick=base.tick+k
+                        _=grab(w,1.0/30.0)
+                    }
+                    return w
+                }
+                // 1) Pause / still (fadeStep=0) snaps immediately with zero stale rain.
+                let midPause=primeMidFade()
+                var dryPause=midPause;dryPause.rain=false
+                let pausedFrame=grab(dryPause,0)
+                renderer.resetWeatherBlend()
+                let refDryPause=grab(dryPause,0)
+                Study.require(frameDelta(pausedFrame,refDryPause).maxDiff==0,"pause left stale rain")
+
+                // 2) Rewind / replay seek (tick moves backward) snaps immediately.
+                let midSeek=primeMidFade()
+                var rewound=midSeek;rewound.rain=false;rewound.tick=max(0,base.tick-10)
+                let seekFrame=grab(rewound,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let refRewound=grab(rewound,0)
+                Study.require(frameDelta(seekFrame,refRewound).maxDiff==0,"rewind seek left stale rain")
+
+                // 3) World switch (seed changes) snaps immediately.
+                let midWorld=primeMidFade()
+                var otherWorld=midWorld;otherWorld.rain=false;otherWorld.setting.seed=base.setting.seed+1
+                let otherFrame=grab(otherWorld,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let refOther=grab(otherWorld,0)
+                Study.require(frameDelta(otherFrame,refOther).maxDiff==0,"world switch left stale rain")
+
+                // 4) Explicit cut / viewpoint reset snaps immediately.
+                let midCut=primeMidFade()
+                var dryCut=midCut;dryCut.rain=false
+                renderer.resetWeatherBlend()
+                let cutFrame=grab(dryCut,1.0/30.0)
+                renderer.resetWeatherBlend()
+                let refCut=grab(dryCut,0)
+                Study.require(frameDelta(cutFrame,refCut).maxDiff==0,"cut reset left stale rain")
+                print("vista-rain-isolation pause/seek/world/cut OK")
+            }
+        }
         print("vista-fit OK")
     }
     static func shelfTest() {
@@ -6452,7 +6701,7 @@ final class StageClock {
         let tiny=args.contains("--tiny"),hd=args.contains("--hd")
         let film=args.contains("--film"),travel=args.contains("--pull")
         let dark=args.contains("--night"),wet=args.contains("--wet"),walk=args.contains("--walk")
-        let afterRain=args.contains("--after-rain"),weatherSweep=args.contains("--weather-sweep")
+        let afterRain=args.contains("--after-rain"),weatherSweep=args.contains("--weather-sweep"),rainStep=args.contains("--rain-step")
         let customHour=args.first{$0.hasPrefix("--hour=")}.flatMap{Float($0.dropFirst(7))}
         let customCloud=args.first{$0.hasPrefix("--cloud=")}.flatMap{Double($0.dropFirst(8))}
         let track=args.first{$0.hasPrefix("--actor")}.flatMap{Int($0.dropFirst(7))}
@@ -6595,6 +6844,7 @@ final class StageClock {
                 Study.require(FileManager.default.createFile(atPath:output.path,contents:nil))
                 raw=try FileHandle(forWritingTo:output)
             }
+            renderer.resetWeatherBlend()
             for j in (measure ? -12:0)..<frames {
                 try autoreleasepool {
                     var w=base
@@ -6831,6 +7081,16 @@ final class StageClock {
                             w.reservoir.wetTop=smooth(0.32,0.44,u)*(1-0.25*smooth(0.62,0.98,u))
                             renderer.camera.yaw=cam.yaw+(smooth(0,1,u)-0.5)*0.34
                         }
+                        if rainStep {
+                            // Fixed camera, fixed hour and cloud, toggling world.rain clear -> rain -> clear.
+                            renderer.studySunHour=14.5
+                            var a=w.atmosphere ?? Atmosphere()
+                            a.cloud=2.8;a.wind=0.62;a.evaporation=0.08
+                            w.atmosphere=a
+                            w.reservoir.wetTop=0.72
+                            w.rain = u>=0.20 && u<0.60
+                            renderer.camera=cam
+                        }
                         if travel {
                             renderer.camera.radius=cam.radius*pow(14,smooth(0,1,u))
                         }
@@ -6884,7 +7144,8 @@ final class StageClock {
                     if reference {renderer.rasterPhase=(P(Float(j%4),Float(j/4))-P(repeating:1.5))*0.25}
                     let original=renderer.camera
                     if let m=renderer.meadow,m.inspect {memset(m.meter.contents(),0,m.meter.length)}
-                    let cmd=renderer.draw(w,out,portrait:portrait ? member:nil)
+                    let fadeStep:Float=(movie && !measure && j>0) ? (1.0/30.0):0
+                    let cmd=renderer.draw(w,out,portrait:portrait ? member:nil,weatherFadeStep:fadeStep)
                     if j==0 && renderer.currentPane.y>0 {print("glass reflect",key,renderer.currentPane)}
                     if portrait {
                         let view=Study.value(renderer.portraitView)

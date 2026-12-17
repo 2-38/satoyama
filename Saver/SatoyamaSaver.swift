@@ -44,7 +44,7 @@ final class SatoyamaSaver:SaverSurface {
     private var view:MTKView?
     private var renderer:Renderer?
     private var state:World?
-    private var last=0.0,clock=0.0
+    private var last=0.0,clock=0.0,lastDrawClock=0.0
     private let gate=DispatchSemaphore(value:2)
     private var lastGPU:MTLCommandBuffer?
     private var samples=[Double]()
@@ -143,7 +143,8 @@ final class SatoyamaSaver:SaverSurface {
         for j in w.lots.indices where w.lots[j].use == .farm && w.lots[j].damage==0 {
             foreground.append(Obstacle(center:pos(w.site(j))+up*0.69,half:V(3.31,0.75,3.21)))
         }
-        if state != nil && discontinuity {r.captureTransition=true;changedAt=clock;cameraStart=shot(max(0,lastShot),w,r)}
+        if state != nil && discontinuity {r.captureTransition=true;r.resetWeatherBlend();changedAt=clock;lastDrawClock=0;cameraStart=shot(max(0,lastShot),w,r)}
+        else if state == nil {r.resetWeatherBlend();lastDrawClock=0}
         state=w;source=data;loadedAt=clock
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
     }
@@ -651,11 +652,12 @@ final class SatoyamaSaver:SaverSurface {
     // directly, with no window, display link, shared suite or screen capture.
     func encode(_ r:Renderer,_ texture:MTLTexture,seconds:Double)->MTLCommandBuffer? {
         guard let w=state else {return nil}
-        clock=seconds
+        let step:Float=(lastDrawClock>0 && seconds>lastDrawClock && !r.captureTransition) ? Float(min(0.25,seconds-lastDrawClock)):0
+        clock=seconds;lastDrawClock=seconds
         r.picture=still
         r.fraction=1+Float(clock-loadedAt)*10
         tour(r,w)
-        return r.draw(w,texture)
+        return r.draw(w,texture,weatherFadeStep:r.captureTransition ? 0:step)
     }
     #else
     private func gradient(){
@@ -687,7 +689,7 @@ final class SatoyamaSaver:SaverSurface {
         addSubview(surface);view=surface;renderer=r
         trace=probe==nil ? nil:FrameTrace();frameID=0
         r.showScale=false
-        last=0;clock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
+        last=0;clock=0;lastDrawClock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
         updateSource(r)
         if probe != nil {print("reduced",slow)}
         animateOneFrame()
@@ -738,7 +740,9 @@ final class SatoyamaSaver:SaverSurface {
         let id=frameID
         frameID+=1
         trace?.add("draw",id,now)
-        let cmd=r.draw(w,drawable.texture)
+        let fadeDt:Float=(r.captureTransition || lastDrawClock<=0 || clock<=lastDrawClock) ? 0:Float(min(0.25,clock-lastDrawClock))
+        lastDrawClock=clock
+        let cmd=r.draw(w,drawable.texture,weatherFadeStep:fadeDt)
         if let trace {
             if testSignal {
                 NotificationCenter.default.post(name:Notification.Name("run.kan.satoyama.testDrawable"),object:self,

@@ -58,6 +58,7 @@ extension Game {
         guard let clean = pose.sanitized(for: world) else { return }
         cameraTransition = nil
         renderer.underground.mode = 0
+        renderer.resetWeatherBlend()
         detachCameraTracking(keepDetails: true)
         genealogy = nil
         renderer.compareLineage = nil

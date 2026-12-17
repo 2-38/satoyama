@@ -33,14 +33,15 @@ struct RainPool {
         guard let mesh=device.makeBuffer(bytes:sphere,length:sphere.count*2) else {throw CocoaError(.coderValueNotFound)}
         bead=mesh
     }
-    static func pools(_ world:World,_ view:ViewCone?,_ paths:Footpaths?)->[F] {
+    static func pools(_ world:World,_ view:ViewCone?,_ paths:Footpaths?,rain:Float?=nil)->[F] {
         let eye=view?.eye ?? up
         guard !world.setting.volcano,world.era<3,world.season==nil || paths != nil,
               abs(eye.x)<44,abs(eye.z)<44,eye.y>0.534,eye.y<12 else {return []}
         let top=world.reservoir.wetTop
         let saturation=smooth(0.804,0.997,top)
         let runoff=smooth(0.003,0.345,Float(world.reservoir.fast))
-        let level:Float=0.53285+(world.rain ? 0.00375:0)+0.00434*saturation+0.00168*runoff
+        let rainfall=rain ?? (world.rain ? 1:0)
+        let level:Float=0.53285+0.00375*rainfall+0.00434*saturation+0.00168*runoff
         if level<=0.5332 {return []}
         let n=Footpaths.edge
         func occupied(_ q:P)->Bool {

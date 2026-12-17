@@ -65,7 +65,7 @@ struct NearSun {
     static let span=2048
     let transform:M,settings:F
     let rowX,rowY:V
-    init?(_ camera:Camera,_ sun:V,_ daylight:Float,_ storm:Bool) {
+    init?(_ camera:Camera,_ sun:V,_ daylight:Float,_ storm:Float) {
         let strength=(1-smooth(13,24,camera.radius))*smooth(0.03,0.38,daylight)
         guard strength>0 else {return nil}
         let reach=max(0.32,1.14*camera.radius)
@@ -77,7 +77,7 @@ struct NearSun {
         let factor:Float=2/Float(Self.span),origin=dot(sun,camera.center)
         transform=M(rows:[F(x/reach,-px*factor),F(y/reach,-py*factor),
                           F(sun*(-1/180),(92+origin)/180),F(0,0,0,1)])
-        settings=F(pitch,1/Float(Self.span),strength,storm ? 0.014:0.00468)
+        settings=F(pitch,1/Float(Self.span),strength,0.00468+(0.014-0.00468)*sat(storm))
         rowX=x;rowY=y
     }
     func sees(_ p:V,_ r:Float)->Bool {

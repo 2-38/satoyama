@@ -1895,7 +1895,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base*=1.-.26*rain-.083*film;
         float2 relief=float2(grain.x,-grain.y)*(.43*grit+.03);
         if(rain>0. && film>.21 && grainPitch<.012 && u.eye.w>0.) {
-            relief-=rainTrace(p.xz,t).yz*smoothstep(.21,.97,film)*(1.-smoothstep(.003,.012,grainPitch));
+            relief-=rainTrace(p.xz,t).yz*rain*smoothstep(.21,.97,film)*(1.-smoothstep(.003,.012,grainPitch));
         }
         n=normalize(n+float3(relief.x,0.,relief.y));
         ao=.627+.373*stone.x;
@@ -6105,7 +6105,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float focus=smoothstep(.077,.36,plane-p.y)*(1.-smoothstep(1.,2.,path));
         if(u.sunGrid.w>0. && u.eye.w>0.) {
             float flux=surfaceLight(atlas,p,max(.0,plane-p.y),u);
-            color*=1.+sun*day*(.814*(flux-1.)+.115*caustic*focus);
+            color*=mix(.91,1.+sun*day*(.814*(flux-1.)+.115*caustic*focus),1.-rain);
         } else {
             color*=.91+(.59+1.34*focus)*caustic*sun*(1.-rain)*day;
         }

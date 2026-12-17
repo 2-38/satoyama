@@ -65,7 +65,7 @@ extension Game {
             previous=archive.world;frozen=false;last=0
             if creation==nil {say(archive.returnMessage(elapsed),7)}
         }
-        renderer.underground=Subsurface();genealogy=nil;watchFerry=false;watchBird=false;observedSparrow=nil;wildlifeID=nil;inspectedLot=nil;releaseFollow();renderer.volcanicView=next.world.setting.volcano
+        renderer.underground=Subsurface();renderer.resetWeatherBlend();genealogy=nil;watchFerry=false;watchBird=false;observedSparrow=nil;wildlifeID=nil;inspectedLot=nil;releaseFollow();renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)
         renderer.camera=defaultCamera;renderer.preview = .zero
         if !testing {
@@ -120,6 +120,7 @@ extension Game {
     func finishCreation(){
         requestID=UUID()
         creation=nil;renderer.globe=nil;renderer.transition=0;creatingAt=nil
+        renderer.resetWeatherBlend()
         renderer.camera=defaultCamera
         frozen=false;last=0
         refresh()

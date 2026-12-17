@@ -377,10 +377,11 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float turbulence=.63+lee.x+.89*lee.y+.52*in.activity.y;
     slope+=float2(n1-.5,n2-.5)*.105*turbulence*close;
     float splash=0.;
-    if(rain>.1 && close>0.) {
+    if(rain>.001 && close>0.) {
         float3 rings=rainCircle(q*2.51,t*1.72)+rainCircle(q*3.42+23.6,t*2.19);
-        slope+=.16*rings.xy*close;
-        splash=.023*rings.z*close;
+        float drop=smoothstep(0.,.4,rain);
+        slope+=.16*rings.xy*close*drop;
+        splash=.023*rings.z*close*drop;
     }
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
     float nv=saturate(dot(n,view));

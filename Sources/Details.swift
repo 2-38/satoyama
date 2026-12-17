@@ -778,9 +778,9 @@ final class DetailLibrary {
                 indexBuffer:fringe.indices,indexBufferOffset:0,instanceCount:n)
         }
     }
-    func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Bool) {
+    func scatterRain(_ e:MTLRenderCommandEncoder,_ state:MTLRenderPipelineState,_ view:ViewCone,_ rain:Float) {
         rainTriangles=0
-        if !rain {return}
+        if rain<=0.001 {return}
         var wet=[Placement]()
         for var place in close[Piece.spray.rawValue*4+3] {
             let z=place.z.xyz
@@ -789,7 +789,7 @@ final class DetailLibrary {
             let d=length(delta)
             if d>1.47 || !view.sees(delta,dot(delta,view.direction),width*0.733+0.165) {continue}
             let pixels=view.scale*width/max(0.046,d)
-            let visibility=smooth(1460,3060,pixels)*(1-smooth(0.89,1.47,d))
+            let visibility=smooth(1460,3060,pixels)*(1-smooth(0.89,1.47,d))*rain
             if visibility<=0.001 {continue}
             place.anchor.w=visibility
             wet.append(place)

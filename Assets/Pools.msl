@@ -25,7 +25,7 @@ vertex PoolPoint poolVS(uint id [[vertex_id]],uint k [[instance_id]],
     float2 grid=float2(id%65u,id/65u)/float2(64.,108.);
     float2 q=site.xz+(grid-.5)*float2(1.06,1.87);
     float y=site.y+pawWave(q,events).x;
-    if(u.time.y>0.) y+=rainTrace(q,u.time.x).x;
+    if(u.time.y>0.) y+=rainTrace(q,u.time.x).x*u.time.y;
     float3 p=float3(q.x,y,q.y);
     return {surfacePosition(p,u),p,site};
 }
@@ -49,7 +49,7 @@ fragment half4 poolFS(PoolPoint in [[stage_in]],half4 gravel [[color(0)]],
     view/=max(.001,dist);
     float t=u.time.x;
     float2 slope=pawWave(q,events).yz;
-    if(u.time.y>0.)slope+=rainTrace(q,t).yz;
+    if(u.time.y>0.)slope+=rainTrace(q,t).yz*u.time.y;
     float2 breeze=float2(.0024,-.0018)*sin(dot(float2(88.,-53.),q)+3.142*t);
     slope=(slope+breeze)*smoothstep(.00001,.0016,rise);
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
@@ -113,7 +113,7 @@ vertex Bead splashVS(uint id [[vertex_id]],uint particle [[instance_id]],
         offset=float3(-.017*emitter.z,0.,emitter.y*(.013+.077*scale));
         velocity.x=-emitter.z*(.22+.741*hash(key-16.1))*pressure;
         velocity.z=emitter.y*(.21+.82*hash(key+7.389))*pressure;
-        r*=1.18*smoothstep(.003,.083,pressure);
+        r*=1.18*smoothstep(.003,.083,pressure)*u.time.y;
     }
     float3 pos=float3(hit.x,base,hit.y)+offset+(velocity-float3(0,4.903*t,0))*t;
     float theta=6.2831853*float(id%13u)/12.;

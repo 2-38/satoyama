@@ -401,7 +401,7 @@ final class SunPatches {
         #if DETAIL_STUDY
         active=false
         #endif
-        guard u.dive.x>0,u.time.y==0,u.sun.w>0.01,u.dive.z<=0 else {return nil}
+        guard u.dive.x>0,u.time.y<0.999,u.sun.w>0.01,u.dive.z<=0 else {return nil}
         if order==nil {
             let stride=UInt16(side+1)
             var indices=[UInt16]()
