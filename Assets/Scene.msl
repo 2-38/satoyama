@@ -273,11 +273,14 @@ vertex Out sceneVS(uint j [[vertex_id]],device const V *v [[buffer(0)]],constant
 float shadowAt(float3 p,depth2d<float> tex,constant U& u){
     float3 q=(u.light*float4(p,1)).xyz;
     float2 uv=q.xy*float2(.5,-.5)+.5;
-    if(any(uv<0.)||any(uv>1.))return 1.;
+    if(any(uv<=0.)||any(uv>=1.)||q.z<=0.||q.z>=1.)return 1.;
+    float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+    float fade=smoothstep(0.,.06,edge)*smoothstep(0.,.04,min(q.z,1.-q.z));
+    if(fade<=0.)return 1.;
     float s=0;
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
         s+=tex.sample_compare(shadowS,uv+float2(x,y)*.000265,q.z-.00013);
-    return s/9.;
+    return mix(1.,s/9.,fade);
 }
 // Average the depths of sunward blockers to soften a shadow as it
 // separates from its caster. The focus window is defined in light
@@ -300,7 +303,7 @@ float sunlight(float3 p,float3 n,float bias,depth2d<float> wide,depth2d<float> s
     float farSun=1.;
     float3 q=(u.light*float4(p,1.)).xyz;
     float2 pos=q.xy*float2(.5,-.5)+.5;
-    if(shortSide>0. && all(pos>.001) && all(pos<.999)){
+    if(shortSide>0. && all(pos>.001) && all(pos<.999) && q.z>0. && q.z<1.){
         float boundary=q.z-divide*length(float3(u.light[0].z,u.light[1].z,u.light[2].z));
         float2 f=float2(.61,.467)/4096.;
         float2 g=float2(-f.y,f.x);
@@ -631,7 +634,7 @@ inline float3 horizonSkyBase(texture3d<half> lut,float3 d,VistaWeather w,constan
     overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
     overcastDay*=mix(.90,1.06,1.-elev);
     float3 deck=mix(night*(1.08+.25*(1.-elev)),overcastDay,w.day);
-    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    float veil=smoothstep(.42,1.,w.overcast)*.72+w.rain*.24;
     return mix(clear,deck,saturate(veil));
 }
 float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
@@ -694,7 +697,7 @@ float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
     overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
     overcastDay*=mix(.90,1.06,1.-elev);
     float3 deck=mix(night*(1.08+.25*(1.-elev)),overcastDay,w.day);
-    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    float veil=smoothstep(.42,1.,w.overcast)*.72+w.rain*.24;
     skyCol=mix(skyCol,deck,saturate(veil));
     // Solar disk & corona, properly occluded by clouds and rain.
     float sunClear=(1.-cloudAlpha*.88)*(1.-smoothstep(.45,.95,w.overcast))*(1.-w.rain);
@@ -718,7 +721,7 @@ inline float3 horizonAirFast(float3 ray,VistaWeather w,constant U& u) {
     float3 overcastDay=mix(float3(.46,.50,.56),float3(.23,.28,.34),w.rain);
     overcastDay*=mix(float3(1.),float3(1.10,.86,.74),w.lowSun*.45);
     float3 deck=mix(night*1.2,overcastDay,w.day);
-    float veil=smoothstep(.42,1.,w.overcast)*.64+w.rain*.30;
+    float veil=smoothstep(.42,1.,w.overcast)*.72+w.rain*.24;
     float3 air=mix(clear,deck,saturate(veil));
     float g=saturate(dot(ray,u.sun.xyz));
     float3 sunTint=mix(float3(1.18,1.02,.82),float3(1.52,.72,.34),w.lowSun);
@@ -730,11 +733,12 @@ inline float4 aerialHaze(float3 p,float3 view,float dist,int m,constant U& u,Vis
     float wm=vistaBlend(u);
     float fog=0.;
     if(u.stage.y>0.) {
-        float dEff=max(0.,dist-18.);
+        float dryClear=(1.-w.rain)*(1.-w.wetAir)*(1.-w.overcast*.85);
+        float dEff=max(0.,dist-mix(18.,38.,dryClear));
         float valley=exp(-max(0.,p.y)*.010);
-        // After-rain mist hugs low valleys while leaving upper slopes luminous & clear.
+        // Valley mist pools in humid/overcast/rain air; dry clear air keeps near-to-mid lowlands crisper.
         float lowMist=exp(-max(0.,p.y)*.042)*w.wetAir;
-        float k=(.00054+.00046*w.overcast+.00092*w.rain+.00014*w.wetAir)*(.66+.56*valley)+.00062*lowMist;
+        float k=(.00054+.00046*w.overcast+.00092*w.rain+.00014*w.wetAir)*(.66+mix(.56,.24,dryClear)*valley)+.00062*lowMist;
         float tableFog=1.-exp(-max(0.,dist-u.screen.z*.94)*(.00024+w.rain*.00028)*mix(1.,.08,smoothstep(360.,2400.,u.screen.z)));
         fog=mix(tableFog,1.-exp(-dEff*k),wm);
     } else {
@@ -6020,31 +6024,33 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             color+=float3(1.06,.814,.546)*incident*(1.-day)*(1.-smoothstep(6.,7.6,best));
         }
     }
-    if((u.lens.w==0. || u.screen.w>=2.) && u.stage.y>0. && max(abs(p.x),abs(p.z))>38. && m!=8 && day<.94){
-        float x=abs(p.x),z=p.z;
-        float roadX=29.+smoothstep(29.,138.,z)*(41.*sin(z*.011)+z*.075);
-        float roadZ=30.+smoothstep(29.,138.,x)*((p.x<0.?33.:31.)+(p.x<0.?23.:29.)*sin(x*(p.x<0.?.018:.016))+7.*sin(x*.043));
+    if((u.lens.w==0. || u.screen.w>=2.) && u.stage.y>0. && m!=8 && day<1.){
         float lampPool=0.;
-        // Gate streetlight pools smoothly to actual lantern spans near the 8 hamlet hubs
-        // so dusk lights never climb up the steep volcano flank or extend past road ends.
-        float westGate = (p.x<0. ? 1.:0.) * smoothstep(92.,106.,x) * (1.-smoothstep(196.,210.,x)) * (1.-smoothstep(6.,11.,p.y));
-        float eastGate = (p.x>=0. ? 1.:0.) * (1.-smoothstep(1324.,1338.,x)) * max(
-            max(smoothstep(110.,124.,x)*(1.-smoothstep(318.,332.,x)),
-                smoothstep(418.,432.,x)*(1.-smoothstep(626.,640.,x))),
-            max(smoothstep(792.,806.,x)*(1.-smoothstep(1000.,1014.,x)),
-                smoothstep(1216.,1230.,x)));
-        float southGate = (1.-smoothstep(1136.,1150.,z)) * max(
-            max(smoothstep(208.,222.,z)*(1.-smoothstep(416.,430.,z)),
-                smoothstep(628.,642.,z)*(1.-smoothstep(836.,850.,z))),
-            smoothstep(1026.,1040.,z));
-        float acrossGate=max(westGate,eastGate);
-        if(acrossGate>.001) {
-            float2 across=float2(x-round(x/18.)*18.,z-roadZ);
-            lampPool=max(lampPool,acrossGate*exp(-.057*dot(across,across)));
-        }
-        if(southGate>.001) {
-            float2 down=float2(z-round(z/18.)*18.,p.x-roadX);
-            lampPool=max(lampPool,southGate*exp(-.057*dot(down,down)));
+        if(max(abs(p.x),abs(p.z))>85.){
+            float x=abs(p.x),z=p.z;
+            float roadX=29.+smoothstep(29.,138.,z)*(41.*sin(z*.011)+z*.075);
+            float roadZ=30.+smoothstep(29.,138.,x)*((p.x<0.?33.:31.)+(p.x<0.?23.:29.)*sin(x*(p.x<0.?.018:.016))+7.*sin(x*.043));
+            // Gate streetlight pools smoothly to actual lantern spans near the 8 hamlet hubs
+            // so dusk lights never climb up the steep volcano flank or extend past road ends.
+            float westGate = (p.x<0. ? 1.:0.) * smoothstep(92.,106.,x) * (1.-smoothstep(196.,210.,x)) * (1.-smoothstep(6.,11.,p.y));
+            float eastGate = (p.x>=0. ? 1.:0.) * (1.-smoothstep(1324.,1338.,x)) * max(
+                max(smoothstep(110.,124.,x)*(1.-smoothstep(318.,332.,x)),
+                    smoothstep(418.,432.,x)*(1.-smoothstep(626.,640.,x))),
+                max(smoothstep(792.,806.,x)*(1.-smoothstep(1000.,1014.,x)),
+                    smoothstep(1216.,1230.,x)));
+            float southGate = (1.-smoothstep(1136.,1150.,z)) * max(
+                max(smoothstep(208.,222.,z)*(1.-smoothstep(416.,430.,z)),
+                    smoothstep(628.,642.,z)*(1.-smoothstep(836.,850.,z))),
+                smoothstep(1026.,1040.,z));
+            float acrossGate=max(westGate,eastGate);
+            if(acrossGate>.001) {
+                float2 across=float2(x-round(x/18.)*18.,z-roadZ);
+                lampPool=max(lampPool,acrossGate*exp(-.057*dot(across,across)));
+            }
+            if(southGate>.001) {
+                float2 down=float2(z-round(z/18.)*18.,p.x-roadX);
+                lampPool=max(lampPool,southGate*exp(-.057*dot(down,down)));
+            }
         }
         color+=albedo*(1.-day)*(.165*float3(.7,.83,1.)+float3(1.2,.72,.31)*lampPool);
     }

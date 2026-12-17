@@ -1568,6 +1568,60 @@ final class StageClock {
         Study.require(rainAll.lum<clearAll.lum*0.92,"rain should visibly dim the basin relative to clear")
         Study.require(afterSky.lum>rainSky.lum+8.0,"after-rain should brighten above active rain")
         Study.require(duskAll.lum<clearAll.lum*0.65 && duskAll.lum>12.0,"dusk should darken smoothly without crushing to black")
+        // Physical boundary continuity guards (1920×1080 so 1..3 px matches 2..6 px at 4K):
+        // (1) Oblique sun wide-shadow frustum far-plane & side boundary across foothill canopy & meadow.
+        // (2) Dusk volcanic-world moonlight continuity across the ±38 m village perimeter.
+        do {
+            let bw=1920,bh=1080
+            let bDesc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:bw,height:bh,mipmapped:false)
+            bDesc.usage=[.renderTarget,.shaderRead];bDesc.storageMode = .shared
+            let bOut=Study.value(device.makeTexture(descriptor:bDesc))
+            func renderBoundary(_ hour:Float,_ cloud:Double)->[UInt8] {
+                var world=setup("vistaBasin",renderer)
+                renderer.studySunHour=hour
+                var a=world.atmosphere ?? Atmosphere()
+                a.cloud=cloud
+                world.atmosphere=a
+                let cmd=Study.value(renderer.draw(world,bOut))
+                cmd.commit();cmd.waitUntilCompleted()
+                Study.require(cmd.status == .completed,"boundary check draw failed")
+                var px=[UInt8](repeating:0,count:bw*bh*4)
+                bOut.getBytes(&px,bytesPerRow:bw*4,from:MTLRegionMake2D(0,0,bw,bh),mipmapLevel:0)
+                return px
+            }
+            let obCheck=renderBoundary(17.55,1.1)
+            let duCheck=renderBoundary(18.85,1.3)
+            func lineStep(_ img:[UInt8],_ y0_4k:Int,_ y1_4k:Int,_ xAt4k:(Double)->Double,_ outerRight:Bool)->Double {
+                let sx=Double(bw)/3840.0,sy=Double(bh)/2160.0
+                let y0=max(0,Int(round(Double(y0_4k)*sy))),y1=min(bh-1,Int(round(Double(y1_4k)*sy)))
+                var deltas=[Double]()
+                for y in y0...y1 {
+                    let y4k=Double(y)/sy
+                    let xc=Int(round(xAt4k(y4k)*sx))
+                    guard xc>=4 && xc<bw-4 else {continue}
+                    func avg(_ lo:Int,_ hi:Int)->Double {
+                        var s=0.0,c=0.0
+                        for x in lo...hi {
+                            let o=(y*bw+x)*4
+                            s+=0.2126*Double(img[o+2])+0.7152*Double(img[o+1])+0.0722*Double(img[o]);c+=1
+                        }
+                        return s/max(1,c)
+                    }
+                    let left=avg(xc-3,xc-1),right=avg(xc+1,xc+3)
+                    deltas.append(outerRight ? (right-left):(left-right))
+                }
+                deltas.sort()
+                return deltas.isEmpty ? 0:deltas[deltas.count/2]
+            }
+            let obCanopy=lineStep(obCheck,910,959,{2559.0-0.018*($0-900.0)},true)
+            let obMeadow=lineStep(obCheck,1000,1051,{2559.0-0.018*($0-900.0)},true)
+            let duBorder=lineStep(duCheck,1430,2109,{1210.8-0.395*($0-1407.0)},false)
+            print("vista-boundary obliqueCanopyStep",String(format:"%.2f",obCanopy),
+                  "obliqueMeadowStep",String(format:"%.2f",obMeadow),
+                  "duskBorderStep",String(format:"%.2f",duBorder))
+            Study.require(abs(obCanopy)<8.0 && abs(obMeadow)<6.0,"oblique shadow frustum boundary step too sharp: canopy=\(obCanopy) meadow=\(obMeadow)")
+            Study.require(abs(duBorder)<4.5,"dusk ±38m village perimeter lighting step too sharp: \(duBorder)")
+        }
         // Regression sanity: face, underwater, night bay.
         for check in [("human",false),("below",false),("island",true)] {
             let px=renderFrame(check.0,dark:check.1)
