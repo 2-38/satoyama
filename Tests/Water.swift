@@ -425,4 +425,72 @@ func hydrologyTrials() throws {
         Study.require(v9.farmStatusLabel(lowLot)?.contains("過湿") == true)
         print("farm visual state & observation label OK",v9.farmStatusLabel(lowLot) ?? "",v9.farmStatusLabel(upLot) ?? "")
     }
+
+    // 7. Post-rain shelter return in v9 (grace window, anti-thrash, no teleport, state separation, v8 invariance).
+    do {
+        var a=established
+        a.world.atmosphere?.override=240
+        for _ in 0..<240 { a.advanceCalendar(Season.pulse,reset:false) }
+        let shelterDuringRain=a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(shelterDuringRain>=8,"expected residents sheltering during rain")
+        // Stop rain: brief 1-pulse clearing must not thrash all sheltering residents out immediately.
+        a.world.atmosphere?.override = -240
+        var maxDisp:Float=0
+        func stepAndMeasure(_ arch:inout Archive,_ count:Int,_ span:Int) {
+            for _ in 0..<count {
+                let prev=arch.world.people.map{$0.p}
+                if span>=Season.pulse { arch.advanceCalendar(Season.pulse,reset:false) }
+                else { arch.forward() }
+                for i in 0..<min(prev.count,arch.world.people.count) {
+                    maxDisp=max(maxDisp,distance(prev[i],arch.world.people[i].p))
+                }
+            }
+        }
+        stepAndMeasure(&a,1,Season.pulse)
+        Study.require(!a.world.rain)
+        let shelterAt1=a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(shelterAt1>0,"brief 1-pulse clear break should not empty shelter immediately")
+        // Within 5 dry pulses (~1.5h) all sheltering residents return smoothly without teleporting.
+        stepAndMeasure(&a,4,Season.pulse)
+        let shelterAt5=a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(shelterAt5==0,"all residents should leave 雨宿り within 5 dry pulses, got \(shelterAt5)")
+        Study.require(maxDisp<0.65,"no mid-walk teleport during post-rain return, maxDisp=\(maxDisp)")
+        // At +80 pulses (24h dry) shelter remains 0.
+        for _ in 0..<75 { a.advanceCalendar(Season.pulse,reset:false) }
+        Study.require(a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count==0)
+
+        // Active-speed (1x, span=1) post-rain return: natural 4..9s staggered grace without teleport.
+        var act=established
+        act.world.atmosphere?.override=120
+        for _ in 0..<120 { act.advanceCalendar(Season.pulse,reset:false) }
+        act.world.season?.span=1
+        act.world.atmosphere?.override = -120
+        act.world.rain=false
+        let activeStart=act.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(activeStart>=6)
+        maxDisp=0
+        stepAndMeasure(&act,20,1)
+        let activeAt2s=act.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(activeAt2s>0,"active-speed clearing should keep short grace at 2s")
+        stepAndMeasure(&act,75,1)
+        let activeAt95=act.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
+        Study.require(activeAt95==0,"active-speed residents should return within 9.5s, got \(activeAt95)")
+        Study.require(maxDisp<0.65,"no teleport at active speed, maxDisp=\(maxDisp)")
+
+        // Hazard evacuation ("避難") must remain untouched when rain stops.
+        var haz=established.world
+        haz.rain=false; haz.season?.dryTicks=20
+        haz.people[0].intent="避難"; haz.people[0].flee=haz.tick+60; haz.people[0].next=haz.tick+60
+        haz.step()
+        Study.require(haz.people[0].intent=="避難")
+
+        // Legacy v8 (hydrology == nil) invariance: dryTicks stays nil and shelter next is untouched.
+        var v8=established.world
+        v8.season?.hydrology=nil; v8.season?.dryTicks=nil; v8.rain=false
+        v8.people[0].intent="雨宿り"; v8.people[0].next=v8.tick+150
+        let savedNext=v8.people[0].next
+        v8.step()
+        Study.require(v8.season?.dryTicks==nil && v8.people[0].next==savedNext && v8.people[0].intent=="雨宿り")
+        print("post-rain shelter return OK rain=\(shelterDuringRain) +1p=\(shelterAt1) +5p=\(shelterAt5) active=\(activeStart)->\(activeAt2s)->\(activeAt95) maxDisp=\(String(format:"%.3f",maxDisp))")
+    }
 }

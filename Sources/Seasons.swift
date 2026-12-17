@@ -63,6 +63,7 @@ struct Season: Codable {
     var companionWave = 0
     var households:Int?
     var hydrology:Int?
+    var dryTicks:Int?
     var lastArrival = 0
     var pulses: Int { elapsed / Self.pulse }
     var days: Int { elapsed / Self.day }

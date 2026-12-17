@@ -303,6 +303,10 @@ struct World:Codable {
         let lastFamily=familyTime,lastPet=petTime
         if let origin=setting.origin {season?.advance(origin)}
         environment()
+        if season?.hydrology != nil {
+            let prevDry = season?.dryTicks ?? 0
+            season?.dryTicks = rain ? 0 : min(10_000, prevDry + 1)
+        }
         let range=season.map{WildRange(lots:lots,coast:setting.coastline,camp:$0.camp)}
         let soilWet:Float?=season?.hydrology != nil ? reservoir.wetTop:nil
         ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet)
@@ -365,6 +369,14 @@ struct World:Codable {
                 if a.p.x*sign>4.72 {a.crossing=nil}
                 people[j]=a
                 continue
+            }
+            if let clock=season, clock.hydrology != nil,
+               !rain, !activeHazard, a.intent=="雨宿り",
+               a.flee<=tick, a.trip==nil, a.crossing==nil, a.atCup==nil, a.assignment==nil,
+               !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
+                let dry=clock.dryTicks ?? 0
+                let grace=clock.span>=600 ? (2+j%3):(40+(j*7)%46)
+                if dry>=grace && a.next>tick {a.next=tick}
             }
             if (tick>=a.next || a.flee==tick) && a.trip==nil {decide(&a,j)}
             let lane:Float=a.p.x>0 ? Walkway.bankX:-Walkway.bankX
