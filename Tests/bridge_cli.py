@@ -172,7 +172,7 @@ def check_mcp_protocol(exe):
 
 
 def main():
-    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else (
+    exe = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
         Path(__file__).resolve().parents[1] / "Satoyama.app" / "Contents" / "Helpers" / "satoyama"
     )
     if not exe.is_file():
