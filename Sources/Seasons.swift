@@ -62,6 +62,7 @@ struct Season: Codable {
     var arrival = 0
     var companionWave = 0
     var households:Int?
+    var hydrology:Int?
     var lastArrival = 0
     var pulses: Int { elapsed / Self.pulse }
     var days: Int { elapsed / Self.day }
@@ -108,7 +109,114 @@ extension World {
     var hasHarbour: Bool {season == nil || era >= 2}
     var hasTrails: Bool {season == nil || era >= 2}
     var hasPaths: Bool {season == nil || season?.settled != nil}
-    var waterInNature: Float {season == nil ? water:max(water, Float(reservoir.soil) + 26)}
+    var waterInNature: Float {
+        guard season != nil else {return water}
+        if season?.hydrology != nil {
+            let river=Float(atmosphere?.river ?? 7)
+            return max(0,Float(reservoir.soil)*4.5+Float(reservoir.slow)*4.0+river*1.4)
+        }
+        return max(water, Float(reservoir.soil) + 26)
+    }
+
+    // Impervious surface fraction from built non-farm lots and urban paving.
+    var imperviousFraction: Float {
+        var built:Float=0
+        for lot in lots where lot.use != .vacant && lot.use != .farm {
+            switch lot.use {
+            case .tower,.flat: built+=1.4
+            case .mill,.shop: built+=1.0
+            default: built+=0.65
+            }
+        }
+        return sat(0.04+built*0.015+Float(era)*0.045)
+    }
+
+    // Local terrain hydrology for a parcel: river proximity, slope and solar exposure.
+    func farmTerrain(_ j:Int)->(riparian:Float,slope:Float,exposure:Float) {
+        let p=site(j)
+        let riparian=1-smooth(4.5,19.0,bank(p))
+        let dx=ground(p+P(2,0))-ground(p-P(2,0))
+        let dz=ground(p+P(0,2))-ground(p-P(0,2))
+        let slope=sat(hypot(dx,dz)*0.45)
+        let exposure:Float=(p.y>0)==(setting.latitude>0) ? 1.0:0.76
+        return (riparian,slope,exposure)
+    }
+
+    func initialFarmMoisture(_ j:Int)->Float {
+        let t=farmTerrain(j)
+        return sat(Float(reservoir.soil/4.2)*0.75+t.riparian*0.22-t.slope*0.10)
+    }
+
+    func farmMoisture(_ j:Int)->Float {
+        guard lots.indices.contains(j) else {return 0}
+        return lots[j].moisture ?? initialFarmMoisture(j)
+    }
+
+    func farmYieldFactor(_ moisture:Float,_ j:Int)->Float {
+        let m=sat(moisture)
+        let dryCurve=0.15+0.85*smooth(0.04,0.48,m)
+        let optimalBonus=0.14*smooth(0.42,0.60,m)*(1-smooth(0.76,0.92,m))
+        let waterlogPenalty=0.28*smooth(0.82,0.98,m)+(rain ? 0.10:0)
+        let moistureScore=max(0.12,dryCurve+optimalBonus-waterlogPenalty)
+        let warmth:Float=0.78+0.26*smooth(0,22,temperature)
+        let lightMod:Float=0.92+0.12*farmTerrain(j).exposure
+        return max(0.12,moistureScore*warmth*lightMod)
+    }
+
+    mutating func enableHydrology() {
+        guard season != nil, season?.hydrology == nil else {return}
+        season?.hydrology=1
+        if reservoir.wetTop==0 && reservoir.soil>0 {
+            reservoir.wetTop=sat(Float(reservoir.soil/4.2))
+            reservoir.wetMid=sat(Float(reservoir.soil/4.4)*0.72)
+            reservoir.wetDeep=sat(Float(reservoir.slow/2.2)*0.78+reservoir.wetMid*0.22)
+        }
+        for j in lots.indices where lots[j].use == .farm && lots[j].moisture==nil {
+            lots[j].moisture=initialFarmMoisture(j)
+        }
+    }
+
+    // Auditable per-pulse village water budget separating physical inflows and uses.
+    struct WaterBudget {
+        var riverSpringIntake:Float=0
+        var streamFetch:Float=0
+        var rainCatchment:Float=0
+        var unbackedInflow:Float=0
+        var domesticUse:Float=0
+        var irrigationUse:Float=0
+        var storageEvap:Float=0
+        var totalInflow:Float {riverSpringIntake+streamFetch+rainCatchment+unbackedInflow}
+        var totalOutflow:Float {domesticUse+irrigationUse+storageEvap}
+        var net:Float {totalInflow-totalOutflow}
+    }
+
+    func pulseWaterBudget(irrigationUse:Float=0)->WaterBudget {
+        guard !isWilderness else {return WaterBudget()}
+        let human=Float(population)
+        let companions:Float=season?.households==nil ? 0:Float(people.count-population)
+        let domestic=(human*0.37+companions*0.085)/80
+        guard season?.hydrology != nil else {
+            let rainBonus:Float=rain ? 5.0/80.0:0
+            let draw:Float=season?.households != nil && water<48 && !activeHazard ? min(5,human*0.15)/80:0
+            return WaterBudget(riverSpringIntake:0,streamFetch:0,rainCatchment:rainBonus,
+                               unbackedInflow:12.0/80.0+draw,domesticUse:domestic,
+                               irrigationUse:0,storageEvap:0)
+        }
+        let river=Float(max(0,atmosphere?.river ?? 7))
+        let riverFactor=sat(river/4.8)
+        let springFactor=sat(Float(max(0,reservoir.flux))/0.016)
+        let sourceFactor=0.72*riverFactor+0.28*springFactor
+        let baseIntake=(9.2+min(8.0,human*0.21))*sourceFactor/80
+        let fetch:Float=(water<62 && !activeHazard) ? min(5.8,human*0.20)*riverFactor/80:0
+        let rainAmt=Float(max(0,atmosphere?.rainfall ?? (rain ? 0.25:0)))
+        let rainCatch=rainAmt*(0.18+Float(era)*0.03)
+        let sun=max(0,cos((hour-12)*Float.pi/max(0.01,daylight)))
+        let heat=min(1.45,max(0.22,(temperature+9)/32))
+        let evap=(water/180)*(0.65+1.55*heat*(0.35+0.65*sun))*(rain ? 0.15:1.0)/80
+        return WaterBudget(riverSpringIntake:baseIntake,streamFetch:fetch,rainCatchment:rainCatch,
+                           unbackedInflow:0,domesticUse:domestic,
+                           irrigationUse:max(0,irrigationUse),storageEvap:max(0,evap))
+    }
 
     // The old footprint remains a parcel boundary for walking and impacts.
     // Vary actual building positions, independent of the simulation RNG.
@@ -210,16 +318,57 @@ extension World {
             lots[j].damage=max(0,lots[j].damage-2)
             if lots[j].damage==0 {lots[j].work=5}
         }
-        let farms=lots.filter{$0.use == .farm}.count
         let human=Float(population)
-        let harvest:Float=(2.2+Float(farms)*3.9)*(rain ? 1.25:1)
         let companions:Float=season?.households==nil ? 0:Float(people.count-population)
+        guard season?.hydrology != nil else {
+            let farms=lots.filter{$0.use == .farm}.count
+            let harvest:Float=(2.2+Float(farms)*3.9)*(rain ? 1.25:1)
+            food=min(180,max(0,food+(harvest-human*0.41-companions*0.105)/80))
+            // A larger settlement sends people to the stream as its reserves
+            // fall. Collection stops during evacuations. The display's water
+            // store counts supplies, independent of the rainfall ledger.
+            let draw:Float=season?.households != nil && water<48 && !activeHazard ? min(5,human*0.15):0
+            water=min(180,max(0,water+((rain ? 17:12)+draw-human*0.37-companions*0.085)/80))
+            return
+        }
+        // v9 coupled soil-moisture agriculture and physical-source village water budget.
+        let rainAmt=Float(max(0,atmosphere?.rainfall ?? (rain ? 0.25:0)))
+        let sun=max(0,cos((hour-12)*Float.pi/max(0.01,daylight)))
+        let heat=min(1.45,max(0.22,(temperature+9)/32))
+        let riverNorm=sat(Float(max(0,atmosphere?.river ?? 7))/7.0)
+        let gwNorm=sat(Float(max(0,reservoir.slow))/2.2)
+        let wetDamp:Float=rain ? 0.25:1.0
+        var farmHarvest:Float=0
+        var irrigationCost:Float=0
+        var availableForIrrigation=max(0,water-8.0)
+        let canIrrigate = !rain && !activeHazard && population>0 && (hour>=6 && hour<=19 || (season?.span ?? 1)>=Season.pulse)
+        for j in lots.indices where lots[j].use == .farm {
+            let t=farmTerrain(j)
+            var m=lots[j].moisture ?? initialFarmMoisture(j)
+            let rainGain=rainAmt*(0.46-0.16*t.slope)
+            let seepGain=(0.0004+0.0048*t.riparian)*(0.55*riverNorm+0.45*gwNorm)*max(0,0.74-m)
+            let evapLoss=(0.0020+0.0105*sun)*heat*(0.80+0.30*t.exposure)*wetDamp*sat(m/0.32)*(0.55+0.45*m)
+            let drainLoss=max(0,m-0.68)*(0.035+0.14*t.slope+0.07*(1-t.riparian))
+            m=sat(m+rainGain+seepGain-evapLoss-drainLoss)
+            if canIrrigate && m<0.44 && availableForIrrigation>0.001 {
+                let need=0.44-m
+                let desiredAdd=min(need*0.075,min(0.014,human*0.00075))
+                let cost=min(availableForIrrigation,desiredAdd*4.5)
+                let applied=cost/4.5
+                m=sat(m+applied)
+                availableForIrrigation-=cost
+                irrigationCost+=cost
+            }
+            lots[j].moisture=m
+            farmHarvest+=4.15*farmYieldFactor(m,j)
+        }
+        let farmCount=lots.filter{$0.use == .farm}.count
+        let forageBase:Float=farmCount==0 ? 2.65:2.2
+        let forage:Float=forageBase*(0.72+0.28*smooth(0.05,0.50,reservoir.wetTop))
+        let harvest=forage+farmHarvest
         food=min(180,max(0,food+(harvest-human*0.41-companions*0.105)/80))
-        // A larger settlement sends people to the stream as its reserves
-        // fall. Collection stops during evacuations. The display's water
-        // store counts supplies, independent of the rainfall ledger.
-        let draw:Float=season?.households != nil && water<48 && !activeHazard ? min(5,human*0.15):0
-        water=min(180,max(0,water+((rain ? 17:12)+draw-human*0.37-companions*0.085)/80))
+        let budget=pulseWaterBudget(irrigationUse:irrigationCost)
+        water=min(180,max(0,water+budget.net))
     }
 
     // Weather can add time to site preparation, but cannot speed up
@@ -296,11 +445,13 @@ extension World {
             lots[j].work-=1
             if lots[j].work==0 {
                 lots[j].use=lots[j].plan;lots[j].plan = .vacant
+                if lots[j].use == .farm && s.hydrology != nil {lots[j].moisture=initialFarmMoisture(j)}
                 if lots[j].use == .home && s.settled==nil {s.settled=d}
                 if [.tower,.flat].contains(lots[j].use) && s.highRise==nil {s.highRise=d}
             }
         }
-        guard ample,d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
+        let needFirstFarm=s.hydrology != nil && farms==0 && !homes.isEmpty && d>=s.arrival+24 && water>4
+        guard (ample || needFirstFarm),d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
         let target: Use
         if homes.isEmpty || (housing<min(30, population+4) && d<s.arrival+49) {target = .home}
         else if era==4 && d>=355 && s.highRise==nil {target = .tower}

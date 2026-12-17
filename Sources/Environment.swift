@@ -57,6 +57,32 @@ struct Reservoir:Codable {
         wetDeep+=(wetMid-wetDeep)*0.076
         if flux>0.02 {drops+=min(2.6,0.43+Float(flux)*9)}
     }
+    // Coupled infiltration, interflow and multi-day groundwater baseflow (v9 hydrology).
+    // Preserves exact mass conservation: soil + fast + slow + discharged + evaporated.
+    mutating func stepHydrology(_ rain:Double,_ demand:Double=0.009) {
+        let input=max(0,rain)
+        let evapReq=max(0,demand)
+        soil+=input
+        let loss=min(soil,evapReq)
+        soil-=loss;evaporated+=loss
+        let crack=max(0,soil-3.8)*0.24
+        let avail=max(0,soil-crack-0.40)
+        let seep=min(soil-crack,avail*0.0075)
+        soil-=crack+seep
+        fast+=crack;slow+=seep
+        let fastFlow=fast*0.20
+        let slowFlow=slow*0.0022
+        flux=fastFlow+slowFlow
+        fast-=fastFlow;slow-=slowFlow
+        discharged+=flux
+        let topTarget=sat(Float(soil/4.2)+Float(min(0.18,input*0.55)))
+        wetTop+=(topTarget-wetTop)*(input>0 ? 0.46:0.14)
+        let midTarget=sat(Float(soil/4.4)*0.72+Float(min(1.0,fast/0.8))*0.28)
+        wetMid+=(midTarget-wetMid)*0.10
+        let deepTarget=sat(Float(slow/2.2)*0.78+wetMid*0.22)
+        wetDeep+=(deepTarget-wetDeep)*0.045
+        if flux>0.015 {drops+=min(2.6,0.35+Float(flux)*9)}
+    }
 }
 struct Ferry:Codable {
     var phase=0, completed=0, cancelled=0, passengers=0, visitors=0
@@ -119,9 +145,13 @@ extension World {
         }
         if season?.changedPulse ?? (tick%10==0) {
             var air=atmosphere ?? Atmosphere()
-            rain=air.step(&reservoir,hour,temperature,daylight,precipitation,season == nil ? seconds:Float(wildTime),habitat)
+            if season?.hydrology != nil {
+                rain=air.stepHydrology(&reservoir,hour,temperature,daylight,precipitation,Float(wildTime),habitat,imperviousFraction)
+            } else {
+                rain=air.step(&reservoir,hour,temperature,daylight,precipitation,season == nil ? seconds:Float(wildTime),habitat)
+                if !isWilderness {water=min(220,water+Float(reservoir.flux)*0.16)}
+            }
             atmosphere=air
-            if !isWilderness {water=min(220,water+Float(reservoir.flux)*0.16)}
             if setting.coastline && hasHarbour { ferry.partner=min(180,ferry.partner+0.07) }
         }
         if setting.coastline && hasHarbour && (season?.changedPulse ?? true) { ferry.sail(rain || activeHazard,&food,population) }
@@ -190,6 +220,7 @@ struct Atmosphere:Codable {
     var returned=0.0, external=0.0, transpiration=0.0
     var evaporation=0.0, wind=0.0, downpour=false, override=0
     var taggedLow=0.0, taggedHigh=0.0, taggedCloud=0.0, fromSea=0.0
+    var rainfall:Double?, runoffRate:Double?
     func balance(_ r:Reservoir)->Double {sea+river+low+high+cloud+r.soil+r.fast+r.slow-external}
     mutating func step(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float)->Bool {
         let sun=max(0,cos((Double(hour)-12)*Double.pi/max(0.01,Double(daylight))))
@@ -226,6 +257,73 @@ struct Atmosphere:Codable {
         r.step(rain-runoff,land)
         river+=r.flux+runoff
         let out=max(0,river-7)*0.051
+        river-=out;sea+=out
+        return rain>0
+    }
+    // Synoptic wet/dry spells, regional precipitation scaling, water-limited
+    // evapotranspiration, and impervious + saturation-excess runoff (v9 hydrology).
+    mutating func stepHydrology(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float,_ impervious:Float=0.05)->Bool {
+        let sun=max(0,cos((Double(hour)-12)*Double.pi/max(0.01,Double(daylight))))
+        let heat=min(1.45,max(0.22,(Double(temp)+9)/32))
+        wind=0.5+0.27*sin(Double(t)*0.093)+0.2*cos(Double(t)*0.017)
+        // Multi-day synoptic regime: negative = clear high pressure, positive = wet front.
+        let synoptic=0.58*sin(Double(t)*0.0095+0.4)+0.42*cos(Double(t)*0.0041-0.8)
+        let pptNorm=max(0.22,min(2.40,Double(ppt)/110.0))
+        let capacity=1.14+heat*1.84
+        let humidity=min(1,low/capacity)
+        let wetSuppress=(downpour || override>0) ? 0.28:1.0
+        let sunBoost=1.0+max(0,-synoptic)*0.32
+        let demand=(0.025+0.095*sun)*heat*(1-humidity*0.78)*(0.66+wind)*wetSuppress*sunBoost
+        let frontalPull=0.58+0.42*max(-0.6,synoptic)
+        let winterSea=(temp<7 && ppt>60) ? 0.008*max(0,(7-Double(temp))/10.0)*pptNorm:0
+        let marineBase=(0.013+0.022*heat*(0.35+0.65*sun)+winterSea)*(0.36+0.84*pptNorm)*(1-humidity*0.72)*(0.65+0.65*wind)*frontalPull
+        let marine=min(sea,max(0,marineBase))
+        let riverExposure=min(1.0,max(0.0,river/6.0))
+        let inland=min(river,demand*0.14*riverExposure)
+        sea-=marine;river-=inland
+        let soilFactor=min(1.0,max(0.0,r.soil/3.2))
+        let rootFactor=Double(smooth(0.18,2.4,Float(r.soil)))
+        let bareEvap=demand*0.085*soilFactor
+        let plant=min(max(0,r.soil-bareEvap),demand*0.13*Double(green)*(0.18+0.82*sun)*rootFactor)
+        transpiration+=plant
+        let land=min(r.soil,bareEvap+plant)
+        evaporation=marine+inland+land
+        low+=evaporation;taggedLow+=marine
+        let liftRate=max(0.016,(0.048+wind*0.12)*(1.0+0.48*synoptic))
+        let lift=low*liftRate
+        let tag=taggedLow*lift/max(low,1e-12)
+        low-=lift;taggedLow-=tag;high+=lift;taggedHigh+=tag
+        // High-pressure subsidence warms/dries upper air and suppresses condensation,
+        // creating real multi-day sunny breaks even in warm summer months.
+        let cold=capacity*max(0.16,0.92-0.28*wind-0.14*sun-0.46*synoptic)
+        let condense=min(high,max(-cloud*0.18,(high-cold)*0.34))
+        let fraction=condense>0 ? taggedHigh/max(high,1e-12):taggedCloud/max(cloud,1e-12)
+        high-=condense;cloud+=condense;taggedHigh-=condense*fraction;taggedCloud+=condense*fraction
+        let baseThreshold=Self.rainThreshold(ppt)
+        // Cold maritime fronts (e.g. northern Japan winters) precipitate at lower cloud column water.
+        let coldFront=(temp<7 && ppt>55) ? max(0,(7-Double(temp))/10.0)*2.15:0
+        let ridgeBlock=synoptic < -0.05 ? (-synoptic-0.05)*6.8:0
+        let threshold=max(1.9,baseThreshold+0.45-coldFront-max(0,synoptic)*2.4+ridgeBlock)
+        if cloud>threshold { downpour=true }
+        if cloud<0.28 || (synoptic < -0.25 && cloud<threshold*0.65) { downpour=false }
+        let naturalRate=min(cloud,0.24+0.12*max(0,synoptic))
+        let natural=override==0 && downpour ? naturalRate:0
+        let manual=override>0 ? 0.29:0
+        if override != 0 {override+=override>0 ? -1:1}
+        let marker=taggedCloud*natural/max(cloud,1e-12)
+        taggedCloud-=marker;fromSea+=marker
+        returned+=natural;cloud-=natural;external+=manual
+        let rain=manual+natural
+        let imp=max(0.0,min(0.65,Double(impervious)))
+        let directRunoff=rain*imp*0.72
+        let perviousRain=rain-directRunoff
+        let satFrac=max(0.0,min(0.58,(r.soil-3.6)*0.30))
+        let runoff=directRunoff+perviousRain*satFrac
+        rainfall=rain
+        runoffRate=runoff
+        r.stepHydrology(rain-runoff,land)
+        river+=r.flux+runoff
+        let out=river*0.0022+max(0,river-6.0)*0.048
         river-=out;sea+=out
         return rain>0
     }

@@ -26,6 +26,7 @@ struct Lot:Codable {
     var plan:Use = .vacant
     var damage=0
     var work=0
+    var moisture:Float?
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
 struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool?; var span:Int? }
@@ -107,6 +108,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==15 {enableHydrology();return}
         if e.kind==14 {season?.households=1;return}
         if e.kind==13 {
             if let n=e.span,(1...Season.pulse).contains(n) {season?.span=n}
@@ -242,6 +244,22 @@ struct World:Codable {
             a.intent="水飲み"; a.goal=city ? localStop(a,j,home):P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
         } else if choice==0 || a.hunger>0.95 {
             a.intent="ごはん"; a.goal=refuge
+        } else if season?.hydrology != nil && a.species==0 && !rain && hour>=6 && hour<=19 &&
+                  !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) &&
+                  water<36 && (atmosphere?.river ?? 0)>0.8 && rng.r()<0.28 {
+            a.intent="水飲み"; a.goal=city ? localStop(a,j,home):P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
+        } else if season?.hydrology != nil && a.species==0 && !rain && hour>=6 && hour<=19 &&
+                  !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) &&
+                  people.filter({$0.species==0 && $0.intent=="畑仕事"}).count < max(2,lots.filter({$0.use == .farm}).count*2),
+                  let target=lots.indices.filter({lots[$0].use == .farm && farmMoisture($0)<0.48}).min(by:{farmMoisture($0)<farmMoisture($1)}),
+                  (choice==2 || rng.r()<0.18) {
+            a.intent="畑仕事"; a.goal=entrance(target)+P(rng.r(-2.2,2.2),0)
+        } else if season?.hydrology != nil && a.species==0 && !rain && hour>=6 && hour<=19 &&
+                  !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) &&
+                  people.filter({$0.species==0 && $0.intent=="畑仕事"}).count < max(2,lots.filter({$0.use == .farm}).count*2),
+                  let target=lots.indices.filter({lots[$0].use == .farm && farmMoisture($0)>0.82}).max(by:{farmMoisture($0)<farmMoisture($1)}),
+                  (choice==2 || rng.r()<0.14) {
+            a.intent="畑仕事"; a.goal=entrance(target)+P(rng.r(-2.2,2.2),0)
         } else if a.species==0, let j=building, choice==2 {
             a.intent="普請"; a.goal=entrance(j)
         } else if a.species != 0 && choice==4 {
@@ -258,10 +276,17 @@ struct World:Codable {
             let peer=people[Int(rng.r(0,Float(people.count)))]
             a.goal=city && busyWalking(peer) ? refuge:peer.p
         } else {
-            let ids=lots.indices.filter{lots[$0].use != .vacant}
-            let j=ids.isEmpty ? (season?.camp ?? 0):ids[Int(rng.r(0,Float(ids.count)))]
-            a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
-            a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
+            let farms=season?.hydrology != nil && a.species==0 && !rain ? lots.indices.filter{lots[$0].use == .farm}:[]
+            if !farms.isEmpty && (reservoir.wetTop>0.55 || rng.r()<0.45) {
+                let f=farms[Int(rng.r(0,Float(farms.count)))]
+                a.goal=entrance(f)+P(rng.r(-2.2,2.2),0)
+                a.intent="畑仕事"
+            } else {
+                let ids=lots.indices.filter{lots[$0].use != .vacant}
+                let j=ids.isEmpty ? (season?.camp ?? 0):ids[Int(rng.r(0,Float(ids.count)))]
+                a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
+                a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
+            }
         }
         if a.intent=="交流" {planVisit(&a)}
         if !hasBridge && a.p.x*a.goal.x<0 {a.goal.x = -a.goal.x}
@@ -279,7 +304,8 @@ struct World:Codable {
         if let origin=setting.origin {season?.advance(origin)}
         environment()
         let range=season.map{WildRange(lots:lots,coast:setting.coastline,camp:$0.camp)}
-        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range)
+        let soilWet:Float?=season?.hydrology != nil ? reservoir.wetTop:nil
+        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet)
         if season == nil ? tick%20==0 : (lastPet/20 != petTime/20 && !people.isEmpty) {pets()}
         if setting.terrain==1 {
             var bird=fisher ?? Kingfisher(rng:RNG(seed:setting.seed &+ 91))
@@ -416,6 +442,19 @@ struct World:Codable {
                     a.heading+=atan2(sin(atan2(q.x,q.y)-a.heading),cos(atan2(q.x,q.y)-a.heading))*0.32
                 }
                 if a.intent=="普請" || a.intent=="散歩" { a.experience=sat(a.experience+0.003) }
+                if season?.hydrology != nil && a.species==0 && a.intent=="畑仕事" {
+                    a.experience=sat(a.experience+0.002)
+                    if let f=lots.indices.first(where:{lots[$0].use == .farm && distance(entrance($0),a.p)<3.5}) {
+                        let m=farmMoisture(f)
+                        if m<0.60 && water>4.0 {
+                            let add:Float=0.004
+                            lots[f].moisture=sat(m+add)
+                            water=max(4.0,water-add*3.5)
+                        } else if m>0.84 {
+                            lots[f].moisture=max(0.76,m-0.005)
+                        }
+                    }
+                }
                 if (a.intent=="ごはん" || a.intent=="休息") && food>0.1 { a.hunger=max(0,a.hunger-0.04) }
                 if (a.intent=="水飲み" || a.intent=="休息") && water>0.1 {
                     let before=a.thirst

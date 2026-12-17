@@ -115,7 +115,7 @@ struct Ecology:Codable {
         case .sparrow:return P(rng.r(3.5,13),rng.r(-5,4))
         }
     }
-    mutating func step(_ frame:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float,_ ageTick:Int?=nil,_ elapsed:Bool=true,_ landscape:WildRange?=nil) {
+    mutating func step(_ frame:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float,_ ageTick:Int?=nil,_ elapsed:Bool=true,_ landscape:WildRange?=nil,_ soilWetness:Float?=nil) {
         let tick=ageTick ?? frame
         if stock==nil {
             stock=Stock(rng.seed)
@@ -129,10 +129,20 @@ struct Ecology:Codable {
         let night=day<5.7 || day>18.4
         let second=elapsed && tick%10==0
         if second {
-            let gain=(0.023+habitat*0.06)*(rain ? 1.2:1)
-            divergence!.nectar=simd_min(P(repeating:16),divergence!.nectar+P(repeating:gain))
-            grass=min(90,grass+(0.093+habitat*0.14)*fertility*(rain ? 1.35:1)+subsidy)
-            plankton=min(110,plankton+(0.18+habitat*0.13)*fertility+subsidy)
+            if let wet=soilWetness {
+                let moist=0.18+1.12*smooth(0.08,0.72,wet)
+                let riverOk=0.25+0.85*sat(water/22)
+                let gain=(0.023+habitat*0.06)*moist
+                divergence!.nectar=simd_min(P(repeating:16),divergence!.nectar+P(repeating:gain))
+                let dryLoss:Float=wet<0.22 ? (0.22-wet)*0.48:0
+                grass=max(4,min(90,grass+(0.093+habitat*0.14)*fertility*moist-dryLoss+subsidy))
+                plankton=max(4,min(110,plankton+(0.18+habitat*0.13)*fertility*riverOk+subsidy))
+            } else {
+                let gain=(0.023+habitat*0.06)*(rain ? 1.2:1)
+                divergence!.nectar=simd_min(P(repeating:16),divergence!.nectar+P(repeating:gain))
+                grass=min(90,grass+(0.093+habitat*0.14)*fertility*(rain ? 1.35:1)+subsidy)
+                plankton=min(110,plankton+(0.18+habitat*0.13)*fertility+subsidy)
+            }
         }
         var deaths=Set<Int>(), newborns=[Critter]()
         for j in animals.indices {

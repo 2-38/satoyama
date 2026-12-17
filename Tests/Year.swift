@@ -359,7 +359,7 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         Study.require(w.ecology.animals.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
         let pets=w.people.compactMap{$0.pet}
         Study.require(pets.count==w.people.count-w.population && Set(pets.map{$0.id}).count==pets.count)
-        Study.require(pets.count<=16 && a.dynamics==8)
+        Study.require(pets.count<=16 && a.dynamics==9)
         if let book=w.kennel {
             let families=Study.value(book.stock).family
             Study.require(families.count==4+book.births+(book.adoptions ?? 0))
@@ -417,8 +417,8 @@ func formerCalendar(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==8)
-        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.world.season?.households==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==9)
+        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -441,6 +441,48 @@ func formerCalendar(_ root:URL)throws {
         let untouched=try Data(contentsOf:earlier)
         Study.require(before==after && untouched==copy)
         print("from v7",days,old.tick,"to",now.day,now.tick,"original and replay match")
+        fflush(stdout)
+    }
+}
+
+func formerHydrology(_ root:URL)throws {
+    let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer{try? FileManager.default.removeItem(at:dir)}
+    for days in [0,15,141,370] {
+        let file=root.appendingPathComponent("v8-\(days).plist")
+        let before=try Data(contentsOf:file)
+        var a=try Store(url:file).load()
+        let old=a.world
+        Study.require(a.dynamics==8 && a.validClock && old.season?.households==1 && old.season?.hydrology==nil)
+        a.snapshots=[]
+        try Test.same(a.past(old.tick).world,old)
+        let count=a.commands.count
+        let wall=Study.value(a.lastWall)
+        let delta=Season.day*90
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==9)
+        Study.require(a.commands.filter{$0.kind==15}.count==1 && a.world.season?.hydrology==1)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
+        try FileManager.default.copyItem(at:file,to:other.url)
+        let earlier=other.earlierWorld(a)
+        try other.save(&a)
+        let copy=try Data(contentsOf:earlier)
+        Study.require(before==copy)
+        let savedVersion=try Store(url:earlier).load()
+        Study.require(savedVersion.dynamics==8)
+        try Test.same(savedVersion.world,old)
+        var b=try other.load()
+        b.snapshots=[]
+        let now=b.world
+        var prefix=b
+        prefix.commands=Array(prefix.commands.prefix(count))
+        try Test.same(prefix.past(old.tick).world,old)
+        try Test.same(b.past(now.tick).world,now)
+        try other.save(&b)
+        let after=try Data(contentsOf:file)
+        let untouched=try Data(contentsOf:earlier)
+        Study.require(before==after && untouched==copy)
+        print("from v8",days,old.tick,"to",now.day,now.tick,"original and replay match")
         fflush(stdout)
     }
 }
