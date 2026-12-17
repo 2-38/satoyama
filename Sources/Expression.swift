@@ -137,14 +137,7 @@ enum Eyelid {
         }
         let soft=(woman ? Float(0.834):0.431)*bell(x+10.76,4.2)*bell(y-7.47,4.85)
         let saddle=(root+soft)*smooth(4.15,8.86,z)*smooth(-25.89,-22.12,x)*(1-smooth(13,17.95,abs(y)))
-        // Soften the outer upper-lid lateral bulge above the canthus and
-        // bridge smoothly into the lateral orbital rim without a step.
-        let outerBulge=smooth(2.5,8.5,x)*(1-smooth(11.5,16.8,x))*smooth(2.8,7.2,y)
-            * (1-smooth(12.2,17.5,y))*smooth(3.0,8.2,z)
-        let templeBridge=smooth(10.5,15.2,x)*(1-smooth(19.0,26.5,x))*smooth(0.8,6.2,y)
-            * (1-smooth(13.2,19.5,y))*smooth(-2.5,5.5,z)
-        let lateralTuck = -(woman ? Float(1.18):0.98)*outerBulge+(woman ? Float(0.62):0.52)*templeBridge
-        let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus+lateralTuck
+        let common=(pouch+0.29*cover)*gate+rim*smooth(4,8,z)+saddle+canthus
         return (F(common,free.x*gate,(drape+0.17*cover)*gate,joined.x*gate),P(free.y,joined.y)*gate)
     }
     // Both margins follow vertical gaze. Carry the displacement
@@ -168,57 +161,88 @@ enum Eyelid {
         // relieving excess travel on the opposite side. Move the lash
         // guides through the very same field as the surrounding skin.
         var offsets=[Offset]()
-        for (i,v) in vertices.enumerated() {
-            let x=abs(v.p.x)*1000-(name=="male" ? 31.7:31.5)
-            let y=v.p.y*1000-0.15,z=v.p.z*1000-(name=="male" ? 2.19:1.19)
-            let front=smooth(5,11,z)*(1-smooth(10.5,14.5,abs(x)))
-            if z<=0 || abs(y)>18 || abs(x)>26 {continue}
-            let horizontal=smooth(0,6,z)*(1-smooth(11,26,abs(x)))*(1-smooth(6,18,abs(y)))
+        let female=name=="female"
+        let mid:Float=female ? 31.5:31.7
+        let zRef:Float=female ? 1.19:2.19
+        let stretch=span(female)
+        // Smooth quadratic lateral orbital/temple recession dz(X) on the
+        // neutral skull so widening the eye slides outer skin along the
+        // curved temple instead of extruding a forward ledge below the brow.
+        let skullB:Float=female ? -0.4472:-0.4643
+        let skullC:Float=female ? -0.03456:-0.03564
+        func lateralSpread(_ x:Float,_ y:Float,_ z:Float)->(dx:Float,dz:Float) {
+            let horizontal:Float
+            if x>0 {
+                horizontal=smooth(-10,2,z)*(1-smooth(11,32,x))*(1-smooth(5.5,20,abs(y)))
+            } else {
+                horizontal=smooth(0,6,z)*(1-smooth(11,26,-x))*(1-smooth(6,18,abs(y)))
+            }
             let outer=smooth(6.2,10.1,x)*(1-smooth(11.2,15.8,x))
             let gather:Float=0.76*outer*smooth(-2.7,-0.1,y)*(1-smooth(0.3,3.7,y))
-            // Turn the medial edge over the tear lake. Blend the two
-            // margins over a wider band here than under the pupil.
-            let sweep=(name=="female" ? Float(1.08):0.29)*smooth(5.82,13.19,-x)
+            let sweep=(female ? Float(1.08):0.29)*smooth(5.82,13.19,-x)
             let reach=smooth(10.02,18.25,-x)
             let width=(1-0.447*reach)*horizontal
-            let dx=((span(name=="female")-1)*x+gather+sweep)*width*(v.p.x<0 ? -1:1)
-            let eyelid=smooth(6,11,-x)
-            let low=(1-smooth(-5-1.51*eyelid,-2+0.45*eyelid,y))*smooth(-13,-7,y)
-            let rim:Float=0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x)
-            let aperture=(1-low)*smooth(-3,-1.4,y)*(1-smooth(3,9,y))*(0.59-0.29*smooth(1,9,x))
-            let seal=smooth(0.35,1.7,closing[i])*smooth(5,11,z)*(0.9*smooth(0,7,x)-0.4*smooth(0,10,-x))
+            let dx=((stretch-1)*x+gather+sweep)*width
+            guard x>0,dx>0 else {return (dx,0)}
+            // Keep the palpebral fissure and lash margins unaffected while
+            // carrying skin outside the opening smoothly back onto the temple.
+            let rx=x/11.5,ry=y/7.2
+            let follow=smooth(0.95,1.85,sqrt(rx*rx+ry*ry))*smooth(3.5,13.5,x)
+            let u0=x+mid-40
+            let dz=dx*(skullB+skullC*(2*u0+dx))*follow
+            return (dx,dz)
+        }
+        for (i,v) in vertices.enumerated() {
+            let x=abs(v.p.x)*1000-mid
+            let y=v.p.y*1000-0.15,z=v.p.z*1000-zRef
+            if z <= -10 || abs(y)>21 || abs(x)>33 {continue}
+            let sx:Float=v.p.x<0 ? -1:1
+            let spread=lateralSpread(x,y,z)
+            let dx=spread.dx*sx
+            let inCore=z>0 && abs(y)<=18 && abs(x)<=26
+            let front=inCore ? smooth(5,11,z)*(1-smooth(10.5,14.5,abs(x))):0
+            let outer=inCore ? smooth(6.2,10.1,x)*(1-smooth(11.2,15.8,x)):0
+            let eyelid=inCore ? smooth(6,11,-x):0
+            let low=inCore ? (1-smooth(-5-1.51*eyelid,-2+0.45*eyelid,y))*smooth(-13,-7,y):0
+            let rim:Float=inCore ? 0.06+1.38*smooth(1,12,-x)+0.36*smooth(1.5,11,x):0
+            let aperture=inCore ? (1-low)*smooth(-3,-1.4,y)*(1-smooth(3,9,y))*(0.59-0.29*smooth(1,9,x)):0
+            let seal=inCore ? smooth(0.35,1.7,closing[i])*smooth(5,11,z)*(0.9*smooth(0,7,x)-0.4*smooth(0,10,-x)):0
             // Tuck the inferior margin up toward the lateral corner,
             // with an asymmetric upper arc and a rounded medial taper.
-            let line=margin(x,name=="female")
+            let line=inCore ? margin(x,female):.zero
             let bottom=line.x,roof=line.y
-            let socket=smooth(4,10,z)*(1-smooth(11.1,18.4,abs(x)))*smooth(-13,-5.5,y)*(1-smooth(4.4,14,y))
-            let blend=smooth(-4.2-1.21*eyelid,-0.8+2.81*eyelid,y)
-            let hem=0.44*outer*(1-smooth(-2.2,0.34,y))
+            let socket=inCore ? smooth(4,10,z)*(1-smooth(11.1,18.4,abs(x)))*smooth(-13,-5.5,y)*(1-smooth(4.4,14,y)):0
+            let blend=inCore ? smooth(-4.2-1.21*eyelid,-0.8+2.81*eyelid,y):0
+            let hem=inCore ? 0.44*outer*(1-smooth(-2.2,0.34,y)):0
             let open=front*(low*rim+aperture)+socket*(bottom+(roof-bottom)*blend+hem)
             // Close the short lateral seam that opens when seen
             // nearly edge-on. Ease the superior rim onto the lower one.
-            let meet=name=="female" ? outer*smooth(0.1,1.55,closing[i])*smooth(3.1,7.7,z):0
+            let meet=inCore && female ? outer*smooth(0.1,1.55,closing[i])*smooth(3.1,7.7,z):0
             let closed=front*low*(rim+0.43)+seal+socket*bottom-0.628*meet
             // Run the outer crease into the temple without dragging
             // the lash line down to the depth of the old corner.
-            let corner=smooth(8.46,11.41,x)*(1-smooth(16.8,22.55,x))*smooth(2.46,5.11,z)
+            let corner=inCore ? smooth(8.46,11.41,x)*(1-smooth(16.8,22.55,x))*smooth(2.46,5.11,z):0
             let feather=corner*(1-smooth(1.24,7.5,abs(y+0.93)))
-            let fan=feather*((name=="female" ? 0.462:0.807)-1.924*smooth(10.87,17.49,x))
-            if abs(open)+abs(closed)+abs(dx)>0.001 {
-                let f=name=="female"
+            let fan=feather*((female ? 0.462:0.807)-1.924*smooth(10.87,17.49,x))
+            if abs(open)+abs(closed)+abs(dx)+abs(spread.dz)>0.001 {
                 let h:Float=0.16
-                let (m,shade)=ridges(x,y,z,f)
-                let sx:Float=v.p.x<0 ? -1:1
-                let xr=ridges(x+h,y,z,f),xl=ridges(x-h,y,z,f)
-                let ya=ridges(x,y+h,z,f),yb=ridges(x,y-h,z,f)
+                let (m,shade)=inCore ? ridges(x,y,z,female):(F.zero,P.zero)
+                let xr=inCore ? ridges(x+h,y,z,female):(F.zero,P.zero)
+                let xl=inCore ? ridges(x-h,y,z,female):(F.zero,P.zero)
+                let ya=inCore ? ridges(x,y+h,z,female):(F.zero,P.zero)
+                let yb=inCore ? ridges(x,y-h,z,female):(F.zero,P.zero)
+                let sr=lateralSpread(x+h,y,z),sl=lateralSpread(x-h,y,z)
+                let sa=lateralSpread(x,y+h,z),sb=lateralSpread(x,y-h,z)
+                let dSide=max(0.35,1+(sr.dx-sl.dx)/(2*h))
+                let dzx=(sr.dz-sl.dz)*(sx/(2*h)),dzy=(sa.dz-sb.dz)/(2*h)
                 let a=(xr.0-xl.0)*(sx/(2*h)),b=(ya.0-yb.0)/(2*h)
                 // Normal tilt and depth are a single profile. The lower
                 // lid keeps its shape through the upper lid's travel.
-                let base=V(a.x,b.x,m.x*0.001),fold=V(a.y,b.y,m.y*0.001)
+                let base=V(a.x+dzx,b.x+dzy,(m.x+spread.dz)*0.001),fold=V(a.y,b.y,m.y*0.001)
                 offsets.append(Offset(index:i,spread:dx*0.001,lifted:(open+fan)*0.001,
-                    travel:(closed-open)*0.001,side:1+horizontal*(span(f)-1),
+                    travel:(closed-open)*0.001,side:dSide,
                     open:socket*blend*(1-smooth(3,10,abs(x))),
-                    slide:travel(x)*smooth(5.2,10.47,z)*(1-smooth(5.87,17.63,abs(y))),ridge:base,turn:fold,
+                    slide:inCore ? travel(x)*smooth(5.2,10.47,z)*(1-smooth(5.87,17.63,abs(y))):0,ridge:base,turn:fold,
                     drape:V(a.z,b.z,m.z*0.001),inner:V(a.w,b.w,m.w*0.001),pigment:shade))
             }
         }
@@ -642,8 +666,10 @@ private struct Expression {
             for (i,v) in raw.vertices.enumerated() {
                 let p=v.p.xyz
                 let x=abs(abs(p.x)-0.032)
-                let zone=(1-smooth(0.013,0.021,x))*(1-smooth(0.008,0.014,abs(p.y)))
-                let w=zone*smooth(0.003,0.010,p.z)
+                let lateral=abs(p.x)>0.032
+                let zone=(1-smooth(lateral ? 0.018:0.013,lateral ? 0.029:0.021,x))
+                    * (1-smooth(lateral ? 0.012:0.008,lateral ? 0.021:0.014,abs(p.y)))
+                let w=zone*smooth(lateral ? -0.006:0.003,lateral ? 0.005:0.010,p.z)
                 mask.append(w)
                 if w>0 {use.append(Link(j:i,weight:w))}
             }

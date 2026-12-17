@@ -328,17 +328,6 @@ struct HeadProfile:Sendable {
             x=x+gain*fore*Weight(s)*(side*round*cheek+hinge*lower*cheekSide)
             let pads=round*side*Weight(0.00164)+hollow*apples*Weight(0.00123)
             z=z+gain*fore*(pads+lower*Weight(0.00119)+brow*Weight(-0.00103-0.00067*early))
-            // Smooth the child outer upper-eyelid hood into the lateral
-            // orbital rim: gently relax the lateral puff and fill the
-            // temple transition without touching the lid margin.
-            let lidPuffX=Weight(0.034,0.041,h,axis)*Weight(0.049,0.043,h,axis)
-            let lidPuffY=Weight(0.0025,0.0075,p.y,up)*Weight(0.0185,0.012,p.y,up)
-            let lidPuffZ=Weight(0.000,0.007,p.z,south)
-            let rimFillX=Weight(0.0415,0.049,h,axis)*Weight(0.064,0.054,h,axis)
-            let rimFillY=Weight(0.0005,0.0065,p.y,up)*Weight(0.0205,0.013,p.y,up)
-            let rimFillZ=Weight(-0.018,0.001,p.z,south)
-            z=z+gain*(lidPuffX*lidPuffY*lidPuffZ*Weight(woman ? -0.00145:-0.00130)
-                      + rimFillX*rimFillY*rimFillZ*Weight(woman ? 0.00115:0.00100))
             // Fullness starts below the lower eyelid and peaks well
             // below the zygoma. Keep the softer roll into the mouth
             // independent of the inherited bony breadth.
@@ -594,22 +583,30 @@ struct HeadProfile:Sendable {
             let depth=Weight((-0.00008-0.00066*late)*strength)
             z=z+active*Weight(adult)*(protrusion*pad+depth*hollow)
         }
-        if p.z > -0.012 && abs(p.y)<0.026 && abs(p.x)>0.006 && abs(p.x)<0.058 {
+        if p.z > -0.016 && abs(p.y)<0.026 && abs(p.x)>0.006 && abs(p.x)<0.064 {
             // Roll the opening in its socket. Rotate the iris rigidly
             // about the pole with the lids. Vary the width at the two
             // corners, tapering away into the bridge and the temple.
             let u=abs(p.x)-0.032
             let h=abs(u),away=east*(u<0 ? -s:s)
             let reach=Weight(0.0028,0.015,h,away)*Weight(u<0 ? -1:1)
-            let fall=Weight(0.026,0.015,h,away)
-            let depth=Weight(-0.012,0.006,p.z,south)
+            let fall=Weight(u>0 ? 0.032:0.026,0.015,h,away)
+            let depth=Weight(u>0 ? -0.016:-0.012,0.006,p.z,south)
             let fade=Weight(0.026,0.007,abs(p.y),p.y<0 ? -up:up)
             let gain=fall*fade*depth
             let angle=(tail.y+s*tail.z)/0.0125
             let sn=Weight(angle*(1-angle*angle/6)),cs=Weight(-0.5*angle*angle)
             let px=Weight(u,east*s),py=Weight(p.y-0.00015,up)
-            x=x+gain*Weight(s)*(reach*Weight(tail.x)+px*cs+py*sn*Weight(-1))
+            let tailShift=gain*reach*Weight(tail.x)
+            x=x+Weight(s)*(tailShift+gain*(px*cs+py*sn*Weight(-1)))
             y=y+gain*(px*sn+py*cs)
+            // Follow the temple curvature when widening the outer orbital
+            // corner so child and wide-set proportions do not push a shelf.
+            if u>0.006 && tail.x>0 {
+                let outerMask=Weight(0.006,0.015,u,east*s)
+                let slope=Weight(0.45+38*max(0,abs(p.x)-0.040),east*(s*38*(abs(p.x)>0.040 ? 1:0)))
+                z=z+tailShift*outerMask*slope*Weight(-front)
+            }
         }
         if p.y > 0.005 && p.y < 0.052 && p.z > -0.024 && abs(p.x)>0.004 && abs(p.x)<0.068 {
             // Resting brow height is independent of eyelid closure.

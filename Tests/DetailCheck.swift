@@ -3786,6 +3786,116 @@ final class StageClock {
         Study.require(checks>100000 && least>0.25 && personal>0.003 && offset<0.0061)
         Study.require(anchor<0.00001 && border==0)
     }
+    // Verify that the sub-brow to lateral orbital rim and temple transition
+    // remains convex, continuous in both geometric and shaded normals, and
+    // free of double-lifted albedo steps across ages, traits, blinks and smiles.
+    static func browTransitionTest() {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        var poses=0
+        var worstNxDip:Float=0,worstGeomDip:Float=0
+        var worstOuterNy:Float = -1,worstRimGeomNx:Float=0
+        var worstNormalGap:Float=0,worstAlbedoStep:Float=0
+        var nyInfo="",gapInfo=""
+        for id in family.members.indices {
+            var member=family.members[id]
+            let skin=Surface.get(member.female ? "female":"male")
+            let rest=skin.vertices,ids=skin.indices
+            let person=Person(species:0,p:.zero,goal:.zero,identity:id)
+            let blinkIndex=Study.value((0...6600).first{EyeMotion(Float($0)*0.001,id,ConversationPose(),nil).blink>=0.9999})
+            let blinkTime=Float(blinkIndex+12)*0.001
+            for age in [4,12,29,67] {
+                member.born=now-yearTicks*age
+                let configs:[(String,Float,Float)]=[("open",0,0),("blink",blinkTime,0),("smile",0,0.84)]
+                for (label,t,warmth) in configs {
+                    var turn=ConversationPose()
+                    turn.engaged=true
+                    turn.warmth=warmth
+                    let mesh=Mesh(instanced:true)
+                    mesh.serialFace=true
+                    mesh.human(person,id,true,t,true,member,now,nil,turn)
+                    let first=Study.value(mesh.v.firstIndex{abs($0.n.w-31)<0.24})
+                    // Recompute geometric vertex normals on the posed head skin.
+                    var geom=[V](repeating:.zero,count:rest.count)
+                    for k in stride(from:0,to:ids.count,by:3) {
+                        let a=Int(ids[k]),b=Int(ids[k+1]),c=Int(ids[k+2])
+                        let p0=mesh.v[first+a].p.xyz
+                        let cr=cross(mesh.v[first+b].p.xyz-p0,mesh.v[first+c].p.xyz-p0)
+                        let r=length_squared(cr)
+                        if r<1e-20 {continue}
+                        let u=cr/sqrt(r)
+                        geom[a]+=u;geom[b]+=u;geom[c]+=u
+                    }
+                    for j in geom.indices {
+                        geom[j]=length_squared(geom[j])>1e-10 ? normalize(geom[j]):mesh.v[first+j].n.xyz
+                    }
+                    // Bin exterior sub-brow skin from 36..58 mm in 2 mm stations on each side.
+                    for side:Float in [-1,1] {
+                        let bins=11
+                        var sNx=[Float](repeating:0,count:bins),gNx=[Float](repeating:0,count:bins)
+                        var sNy=[Float](repeating:0,count:bins),gNy=[Float](repeating:0,count:bins)
+                        var cnt=[Int](repeating:0,count:bins)
+                        var medialR:Float=0,medialN=0
+                        var outerR:Float=0,outerN=0
+                        var templeR:Float=0,templeN=0
+                        for j in rest.indices {
+                            let rp=rest[j].p.xyz,rn=rest[j].n.xyz
+                            if rp.x*side<=0 || rn.z<0.25 || rp.z < -0.006 {continue}
+                            if rp.y<0.007 || rp.y>0.0135 {continue}
+                            let ux=abs(rp.x)*1000
+                            let v=mesh.v[first+j]
+                            let sn=normalize(v.n.xyz),gn=geom[j]
+                            if ux>=32 && ux<38 {medialR+=v.c.x;medialN+=1}
+                            else if ux>=42 && ux<50 {outerR+=v.c.x;outerN+=1}
+                            else if ux>=50 && ux<56 {templeR+=v.c.x;templeN+=1}
+                            guard ux>=36 && ux<58 else {continue}
+                            let b=min(bins-1,Int((ux-36)/2))
+                            sNx[b]+=sn.x*side;gNx[b]+=gn.x*side
+                            sNy[b]+=sn.y;gNy[b]+=gn.y
+                            cnt[b]+=1
+                            if ux>=44 && ux<54 {
+                                worstRimGeomNx=max(worstRimGeomNx,gn.x*side)
+                                let g=length(sn-gn)
+                                if g>worstNormalGap {
+                                    worstNormalGap=g
+                                    gapInfo="id=\(id) f=\(member.female) age=\(age) \(label) ux=\(ux) y=\(rp.y*1000)"
+                                }
+                            }
+                        }
+                        var peakS:Float = -2,peakG:Float = -2
+                        for b in 0..<bins where cnt[b]>0 {
+                            let f=Float(cnt[b])
+                            let snx=sNx[b]/f,gnx=gNx[b]/f,gny=gNy[b]/f
+                            if b>=1 && b<=9 {
+                                peakS=max(peakS,snx);peakG=max(peakG,gnx)
+                                worstNxDip=max(worstNxDip,peakS-snx)
+                                worstGeomDip=max(worstGeomDip,peakG-gnx)
+                            }
+                            if b>=4 && b<=8 {
+                                if gny>worstOuterNy {
+                                    worstOuterNy=gny
+                                    nyInfo="id=\(id) f=\(member.female) age=\(age) \(label) bin=\(36+2*b)..\(38+2*b)"
+                                }
+                            }
+                        }
+                        if medialN>0 && outerN>0 && templeN>0 {
+                            let om=outerR/Float(outerN),mm=medialR/Float(medialN),tm=templeR/Float(templeN)
+                            worstAlbedoStep=max(worstAlbedoStep,om-min(mm,tm))
+                        }
+                    }
+                    poses+=1
+                }
+            }
+        }
+        print("brow-transition poses",poses,"maxNxDip",worstNxDip,"maxGeomDip",worstGeomDip,
+              "maxOuterNy",worstOuterNy,"(\(nyInfo))","maxRimGeomNx",worstRimGeomNx,
+              "maxNormalGap",worstNormalGap,"(\(gapInfo))","maxAlbedoStep",worstAlbedoStep)
+        Study.require(poses==144)
+        Study.require(worstNxDip<0.07 && worstGeomDip<0.07)
+        Study.require(worstOuterNy<0.28 && worstRimGeomNx<0.90)
+        Study.require(worstNormalGap<0.22 && worstAlbedoStep<0.04)
+    }
     static func lapFit() {
         var cases=0,lower=0,upper=0,drops=0,translucent=0
         var gap:Float=0,tipError:Float=0,peak=0
@@ -6014,6 +6124,7 @@ final class StageClock {
         if args==["--head-fit"] {headScaleTest();return}
         if args==["--inherited-fit"] {inheritedTest();return}
         if args==["--growth-fit"] {growthTest();return}
+        if args==["--brow-fit"] {browTransitionTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}
         if args==["--orbit-family"] {

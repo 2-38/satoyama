@@ -460,6 +460,27 @@ extension Mesh {
                         let layer=blend*contrast*smooth(0.003,0.011,rest.z)
                         vertex.c+=F(shade*(layer*0.91),0)
                     }
+                    if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
+                        // Replace the low painted shadow on the original model. All
+                        // new fibres and pigment travel on the same brow. Run this
+                        // before lifting the lid rim so the outer sub-brow cannot
+                        // be lifted twice into a bright patch.
+                        let u=abs(rest.x)
+                        let reach=smooth(0.003,0.012,u)*(1-smooth(0.051,0.063,u))
+                        let crest=smooth(0.004,0.009,rest.y)*(1-smooth(0.021,0.030,rest.y))
+                        // Correct the old brow first. Preserve the moving
+                        // occlusion at the fold of the upper lid.
+                        var original=vertex.c.xyz
+                        if k-facial<neutral.count {
+                            let diff=neutral[k-facial].c.xyz-original
+                            original+=diff*smooth(0.019,0.028,u)
+                        }
+                        let intensity=1-smooth(0.642,0.825,original.x)
+                        let tone=V(0.799,0.581,0.461)
+                        let ratio=tone/simd_max(original,V(repeating:0.069))
+                        let dye=reach*crest*smooth(-0.008,0.006,rest.z)*intensity
+                        vertex.c*=F(1+(ratio-1)*dye*(0.846+0.112*early),1)
+                    }
                     // Lift the baked dark orbit/eyeliner stain along the lid
                     // margins and both canthi so the flesh rim reads softly.
                     if abs(rest.y)<0.016 && rest.z > -0.002 && abs(rest.x)>0.015 && abs(rest.x)<0.056 {
@@ -492,25 +513,6 @@ extension Mesh {
                         let warmSkin=V(0.808,0.582,0.468)
                         let lift=min(1,outside*sill*span*smooth(0.012,0.020,rest.z)*dark*(0.58+0.34*youth))
                         vertex.c+=F((warmSkin-vertex.c.xyz)*lift,0)
-                    }
-                    if rest.y>0.004 && rest.y<0.030 && rest.z > -0.008 {
-                        // Replace the low painted shadow on the original model. All
-                        // new fibres and pigment travel on the same brow.
-                        let u=abs(rest.x)
-                        let reach=smooth(0.003,0.012,u)*(1-smooth(0.046,0.059,u))
-                        let crest=smooth(0.004,0.009,rest.y)*(1-smooth(0.021,0.030,rest.y))
-                        // Correct the old brow first. Preserve the moving
-                        // occlusion at the fold of the upper lid.
-                        var original=vertex.c.xyz
-                        if k-facial<neutral.count {
-                            let diff=neutral[k-facial].c.xyz-original
-                            original+=diff*smooth(0.019,0.028,u)
-                        }
-                        let intensity=1-smooth(0.642,0.825,original.x)
-                        let tone=V(0.799,0.581,0.461)
-                        let ratio=tone/simd_max(original,V(repeating:0.069))
-                        let dye=reach*crest*smooth(-0.008,0.006,rest.z)*intensity
-                        vertex.c*=F(1+(ratio-1)*dye*(0.846+0.112*early),1)
                     }
                     // The fine crest has no opaque cap. Leave a soft
                     // pigment under the guides, also at subpixel sizes.
