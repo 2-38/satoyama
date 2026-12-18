@@ -182,6 +182,7 @@ extension Mesh {
         let bottom:[Float]=[0.87,0.86,0.60,0.25,0.035]
         let chord:[Float]=[1.02,1.0,0.63,0.28,0.032]
         let segments=near ? 32:8
+        let billGape: Float = nestRole == SparrowNestRole.feedChick.rawValue ? min(gape, 0.20) : gape
         let startBill=start
         for row in parts.indices {
             let u=parts[row]
@@ -191,7 +192,7 @@ extension Mesh {
                 let a=tau*Float(j)/Float(segments)
                 let slope:Float=sin(a)
                 let h=slope>0 ? top[row]:bottom[row]
-                let jawLift:Float = gape > 0.01 ? (slope > 0 ? 1 : -1) * gape * (point - root) * u * (slope > 0 ? (cupNestling ? 0.32 : 0.24) : (cupNestling ? 0.38 : 0.30)) : 0
+                let jawLift:Float = billGape > 0.01 ? (slope > 0 ? 1 : -1) * billGape * (point - root) * u * (slope > 0 ? (cupNestling ? 0.32 : 0.22) : (cupNestling ? 0.38 : 0.26)) : 0
                 let p=V(width*cos(a)*chord[row],y+depth*h*slope+jawLift,z)
                 let n=normalize(V(cos(a),slope,0.14+u*0.16))
                 var ink=slope > 0 ? rgb(0x3c3635):rgb(0x211c1b)
@@ -199,8 +200,7 @@ extension Mesh {
                 if row<2 {ink+=(rgb(0xc78b49)-ink)*pow(1-maturity,2)}
                 add(tip(p),neck*n,ink,0)
                 if row>0 {
-                    let nextA = tau*Float((j+1)%segments)/Float(segments)
-                    let splitsGape = gape > 0.05 && (slope * sin(nextA) <= 0)
+                    let splitsGape = billGape > 0.05 && (j == 0 || j == segments - 1 || j == segments / 2 - 1 || j == segments / 2)
                     if !splitsGape {
                         let index=startBill+UInt32((row-1)*segments)
                         let r=index+UInt32(j),h=index+UInt32((j+1)%segments)

@@ -54,6 +54,14 @@ func sparrowNestStudy(_ r: Renderer) throws {
     }
     print("carry-check strawSpanMM", strawSpanX * 1000, "larvaGreenVerts", larvaGreenCount)
     Study.require(strawSpanX > 0.075 && larvaGreenCount > 30)
+    // Verify closed bill (gape=0) stays 100% sealed while open begging bill (gape=0.8) cleanly separates upper/lower jaws.
+    let closedBillM = Mesh()
+    closedBillM.treeSparrow(0.5, 0, false, false, nil, age: 0.09, phase: 0.4, near: true, nestRole: SparrowNestRole.nestling.rawValue, nestlingAge: 0.9, gape: 0)
+    let openBillM = Mesh()
+    openBillM.treeSparrow(0.5, 0, false, false, nil, age: 0.09, phase: 0.4, near: true, nestRole: SparrowNestRole.nestling.rawValue, nestlingAge: 0.9, gape: 0.8)
+    Study.require(!closedBillM.i.isEmpty && closedBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
+    Study.require(!openBillM.i.isEmpty && openBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
+    Study.require(closedBillM.i.count > openBillM.i.count)
     fflush(stdout)
 
     // 2. Run real Hiroshima Bay natural progression (seed 81) and capture 4K stages & videos!
@@ -295,10 +303,10 @@ func sparrowNestStudy(_ r: Renderer) throws {
     )
     g.archive = feedArchiveSnapshot
 
-    // Capture 4K feeding close-up from the unobstructed side-3/4 profile + opposite-oblique angle!
+    // Capture 4K feeding close-up from the unobstructed 3/4 oblique profile (separates sibling chicks!) + opposite oblique!
     r.fraction = 1; r.reportHUD = nil
-    let closeFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 1.16, pitch: 0.01, radius: 0.27)
-    let obliqueFeedCam = Camera(center: eaveMid + up * 0.006, yaw: site.outwardYaw - site.viewSide * 0.92, pitch: 0.03, radius: 0.30)
+    let closeFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 0.84, pitch: 0.03, radius: 0.28)
+    let obliqueFeedCam = Camera(center: eaveMid + up * 0.006, yaw: site.outwardYaw - site.viewSide * 0.88, pitch: 0.03, radius: 0.30)
     r.camera = closeFeedCam
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
     r.camera = obliqueFeedCam

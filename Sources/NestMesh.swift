@@ -25,9 +25,14 @@ extension SparrowNesting {
         let targetCenter = role == SparrowNestRole.guardPerch.rawValue
             ? (center * 0.55 + mid * 0.45)
             : (mid * 0.78 + center * 0.22)
-        // True side-3/4 profile on the guaranteed clear side opposite guardWorld & partner arrival lane.
-        let desiredYaw = site.outwardYaw + site.viewSide * 1.12
-        let desiredPitch: Float = 0.01
+        // Unobstructed 3/4 oblique framing on the clear outer side (separates sibling chicks side-by-side
+        // while keeping the feeding parent in crisp profile and clear of the far-side guard lane).
+        // Pressing Tab to the second nestling shifts to the opposite oblique angle when clear.
+        let useOpposite = role == SparrowNestRole.nestling.rawValue &&
+            nest.chicks.count >= 2 && a.id == nest.chicks.last &&
+            nest.motherTask != .guardPerch && nest.fatherTask != .guardPerch
+        let desiredYaw = site.outwardYaw + (useOpposite ? (-site.viewSide * 0.88) : (site.viewSide * 0.84))
+        let desiredPitch: Float = 0.03
         let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.34
             : role == SparrowNestRole.nestling.rawValue ? 0.32
             : 0.39
@@ -674,17 +679,15 @@ extension Mesh {
             }
         }
 
-        // Eyes cradled in a soft orbital skin rim (closed swollen lids days 0-4, glossy dark eyes day 4+).
+        // Eyes with built-in soft skin eyelid rim from birdEye (closed swollen lids days 0-4, glossy dark eyes day 4+).
         for s: Float in [-1, 1] {
-            let eyeLocal = V(s * headR.x * 0.84, headR.y * 0.14, headR.z * 0.42)
+            let eyeLocal = V(s * headR.x * 0.87, headR.y * 0.14, headR.z * 0.42)
             let eyePos = hPt(eyeLocal)
             let eyeOut = headRot * normalize(V(s, 0.14, 0.38))
             if a < 0.28 {
                 oval(eyePos, V(0.0020, 0.0017, 0.0023) * (scaleBody * invScale), rgb(0x5c4749), 0, near ? 10 : 6)
             } else if near {
-                // Soft skin orbital rim recessed behind the glossy eye so pupil & iris stay 100% clear.
-                oval(hPt(eyeLocal - V(s * 0.00068, 0, 0)), V(0.00120, 0.00192, 0.00198) * (scaleBody * invScale), skinWarm, 0, 10)
-                birdEye(eyePos, eyeOut, headRot * up, rad(0.00172 * scaleBody), rgb(0x4b3526), rgb(0x52392c))
+                birdEye(eyePos, eyeOut, headRot * up, rad(0.00176 * scaleBody), rgb(0x523927), skinWarm)
             } else {
                 oval(eyePos, V(repeating: rad(0.0018 * scaleBody)), rgb(0x141313), 22, 6)
             }
