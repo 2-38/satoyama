@@ -371,6 +371,49 @@ func sparrowNestStudy(_ r: Renderer) throws {
         g.familyToggle()
         Study.require(g.genealogy == nil)
     }
+    // Verify eaveCamera angle stability: continuous observation of the same chick/parent NEVER oscillates
+    // across feedingChick transitions (nil -> chick1 -> nil -> chick2 -> nil) on BOTH viewSide == -1 and +1 eaves,
+    // while Tab to chick2 provides the opposite ±0.86 oblique angle and guardWorld stays clear of the view cone!
+    if let liveNest = g.world.ecology.nesting?.nest(for: broodNest.id), liveNest.chicks.count >= 2 {
+        let c1 = Study.value(g.world.ecology.animals.first { $0.id == liveNest.chicks[0] })
+        let c2 = Study.value(g.world.ecology.animals.first { $0.id == liveNest.chicks[1] })
+        let otherSideLot = g.world.lots.indices.first { j in
+            guard let s = SparrowEaveSite.locate(in: g.world, lot: j) else { return false }
+            return s.viewSide != site.viewSide
+        }
+        var testLots = [liveNest.lot]
+        if let alt = otherSideLot { testLots.append(alt) }
+        for testLot in testLots {
+            var testW = g.world
+            if let idx = testW.ecology.nesting?.nests.firstIndex(where: { $0.id == liveNest.id }) {
+                testW.ecology.nesting?.nests[idx].lot = testLot
+            }
+            let tSite = Study.value(SparrowEaveSite.locate(in: testW, lot: testLot))
+            var yawsC1 = [Float]()
+            var yawsC2 = [Float]()
+            for fedID: Int? in [nil, c1.id, nil, c2.id, nil] {
+                if let idx = testW.ecology.nesting?.nests.firstIndex(where: { $0.id == liveNest.id }) {
+                    testW.ecology.nesting?.nests[idx].feedingChick = fedID
+                }
+                let cam1 = Study.value(SparrowNesting.eaveCamera(testW, c1, tSite.nestWorld, after: nil, elapsed: 0, reduced: false))
+                let cam2 = Study.value(SparrowNesting.eaveCamera(testW, c2, tSite.nestWorld, after: nil, elapsed: 0, reduced: false))
+                yawsC1.append(cam1.yaw)
+                yawsC2.append(cam2.yaw)
+                // Guard perch must stay strictly outside the narrow close-up lens cone from both ±0.86 angles.
+                for cam in [cam1, cam2] {
+                    let lookDir = normalize(cam.center - cam.eye)
+                    let toGuard = normalize(tSite.guardWorld - cam.eye)
+                    Study.require(dot(lookDir, toGuard) < 0.85)
+                }
+            }
+            Study.require(yawsC1.allSatisfy { abs($0 - yawsC1[0]) < 1e-5 })
+            Study.require(yawsC2.allSatisfy { abs($0 - yawsC2[0]) < 1e-5 })
+            let dTab = abs(atan2(sin(yawsC1[0] - yawsC2[0]), cos(yawsC1[0] - yawsC2[0])))
+            Study.require(dTab > 1.5 && dTab < 1.9)
+            print("eave-camera-stability lot", testLot, "viewSide", tSite.viewSide,
+                  "c1Yaw", yawsC1[0], "c2Yaw", yawsC2[0], "dTabRad", dTab)
+        }
+    }
     // Verify paused/frozen inspection never mutated world or wildTime!
     let frozenAfter = try enc.encode(g.world)
     Study.require(frozenAfter == frozenBefore)

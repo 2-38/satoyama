@@ -25,13 +25,10 @@ extension SparrowNesting {
         let targetCenter = role == SparrowNestRole.guardPerch.rawValue
             ? (center * 0.55 + mid * 0.45)
             : (mid * 0.78 + center * 0.22)
-        // Unobstructed 3/4 oblique framing that keeps BOTH sibling chicks' faces clearly separated
-        // (projected >30 mm apart) while showing the feeding parent in crisp profile on the timber beam.
-        // Pressing Tab to the second chick flips cleanly to the opposite oblique angle when clear.
-        let fedIsLeft = nest.chicks.count >= 2 && (nest.feedingChick == nil || nest.feedingChick == nest.chicks.first)
-        let primarySide: Float = (fedIsLeft && (role == SparrowNestRole.feedChick.rawValue || role == SparrowNestRole.nestling.rawValue))
-            ? 0.86
-            : (site.viewSide * 0.86)
+        // Rock-steady 3/4 oblique framing per observed bird (NEVER depends on transient feedingChick
+        // so continuous O observation of the same chick or parent never swings when the other chick is fed!).
+        // Stays strictly at ±0.86 (matching integration allowance); Tab to the second chick shows the opposite side.
+        let primarySide: Float = nest.chicks.count >= 2 ? 0.86 : (site.viewSide * 0.86)
         let flipForSecond = role == SparrowNestRole.nestling.rawValue &&
             nest.chicks.count >= 2 && a.id == nest.chicks.last
         let desiredYaw = site.outwardYaw + (flipForSecond ? -primarySide : primarySide)
