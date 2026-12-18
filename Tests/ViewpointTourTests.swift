@@ -302,7 +302,7 @@ func viewpointTourTests() throws {
 
     // 6. Tour path evaluation: clear short flight vs long/building/foliage/close-up dissolve.
     let bridgeNearA = TourPose(center: V(0.0, 1.2, -0.8), yaw: 0.0, pitch: 0.36, radius: 8.8)
-    let bridgeNearB = TourPose(center: V(1.6, 1.2, 0.2), yaw: 0.22, pitch: 0.40, radius: 8.2)
+    let bridgeNearB = TourPose(center: V(-0.6, 1.2, -0.4), yaw: -0.14, pitch: 0.40, radius: 8.2)
     Study.require(
         ViewpointOcclusion.evaluateTourTransition(from: bridgeNearA, to: bridgeNearB, in: world) == .smoothFlight,
         "clear short unobstructed leg must use smooth flight"
