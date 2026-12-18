@@ -15,6 +15,11 @@ import CoreImage
 import Metal
 import simd
 
+// Lightweight stand-in for Sources/main.swift's Application when compiling the headless test target.
+final class Application: NSObject {
+    var window: NSWindow?
+}
+
 @main struct WaterworksVisualCheck {
     static func writePNG(_ tex: MTLTexture, to url: URL) throws {
         let w = tex.width, h = tex.height
@@ -180,13 +185,13 @@ import simd
         wFish.ecology.animals[idx].p = P(fx, fz)
         wFish.ecology.animals[idx].heading = 0
         wFish.ecology.animals[idx].pace = 0
-        wFish.ecology.animals[idx].genes = [0.5, 0.5, 0.5, 0.5, 0.5]
+        wFish.ecology.animals[idx].genes = nil
         let fAge = wFish.ecology.animals[idx].size(wFish.wildTime)
         let fScale = fAge * wFish.ecology.animals[idx].frameScale
         let fY = wFish.ecology.animals[idx].swimmingLevel(0, fScale)
         let fLen = 0.165 * fScale
-        let eyeTarget = V(fx + 0.01 * fLen, fY + 0.03 * fLen, fz + 0.40 * fLen)
-        let fishCam = Camera(center: eyeTarget, yaw: 1.57, pitch: 0.06, radius: max(0.06, fLen * 0.55))
+        let eyeTarget = V(fx + 0.02 * fLen, fY + 0.02 * fLen, fz + 0.38 * fLen)
+        let fishCam = Camera(center: eyeTarget, yaw: 1.57, pitch: -0.02, radius: max(0.055, fLen * 0.42))
         _ = render(wFish, fishCam)
         if let fishOutPath {
             try writePNG(tex, to: URL(fileURLWithPath: fishOutPath))
