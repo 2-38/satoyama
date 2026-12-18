@@ -266,7 +266,7 @@ extension Game {
         jump?.cancel()
         jump = nil
         if activeMoment == nil && momentReturn != nil {
-            returnToPresent(keepJournalOpen: journal, announce: false)
+            returnToPresent(keepJournalOpen: journal, keepGuideOpen: guide, announce: false)
             say("移動を中止しました")
         } else {
             say("移動を中止しました")
