@@ -9,11 +9,6 @@
 //
 // Compile & run (headless, no GUI):
 //   Tests/Visual/waterworks_check.sh
-// Or directly:
-//   xcrun swiftc -O -parse-as-library $(ls Sources/*.swift | grep -v '/main.swift$') Tests/Visual/WaterworksCheck.swift \
-//     -framework AppKit -framework Metal -framework MetalKit -framework QuartzCore -framework AVFoundation \
-//     -framework CoreImage -framework CoreMedia -framework CoreVideo -framework AudioToolbox \
-//     -o .build/waterworks-visual-check && .build/waterworks-visual-check
 
 import AppKit
 import CoreImage
