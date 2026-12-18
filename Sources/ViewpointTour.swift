@@ -446,23 +446,29 @@ enum ViewpointOcclusion {
         guard from.isFinite && to.isFinite else { return .dissolve }
         let centerDist = distance(from.center, to.center)
         let eyeDist = distance(from.eye, to.eye)
-        let maxScale = max(from.radius, to.radius)
-        if centerDist > max(26.0, maxScale * 2.2) || eyeDist > max(32.0, maxScale * 2.6) {
+        let minScale = min(from.radius, to.radius)
+        if centerDist > max(22.0, minScale * 2.5) || eyeDist > max(26.0, minScale * 3.0) {
             return .dissolve
         }
-        if min(from.radius, to.radius) < 3.5 && eyeDist > 6.0 {
+        if minScale < 3.5 && eyeDist > 6.0 {
             return .dissolve
         }
-        let samples = 24
+        // Sample uniformly in curve parameter k (0..1) so cubic ease-out does not leave
+        // wide spatial gaps near t = 0 where a thin roof, eave, or canopy could be skipped.
+        let samples = 64
         var prevEye = from.eye
         for step in 1..<samples {
-            let u = Float(step) / Float(samples)
-            let mid = ViewpointTourSession.interpolatedPose(from: from, to: to, progress: u)
+            let k = Float(step) / Float(samples)
+            let mid = ViewpointTourSession.poseAtFactor(from: from, to: to, k: k)
             if !isClear(mid, in: world, extraRoots: extraRoots, minRadius: 0.24) {
                 return .dissolve
             }
+            let checkCanopy = mid.radius >= 3.5 && mid.radius < 28
+            if !isPointClearOfObstacles(mid.eye, in: world, checkCanopy: checkCanopy, extraRoots: extraRoots) {
+                return .dissolve
+            }
             let segMid = (prevEye + mid.eye) * 0.5
-            if !isPointClearOfObstacles(segMid, in: world, checkCanopy: mid.radius >= 3.5 && mid.radius < 28, extraRoots: extraRoots) {
+            if !isPointClearOfObstacles(segMid, in: world, checkCanopy: checkCanopy, extraRoots: extraRoots) {
                 return .dissolve
             }
             prevEye = mid.eye
@@ -480,9 +486,8 @@ struct ViewpointTourSession: Equatable {
     static let dissolveDurationNormal: Double = 0.95
     static let dissolveDurationReduced: Double = 1.25
 
-    static func interpolatedPose(from: TourPose, to: TourPose, progress u: Float) -> TourPose {
-        let t = sat(u)
-        let k = 1 - pow(1 - t, 3)
+    static func poseAtFactor(from: TourPose, to: TourPose, k rawK: Float) -> TourPose {
+        let k = sat(rawK)
         let dYaw = atan2(sin(to.yaw - from.yaw), cos(to.yaw - from.yaw))
         let r0 = max(0.01, from.radius), r1 = max(0.01, to.radius)
         return TourPose(
@@ -491,6 +496,12 @@ struct ViewpointTourSession: Equatable {
             pitch: from.pitch + (to.pitch - from.pitch) * k,
             radius: r0 * pow(r1 / r0, k)
         )
+    }
+
+    static func interpolatedPose(from: TourPose, to: TourPose, progress u: Float) -> TourPose {
+        let t = sat(u)
+        let k = 1 - pow(1 - t, 3)
+        return poseAtFactor(from: from, to: to, k: k)
     }
 
     private(set) var isRunning = false
