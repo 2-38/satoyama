@@ -32,7 +32,7 @@ final class WaterBudgetPanel: NSView {
         subtitle.isSelectable = false
         addSubview(subtitle)
 
-        body.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        body.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = .labelColor
         body.alignment = .left
         body.isSelectable = false
@@ -74,8 +74,8 @@ final class WaterBudgetPanel: NSView {
         let past = game.replay != nil
         let report = w.waterBudgetReport(replay: past)
 
-        let groupWidth: CGFloat = 468
-        let inset: CGFloat = 18
+        let groupWidth: CGFloat = 492
+        let inset: CGFloat = 16
         let span = groupWidth - inset * 2
         let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let secondary = NSColor.white.withAlphaComponent(strong ? 1 : 0.84)
@@ -86,25 +86,25 @@ final class WaterBudgetPanel: NSView {
         subtitle.textColor = secondary
         if body.stringValue != report.detail { body.stringValue = report.detail }
 
-        var y: CGFloat = 14
-        title.frame = NSRect(x: inset, y: y, width: span - 34, height: 22)
-        y += 24
-        subtitle.frame = NSRect(x: inset, y: y, width: span, height: 18)
-        y += 24
+        var y: CGFloat = 12
+        title.frame = NSRect(x: inset, y: y, width: span - 34, height: 20)
+        y += 22
+        subtitle.frame = NSRect(x: inset, y: y, width: span, height: 17)
+        y += 20
 
         let bodySize = body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: span - 10, height: 4000))
-        let docH = ceil(bodySize.height) + 12
-        let footerH: CGFloat = 56
-        let maxBodyH = max(110, available.height / max(0.2, scale) - y - footerH - 8)
+        let docH = ceil(bodySize.height) + 10
+        let footerH: CGFloat = 48
+        let maxBodyH = max(110, available.height / max(0.2, scale) - y - footerH - 6)
         let scrollH = min(maxBodyH, max(110, docH))
 
         scroll.frame = NSRect(x: inset, y: y, width: span, height: scrollH)
         doc.frame = NSRect(x: 0, y: 0, width: span, height: max(scrollH, docH))
         body.frame = NSRect(x: 0, y: 0, width: span - 10, height: docH)
-        y += scrollH + 10
+        y += scrollH + 8
 
         divider.frame = NSRect(x: inset, y: y, width: span, height: 1)
-        y += 10
+        y += 8
 
         let pondReady = w.waterworksSpec.active
         observePond.isEnabled = pondReady
