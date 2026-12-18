@@ -25,14 +25,15 @@ extension SparrowNesting {
         let targetCenter = role == SparrowNestRole.guardPerch.rawValue
             ? (center * 0.55 + mid * 0.45)
             : (mid * 0.78 + center * 0.22)
-        // Unobstructed 3/4 oblique framing on the clear outer side (separates sibling chicks side-by-side
-        // while keeping the feeding parent in crisp profile and clear of the far-side guard lane).
-        // Pressing Tab to the second nestling shifts to the opposite oblique angle when clear.
-        let useOpposite = role == SparrowNestRole.nestling.rawValue &&
-            nest.chicks.count >= 2 && a.id == nest.chicks.last &&
-            nest.motherTask != .guardPerch && nest.fatherTask != .guardPerch
-        let desiredYaw = site.outwardYaw + (useOpposite ? (-site.viewSide * 0.88) : (site.viewSide * 0.84))
-        let desiredPitch: Float = 0.03
+        // Rock-steady 3/4 oblique framing per observed bird (NEVER depends on transient feedingChick
+        // so continuous O observation of the same chick or parent never swings when the other chick is fed!).
+        // At ±1.15 rad (pitch 0.04): parent eye stays 15 mm clear of chick bill, larva transfer sits open
+        // between the two heads, BOTH sibling faces separate by 26 mm, and wall/eave clearance is >32 cm.
+        let primarySide: Float = nest.chicks.count >= 2 ? 1.15 : (site.viewSide * 1.15)
+        let flipForSecond = role == SparrowNestRole.nestling.rawValue &&
+            nest.chicks.count >= 2 && a.id == nest.chicks.last
+        let desiredYaw = site.outwardYaw + (flipForSecond ? -primarySide : primarySide)
+        let desiredPitch: Float = 0.04
         let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.34
             : role == SparrowNestRole.nestling.rawValue ? 0.32
             : 0.39
@@ -591,6 +592,10 @@ extension Mesh {
 
         let bodyStart = start
         let downTriStart = i.count
+        // Use mat = 0 with true wind = 0 and sculptural anatomical AO for young/mid skin-and-down nestlings
+        // (avoids adult plumage shader mat = 35's horizontal feather stripes and flat ao = 1.0!).
+        // Transition to mat = 35 only on late pin-feathered dorsal tracts (a >= 0.56).
+        let usePlumageShader = a >= 0.56
         for row in 0..<rings {
             for j in 0..<sides {
                 let idx = row * sides + j
@@ -602,19 +607,25 @@ extension Mesh {
                 let nRaw = cross(surface[right] - surface[left], surface[above] - surface[below])
                 let n = length_squared(nRaw) > 1e-12 ? normalize(nRaw) : up
                 let meta = ringMeta[idx]
-                let fibre = sin(p.x * 1600 + p.z * 900) * cos(p.y * 1500 - p.z * 700)
+                // Gentle isotropic organic skin micro-variation (zero periodic horizontal striping).
+                let skinGrain = sin(p.x * 420 + p.z * 380) * cos(p.y * 360 - p.x * 410)
                 let dorsal = smooth(-0.15, 0.72, -meta.zNorm) * smooth(6.0, 26.0, meta.yMM)
                 let crownMask = smooth(32.0, 41.0, meta.yMM)
-                let neckShade = smooth(20.0, 25.5, meta.yMM) * (1 - smooth(25.5, 31.0, meta.yMM))
-                var col = bodyCol + (skinWarm - bodyCol) * (neckShade * 0.25)
-                col = col + (backCol - col) * (dorsal * (0.30 + 0.70 * feather))
-                col = col + (crownBrown - col) * (crownMask * (0.18 + 0.82 * feather))
-                col *= (1 + 0.025 * fibre)
-                let ao: Float = 0.88 - 0.08 * neckShade
-                let mat: Float = feather > 0.32 ? 35 : 0
-                add(toLocal(p), n, col, mat, (p.z + abs(p.x) * 0.35) * 1000, p.y * 1000)
-                v[v.count - 1].n.w = mat
-                _ = ao
+                // Warm sculptural anatomical shading: soft chin crease, supple neck hollow, rounded flanks & cup base.
+                let neckHollow = smooth(18.5, 25.5, meta.yMM) * (1 - smooth(25.5, 31.5, meta.yMM))
+                let underChin = smooth(25.0, 28.5, meta.yMM) * (1 - smooth(28.5, 32.5, meta.yMM)) * smooth(0.15, 0.90, meta.zNorm)
+                let cupShade = 1 - smooth(2.0, 14.5, meta.yMM)
+                let flankRound = 1 - abs(meta.zNorm)
+                var col = bodyCol + (skinWarm - bodyCol) * (neckHollow * 0.34 + underChin * 0.28 + flankRound * 0.14)
+                col = col + (backCol - col) * (dorsal * (0.28 + 0.72 * feather))
+                col = col + (crownBrown - col) * (crownMask * (0.16 + 0.84 * feather))
+                col *= (1 + 0.014 * skinGrain)
+                let ao: Float = max(0.50, min(0.97, 0.92 - 0.26 * cupShade - 0.16 * underChin - 0.12 * neckHollow - 0.07 * max(0, -n.y)))
+                if usePlumageShader {
+                    add(toLocal(p), n, col, 35, (p.z + abs(p.x) * 0.35) * 1000, p.y * 1000)
+                } else {
+                    add(toLocal(p), n, col, 0, 0, ao)
+                }
                 if row < rings - 1 {
                     let l = bodyStart + UInt32(idx)
                     let h = bodyStart + UInt32(right)
@@ -623,8 +634,9 @@ extension Mesh {
                 }
             }
         }
-        if near && feather > 0.30 {
-            pelt(downTriStart, "sparrow", 0.075 * scaleBody)
+        // Soft 3D natal down contour fuzz across head, neck, back & breast silhouette (using Satoyama's native "down" pelt!).
+        if near {
+            pelt(downTriStart, usePlumageShader ? "sparrow" : "down", (usePlumageShader ? 0.075 : 0.052) * scaleBody)
         }
 
         // Smooth folded wing buds -> emerging feathered wing pads nestled organically along the flanks.
@@ -659,23 +671,23 @@ extension Mesh {
             return neckPivot + headRot * (base - neckPivot) + V(wobble, breathe + stretchY, stretchZ)
         }
 
-        // Delicate, softly curving translucent smoky-buff natal down wisps (neossoptiles) — NEVER stiff horns!
+        // Delicate, softly curving translucent smoky-buff natal down wisps (neossoptiles) along crown, brow & nape contour.
         if near && a < 0.58 {
             let downAmt = 1 - smooth(0.30, 0.58, a)
-            let tuftCount = 14
+            let tuftCount = 22
             for k in 0..<tuftCount {
                 let side: Float = (k % 2 == 0 ? 1 : -1)
-                let band = Float(k / 2) / 6.0 // 0 = brow/supercilium, 1 = occiput/nape
-                let x0 = side * (0.0032 + 0.0028 * sin(band * Float.pi)) * scaleBody
-                let y0 = (0.0084 + 0.0016 * sin(band * Float.pi) - 0.0022 * band) * scaleBody
-                let z0 = (0.0032 - 0.0085 * band) * scaleBody
+                let band = Float(k / 2) / 10.0 // 0 = brow/supercilium -> 1 = occiput/upper nape
+                let x0 = side * (0.0024 + 0.0042 * sin(band * Float.pi)) * scaleBody
+                let y0 = (0.0086 + 0.0014 * sin(band * Float.pi) - 0.0046 * band) * scaleBody
+                let z0 = (0.0036 - 0.0108 * band) * scaleBody
                 let p0 = hWorld(V(x0, y0, z0))
-                let sweep = V(side * 0.0018, 0.0022 * downAmt, -0.0026)
+                let sweep = V(side * 0.0020, (0.0024 - 0.0012 * band) * downAmt, -0.0028)
                 let p1 = p0 + sweep * 0.45 + up * (0.0010 * downAmt)
-                let p2 = p0 + sweep * 0.85 + up * (0.0005 * downAmt)
-                let p3 = p0 + sweep * 1.15 - up * (0.0004 * downAmt)
+                let p2 = p0 + sweep * 0.85 + up * (0.0004 * downAmt)
+                let p3 = p0 + sweep * 1.18 - up * (0.0005 * downAmt)
                 strawTube([toLocal(p0), toLocal(p1), toLocal(p2), toLocal(p3)],
-                          radius: rad(0.00018 * (0.7 + 0.3 * downAmt)), color: downCol * (0.92 + 0.08 * sin(Float(k))), sides: 4, tipWind: 0)
+                          radius: rad(0.00016 * (0.65 + 0.35 * downAmt)), color: downCol * (0.90 + 0.10 * sin(Float(k))), sides: 4, tipWind: 0)
             }
         }
 

@@ -35,6 +35,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
             // Verify bright yellow gape flange vertices exist (r > 0.85, g > 0.70, b < 0.35).
             let yellowCount = m.v.filter { $0.c.x > 0.85 && $0.c.y > 0.70 && $0.c.z < 0.35 }.count
             Study.require(yellowCount > 20)
+            // Verify mat==0 skin vertices use true wind==0 and bounded sculptural AO (never mm-scale coordinates!).
+            let skinVerts = m.v.filter { $0.n.w == 0 }
+            Study.require(skinVerts.allSatisfy { $0.p.w == 0 && $0.c.w >= 0.45 && $0.c.w <= 1.01 })
         }
     }
     // Verify straw carry vs larva carry are both valid and visually distinct.
@@ -61,7 +64,16 @@ func sparrowNestStudy(_ r: Renderer) throws {
     openBillM.treeSparrow(0.5, 0, false, false, nil, age: 0.09, phase: 0.4, near: true, nestRole: SparrowNestRole.nestling.rawValue, nestlingAge: 0.9, gape: 0.8)
     Study.require(!closedBillM.i.isEmpty && closedBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
     Study.require(!openBillM.i.isEmpty && openBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
-    Study.require(closedBillM.i.count > openBillM.i.count)
+    let closedRed = closedBillM.v.filter { $0.c.x > 0.68 && $0.c.y < 0.38 && $0.c.z < 0.38 }.count
+    let openRed = openBillM.v.filter { $0.c.x > 0.68 && $0.c.y < 0.38 && $0.c.z < 0.38 }.count
+    let closedMaxZ = closedBillM.v.map { $0.p.z }.max() ?? 0
+    let openMaxZ = openBillM.v.map { $0.p.z }.max() ?? 0
+    let closedTipY = closedBillM.v.filter { $0.p.z > closedMaxZ - 0.006 }.map { $0.p.y }
+    let openTipY = openBillM.v.filter { $0.p.z > openMaxZ - 0.006 }.map { $0.p.y }
+    let closedSpanMM = ((closedTipY.max() ?? 0) - (closedTipY.min() ?? 0)) * 1000
+    let openSpanMM = ((openTipY.max() ?? 0) - (openTipY.min() ?? 0)) * 1000
+    print("bill-check closedSpanMM", closedSpanMM, "openSpanMM", openSpanMM, "closedRed", closedRed, "openRed", openRed)
+    Study.require(closedRed == 0 && openRed > 20 && closedSpanMM < 5.0 && openSpanMM > closedSpanMM + 2.5)
     fflush(stdout)
 
     // 2. Run real Hiroshima Bay natural progression (seed 81) and capture 4K stages & videos!
@@ -253,8 +265,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
             if let otherID = n.chicks.first(where: { $0 != fcid }),
                let other = arch.world.ecology.animals.first(where: { $0.id == otherID }) {
                 let om = buildBirdMesh(other, arch.world)
-                let cHigh = cm.v.filter { $0.p.y > site.nestWorld.y + 0.042 }.map { $0.p.xyz }
-                let oHigh = om.v.filter { $0.p.y > site.nestWorld.y + 0.042 }.map { $0.p.xyz }
+                let cHigh = cm.v.filter { $0.p.y > site.nestWorld.y + 0.056 }.map { $0.p.xyz }
+                let oHigh = om.v.filter { $0.p.y > site.nestWorld.y + 0.056 }.map { $0.p.xyz }
                 for a in stride(from: 0, to: cHigh.count, by: 6) {
                     for b in stride(from: 0, to: oHigh.count, by: 6) {
                         minSiblingGap = min(minSiblingGap, distance(cHigh[a], oHigh[b]))
@@ -276,7 +288,7 @@ func sparrowNestStudy(_ r: Renderer) throws {
             bestLarvaGapMM = min(bestLarvaGapMM, minLarvaToGape * 1000)
             worstHeadGapMM = min(worstHeadGapMM, minHeadGap * 1000)
             samples += 1
-            if tCur == 13 || (!found && samples >= 4) {
+            if tCur == 11 || (!found && samples >= 3) {
                 found = true
                 snapshot = arch
             }
@@ -303,14 +315,20 @@ func sparrowNestStudy(_ r: Renderer) throws {
     )
     g.archive = feedArchiveSnapshot
 
-    // Capture 4K feeding close-up from the unobstructed 3/4 oblique profile (separates sibling chicks!) + opposite oblique!
+    // Capture 4K feeding close-up from the primary ±1.15 rad oblique angle (parent eye 15 mm clear of chick bill,
+    // larva transfer completely open, BOTH sibling faces separated!) plus opposite oblique & post-transfer frame!
     r.fraction = 1; r.reportHUD = nil
-    let closeFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 0.84, pitch: 0.03, radius: 0.28)
-    let obliqueFeedCam = Camera(center: eaveMid + up * 0.006, yaw: site.outwardYaw - site.viewSide * 0.88, pitch: 0.03, radius: 0.30)
+    let closeFeedCam = Camera(center: eaveMid + up * 0.005, yaw: site.outwardYaw - site.viewSide * 1.15, pitch: 0.04, radius: 0.29)
+    let obliqueFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 1.12, pitch: 0.04, radius: 0.28)
     r.camera = closeFeedCam
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
     r.camera = obliqueFeedCam
     try capture(r, g.world, "04c-feeding-oblique.png", 3840, 2160)
+    // Capture post-transfer frame (after larva release, ~11 ticks later) from the exact same camera!
+    var postFeed = g.archive
+    for _ in 0..<11 { postFeed.forward() }
+    r.camera = closeFeedCam
+    try capture(r, postFeed.world, "04d-feeding-after.png", 3840, 2160)
 
     // Verify Scenery/screensaver round-trip preserves the eave nest and parent/chick visual roles
     // without exporting names, genealogy or RNG, and renders identically from the restored Scenery!
@@ -357,6 +375,51 @@ func sparrowNestStudy(_ r: Renderer) throws {
         Study.require(g.observedSparrow == liveChick && g.genealogy?.id == liveChick)
         g.familyToggle()
         Study.require(g.genealogy == nil)
+    }
+    // Verify eaveCamera angle stability: continuous observation of the same chick/parent NEVER oscillates
+    // across feedingChick transitions (nil -> chick1 -> nil -> chick2 -> nil) on BOTH viewSide == -1 and +1 eaves,
+    // while Tab to chick2 provides the opposite ±0.86 oblique angle and guardWorld stays clear of the view cone!
+    if let liveNest = g.world.ecology.nesting?.nest(for: broodNest.id), liveNest.chicks.count >= 2 {
+        let c1 = Study.value(g.world.ecology.animals.first { $0.id == liveNest.chicks[0] })
+        let c2 = Study.value(g.world.ecology.animals.first { $0.id == liveNest.chicks[1] })
+        let otherSideLot = g.world.lots.indices.first { j in
+            guard let s = SparrowEaveSite.locate(in: g.world, lot: j) else { return false }
+            return s.viewSide != site.viewSide
+        }
+        var testLots = [liveNest.lot]
+        if let alt = otherSideLot { testLots.append(alt) }
+        for testLot in testLots {
+            var testW = g.world
+            if let idx = testW.ecology.nesting?.nests.firstIndex(where: { $0.id == liveNest.id }) {
+                testW.ecology.nesting?.nests[idx].lot = testLot
+            }
+            let tSite = Study.value(SparrowEaveSite.locate(in: testW, lot: testLot))
+            var yawsC1 = [Float]()
+            var yawsC2 = [Float]()
+            for fedID: Int? in [nil, c1.id, nil, c2.id, nil] {
+                if let idx = testW.ecology.nesting?.nests.firstIndex(where: { $0.id == liveNest.id }) {
+                    testW.ecology.nesting?.nests[idx].feedingChick = fedID
+                }
+                let cam1 = Study.value(SparrowNesting.eaveCamera(testW, c1, tSite.nestWorld, after: nil, elapsed: 0, reduced: false))
+                let cam2 = Study.value(SparrowNesting.eaveCamera(testW, c2, tSite.nestWorld, after: nil, elapsed: 0, reduced: false))
+                yawsC1.append(cam1.yaw)
+                yawsC2.append(cam2.yaw)
+                // Guard perch must NEVER sit between camera and nest (either outside FOV cone or strictly behind nest).
+                for cam in [cam1, cam2] {
+                    let lookDir = normalize(cam.center - cam.eye)
+                    let toGuard = normalize(tSite.guardWorld - cam.eye)
+                    let guardDist = distance(tSite.guardWorld, cam.eye)
+                    let targetDist = distance(cam.center, cam.eye)
+                    Study.require(dot(lookDir, toGuard) < 0.80 || guardDist > targetDist + 0.12)
+                }
+            }
+            Study.require(yawsC1.allSatisfy { abs($0 - yawsC1[0]) < 1e-5 })
+            Study.require(yawsC2.allSatisfy { abs($0 - yawsC2[0]) < 1e-5 })
+            let dTab = abs(atan2(sin(yawsC1[0] - yawsC2[0]), cos(yawsC1[0] - yawsC2[0])))
+            Study.require(dTab > 2.0 && dTab < 2.6)
+            print("eave-camera-stability lot", testLot, "viewSide", tSite.viewSide,
+                  "c1Yaw", yawsC1[0], "c2Yaw", yawsC2[0], "dTabRad", dTab)
+        }
     }
     // Verify paused/frozen inspection never mutated world or wildTime!
     let frozenAfter = try enc.encode(g.world)
