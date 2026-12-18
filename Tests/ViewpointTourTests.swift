@@ -303,6 +303,7 @@ func viewpointTourTests() throws {
     // 6. Tour path evaluation: clear short flight vs long/building/foliage/close-up dissolve.
     let bridgeNearA = TourPose(center: V(0.0, 1.2, -0.8), yaw: 0.0, pitch: 0.36, radius: 8.8)
     let bridgeNearB = TourPose(center: V(-0.6, 1.2, -0.4), yaw: -0.14, pitch: 0.40, radius: 8.2)
+    let bridgeNearMaple = TourPose(center: V(1.6, 1.2, 0.2), yaw: 0.22, pitch: 0.40, radius: 8.2)
     Study.require(
         ViewpointOcclusion.evaluateTourTransition(from: bridgeNearA, to: bridgeNearB, in: world) == .smoothFlight,
         "clear short unobstructed leg must use smooth flight"
@@ -311,6 +312,10 @@ func viewpointTourTests() throws {
         let mid = ViewpointTourSession.interpolatedPose(from: bridgeNearA, to: bridgeNearB, progress: Float(step) / 24.0)
         Study.require(ViewpointOcclusion.isClear(mid, in: world), "every intermediate sample of smooth flight must be clear")
     }
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: bridgeNearA, to: bridgeNearMaple, in: world) == .dissolve,
+        "short leg clipping east-bank river maple P(3.4, 9.4) must switch to dissolve"
+    )
     Study.require(
         ViewpointOcclusion.evaluateTourTransition(from: poseB.tourPose, to: poseC.tourPose, in: world) == .dissolve,
         "long Farm->Harbour leg across houses must dissolve instead of flying through roofs"
@@ -332,6 +337,12 @@ func viewpointTourTests() throws {
     Study.require(
         ViewpointOcclusion.evaluateTourTransition(from: closeEave, to: poseA.tourPose, in: world) == .dissolve,
         "close-up to mid-range jump must use dissolve"
+    )
+    // High overview dive to street-level stop (large eye jump across village) must dissolve.
+    let overviewPose = TourPose(center: V(-3.0, 3.0, 1.0), yaw: -0.58, pitch: 0.81, radius: 52.0)
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: overviewPose, to: poseA.tourPose, in: world) == .dissolve,
+        "high overview to street-level dive must use dissolve"
     )
 
     // 7. ViewpointTourSession start / ordered step / dissolve / stop / resume / reconcile / reset.
