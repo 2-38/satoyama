@@ -48,6 +48,10 @@ final class Application: NSObject, NSApplicationDelegate {
         if let idx = CommandLine.arguments.firstIndex(of: "--fish-png"), idx + 1 < CommandLine.arguments.count {
             fishOutPath = CommandLine.arguments[idx + 1]
         }
+        var panelOutDir: String?
+        if let idx = CommandLine.arguments.firstIndex(of: "--panel-dir"), idx + 1 < CommandLine.arguments.count {
+            panelOutDir = CommandLine.arguments[idx + 1]
+        }
 
         // 1. Exact Hiroshima bay natural setting matching Tests/Water.swift & Tests/WaterworksTests.swift
         let region = Region.japan(false)
@@ -79,10 +83,13 @@ final class Application: NSObject, NSApplicationDelegate {
         Study.require(hasCalm && hasFlow, "waterworksWater must encode calm and active flow in p.w without fractional material IDs")
 
         let lowWaterY = Waterworks.Site.waterY(fill: lowRain.pondFillRatio)
-        let northInflowYs = waterMesh.v.filter { $0.p.z > Waterworks.Site.pondCenter.y + 0.5 && $0.p.w > 0.80 }.map { $0.p.y }
-        Study.require(!northInflowYs.isEmpty, "north catchment inflow ditch vertices must exist")
-        Study.require((northInflowYs.min() ?? 99) <= lowWaterY + 0.01,
-                      "north ditch spout must reach low pond waterline \(lowWaterY), got minY=\(northInflowYs.min() ?? 99)")
+        let northRunFlows = waterMesh.v.filter { $0.p.z > Waterworks.Site.pondCenter.y + Waterworks.Site.pondInnerHalf.y + 0.15 }.map { $0.p.w }
+        Study.require(!northRunFlows.isEmpty && (northRunFlows.max() ?? 1) < 0.60,
+                      "gentle northern feeder ditch run must stay below turbulent foam threshold (0.60), got max=\(northRunFlows.max() ?? -1)")
+        let northPlungeYs = waterMesh.v.filter { $0.p.z > Waterworks.Site.pondCenter.y + 0.5 && $0.p.w > 0.80 }.map { $0.p.y }
+        Study.require(!northPlungeYs.isEmpty, "north catchment inner-bank plunge vertices must exist")
+        Study.require((northPlungeYs.min() ?? 99) <= lowWaterY + 0.01,
+                      "north ditch spout must reach low pond waterline \(lowWaterY), got minY=\(northPlungeYs.min() ?? 99)")
 
         let spillYs = waterMesh.v.filter { $0.p.x > Waterworks.Site.pondCenter.x + Waterworks.Site.pondInnerHalf.x && $0.p.w > 0.85 }.map { $0.p.y }
         Study.require(!spillYs.isEmpty, "east spillway cascade vertices must exist when pondSpill > 0")
@@ -98,10 +105,56 @@ final class Application: NSObject, NSApplicationDelegate {
         Study.require(fishMats.isDisjoint(with: waterMats), "pond water \(waterMats) must not overlap fish \(fishMats)")
 
         // 4. Headless Game UI command 340 (7-day panel) & 341 (observe pond/canal) check
+        //    Verify: no-data (classic), 1-day partial, 7-day with pond release, replay future hiding,
+        //    accessibility summary, and small (900x560) vs large (1440x810) non-overlapping button/bounds layout.
         let device = Study.value(MTLCreateSystemDefaultDevice(), "Metal device required")
         let renderer = try Renderer(device)
         renderer.showScale = false
         renderer.region(region, 37)
+
+        func snapshotPanel(_ panel: WaterBudgetPanel, to url: URL) throws {
+            panel.layoutSubtreeIfNeeded()
+            let b = panel.bounds
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: Int(b.width * 2),
+                pixelsHigh: Int(b.height * 2),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0
+            )!
+            rep.size = b.size
+            NSGraphicsContext.saveGraphicsState()
+            if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.current = ctx
+                NSColor(white: 0.08, alpha: 0.90).setFill()
+                NSBezierPath(roundedRect: b, xRadius: 21, yRadius: 21).fill()
+                NSColor(white: 1.0, alpha: 0.16).setStroke()
+                let sp = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 21, yRadius: 21)
+                sp.lineWidth = 1.0; sp.stroke()
+                panel.displayIgnoringOpacity(b, in: ctx)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                Study.fail("failed to encode panel PNG")
+            }
+            try png.write(to: url, options: .atomic)
+        }
+
+        func verifyPanelGeometry(_ panel: WaterBudgetPanel, _ gameFrame: NSRect, _ label: String) {
+            let b = panel.bounds
+            let f = panel.frame
+            Study.require(f.width > 100 && f.height > 80, "\(label): panel frame collapsed \(f)")
+            Study.require(f.minX >= -1 && f.minY >= -1 && f.maxX <= gameFrame.width + 1 && f.maxY <= gameFrame.height + 1,
+                          "\(label): panel frame \(f) overflows game bounds \(gameFrame)")
+            Study.require(panel.observePond.frame.maxX <= b.width + 0.5 && panel.toggleRoutes.frame.minX >= 0,
+                          "\(label): buttons clipped horizontally")
+            Study.require(!panel.observePond.frame.intersects(panel.toggleRoutes.frame),
+                          "\(label): footer buttons overlap")
+            Study.require(panel.observePond.frame.maxY <= b.height + 0.5,
+                          "\(label): footer buttons clipped vertically")
+            Study.require(panel.scroll.frame.maxY <= panel.divider.frame.minY + 1,
+                          "\(label): scroll overlaps divider")
+        }
 
         let game = Game(renderer, true)
         defer {
@@ -119,6 +172,91 @@ final class Application: NSObject, NSApplicationDelegate {
         let panelText = game.waterBudgetPanel.body.stringValue
         Study.require(panelText.contains("直近7日間") && panelText.range(of: #"-0\.0+(?![0-9])"#, options: .regularExpression) == nil,
                       "water budget panel must show 7-day breakdown without negative-zero artifacts")
+        Study.require(!game.waterBudgetPanel.trendStrip.isHidden, "7-day v10 world must show trend strip")
+        let pts7 = game.waterBudgetPanel.trendStrip.points
+        Study.require(pts7.count == 7, "expected 7 chronological trend bars, got \(pts7.count)")
+        for i in 1..<pts7.count { Study.require(pts7[i - 1].day < pts7[i].day, "trend strip must be oldest-to-newest") }
+        Study.require(pts7.last?.inProgress == true, "last trend bar must mark today as in-progress")
+        Study.require(game.waterBudgetPanel.trendStrip.accessibilitySummary.contains("古い順") &&
+                      game.waterBudgetPanel.trendStrip.accessibilitySummary.contains("集計中"),
+                      "trend strip must expose Japanese accessibility summary")
+        verifyPanelGeometry(game.waterBudgetPanel, game.frame, "7day-large")
+
+        // Verify narrow window (900x560) keeps both buttons and scroll intact without clipping
+        game.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
+        game.resize(); game.refresh()
+        verifyPanelGeometry(game.waterBudgetPanel, game.frame, "7day-small")
+
+        // Verify 1-day partial migration state
+        var arch1 = archive
+        if var l = arch1.world.waterLedger {
+            l.days = []
+            l.current.partial = true
+            l.current.pondReleaseIn = 2.45
+            arch1.world.waterLedger = l
+        }
+        game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810)
+        game.resize(); game.install(arch1)
+        if game.waterBudgetPanel.isHidden { game.command(340) }
+        game.refresh()
+        Study.require(!game.waterBudgetPanel.trendStrip.isHidden && game.waterBudgetPanel.trendStrip.points.count == 1,
+                      "1-day partial world must show single trend bar")
+        Study.require(game.waterBudgetPanel.trendStrip.points[0].pondReleased &&
+                      game.waterBudgetPanel.trendStrip.accessibilitySummary.contains("ため池放流"),
+                      "pond-release day must be marked in bar and accessibility label")
+        verifyPanelGeometry(game.waterBudgetPanel, game.frame, "1day-partial")
+
+        // Verify classic (no measurements) hides trend strip cleanly
+        let classicArch = Archive(seed: 81, setting: Setting(), region: nil)
+        game.install(classicArch)
+        if game.waterBudgetPanel.isHidden { game.command(340) }
+        game.refresh()
+        Study.require(game.waterBudgetPanel.trendStrip.isHidden && game.waterBudgetPanel.trendStrip.points.isEmpty,
+                      "classic no-data world must hide trend strip")
+        verifyPanelGeometry(game.waterBudgetPanel, game.frame, "nodata-classic")
+
+        // Verify replay hides future days beyond the replayed past tick
+        game.install(archive)
+        if game.waterBudgetPanel.isHidden { game.command(340) }
+        let pastTick = max(0, archive.world.tick - 3 * 80)
+        let pastWorld = archive.past(pastTick).world
+        game.replay = pastWorld
+        game.refresh()
+        let replayPts = game.waterBudgetPanel.trendStrip.points
+        Study.require(replayPts.allSatisfy { $0.day <= pastWorld.day },
+                      "replay trend strip must never show future days beyond day \(pastWorld.day)")
+        game.replay = nil
+        game.refresh()
+
+        // Optional panel verification screenshots (no-data, 1-day partial, 7-day release large & small)
+        if let panelOutDir {
+            let dir = URL(fileURLWithPath: panelOutDir, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // No-data
+            game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810); game.resize()
+            game.install(classicArch); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_01_nodata.png"))
+            // 1-day partial
+            game.install(arch1); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_02_1day_partial.png"))
+            // 7-day with active pond release days (large 1440x810 and small 900x560)
+            var archRel = archive
+            if var l = archRel.world.waterLedger, l.days.count >= 6 {
+                let n = l.days.count
+                l.days[n - 2].endWater = 28.9; l.days[n - 2].pondReleaseIn = 5.42
+                l.days[n - 1].endWater = 28.8; l.days[n - 1].pondReleaseIn = 6.75
+                l.current.endWater = 28.7; l.current.pondReleaseIn = 0.11
+                archRel.world.water = 28.7
+                archRel.world.waterLedger = l
+            }
+            game.install(archRel); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_03_7day_large.png"))
+            game.frame = NSRect(x: 0, y: 0, width: 900, height: 560); game.resize(); game.refresh()
+            try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_04_7day_small.png"))
+            // Restore archive & large frame
+            game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810); game.resize()
+            game.install(archive)
+        }
 
         game.command(341)
         let obsCam = Waterworks.Site.observeCameras[0]
@@ -182,7 +320,28 @@ final class Application: NSObject, NSApplicationDelegate {
         }
         Study.require(spillDiff > 250, "real spillway cascade vs 99% calm must differ visibly, got \(spillDiff)px")
 
-        // 6. River fish close-up render (verify real m==179 golden iris & dark pupil rendering!)
+        // Rainy feeder ditch check: verify gentle hillside catchment ditches render deep teal (never flat white bars)
+        var wRainySpill = wSpill
+        wRainySpill.rain = true
+        wRainySpill.atmosphere?.pondRain = 0.01
+        wRainySpill.atmosphere?.pondSlope = 0.02
+        let ditchCam = Camera(center: V(Waterworks.Site.pondCenter.x - 1.55, Waterworks.Site.crestY + 0.05, 32.0),
+                              yaw: -0.95, pitch: 0.72, radius: 2.2)
+        let ditchBuf = render(wRainySpill, ditchCam)
+        var ditchWhite = 0, ditchCnt = 0
+        for y in (hPx / 3)...(2 * hPx / 3) {
+            for x in (wPx / 3)...(2 * wPx / 3) {
+                let i = (y * wPx + x) * 4
+                let b = Int(ditchBuf[i]), g = Int(ditchBuf[i + 1]), r = Int(ditchBuf[i + 2])
+                ditchCnt += 1
+                if r > 180 && g > 180 && b > 180 { ditchWhite += 1 }
+            }
+        }
+        let ditchWhiteFrac = Double(ditchWhite) / Double(ditchCnt)
+        Study.require(ditchWhiteFrac < 0.08,
+                      "rainy hillside feeder ditch must not render as a flat white band (ditchWhiteFrac=\(ditchWhiteFrac))")
+
+        // 6. River fish close-up render: verify actual rendered dark pupil AND bright golden iris pixels (m==179)
         var wFish = archive.world
         wFish.rain = false
         let fishIdx = wFish.ecology.animals.firstIndex(where: { $0.species == .fish })
@@ -200,12 +359,25 @@ final class Application: NSObject, NSApplicationDelegate {
         let fLen = 0.165 * fScale
         let eyeTarget = V(fx + 0.02 * fLen, fY + 0.02 * fLen, fz + 0.38 * fLen)
         let fishCam = Camera(center: eyeTarget, yaw: 1.57, pitch: -0.02, radius: max(0.055, fLen * 0.42))
-        _ = render(wFish, fishCam)
+        let fishBuf = render(wFish, fishCam)
+        var darkPupilPx = 0, goldenIrisPx = 0, minEyeLuma = 255.0
+        for y in (hPx / 3)...(2 * hPx / 3) {
+            for x in (wPx / 3)...(2 * wPx / 3) {
+                let i = (y * wPx + x) * 4
+                let b = Double(fishBuf[i]), g = Double(fishBuf[i + 1]), r = Double(fishBuf[i + 2])
+                let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                if luma < minEyeLuma { minEyeLuma = luma }
+                if luma < 45.0 { darkPupilPx += 1 }
+                if r > 135.0 && g > 125.0 && (r - b) > 18.0 && (g - b) > 14.0 { goldenIrisPx += 1 }
+            }
+        }
+        Study.require(darkPupilPx >= 60 && goldenIrisPx >= 60 && minEyeLuma < 35.0,
+                      "river fish eye m==179 must retain distinct dark pupil & golden iris (dark=\(darkPupilPx), golden=\(goldenIrisPx), minLuma=\(minEyeLuma))")
         if let fishOutPath {
             try writePNG(tex, to: URL(fileURLWithPath: fishOutPath))
         }
 
-        print(String(format: "WATERWORKS_VISUAL_CHECK_OK pondRGB=(%.1f,%.1f,%.1f) whiteFrac=%.4f spillDiff=%dpx obsEyeZ=%.2f",
-                     meanR, meanG, meanB, whiteFrac, spillDiff, obsCam.eye.z))
+        print(String(format: "WATERWORKS_VISUAL_CHECK_OK pondRGB=(%.1f,%.1f,%.1f) whiteFrac=%.4f ditchWhite=%.4f spillDiff=%dpx fishEye(dark=%d,gold=%d,minL=%.1f) obsEyeZ=%.2f",
+                     meanR, meanG, meanB, whiteFrac, ditchWhiteFrac, spillDiff, darkPupilPx, goldenIrisPx, minEyeLuma, obsCam.eye.z))
     }
 }

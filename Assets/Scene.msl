@@ -4276,15 +4276,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==304) {
         float flow=saturate(in.local.x);
-        float2 drift=flow>.15 ? float2(t*.95,-t*.65):float2(t*.12,t*.08);
+        float2 drift=flow>.15 ? float2(t*.95,-t*.85):float2(t*.12,t*.08);
         float w1=sin(p.x*5.2+p.z*4.7+drift.x*2.4)*cos(p.z*6.1-p.x*3.3+drift.y*2.1);
         float w2=noise(p.xz*3.8+drift)-.5;
         float w3=noise(p.xz*11.5-drift*1.7)-.5;
-        float amp=.038+.052*flow;
+        float amp=.038+.050*flow;
         n=normalize(n+float3((w1*.45+w2*.55+w3*.35)*amp,0.,(w2*.55-w1*.45+w3*.35)*amp));
         float depth=saturate(in.c.w);
-        base=mix(base*1.08,base*.56,depth);
-        rough=.055+.04*flow;
+        base=mix(base*1.12,base*.54,depth);
+        if(flow>.15) {
+            float rib=.5+.5*sin((p.x*4.2+p.z*13.5)-t*3.0+noise(p.xz*6.2)*2.6);
+            base*=mix(1.,.86+.26*rib,smoothstep(.15,.45,flow));
+        }
+        rough=.055+.035*flow;
         ao=1.;
     }
     if(m==1 || m==3 || m==24){
@@ -5866,17 +5870,20 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==304) {
         float3 ray=reflect(-view,n);
-        float f=.04+.86*pow(1.-nv,4.8);
+        float f=.04+.82*pow(1.-nv,4.8);
         float canopy=noise(ray.xz*5.2+float2(.02,-.01)*t);
         float shade=smoothstep(.04,.24,ray.y*.70+.32*canopy-.14);
         float3 hills=float3(.035,.075,.050)*(.55+.65*canopy)*(.08+day);
-        float3 dome=mix(hills,sky(ray,u)*float3(.62,.70,.74),shade);
+        float3 dome=mix(hills,sky(ray,u)*float3(.54,.64,.68),shade);
         float spec=pow(max(0.,dot(ray,l)),110.)*sun*day;
         float flow=saturate(in.local.x);
-        float foam=flow*(.24+.28*noise(p.xz*9.6+float2(t*1.8,-t*1.4)));
-        color=mix(color*.76,dome*(.48+.24*sun),saturate(f*.72));
+        // Restrict whitewater foam to genuine turbulent drops, spillway steps, and splash-in points (flow > 0.65).
+        float turb=smoothstep(.65,.94,flow);
+        float streak=noise(p.xz*float2(14.,6.5)+float2(t*2.1,-t*1.9))*.62+noise(p.xz*23.-float2(t*1.6,t*2.4))*.38;
+        float foam=turb*smoothstep(.34,.76,streak);
+        color=mix(color*.76,dome*(.44+.24*sun),saturate(f*.58));
         color+=float3(1.,.96,.88)*spec*.55;
-        color=mix(color,float3(.84,.90,.92)*(.24+.76*day),saturate(foam*.58));
+        color=mix(color,float3(.82,.89,.91)*(.24+.74*day),saturate(foam*.68));
     }
     if(day<1. && u.stage.w>0. && u.stage.y==0. && (u.lens.w==0. || u.screen.w>=2.) &&
        p.z< -38. && p.z> -51.2 && p.x> -17. && p.x< -4.) {
