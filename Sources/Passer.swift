@@ -122,6 +122,7 @@ extension Mesh {
                       SparrowNestRole.incubate.rawValue, SparrowNestRole.feedChick.rawValue,
                       SparrowNestRole.guardPerch.rawValue].contains(nestRole)
         let incubating = nestRole == SparrowNestRole.incubate.rawValue
+        let cupNestling = nestRole == SparrowNestRole.nestling.rawValue
         let tuck=smooth(0.01,0.29,height)*smooth(0.25,1,open)
         let roost = !onEave && height>1.95 && open<0.1
 
@@ -141,7 +142,7 @@ extension Mesh {
         let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open)*(1-hopping):0
         let look=sin(2.7*t+phase)+0.48*sin(4.8*t+phase*0.38)
         let turn=tanh(look*1.62)*(1-open)*(1-dip)*(1-sat(feedLean)*0.85)*(roost ? 0.46:0.31)
-        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.08-(nestRole == SparrowNestRole.nestling.rawValue ? gape*0.32:0)
+        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.01-(cupNestling ? gape*0.28:0)
         let pitch=simd_quatf(angle:nod,axis:east)
         let swivel=simd_quatf(angle:turn,axis:up)
         let neck=simd_float3x3(swivel*pitch)
@@ -206,12 +207,15 @@ extension Mesh {
         }
         // Bright yellow gape flanges (黄色い口角) on late nestlings and fresh fledglings.
         if age < 0.16 && (onEave || nestRole == SparrowNestRole.fledging.rawValue || nestRole == SparrowNestRole.fledgling.rawValue) {
-            let yellow = rgb(0xf3cb38)
+            let yellow = rgb(0xf6d32d)
             for s: Float in [-1, 1] {
-                let corner = tip(V(s * width * 1.06, 0.0202, root + 0.0014))
-                let lip = tip(V(s * width * 0.80, 0.0200, root + (point - root) * 0.42))
-                oval(corner, V(0.00125, 0.00125, 0.0016), yellow, 0, near ? 10 : 6)
-                rod(corner, lip, 0.00095, 0.00045, yellow, 0, near ? 8 : 5)
+                let corner = tip(V(s * width * 1.08, 0.0202, root + 0.0012))
+                let lip = tip(V(s * width * 0.80, 0.0200, root + (point - root) * 0.46))
+                oval(corner, V(0.00145, 0.00145, 0.00185), yellow, 0, near ? 10 : 6)
+                rod(corner, lip, 0.00110, 0.00050, yellow, 0, near ? 8 : 5)
+            }
+            if gape > 0.12 {
+                oval(tip(V(0, 0.0200, root + 0.0024)), V(width * 0.85, depth * 0.85 * gape, 0.0028), rgb(0xd44d45), 0, near ? 10 : 6)
             }
         }
         // Carried nest material (straw) or chick food (green larva) pinched inside articulated beak.
@@ -250,9 +254,9 @@ extension Mesh {
 
         // Feeding, ground-hop launch/arc, and landing cushion hinge & translate the trunk
         // while keeping planted toes locked on the ground via analytical 2-bone leg IK.
-        let bodyAngle:Float=0.971*dip+hopPitch+0.12*feedLean-(incubating ? 0.10:0)
-        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.002*feedLean - (incubating ? 0.015:0)
-        let shiftBody = V(0, bodyY, hopForward + 0.007*feedLean)
+        let bodyAngle:Float=0.971*dip+hopPitch+0.02*feedLean-(incubating ? 0.08:0)-(cupNestling ? 0.06:0)
+        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.0045*feedLean - (incubating ? 0.015:0) - (cupNestling ? 0.013:0)
+        let shiftBody = V(0, bodyY, hopForward + 0.006*feedLean + (cupNestling ? 0.004*gape:0))
         let pivot=simd_float3x3(simd_quatf(angle:bodyAngle,axis:east))
         if abs(bodyAngle)>1e-4 || length_squared(shiftBody)>1e-10 {
             for j in from..<v.count {
@@ -263,7 +267,7 @@ extension Mesh {
                 v[j].n=F(rotate(u),v[j].n.w)
             }
         }
-        let effectiveTuck = incubating ? 1 : max(0, tuck - landingReach * 0.55)
+        let effectiveTuck = (incubating || cupNestling) ? 1 : max(0, tuck - landingReach * 0.55)
         if effectiveTuck>=0.996 {return}
 
         // 3-Segment Avian Legs (hip -> femur -> knee -> tibiotarsus -> ankle -> tarsometatarsus -> 4 toes)

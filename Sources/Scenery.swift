@@ -211,10 +211,10 @@ struct Scenery:Codable {
             var c=Critter(id:a.id,species:a.species,female:a.female,p:a.p,goal:a.p,born:a.born)
             c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes;c.flight=a.flight
             c.nestID=a.nestID;c.nestRole=a.nestRole
-            c.state=["休息","採食","捕食","追跡"].contains(a.state) ? a.state:""
+            c.state=["休息","採食","捕食","追跡","親にねだる"].contains(a.state) ? a.state:""
             return c
         }
-        if let list=w.ecology.nesting?.nests.prefix(4).map(SparrowNestView.init),!list.isEmpty {sparrowNests=list}
+        if let list=w.ecology.nesting?.visualNests(),!list.isEmpty {sparrowNests=list}
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
