@@ -148,6 +148,8 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         addObserve(17,"地下断面　U")
         addObserve(18,"洞窟　I")
         addObserve(44,"水の経路　W")
+        addObserve(340,"水収支（7日）")
+        addObserve(341,"ため池・水路を見る")
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -237,7 +239,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
         if id==15 {item.title=hudHidden ? "操作を表示　H":"操作を隠す　H"}
-        let checked=[11:journal,13:sound.muted,19:census,22:guide,23:genealogy != nil,26:showTalk,40:summaryOpen,44:renderer.showWater,45:stats]
+        if id==341 {
+            item.state = .off
+            return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && world.waterworksSpec.active
+        }
+        let checked=[11:journal,13:sound.muted,19:census,22:guide,23:genealogy != nil,26:showTalk,40:summaryOpen,44:renderer.showWater,45:stats,340:showWaterBudget]
         item.state=(checked[id] ?? (id==tool || id==60+speed)) ? .on:.off
         if creation != nil || watchPanel != nil || preferences.window.isKeyWindow {return false}
         if replay != nil && [0,1,2,3,4,5,14,16,25,49].contains(id) {return false}
