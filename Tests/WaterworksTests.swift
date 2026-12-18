@@ -104,6 +104,9 @@ func waterworksTrials() throws {
         stateCheck.reservoir.pond = cap * 0.12
         stateCheck.atmosphere?.pondRelease = 0
         Study.require(stateCheck.waterBudgetReport(replay: false).detail.contains("残量少・貯水待機中"))
+        stateCheck.reservoir.pond = cap * 0.01
+        let repOnePct = stateCheck.waterBudgetReport(replay: false).detail
+        Study.require(repOnePct.contains("残量少・貯水待機中") && !repOnePct.contains("枯渇"), "1% usable water must show low-stock, not depleted")
         stateCheck.reservoir.pond = 0
         Study.require(stateCheck.waterBudgetReport(replay: false).detail.contains("枯渇（実流入待ち）"))
 

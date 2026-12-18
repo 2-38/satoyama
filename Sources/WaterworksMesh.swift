@@ -313,7 +313,8 @@ extension Mesh {
         pose()
 
         // 1. Pond water surface (expands outward along trapezoidal inner embankment as fill rises!)
-        if fill > 0.015 {
+        // Shown whenever usable water remains (reservoir.pondStored > 1e-6); vanishes cleanly when empty.
+        if world.reservoir.pondStored > 1e-6 {
             let t = sat((waterY - Waterworks.Site.bedY) / max(0.01, Waterworks.Site.crestY - Waterworks.Site.bedY))
             let hx = floorH.x + (inH.x - floorH.x) * t + 0.04
             let hz = floorH.y + (inH.y - floorH.y) * t + 0.04

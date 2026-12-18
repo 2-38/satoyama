@@ -281,7 +281,7 @@ extension World {
             if spilling && releasing { flowState = "余水吐から越流中・水路へ放流中" }
             else if spilling { flowState = "満水・余水吐から越流中" }
             else if releasing { flowState = "水路へ放流中" }
-            else if pondFillRatio < 0.02 { flowState = "枯渇（実流入待ち）" }
+            else if reservoir.pondStored <= 1e-6 { flowState = "枯渇（実流入待ち）" }
             else if pondFillRatio >= 0.95 { flowState = "満水付近・貯水待機中" }
             else if pondFillRatio < 0.20 { flowState = "残量少・貯水待機中" }
             else { flowState = "貯水待機中" }
