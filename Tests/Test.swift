@@ -51,6 +51,11 @@ import Foundation
             try formerHydrology(URL(fileURLWithPath:CommandLine.arguments[i+1]))
             return
         }
+        if let i=CommandLine.arguments.firstIndex(of:"--calendar-v9") {
+            guard CommandLine.arguments.indices.contains(i+1) else {Study.fail("expected a fixture directory")}
+            try formerWaterworks(URL(fileURLWithPath:CommandLine.arguments[i+1]))
+            return
+        }
         if let i=CommandLine.arguments.firstIndex(of:"--lifetimes") {
             let args=CommandLine.arguments.dropFirst(i+1).filter{$0 != "--from-zero"}
             guard args.count==2,let seed=UInt64(args.first ?? ""),let years=Int(args.last ?? ""),(1...200).contains(years)
@@ -65,8 +70,9 @@ import Foundation
         if CommandLine.arguments.contains("--presence") {try presenceTrials();return}
         if CommandLine.arguments.contains("--glance") {try glanceTrials();return}
         if CommandLine.arguments.contains("--rim") {try rimTrials();return}
-        if CommandLine.arguments.contains("--hydrology") {try hydrologyTrials();return}
-        if CommandLine.arguments.contains("--water") {try waterTrials();try hydrologyTrials();return}
+        if CommandLine.arguments.contains("--hydrology") {try hydrologyTrials();try waterworksTrials();return}
+        if CommandLine.arguments.contains("--waterworks") {try waterworksTrials();return}
+        if CommandLine.arguments.contains("--water") {try waterTrials();try hydrologyTrials();try waterworksTrials();return}
         if let i=CommandLine.arguments.firstIndex(of:"--promenade") {
             let args=CommandLine.arguments
             guard i+2<args.count,let first=Int(args[i+1]), let total=Int(args[i+2]) else {
@@ -153,6 +159,7 @@ import Foundation
         print("Stress, replay and notification filters OK")
         try familyTests()
         try hydrologyTrials()
+        try waterworksTrials()
         try researchTests()
     }
 }

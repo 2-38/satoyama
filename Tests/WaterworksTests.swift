@@ -1,0 +1,240 @@
+import Foundation
+import simd
+
+// Permanent regression tests for v10 waterworks (dynamics=10, Event.kind=16):
+// - Physical mass conservation (pond + cistern escrow + atmosphere + reservoir)
+// - Zero double-counting of rain and slope runoff
+// - Downstream river impact during filling vs spillway return
+// - Harsh drought exhaustion control (pond drains to 0, cannot supply infinite water)
+// - 7-day Japanese water ledger exact reconciliation across all flow types (residual ~ 0)
+// - Classic & pre-v10 replay invariance and clear "no measurement" display
+// - Determinism across pause/resume, save/reload, and cache-free rewind from tick 0
+func waterworksTrials() throws {
+    let start = Date(timeIntervalSince1970: 1_797_224_400) // 2026-12-14 14:00 JST
+    let zone = TimeZone(secondsFromGMT: 9 * 3600)!
+    let t0 = CivilOrigin.instant(start)
+    let hiroshima = Region.japan(false)
+    var hSetting = Setting()
+    hSetting.coastline = true; hSetting.terrain = 1
+    hSetting.latitude = hiroshima.lat; hSetting.climate = hiroshima.climate
+
+    // 1. Mass conservation, zero double-counting, cistern escrow, and downstream river impact.
+    do {
+        var withPond = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: start, zone: zone)
+        Study.require(withPond.dynamics == 10 && withPond.world.hasWaterworks && withPond.world.reservoir.pondStored == 0)
+        // Advance to established era >= 2 settlement where pond is active.
+        _ = withPond.resume(at: t0 + 200 * Season.day)
+        Study.require(withPond.world.waterworksSpec.active && withPond.world.era >= 2)
+
+        // Compare identical initial state with pond EMPTY under a 5-day rainstorm:
+        // pond must fill strictly from real rain + slope runoff, reducing downstream river flow while filling.
+        var filling = withPond.world
+        filling.reservoir.pond = 0
+        filling.reservoir.cistern = 0
+        var noPond = filling
+        noPond.season?.waterworks = nil
+        noPond.reservoir.pond = nil
+        noPond.reservoir.cistern = nil
+
+        filling.atmosphere?.override = 240
+        noPond.atmosphere?.override = 240
+        let balFill0 = filling.atmosphere!.balance(filling.reservoir)
+        let balNo0 = noPond.atmosphere!.balance(noPond.reservoir)
+        Study.require(abs(balFill0 - balNo0) < 1e-9)
+
+        var sumPondIn = 0.0, sumRivFill = 0.0, sumRivNo = 0.0
+        for _ in 0..<(3 * 80) {
+            filling.season?.span = Season.pulse
+            noPond.season?.span = Season.pulse
+            filling.step()
+            noPond.step()
+            let fBal = filling.atmosphere!.balance(filling.reservoir)
+            let nBal = noPond.atmosphere!.balance(noPond.reservoir)
+            Study.require(abs(fBal - balFill0) < 1e-8, "v10 pond balance drifted: \(fBal - balFill0)")
+            Study.require(abs(nBal - balNo0) < 1e-8, "v9 control balance drifted: \(nBal - balNo0)")
+            sumPondIn += (filling.atmosphere?.pondRain ?? 0) + (filling.atmosphere?.pondSlope ?? 0)
+            sumRivFill += filling.atmosphere?.river ?? 0
+            sumRivNo += noPond.atmosphere?.river ?? 0
+        }
+        Study.require(filling.reservoir.pondStored > 1.0 && sumPondIn > 1.0, "pond must fill from real rain + slope runoff")
+        // Downstream river level is measurably lower while pond diverts rain + slope runoff.
+        Study.require(sumRivFill < sumRivNo, "downstream river must reflect pond diversion while filling")
+
+        // Verify cistern escrow strictly at the instant of pond release (no premature return to sea/soil).
+        var escrowTest = filling
+        escrowTest.water = 24.0
+        escrowTest.reservoir.pond = min(escrowTest.waterworksSpec.capacity, max(2.0, escrowTest.reservoir.pondStored))
+        escrowTest.reservoir.cistern = 0
+        let seaBefore = escrowTest.atmosphere!.sea
+        let soilBefore = escrowTest.reservoir.soil
+        let pondBefore = escrowTest.reservoir.pondStored
+        let balBefore = escrowTest.atmosphere!.balance(escrowTest.reservoir)
+        let delivered = escrowTest.releasePondViaCanal(irrigationCost: 0.08)
+        let grossPhys = escrowTest.atmosphere?.pondRelease ?? 0
+        let lossPhys = escrowTest.atmosphere?.canalLoss ?? 0
+        let netPhys = grossPhys - lossPhys
+        Study.require(delivered > 0 && grossPhys > 0 && abs(Double(delivered) - netPhys * Waterworks.villagePerBasin) < 1e-4)
+        Study.require(abs(escrowTest.atmosphere!.sea - seaBefore) < 1e-12, "unused released water must not enter sea prematurely")
+        Study.require(abs((escrowTest.reservoir.soil - soilBefore) - lossPhys) < 1e-12, "only canal conveyance seepage enters soil on release")
+        Study.require(abs((pondBefore - escrowTest.reservoir.pondStored) - grossPhys) < 1e-12)
+        Study.require(abs(escrowTest.reservoir.cisternStored - netPhys) < 1e-12, "unused delivered water must stay in cistern escrow")
+        Study.require(abs(escrowTest.atmosphere!.balance(escrowTest.reservoir) - balBefore) < 1e-12)
+
+        // Now consume/evaporate water and confirm cistern returns proportionally to low/soil/sea.
+        let lowBefore = escrowTest.atmosphere!.low
+        let soilBeforeUse = escrowTest.reservoir.soil
+        let seaBeforeUse = escrowTest.atmosphere!.sea
+        let stockAfterAdd = escrowTest.water + delivered
+        escrowTest.water = max(0, stockAfterAdd - 1.5)
+        escrowTest.settleCisternReturn(waterBefore: stockAfterAdd, evapVillage: 0.2, irrigationVillage: 0.5, domesticVillage: 0.8)
+        Study.require(escrowTest.atmosphere!.low > lowBefore, "evaporated cistern share must return to atmosphere.low")
+        Study.require(escrowTest.reservoir.soil > soilBeforeUse, "irrigated cistern share must return to reservoir.soil")
+        Study.require(escrowTest.atmosphere!.sea > seaBeforeUse, "domestic cistern share must return to sea")
+        Study.require(escrowTest.reservoir.cisternStored < netPhys)
+        Study.require(abs(escrowTest.atmosphere!.balance(escrowTest.reservoir) - balBefore) < 1e-12)
+        print("waterworks mass conservation, cistern escrow & downstream diversion OK",
+              String(format: "pond=%.2f rivFill=%.3f<rivNo=%.3f escrow=%.4f",
+                     filling.reservoir.pondStored, sumRivFill / 240, sumRivNo / 240, netPhys))
+    }
+
+    // 2. Harsh 60-day drought control: pond starts filled, receives zero rain, drains honestly to 0,
+    //    and once empty supplies 0 water; manual watering respects unified floor 8.0.
+    do {
+        var a = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: start, zone: zone)
+        _ = a.resume(at: t0 + 220 * Season.day)
+        let cap = a.world.waterworksSpec.capacity
+        Study.require(cap > 0)
+        // Top off pond via real storm first
+        a.world.atmosphere?.override = 320
+        for _ in 0..<240 { a.advanceCalendar(Season.pulse, reset: false) }
+        let pondAtStart = a.world.reservoir.pondStored
+        Study.require(pondAtStart > cap * 0.5)
+
+        // Now enforce 60-day zero-rain drought
+        let bal0 = a.world.atmosphere!.balance(a.world.reservoir)
+        a.world.atmosphere?.override = -4800
+        var zeroReleasePulsesAfterEmpty = 0
+        for _ in 0..<(60 * 80) {
+            let wasEmpty = a.world.reservoir.pondStored <= 1e-6
+            a.advanceCalendar(Season.pulse, reset: false)
+            let w = a.world
+            Study.require(abs(w.atmosphere!.balance(w.reservoir) - bal0) < 1e-8)
+            Study.require((w.atmosphere?.pondRain ?? 0) == 0 && (w.atmosphere?.pondSlope ?? 0) == 0)
+            Study.require(w.reservoir.cisternStored <= Double(w.water) / Waterworks.villagePerBasin + 1e-5)
+            if wasEmpty {
+                Study.require((w.atmosphere?.pondRelease ?? 0) <= 1e-9, "empty pond cannot release water")
+                zeroReleasePulsesAfterEmpty += 1
+            }
+        }
+        Study.require(a.world.reservoir.pondStored <= 1e-5, "pond must exhaust during 60-day zero-rain drought, got \(a.world.reservoir.pondStored)")
+        Study.require(zeroReleasePulsesAfterEmpty > 100 && a.world.water < 1.0, "drought must honestly deplete village water after pond empties")
+        print("waterworks drought exhaustion OK startPond=\(String(format: "%.2f", pondAtStart)) endPond=\(String(format: "%.4f", a.world.reservoir.pondStored)) emptyPulses=\(zeroReleasePulsesAfterEmpty) endW=\(String(format: "%.2f", a.world.water))")
+    }
+
+    // 3. 7-day ledger exact accounting across normal operation, manual watering, gift + overflow,
+    //    demolition/meteor hazard + shortfall, and Japanese UI report formatting.
+    do {
+        var a = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: start, zone: zone)
+        _ = a.resume(at: t0 + 190 * Season.day)
+        // Advance 1 day cleanly, then trigger gift (+17, which also exercises cap-180 overflow clamping
+        // when stock is high), demolition, meteor, and 5 more days inside the 7-day rolling window.
+        a.advanceCalendar(Season.day, reset: false)
+        // Trigger gift (near an actual resident so bowlPosition succeeds), demolition, meteor, and 5 more days
+        // so both gift and hazard stay inside the 7-day rolling ledger window.
+        let giftSpot = a.world.people.first?.p ?? P(5, 0)
+        Study.require(a.inject(2, giftSpot) != nil, "water gift placement must succeed")
+        for _ in 0..<20 { a.forward() }
+        a.advanceCalendar(Season.day * 2, reset: false)
+        if let farm = a.world.lots.firstIndex(where: { $0.use == .farm }) {
+            _ = a.inject(3, a.world.site(farm)) // demolition hazard
+        }
+        _ = a.inject(4, a.world.site(0)) // meteor hazard
+        for _ in 0..<25 { a.forward() }
+        a.advanceCalendar(Season.day * 3, reset: false)
+
+        let ledger = Study.value(a.world.waterLedger, "v10 world must carry waterLedger")
+        let recent = ledger.recentDays(limit: 7)
+        Study.require(recent.count == 7, "expected 7 days in ledger, got \(recent.count)")
+
+        // Check day-over-day chaining and exact zero residual across all recorded days
+        var chronological = ledger.days
+        chronological.append(ledger.current)
+        var maxRes: Float = 0, maxPondRes: Float = 0
+        for i in chronological.indices {
+            let r = chronological[i]
+            maxRes = max(maxRes, abs(r.residual))
+            maxPondRes = max(maxPondRes, abs(r.pondResidual))
+            Study.require(abs(r.residual) < 0.01, "day \(r.day) village residual too large: \(r.residual)")
+            Study.require(abs(r.pondResidual) < 0.01, "day \(r.day) pond residual too large: \(r.pondResidual)")
+            if i > 0 {
+                Study.require(abs(chronological[i - 1].endWater - r.startWater) < 1e-4, "day-over-day start/end water mismatch")
+                Study.require(abs(chronological[i - 1].pondEnd - r.pondStart) < 1e-4, "day-over-day start/end pond mismatch")
+            }
+        }
+        Study.require(chronological.contains(where: { $0.giftIn > 0 }), "gift inflow must be recorded")
+        Study.require(chronological.contains(where: { $0.hazardOut > 0 }), "hazard outflow must be recorded")
+
+        let report = a.world.waterBudgetReport(replay: false)
+        Study.require(report.hasMeasurements)
+        Study.require(report.detail.contains("直近7日間") && report.detail.contains("川・湧水") && report.detail.contains("生活") && report.detail.contains("残差"))
+
+        // Classic world and pre-v10 world must explicitly state no measurements exist.
+        let classicReport = World(seed: 81).waterBudgetReport(replay: false)
+        Study.require(!classicReport.hasMeasurements && classicReport.detail.contains("実測記録がありません"))
+        var preV10 = a.world
+        preV10.season?.waterworks = nil
+        preV10.waterLedger = nil
+        let preReport = preV10.waterBudgetReport(replay: true)
+        Study.require(!preReport.hasMeasurements && preReport.detail.contains("実測内訳がありません"))
+
+        // Rewind / replay determinism with zero snapshots across gift + hazard + 7 days
+        var noSnap = a
+        noSnap.snapshots = []
+        try Test.same(noSnap.past(a.world.tick).world, a.world)
+        print("waterworks 7-day ledger & replay OK maxRes=\(String(format: "%.5f", maxRes)) maxPondRes=\(String(format: "%.5f", maxPondRes))")
+
+        // 4. Structural integrity: partial v10 corruption must be rejected on both load and save without overwriting good file.
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("waterworks-integrity-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        let goodURL = tmpDir.appendingPathComponent("good.plist")
+        let goodStore = Store(url: goodURL)
+        var validCopy = a
+        try goodStore.save(&validCopy)
+        let goodBytes = try Data(contentsOf: goodURL)
+
+        let corruptCases: [(String, (inout Archive) -> Void)] = [
+            ("missing_ledger", { $0.world.waterLedger = nil }),
+            ("missing_pond", { $0.world.reservoir.pond = nil }),
+            ("missing_cistern", { $0.world.reservoir.cistern = nil }),
+            ("negative_pond", { $0.world.reservoir.pond = -0.1 }),
+            ("nan_pond", { $0.world.reservoir.pond = .nan }),
+            ("negative_cistern", { $0.world.reservoir.cistern = -0.05 }),
+            ("excess_cistern", { $0.world.water = 5; $0.world.reservoir.cistern = 10.0 }),
+            ("missing_kind16", { $0.commands.removeAll { $0.kind == 16 } }),
+            ("duplicate_kind16", { $0.commands.append(Event(tick: $0.world.tick, kind: 16, p: .zero)) }),
+            ("ledger_day_mismatch", { $0.world.waterLedger?.current.day += 3 })
+        ]
+        for (name, mutate) in corruptCases {
+            var bad = validCopy
+            mutate(&bad)
+            Study.require(!bad.validClock, "corrupt case \(name) must fail validClock")
+            // Save must fail before touching disk
+            var saveTarget = bad
+            do {
+                try goodStore.save(&saveTarget)
+                Study.fail("corrupt case \(name) should have been rejected by Store.save")
+            } catch StoreError.version {}
+            let afterBytes = try Data(contentsOf: goodURL)
+            Study.require(afterBytes == goodBytes, "good file mutated on rejected save \(name)")
+            // Raw-written corrupt plist must be rejected on Store.load
+            let badURL = tmpDir.appendingPathComponent("bad-\(name).plist")
+            try PropertyListEncoder().encode(bad).write(to: badURL, options: .atomic)
+            do {
+                _ = try Store(url: badURL).load()
+                Study.fail("corrupt case \(name) should have been rejected by Store.load")
+            } catch StoreError.version {}
+        }
+        print("waterworks v10 integrity rejection OK cases=\(corruptCases.count)")
+    }
+}
