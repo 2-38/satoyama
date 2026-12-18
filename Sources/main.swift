@@ -71,7 +71,7 @@ case .movieFrames:
     MovieRender.run()
 case .fixture(let id, let action):
     var setting=Setting()
-    let bay=action=="south" || action=="north"
+    let bay=action=="south" || action=="north" || action=="views"
     let coast=action=="shore" || bay
     let region=coast ? Region.japan(action=="north"):nil
     if let region {
@@ -120,11 +120,21 @@ case .fixture(let id, let action):
             a.inject(1,P(3.9,0),request:"private-test-token")
             a.inject(3,lotCenter(0))
         }
+        if action=="views" {
+            let sharedStops:[TourPose]=[
+                TourPose(center:V(0,1.2,-0.8),yaw:0.0,pitch:0.36,radius:8.8),
+                TourPose(center:V(8.0,1.2,5.0),yaw:-0.42,pitch:0.44,radius:11.5),
+                TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
+            ]
+            feed.setViewpoints(sharedStops,for:a.id)
+        }
         if !feed.enabled {Study.require(feed.set(true,a))}
         feed.publish(a,flush:true)
         let data=Study.value(Scenery.preferences(id)?.data(forKey:Scenery.key), "missing scenery fixture")
         Study.require(data.range(of:Data("private-test-token".utf8))==nil)
         let picture=Study.run { try PropertyListDecoder().decode(Scenery.self,from:data) }
+        if action=="views" {Study.require(picture.viewpoints?.count==3,"missing shared viewpoints in fixture")}
+        else {Study.require(picture.viewpoints==nil,"viewpoints must default to nil unless explicitly shared")}
         let restored=Study.value(picture.scene(), "invalid scenery fixture")
         Study.require(restored.people.map{$0.p}==a.world.people.map{$0.p})
         Study.require(restored.ecology.animals.map{$0.p}==a.world.ecology.animals.map{$0.p})

@@ -10,6 +10,19 @@ struct ViewpointPose: Codable, Equatable {
 
     var eye: V { center + (dir(yaw) * cos(pitch) + up * sin(pitch)) * radius }
 
+    var tourPose: TourPose { TourPose(center: center, yaw: yaw, pitch: pitch, radius: radius) }
+
+    init(center: V, yaw: Float, pitch: Float, radius: Float) {
+        self.center = center
+        self.yaw = yaw
+        self.pitch = pitch
+        self.radius = radius
+    }
+
+    init(_ pose: TourPose) {
+        self.init(center: pose.center, yaw: pose.yaw, pitch: pose.pitch, radius: pose.radius)
+    }
+
     var isFinite: Bool {
         center.x.isFinite && center.y.isFinite && center.z.isFinite &&
         yaw.isFinite && pitch.isFinite && radius.isFinite && radius > 0
@@ -157,17 +170,88 @@ enum ViewpointSaveResult: Equatable {
 struct ViewpointBook {
     static let maxBookmarks = 12
     private(set) var bookmarks = [ViewpointBookmark]()
+    private(set) var tourIDs = [UUID]()
+    private(set) var shareTourWithSaver = false
     var history = ViewpointHistory()
 
+    enum TourSelectionChange: Equatable {
+        case added(order: Int)
+        case removed
+        case full(limit: Int)
+        case missing
+    }
+
     var isFull: Bool { bookmarks.count >= Self.maxBookmarks }
+
+    var snapshot: ViewpointSnapshot {
+        ViewpointSnapshot(bookmarks: bookmarks, tourIDs: tourIDs, shareTourWithSaver: shareTourWithSaver).sanitized()
+    }
 
     func activeIndex(for pose: ViewpointPose, in world: World) -> Int? {
         guard let clean = pose.sanitized(for: world) else { return nil }
         return bookmarks.firstIndex { $0.pose.isNearlyEqual(clean) }
     }
 
+    func tourOrder(of id: UUID) -> Int? {
+        tourIDs.firstIndex(of: id)
+    }
+
+    func tourBookmarks() -> [ViewpointBookmark] {
+        tourIDs.compactMap { id in bookmarks.first(where: { $0.id == id }) }
+    }
+
+    func tourPoses(in world: World) -> [TourPose] {
+        tourBookmarks().compactMap { $0.pose.sanitized(for: world)?.tourPose }
+    }
+
+    mutating func applySnapshot(_ next: ViewpointSnapshot) {
+        let clean = next.sanitized()
+        bookmarks = clean.bookmarks
+        tourIDs = clean.tourIDs
+        shareTourWithSaver = clean.shareTourWithSaver
+    }
+
+    private mutating func reconcileTourSelection() {
+        let validIDs = Set(bookmarks.map(\.id))
+        var seen = Set<UUID>()
+        tourIDs = tourIDs.filter { validIDs.contains($0) && seen.insert($0).inserted }
+        if tourIDs.count > SceneryTourSchedule.maxStops {
+            tourIDs = Array(tourIDs.prefix(SceneryTourSchedule.maxStops))
+        }
+        if tourIDs.isEmpty {
+            shareTourWithSaver = false
+        }
+    }
+
     mutating func replaceBookmarks(_ loaded: [ViewpointBookmark]) {
         bookmarks = Array(loaded.prefix(Self.maxBookmarks))
+        reconcileTourSelection()
+    }
+
+    mutating func toggleTourStop(at index: Int) -> TourSelectionChange {
+        guard bookmarks.indices.contains(index) else { return .missing }
+        let id = bookmarks[index].id
+        if let existing = tourIDs.firstIndex(of: id) {
+            tourIDs.remove(at: existing)
+            if tourIDs.isEmpty { shareTourWithSaver = false }
+            return .removed
+        }
+        guard tourIDs.count < SceneryTourSchedule.maxStops else {
+            return .full(limit: SceneryTourSchedule.maxStops)
+        }
+        tourIDs.append(id)
+        return .added(order: tourIDs.count - 1)
+    }
+
+    mutating func clearTourSelection() {
+        tourIDs.removeAll()
+        shareTourWithSaver = false
+    }
+
+    @discardableResult
+    mutating func setShareTourWithSaver(_ enabled: Bool) -> Bool {
+        shareTourWithSaver = enabled && !tourIDs.isEmpty
+        return shareTourWithSaver
     }
 
     mutating func register(_ pose: ViewpointPose, name: String? = nil, hint: String? = nil,
@@ -205,13 +289,17 @@ struct ViewpointBook {
 
     mutating func remove(at index: Int) -> ViewpointBookmark? {
         guard bookmarks.indices.contains(index) else { return nil }
-        return bookmarks.remove(at: index)
+        let removed = bookmarks.remove(at: index)
+        reconcileTourSelection()
+        return removed
     }
 
     @discardableResult
     mutating func removeAll() -> Int {
         let count = bookmarks.count
         bookmarks.removeAll()
+        tourIDs.removeAll()
+        shareTourWithSaver = false
         return count
     }
 
@@ -308,6 +396,8 @@ struct ViewpointFile: Codable {
     var coastline: Bool
     var regionName: String?
     var bookmarks: [ViewpointBookmark]
+    var tourIDs: [UUID]?
+    var shareTourWithSaver: Bool?
 }
 
 struct ViewpointStore {
@@ -321,12 +411,12 @@ struct ViewpointStore {
         directory?.appendingPathComponent(worldID.uuidString + ".plist")
     }
 
-    func load(for archive: Archive) -> [ViewpointBookmark] {
+    func loadState(for archive: Archive) -> ViewpointSnapshot {
         guard let url = fileURL(for: archive.id),
               FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url),
               let file = try? PropertyListDecoder().decode(ViewpointFile.self, from: data) else {
-            return []
+            return .empty
         }
         guard file.format == 1,
               file.worldID == archive.id,
@@ -334,7 +424,7 @@ struct ViewpointStore {
               file.volcano == archive.world.setting.volcano,
               file.coastline == archive.world.setting.coastline,
               file.regionName == archive.region?.name else {
-            return []
+            return .empty
         }
         var seenIDs = Set<UUID>()
         var result = [ViewpointBookmark]()
@@ -346,16 +436,30 @@ struct ViewpointStore {
             result.append(ViewpointBookmark(id: item.id, name: cleanName, pose: cleanPose, createdAt: item.createdAt))
             if result.count >= ViewpointBook.maxBookmarks { break }
         }
-        return result
+        return ViewpointSnapshot(
+            bookmarks: result,
+            tourIDs: file.tourIDs ?? [],
+            shareTourWithSaver: file.shareTourWithSaver ?? false
+        ).sanitized()
+    }
+
+    func load(for archive: Archive) -> [ViewpointBookmark] {
+        loadState(for: archive).bookmarks
     }
 
     @discardableResult
-    func save(_ bookmarks: [ViewpointBookmark], for archive: Archive) -> Bool {
+    func save(_ state: ViewpointSnapshot, for archive: Archive) -> Bool {
+        let clean = state.sanitized()
         guard let url = fileURL(for: archive.id) else { return true }
         let fm = FileManager.default
-        if bookmarks.isEmpty {
-            if fm.fileExists(atPath: url.path) {
-                return (try? fm.removeItem(at: url)) != nil
+        if clean.bookmarks.isEmpty {
+            let folder = url.deletingLastPathComponent()
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: folder.path, isDirectory: &isDir) {
+                guard isDir.boolValue else { return false }
+                if fm.fileExists(atPath: url.path) {
+                    return (try? fm.removeItem(at: url)) != nil
+                }
             }
             return true
         }
@@ -368,7 +472,9 @@ struct ViewpointStore {
                 volcano: archive.world.setting.volcano,
                 coastline: archive.world.setting.coastline,
                 regionName: archive.region?.name,
-                bookmarks: Array(bookmarks.prefix(ViewpointBook.maxBookmarks))
+                bookmarks: Array(clean.bookmarks.prefix(ViewpointBook.maxBookmarks)),
+                tourIDs: clean.tourIDs.isEmpty ? nil : clean.tourIDs,
+                shareTourWithSaver: clean.shareTourWithSaver ? true : nil
             )
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
@@ -378,5 +484,10 @@ struct ViewpointStore {
         } catch {
             return false
         }
+    }
+
+    @discardableResult
+    func save(_ bookmarks: [ViewpointBookmark], for archive: Archive) -> Bool {
+        save(ViewpointSnapshot(bookmarks: bookmarks, tourIDs: [], shareTourWithSaver: false), for: archive)
     }
 }
