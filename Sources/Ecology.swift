@@ -21,6 +21,7 @@ struct Critter:Codable {
     var target=0
     var flight:SparrowFlight?
     var perch:Int?
+    var nestID:Int?,nestRole:Int?
     var bankID:Int?,branch:Int?,patch:Int?
     var genes:Inheritance?,memory:V?
     var personality:Float=0.5
@@ -65,6 +66,7 @@ struct Ecology:Codable {
     var grass:Float=66, plankton:Float=80, subsidy:Float=0, fertility:Float=1
     var lastKill:P?, killTick=0, lastBirth=0
     var stock:Stock?
+    var nesting:SparrowNesting?
     var substrate:Float?
     var divergence:Divergence?,channel:Divergence?,meadow:Divergence?
     var trends=[[Int]]()
@@ -115,7 +117,7 @@ struct Ecology:Codable {
         case .sparrow:return P(rng.r(3.5,13),rng.r(-5,4))
         }
     }
-    mutating func step(_ frame:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float,_ ageTick:Int?=nil,_ elapsed:Bool=true,_ landscape:WildRange?=nil,_ soilWetness:Float?=nil) {
+    mutating func step(_ frame:Int,_ day:Float,_ month:Int,_ rain:Bool,_ water:Float,_ habitat:Float,_ era:Int,_ people:[Person],_ danger:Bool,_ gifts:[Event],_ temperature:Float,_ ageTick:Int?=nil,_ elapsed:Bool=true,_ landscape:WildRange?=nil,_ soilWetness:Float?=nil,_ lots:[Lot]?=nil,_ camp:Int?=nil,_ seed:UInt64=0,_ wind:Float=0,_ span:Int=1) {
         let tick=ageTick ?? frame
         if stock==nil {
             stock=Stock(rng.seed)
@@ -158,15 +160,20 @@ struct Ecology:Codable {
                 let subdivided=a.patch != nil
                 let local=s == .butterfly && isolated || subdivided
                 let existing=animals.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count+newborns.filter{$0.species==s && (!local || ($0.bankID==a.bankID && $0.patch==a.patch))}.count
-                for _ in 0..<min(litter,max(0,(subdivided ? (s == .fish ? 19:7):local ? 13:s.capacity)-existing)) where a.energy>0.21 && water>0 {
+                let cap = (nesting != nil && s == .sparrow && a.nestID != nil) ? max(s.capacity, 16) : s.capacity
+                for _ in 0..<min(litter,max(0,(subdivided ? (s == .fish ? 19:7):local ? 13:cap)-existing)) where a.energy>0.21 && water>0 {
                     serial+=1
                     var p=a.p+P(rng.r(-0.21,0.21),rng.r(-0.19,0.19))
                     if let groundRange {p=groundRange.bankPoint(p,side:a.p.x)}
                     newborns.append(Critter(id:serial,species:s,female:rng.r()<0.5,p:p,goal:a.p,born:tick,mother:a.id,father:a.mate,personality:rng.r()))
                     newborns[newborns.count-1].genes=stock?.birth(serial,s.rawValue,tick,a.id,a.mate)
                     if a.flight != nil {
-                        let others = animals + newborns.dropLast()
-                        newborns[newborns.count-1].hatch(by:a, around:others)
+                        let nested = nesting != nil && s == .sparrow &&
+                            hatchIntoNest(chick:&newborns[newborns.count-1],mother:a,lots:lots,camp:camp,seed:seed,isNatural:landscape != nil)
+                        if !nested {
+                            let others = animals + newborns.dropLast()
+                            newborns[newborns.count-1].hatch(by:a, around:others)
+                        }
                     }
                     newborns[newborns.count-1].bankID=a.bankID
                     newborns[newborns.count-1].branch=a.branch
@@ -207,6 +214,10 @@ struct Ecology:Codable {
                 a.fedAt=g.tick;a.energy=min(1,a.energy+0.1)
                 a.goal=a.p;a.next=max(a.next,frame+15)
             }
+            if nesting != nil && isNestManaged(a) {
+                animals[j]=a
+                continue
+            }
             if frame>=a.next {
                 a.next=frame+Int(rng.r(15,49))
                 let hidden=(s == .bat || s == .firefly) ? !night:night && s != .fox && s != .hare
@@ -231,7 +242,7 @@ struct Ecology:Codable {
                 } else if age<s.maturity/3,let mom=animals.first(where:{$0.id==a.mother}) {
                     a.goal=mom.p+P(0.31,0.12);a.state="親を追う"
                 } else if a.female && age>=s.maturity && tick>a.ready && a.due==0 && breeding && water>4 && a.energy>0.52 && rng.r()<0.3+0.45*habitat,
-                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && (groundRange==nil || $0.p.x*a.p.x>0) && $0.branch==a.branch && $0.patch==a.patch && (s != .butterfly || !isolated || $0.bankID==a.bankID)}) {
+                          let mate=animals.first(where:{$0.species==s && !$0.female && tick-$0.born>=s.maturity && $0.energy>0.36 && !deaths.contains($0.id) && (nesting == nil || s != .sparrow || !isNestBusy($0.id)) && (groundRange==nil || $0.p.x*a.p.x>0) && $0.branch==a.branch && $0.patch==a.patch && (s != .butterfly || !isolated || $0.bankID==a.bankID)}) {
                     a.goal=mate.p;a.state="求愛"
                     if distance(a.p,mate.p)<1.35 && ((s != .butterfly && a.patch==nil) || rng.r()<Divergence.compatibility(a,mate)) {
                         a.mate=mate.id;a.due=tick+s.gestation
@@ -317,6 +328,11 @@ struct Ecology:Codable {
         }
         if !deaths.isEmpty { animals.removeAll{deaths.contains($0.id)} }
         animals+=newborns
+        if nesting != nil {
+            stepNesting(frame:frame,tick:tick,day:day,month:month,rain:rain,wind:wind,
+                        water:water,temperature:temperature,danger:danger,people:people,
+                        lots:lots,camp:camp,seed:seed,isNatural:landscape != nil,span:span)
+        }
         if elapsed && tick%1200==0 {
             surveyHabitats(tick)
             trends.append([tick,count.births,count.caught,count.starved,count.aged]+Species.allCases.map{ species in animals.filter{$0.species==species}.count })

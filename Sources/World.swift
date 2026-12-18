@@ -90,6 +90,7 @@ struct World:Codable {
         ecology=Ecology(seed:seed);community=Community(setting.terrain);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
         if setting.sparrowVersion != nil { ecology.startFlightPaths() }
+        if (setting.sparrowVersion ?? 0) >= 2 { ecology.enableNesting(seed: setting.seed) }
         if let origin=setting.origin {
             season=Season(origin)
             ecology.openWoodland(seed:seed,coast:setting.coastline)
@@ -108,6 +109,14 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==17 {
+            setting.sparrowVersion=2
+            if ecology.animals.contains(where:{$0.species == .sparrow && $0.flight == nil}) {
+                ecology.startFlightPaths(resuming:seconds)
+            }
+            ecology.enableNesting(seed:setting.seed)
+            return
+        }
         if e.kind==15 {enableHydrology();return}
         if e.kind==14 {season?.households=1;return}
         if e.kind==13 {
@@ -309,7 +318,7 @@ struct World:Codable {
         }
         let range=season.map{WildRange(lots:lots,coast:setting.coastline,camp:$0.camp)}
         let soilWet:Float?=season?.hydrology != nil ? reservoir.wetTop:nil
-        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet)
+        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet,lots,season?.camp,setting.seed,Float(atmosphere?.wind ?? 0.5),season?.span ?? 1)
         if season == nil ? tick%20==0 : (lastPet/20 != petTime/20 && !people.isEmpty) {pets()}
         if setting.terrain==1 {
             var bird=fisher ?? Kingfisher(rng:RNG(seed:setting.seed &+ 91))

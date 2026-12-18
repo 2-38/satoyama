@@ -190,6 +190,7 @@ struct Scenery:Codable {
     var moment:Int?,plots:[Lot]?,figures:[Figure]?,wild:[Critter]?
     var districts:[District]?,hazards:[Hazard]?,ferry:Ferry?,weather:Atmosphere?
     var gifts:[Event]?,effects:[Event]?,heights:Data?,setting:Setting?
+    var sparrowNests:[SparrowNestView]?
     init(_ w:World,_ region:Region?=nil){
         seed=w.setting.seed;time=w.tick%2400;era=w.era;terrain=w.setting.terrain
         rain=w.rain;coast=w.setting.coastline;mountain=w.setting.volcano
@@ -209,9 +210,11 @@ struct Scenery:Codable {
             // No parents, mates, destinations, memory, or future decisions.
             var c=Critter(id:a.id,species:a.species,female:a.female,p:a.p,goal:a.p,born:a.born)
             c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes;c.flight=a.flight
+            c.nestID=a.nestID;c.nestRole=a.nestRole
             c.state=["休息","採食","捕食","追跡"].contains(a.state) ? a.state:""
             return c
         }
+        if let list=w.ecology.nesting?.nests.prefix(4).map(SparrowNestView.init),!list.isEmpty {sparrowNests=list}
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
@@ -250,7 +253,7 @@ struct Scenery:Codable {
             guard plots.count==36,plots.allSatisfy({$0.moisture.map{$0.isFinite && $0>=0 && $0<=1} ?? true}),
                   figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
                   districts==nil || districts?.count==Trail.hubs.count,
-                  wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true)}) else {return nil}
+                  wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true) && ($0.nestRole.map{(0...9).contains($0)} ?? true)}) else {return nil}
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()
             w.atmosphere=weather;w.gifts=gifts ?? [];w.effects=effects ?? []
             if let abundance {
@@ -267,6 +270,12 @@ struct Scenery:Codable {
                 guard abs(diver.point.x)<100,abs(diver.point.y)<100,
                       (0...w.tick).contains(diver.start),(-100...w.tick).contains(diver.lastMeal) else {return nil}
                 w.fisher=diver.renderBird
+            }
+            if let sparrowNests {
+                guard sparrowNests.count<=4,sparrowNests.allSatisfy(\.valid) else {return nil}
+                var state=SparrowNesting(seed:seed)
+                state.nests=sparrowNests.map(\.renderNest)
+                w.ecology.nesting=state
             }
             w.ecology.animals=wild;w.people=[]
             var line=Lineage()
