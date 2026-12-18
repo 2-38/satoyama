@@ -105,6 +105,74 @@ enum ViewpointOcclusion {
         return true
     }
 
+    /// Strict narrow allow-list for a viewpoint framing an active sparrow eave nest
+    /// on an existing intact traditional house. Returns the nest's lot index only when:
+    /// - an active nest exists on an intact house (`SparrowEaveSite.locate != nil`),
+    /// - target center matches that nest/perch,
+    /// - distance (0.28...0.72 m), pitch (-0.28...0.08 rad), and outward angle (±0.85 rad)
+    ///   stay within the safe under-eave envelope, and
+    /// - eye and sightline stay strictly outside the front wall and below the roof overhang.
+    /// Reverts immediately to standard occlusion checks once the nest or house is gone.
+    static func eaveNestLot(for pose: TourPose, in world: World) -> Int? {
+        guard pose.isFinite,
+              pose.radius >= 0.28 && pose.radius <= 0.72,
+              pose.pitch >= -0.28 && pose.pitch <= 0.08,
+              let nests = world.ecology.nesting?.nests, !nests.isEmpty else {
+            return nil
+        }
+        let eye = pose.eye
+        guard eye.x.isFinite, eye.y.isFinite, eye.z.isFinite else { return nil }
+        for nest in nests {
+            guard nest.progress > 0.05,
+                  let site = SparrowEaveSite.locate(in: world, lot: nest.lot) else { continue }
+            let anchor = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.048
+            guard distance(pose.center, anchor) <= 0.34 else { continue }
+            let dYaw = abs(normalizedYaw(pose.yaw - site.outwardYaw))
+            guard dYaw <= 0.85 else { continue }
+
+            func toLocal(_ p: V) -> V {
+                let d = p - site.houseBase
+                return V(dot(d, site.right), d.y, dot(d, site.forward))
+            }
+            let nestL = toLocal(site.nestWorld)
+            let centerL = toLocal(pose.center)
+            let eyeL = toLocal(eye)
+            let wallFrontZ: Float = site.isCottage ? (nestL.z - 0.064) : 2.38
+            guard eyeL.z >= wallFrontZ + 0.14,
+                  centerL.z >= wallFrontZ + 0.02,
+                  abs(eyeL.x - nestL.x) <= 0.75 else {
+                continue
+            }
+
+            let halfDepth: Float = site.isCottage ? 2.88 : 3.34
+            let edgeCeilingY: Float = site.isCottage
+                ? ((nestL.y - 0.068) - 0.075 - 0.086)
+                : (2.83 - 0.120)
+            let nestCeilingY = nestL.y + site.roofClearance
+            let denom = max(0.05, halfDepth - nestL.z)
+            var clearUnderRoof = true
+            for t: Float in [0.0, 0.25, 0.50, 0.75, 1.0] {
+                let q = eyeL + (centerL - eyeL) * t
+                if q.z < wallFrontZ + 0.02 {
+                    clearUnderRoof = false
+                    break
+                }
+                if q.z <= halfDepth + 0.06 {
+                    let u = max(0, (q.z - nestL.z) / denom)
+                    let roofY = nestCeilingY + (edgeCeilingY - nestCeilingY) * u
+                    if q.y > roofY - 0.008 {
+                        clearUnderRoof = false
+                        break
+                    }
+                }
+            }
+            if clearUnderRoof {
+                return nest.lot
+            }
+        }
+        return nil
+    }
+
     static func isClear(
         center: V,
         yaw: Float,
@@ -113,10 +181,12 @@ enum ViewpointOcclusion {
         in world: World,
         minRadius: Float = 0.24
     ) -> Bool {
-        guard isValidForWorld(center: center, yaw: yaw, pitch: pitch, radius: radius, in: world, minRadius: minRadius) else {
+        let pose = TourPose(center: center, yaw: normalizedYaw(yaw), pitch: pitch, radius: radius)
+        let activeEaveLot: Int? = minRadius <= 0.45 ? eaveNestLot(for: pose, in: world) : nil
+        let effectiveMinRadius: Float = activeEaveLot != nil ? min(minRadius, 0.28) : minRadius
+        guard isValidForWorld(center: center, yaw: yaw, pitch: pitch, radius: radius, in: world, minRadius: effectiveMinRadius) else {
             return false
         }
-        let pose = TourPose(center: center, yaw: normalizedYaw(yaw), pitch: pitch, radius: radius)
         let eye = pose.eye
         guard eye.x.isFinite, eye.y.isFinite, eye.z.isFinite else { return false }
 
@@ -137,6 +207,7 @@ enum ViewpointOcclusion {
 
         // 3. Building footprints (home, shop, mill, flat, tower) at any radius.
         for j in world.lots.indices {
+            if j == activeEaveLot { continue }
             let use = world.lots[j].use
             guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
             let site = world.site(j)

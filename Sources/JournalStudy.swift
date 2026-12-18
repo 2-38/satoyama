@@ -263,20 +263,21 @@ func journalStudy(_ r: Renderer) throws {
     g.refresh()
 
     // -------------------------------------------------------------------------
-    // 3. Jump via real J UI to Day 17 (1280), Day 146 (11600), Day 370 (29520)
-    //    and compare 4K frames byte-for-byte with existing T (`archive.past`)
+    // 3. Jump via real J UI to the actual recorded milestones of this v10 world
+    //    (first home, shukubamachi, first building) and compare 4K frames with T
     // -------------------------------------------------------------------------
     var shotRows = ["slug,event_number,tick,day,clock,jump_ms,gpu_ms,png_bytes,jpg_bytes,jpg_q,j_vs_t_pixel_diff,camera_exact"]
 
-    // Day 17: click real row button by News.number
-    let evHome = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.tick == 1280 && $0.title == "最初の家が建ちました" }))
-    let homeRow = Study.value(g.journalPanel.rowButton(forEventNumber: evHome.number), "missing row for Day 17")
+    // First home: click real row button by News.number
+    let evHome = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "最初の家が建ちました" }), "missing first home in v10")
+    let evBldgExpected = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "初めてのビルが完成しました" }), "missing first building in v10")
+    let homeRow = Study.value(g.journalPanel.rowButton(forEventNumber: evHome.number), "missing row for first home")
     let t0Home = CFAbsoluteTimeGetCurrent()
     homeRow.performClick(nil)
     Study.require(g.pendingMoment != nil && g.replay != nil && g.frozen)
     Study.require(g.pollMomentReplay(wait: true))
     let jumpMsHome = (CFAbsoluteTimeGetCurrent() - t0Home) * 1000.0
-    Study.require(g.world.tick == 1280 && g.world.day == 17 && g.frozen && approxCam(r.camera, surveyCam))
+    Study.require(g.world.tick == evHome.tick && g.world.day == evHome.day && g.frozen && approxCam(r.camera, surveyCam))
     Study.require(g.activeMoment?.origin == .journal(eventNumber: evHome.number))
     assertHitTestable(g.journalPanel.returnButton, "returnButton")
     try capturePanelSnapshot("panel_wide_past_day17.png")
@@ -284,46 +285,46 @@ func journalStudy(_ r: Renderer) throws {
     r.resetWeatherBlend()
     let jDay17 = try render4K(g.world, saveBaseName: "01_j_day17_first_home")
     r.resetWeatherBlend()
-    let tDay17 = try render4K(g.archive.past(1280).world)
+    let tDay17 = try render4K(g.archive.past(evHome.tick).world)
     let diff17 = pixelDiff(jDay17.bytes, tDay17.bytes)
-    Study.require(diff17.maxDiff <= 1 && diff17.mae < 1e-4, "4K Day 17 J vs T mismatch: max=\(diff17.maxDiff) mae=\(diff17.mae)")
-    shotRows.append("j_day17_first_home,\(evHome.number),1280,\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsHome)),\(String(format: "%.2f", jDay17.gpuMs)),\(jDay17.pngBytes),\(jDay17.jpgBytes),\(String(format: "%.2f", jDay17.jpgQ)),\(diff17.maxDiff),true")
-    print("4k_day17_ok", "tick=\(g.world.tick)", "maxDiff=\(diff17.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff17.mae, diff17.exactRatio, jumpMsHome, jDay17.gpuMs))
+    Study.require(diff17.maxDiff <= 1 && diff17.mae < 1e-4, "4K first home J vs T mismatch: max=\(diff17.maxDiff) mae=\(diff17.mae)")
+    shotRows.append("j_first_home,\(evHome.number),\(evHome.tick),\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsHome)),\(String(format: "%.2f", jDay17.gpuMs)),\(jDay17.pngBytes),\(jDay17.jpgBytes),\(String(format: "%.2f", jDay17.jpgQ)),\(diff17.maxDiff),true")
+    print("4k_first_home_ok", "tick=\(g.world.tick)", "day=\(g.world.day)", "maxDiff=\(diff17.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff17.mae, diff17.exactRatio, jumpMsHome, jDay17.gpuMs))
 
-    // Day 146: filter by query "宿場町" + keyboard Return!
+    // Shukubamachi: filter by query "宿場町" + keyboard Return!
     g.journalFilter.query = "宿場町"
     g.refresh()
-    let evShuku = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.tick == 11600 }))
+    let evShuku = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "「宿場町」の時代へ" }), "missing shukubamachi in v10")
     Study.require(g.journalPanel.catalog?.entries.count == 1 && g.journalSelectedEvent == evShuku.number)
     let t0Shuku = CFAbsoluteTimeGetCurrent()
     g.keyDown(with: makeKey("\r", code: 36))
     Study.require(g.pollMomentReplay(wait: true))
     let jumpMsShuku = (CFAbsoluteTimeGetCurrent() - t0Shuku) * 1000.0
-    Study.require(g.world.tick == 11600 && g.world.day == 146 && g.frozen && approxCam(r.camera, surveyCam))
+    Study.require(g.world.tick == evShuku.tick && g.world.day == evShuku.day && g.frozen && approxCam(r.camera, surveyCam))
     r.resetWeatherBlend()
     let jDay146 = try render4K(g.world, saveBaseName: "02_j_day146_shukubamachi")
     r.resetWeatherBlend()
-    let tDay146 = try render4K(g.archive.past(11600).world)
+    let tDay146 = try render4K(g.archive.past(evShuku.tick).world)
     let diff146 = pixelDiff(jDay146.bytes, tDay146.bytes)
-    Study.require(diff146.maxDiff <= 1 && diff146.mae < 1e-4, "4K Day 146 J vs T mismatch: max=\(diff146.maxDiff) mae=\(diff146.mae)")
-    shotRows.append("j_day146_shukubamachi,\(evShuku.number),11600,\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsShuku)),\(String(format: "%.2f", jDay146.gpuMs)),\(jDay146.pngBytes),\(jDay146.jpgBytes),\(String(format: "%.2f", jDay146.jpgQ)),\(diff146.maxDiff),true")
-    print("4k_day146_ok", "tick=\(g.world.tick)", "maxDiff=\(diff146.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff146.mae, diff146.exactRatio, jumpMsShuku, jDay146.gpuMs))
+    Study.require(diff146.maxDiff <= 1 && diff146.mae < 1e-4, "4K shukubamachi J vs T mismatch: max=\(diff146.maxDiff) mae=\(diff146.mae)")
+    shotRows.append("j_shukubamachi,\(evShuku.number),\(evShuku.tick),\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsShuku)),\(String(format: "%.2f", jDay146.gpuMs)),\(jDay146.pngBytes),\(jDay146.jpgBytes),\(String(format: "%.2f", jDay146.jpgQ)),\(diff146.maxDiff),true")
+    print("4k_shukubamachi_ok", "tick=\(g.world.tick)", "day=\(g.world.day)", "maxDiff=\(diff146.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff146.mae, diff146.exactRatio, jumpMsShuku, jDay146.gpuMs))
 
-    // Day 370: jump via Return Headline card button (even while list filter is active!)
+    // First building: jump via Return Headline card button (even while list filter is active!)
     let t0Bldg = CFAbsoluteTimeGetCurrent()
     g.journalPanel.headlineActionButton.performClick(nil)
     Study.require(g.pollMomentReplay(wait: true))
     let jumpMsBldg = (CFAbsoluteTimeGetCurrent() - t0Bldg) * 1000.0
-    Study.require(g.world.tick == 29520 && g.world.day == 370 && g.frozen && approxCam(r.camera, surveyCam))
+    Study.require(g.world.tick == evBldgExpected.tick && g.world.day == evBldgExpected.day && g.frozen && approxCam(r.camera, surveyCam))
     r.resetWeatherBlend()
     let jDay370 = try render4K(g.world, saveBaseName: "03_j_day370_first_building")
     r.resetWeatherBlend()
-    let tDay370 = try render4K(g.archive.past(29520).world)
+    let tDay370 = try render4K(g.archive.past(evBldgExpected.tick).world)
     let diff370 = pixelDiff(jDay370.bytes, tDay370.bytes)
-    Study.require(diff370.maxDiff <= 1 && diff370.mae < 1e-4, "4K Day 370 J vs T mismatch: max=\(diff370.maxDiff) mae=\(diff370.mae)")
+    Study.require(diff370.maxDiff <= 1 && diff370.mae < 1e-4, "4K first building J vs T mismatch: max=\(diff370.maxDiff) mae=\(diff370.mae)")
     let bldgNum = Study.value(g.activeMoment?.origin.journalEventNumber)
-    shotRows.append("j_day370_first_building,\(bldgNum),29520,\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsBldg)),\(String(format: "%.2f", jDay370.gpuMs)),\(jDay370.pngBytes),\(jDay370.jpgBytes),\(String(format: "%.2f", jDay370.jpgQ)),\(diff370.maxDiff),true")
-    print("4k_day370_ok", "tick=\(g.world.tick)", "maxDiff=\(diff370.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff370.mae, diff370.exactRatio, jumpMsBldg, jDay370.gpuMs))
+    shotRows.append("j_first_building,\(bldgNum),\(evBldgExpected.tick),\(g.world.day),\(g.world.clockLabel),\(String(format: "%.2f", jumpMsBldg)),\(String(format: "%.2f", jDay370.gpuMs)),\(jDay370.pngBytes),\(jDay370.jpgBytes),\(String(format: "%.2f", jDay370.jpgQ)),\(diff370.maxDiff),true")
+    print("4k_first_building_ok", "tick=\(g.world.tick)", "day=\(g.world.day)", "maxDiff=\(diff370.maxDiff)", String(format: "mae=%.8f exact=%.6f jump=%.2fms gpu=%.1fms", diff370.mae, diff370.exactRatio, jumpMsBldg, jDay370.gpuMs))
 
     // Clear filter via real button
     g.journalPanel.clearFilterButton.performClick(nil)
@@ -387,9 +388,9 @@ func journalStudy(_ r: Renderer) throws {
     if let outDir {
         let videoPath = outDir.appendingPathComponent("journal_comparison").path
         let wLive = g.archive.world
-        let w17 = g.archive.past(1280).world
-        let w146 = g.archive.past(11600).world
-        let w370 = g.archive.past(29520).world
+        let w17 = g.archive.past(evHome.tick).world
+        let w146 = g.archive.past(evShuku.tick).world
+        let w370 = g.archive.past(evBldgExpected.tick).world
         let seq: [(World, Int)] = [(wLive, 45), (w17, 60), (w146, 60), (w370, 60), (wLive, 45)]
         var timelineWorlds = [World]()
         for (w, count) in seq {
@@ -418,18 +419,18 @@ func journalStudy(_ r: Renderer) throws {
     //    Same-tick selection by News.number, Read-only guards
     // -------------------------------------------------------------------------
     // 6a. Async cancel mid-flight
-    Study.require(g.replayMoment(MomentReplayRequest(tick: 29520, label: "ビル", origin: .journal(eventNumber: bldgNum))))
+    Study.require(g.replayMoment(MomentReplayRequest(tick: evBldgExpected.tick, label: "ビル", origin: .journal(eventNumber: bldgNum))))
     Study.require(g.pendingMoment != nil)
     g.journalPanel.cancelJumpButton.performClick(nil)
     Study.require(g.pendingMoment == nil && g.replay == nil && approxCam(r.camera, surveyCam))
     print("async_cancel_ok")
 
     // 6b. Rapid sequential selection (A -> B -> C)
-    Study.require(g.replayMoment(MomentReplayRequest(tick: 1280, label: "家", origin: .journal(eventNumber: evHome.number))))
-    Study.require(g.replayMoment(MomentReplayRequest(tick: 11600, label: "宿場町", origin: .journal(eventNumber: evShuku.number))))
-    Study.require(g.replayMoment(MomentReplayRequest(tick: 29520, label: "ビル", origin: .journal(eventNumber: bldgNum))))
+    Study.require(g.replayMoment(MomentReplayRequest(tick: evHome.tick, label: "家", origin: .journal(eventNumber: evHome.number))))
+    Study.require(g.replayMoment(MomentReplayRequest(tick: evShuku.tick, label: "宿場町", origin: .journal(eventNumber: evShuku.number))))
+    Study.require(g.replayMoment(MomentReplayRequest(tick: evBldgExpected.tick, label: "ビル", origin: .journal(eventNumber: bldgNum))))
     Study.require(g.pollMomentReplay(wait: true))
-    Study.require(g.world.tick == 29520 && g.activeMoment?.origin == .journal(eventNumber: bldgNum))
+    Study.require(g.world.tick == evBldgExpected.tick && g.activeMoment?.origin == .journal(eventNumber: bldgNum))
     print("rapid_switch_ok")
 
     // 6c. Read-only guards while in replay (tools 1..5, save, scenery toggle must not mutate)
@@ -444,20 +445,21 @@ func journalStudy(_ r: Renderer) throws {
     Study.require(archiveHashReadOnly == archiveHashBefore)
     print("readonly_guards_ok")
 
-    // 6d. Same-tick multiple events (tick 400: #2, #3, #4, #5) distinguished by News.number
-    let tick400Entries = g.journalPanel.catalog?.entries.filter { $0.tick == 400 } ?? []
-    Study.require(tick400Entries.count == 4)
-    for entry in tick400Entries {
+    // 6d. Same-tick multiple events distinguished by News.number
+    let multiTick = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.sameTickCount >= 2 })?.tick, "expected same-tick multi-event group")
+    let sameTickEntries = g.journalPanel.catalog?.entries.filter { $0.tick == multiTick } ?? []
+    Study.require(sameTickEntries.count >= 2)
+    for entry in sameTickEntries {
         Study.require(g.jumpToJournalEntry(entry))
         if g.pendingMoment != nil { Study.require(g.pollMomentReplay(wait: true)) }
-        Study.require(g.world.tick == 400 && g.journalSelectedEvent == entry.number && g.activeMoment?.origin == .journal(eventNumber: entry.number))
+        Study.require(g.world.tick == multiTick && g.journalSelectedEvent == entry.number && g.activeMoment?.origin == .journal(eventNumber: entry.number))
     }
     g.returnToPresent(keepJournalOpen: true)
     print("same_tick_number_ok")
 
     // 6e. World switch mid-jump
     let otherArchive = Archive.natural(seed: 13, setting: setting, region: hiroshima, at: start, zone: zone)
-    Study.require(g.replayMoment(MomentReplayRequest(tick: 29520, label: "ビル", origin: .journal(eventNumber: bldgNum))))
+    Study.require(g.replayMoment(MomentReplayRequest(tick: evBldgExpected.tick, label: "ビル", origin: .journal(eventNumber: bldgNum))))
     Study.require(g.pendingMoment != nil)
     g.install(otherArchive)
     Study.require(g.pendingMoment == nil && g.activeMoment == nil && g.momentReturn == nil && g.replay == nil && g.jump == nil)
@@ -486,7 +488,7 @@ func journalStudy(_ r: Renderer) throws {
     Study.require(g.follow == 0 && g.portraitMode)
     Study.require(g.jumpToJournalEntry(evHome))
     Study.require(g.pollMomentReplay(wait: true))
-    Study.require(g.world.tick == 1280 && g.follow == nil && !g.portraitMode)
+    Study.require(g.world.tick == evHome.tick && g.follow == nil && !g.portraitMode)
     // Return via "現在へ"
     g.journalPanel.returnButton.performClick(nil)
     Study.require(g.replay == nil && approxCam(r.camera, customCam))
@@ -519,9 +521,9 @@ func journalStudy(_ r: Renderer) throws {
     Study.require(g.jumpToJournalEntry(evHome))
     Study.require(g.pollMomentReplay(wait: true))
     Study.require(g.renderer.underground.mode == 0 && g.inspectedLot == nil)
-    // 1st Esc closes J panel while remaining in Day 17 past
+    // 1st Esc closes J panel while remaining in first-home past
     g.keyDown(with: makeKey("\u{1b}", code: 53))
-    Study.require(!g.journal && g.replay != nil && g.world.tick == 1280)
+    Study.require(!g.journal && g.replay != nil && g.world.tick == evHome.tick)
     // 2nd Esc returns to Present and restores inspectedLot + underground!
     g.keyDown(with: makeKey("\u{1b}", code: 53))
     Study.require(g.replay == nil && g.inspectedLot == 0 && g.renderer.underground.mode == 1 && g.renderer.underground.depth == 14)
@@ -534,15 +536,15 @@ func journalStudy(_ r: Renderer) throws {
     // -------------------------------------------------------------------------
     g.command(8) // enter T replay (starts at tick 0)
     Study.require(g.replay != nil)
-    g.scrub.doubleValue = 1280
+    g.scrub.doubleValue = Double(evHome.tick)
     g.seek()
-    Study.require(g.world.tick == 1280)
+    Study.require(g.world.tick == evHome.tick)
     g.command(11) // open J
     let pastCat = Study.value(g.journalPanel.catalog)
-    Study.require(pastCat.entries.allSatisfy { $0.tick <= 1280 }, "future event leaked during T replay!")
+    Study.require(pastCat.entries.allSatisfy { $0.tick <= evHome.tick }, "future event leaked during T replay!")
     Study.require(pastCat.visibleHeadline == nil, "future headline leaked during T replay!")
     Study.require(pastCat.availableYears == [1], "future year leaked during T replay!")
-    Study.require(!g.replayMoment(MomentReplayRequest(tick: 29520, label: "未来", origin: .moment(label: "future"))), "must block jumping past T horizon")
+    Study.require(!g.replayMoment(MomentReplayRequest(tick: evBldgExpected.tick, label: "未来", origin: .moment(label: "future"))), "must block jumping past T horizon")
     g.command(8) // exit T replay
     print("future_leak_guard_ok")
 
@@ -657,6 +659,19 @@ func journalStudy(_ r: Renderer) throws {
             if let first = cat.entries.first { targets.append(first) }
             if cat.entries.count > 2 { targets.append(cat.entries[cat.entries.count / 2]) }
             if let last = cat.entries.last, last.number != targets.first?.number { targets.append(last) }
+            if name == "old730" {
+                // Verify exact fixed-date historical milestones on the legacy v9 world (days 17, 146, 370).
+                for (expectedTick, expectedDay, expectedTitle) in [
+                    (1280, 17, "最初の家が建ちました"),
+                    (11600, 146, "「宿場町」の時代へ"),
+                    (29520, 370, "初めてのビルが完成しました")
+                ] {
+                    let fixed = Study.value(cat.entries.first(where: { $0.tick == expectedTick && $0.title == expectedTitle }),
+                                            "old730 missing fixed milestone tick=\(expectedTick)")
+                    Study.require(fixed.day == expectedDay)
+                    targets.append(fixed)
+                }
+            }
             if name == "many" {
                 // Verify 4 same-tick identical-title entries remain distinct by News.number
                 let dupTick = cat.entries.filter { $0.tick == 4162 }

@@ -59,6 +59,7 @@ final class SatoyamaSaver:SaverSurface {
     private var cameraStart=overview
     private var isWideShot=false
     private var isCustomViewpoint=false
+    private var isEaveCustomViewpoint=false
     private var activeCustomOrder:Int?
     private var customShotUsedFallback=false
     #if OFFSCREEN_TOUR
@@ -453,14 +454,18 @@ final class SatoyamaSaver:SaverSurface {
         }
         return false
     }
-    private func customCamera(_ pose:TourPose,_ w:World,_ r:Renderer)->Camera? {
+    private func customCamera(_ pose:TourPose,_ w:World,_ r:Renderer)->(camera:Camera,isEave:Bool)? {
+        let isEave=ViewpointOcclusion.eaveNestLot(for:pose,in:w) != nil
         guard ViewpointOcclusion.isClear(pose,in:w,minRadius:0.45) else {return nil}
         var base=Camera(center:pose.center,yaw:ViewpointOcclusion.normalizedYaw(pose.yaw),pitch:pose.pitch,radius:pose.radius)
         if bounds.height>bounds.width && base.radius<24 {
             let maxR:Float=w.setting.volcano ? 6800:230
-            let scale=min(1.32,max(1.0,Float(bounds.height/bounds.width)*0.68))
+            let scale=isEave
+                ? min(1.18,max(1.0,Float(bounds.height/bounds.width)*0.62))
+                : min(1.32,max(1.0,Float(bounds.height/bounds.width)*0.68))
             let adjusted=Camera(center:base.center,yaw:base.yaw,pitch:base.pitch,radius:min(maxR,base.radius*scale))
-            if ViewpointOcclusion.isClear(center:adjusted.center,yaw:adjusted.yaw,pitch:adjusted.pitch,radius:adjusted.radius,in:w,minRadius:0.45) {
+            let adjPose=TourPose(center:adjusted.center,yaw:adjusted.yaw,pitch:adjusted.pitch,radius:adjusted.radius)
+            if ViewpointOcclusion.isClear(adjPose,in:w,minRadius:0.45) && (!isEave || ViewpointOcclusion.eaveNestLot(for:adjPose,in:w) != nil) {
                 base=adjusted
             }
         }
@@ -469,15 +474,25 @@ final class SatoyamaSaver:SaverSurface {
         let trunks=(w.season != nil && base.radius<18) ? r.groveRoots:[]
         for u:Float in [-0.5,0,0.5] {
             var sample=base
-            sample.center+=side*(u*sample.radius*0.11*drift)
-            sample.yaw+=u*drift*(sample.radius<14 ? 0.10:0.18)
-            sample.radius*=1-0.08*u*drift
-            if !ViewpointOcclusion.isClear(center:sample.center,yaw:sample.yaw,pitch:sample.pitch,radius:sample.radius,in:w,minRadius:0.45) {
+            if isEave {
+                sample.center+=side*(u*sample.radius*0.045*drift)
+                sample.yaw+=u*drift*0.055
+                sample.radius*=1-0.04*u*drift
+            } else {
+                sample.center+=side*(u*sample.radius*0.11*drift)
+                sample.yaw+=u*drift*(sample.radius<14 ? 0.10:0.18)
+                sample.radius*=1-0.08*u*drift
+            }
+            let samplePose=TourPose(center:sample.center,yaw:sample.yaw,pitch:sample.pitch,radius:sample.radius)
+            if !ViewpointOcclusion.isClear(samplePose,in:w,minRadius:0.45) {
+                return nil
+            }
+            if isEave && ViewpointOcclusion.eaveNestLot(for:samplePose,in:w)==nil {
                 return nil
             }
             if sample.radius<14 {
                 if blocked(sample,by:lanes) || eyeInside(sample,any:foreground) {return nil}
-                if distance(sample.unobstructed(w).eye,sample.eye)>0.12 {return nil}
+                if !isEave && distance(sample.unobstructed(w).eye,sample.eye)>0.12 {return nil}
             }
             if !trunks.isEmpty {
                 let eye=sample.eye
@@ -491,7 +506,7 @@ final class SatoyamaSaver:SaverSurface {
                 }
             }
         }
-        return base
+        return (base,isEave)
     }
     private func standardShot(_ kind:Int,pass:Int,_ w:World,_ r:Renderer)->Camera {
         subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=(kind==7);lastCheck=clock
@@ -622,20 +637,20 @@ final class SatoyamaSaver:SaverSurface {
         let shared=Array((still?.viewpoints ?? []).prefix(SceneryTourSchedule.maxStops))
         switch SceneryTourSchedule.slot(forShotIndex:index,customCount:shared.count) {
         case .standard(let pass,let kind):
-            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=false
+            isCustomViewpoint=false;isEaveCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=false
             return standardShot(kind,pass:pass,w,r)
         case .custom(let pass,let order,let fallbackKind):
-            if shared.indices.contains(order),let cam=customCamera(shared[order],w,r) {
+            if shared.indices.contains(order),let resolved=customCamera(shared[order],w,r) {
                 subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=false
-                isCustomViewpoint=true;activeCustomOrder=order;customShotUsedFallback=false;lastCheck=clock
+                isCustomViewpoint=true;isEaveCustomViewpoint=resolved.isEave;activeCustomOrder=order;customShotUsedFallback=false;lastCheck=clock
                 #if OFFSCREEN_TOUR
-                print("custom",index,order,"ok",cam.radius)
+                print("custom",index,order,"ok",resolved.camera.radius,resolved.isEave ? "eave":"standard")
                 #else
-                if probe != nil {print("custom",index,order,"ok",cam.radius);fflush(stdout)}
+                if probe != nil {print("custom",index,order,"ok",resolved.camera.radius,resolved.isEave ? "eave":"standard");fflush(stdout)}
                 #endif
-                return cam
+                return resolved.camera
             }
-            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
+            isCustomViewpoint=false;isEaveCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
             #if OFFSCREEN_TOUR
             print("custom",index,order,"fallback",fallbackKind)
             #else
@@ -716,9 +731,15 @@ final class SatoyamaSaver:SaverSurface {
         let pan=subject==nil ? amount:walkPan*amount
         let side=V(cos(c.yaw),0,-sin(c.yaw))
         if isCustomViewpoint {
-            c.center+=side*(u*c.radius*0.11*amount)+up*(c.radius*0.028*sin(t*0.32)*amount)
-            c.yaw+=u*amount*(c.radius<14 ? 0.10:0.18)
-            c.radius*=1-0.08*u*amount
+            if isEaveCustomViewpoint {
+                c.center+=side*(u*c.radius*0.045*amount)+up*(c.radius*0.010*sin(t*0.32)*amount)
+                c.yaw+=u*amount*0.055
+                c.radius*=1-0.04*u*amount
+            } else {
+                c.center+=side*(u*c.radius*0.11*amount)+up*(c.radius*0.028*sin(t*0.32)*amount)
+                c.yaw+=u*amount*(c.radius<14 ? 0.10:0.18)
+                c.radius*=1-0.08*u*amount
+            }
         } else {
             c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
             c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
@@ -729,13 +750,15 @@ final class SatoyamaSaver:SaverSurface {
         // A live world can move the subject, open a lane, or build into a custom view mid-shot.
         // Dissolve to the river rather than pushing through a vehicle or building.
         let tracking=subject != nil || wild != nil
+        let customPose=TourPose(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius)
         let customBlocked=isCustomViewpoint && (
-            !ViewpointOcclusion.isClear(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius,in:w,minRadius:0.45) ||
+            !ViewpointOcclusion.isClear(customPose,in:w,minRadius:0.45) ||
+            (isEaveCustomViewpoint && ViewpointOcclusion.eaveNestLot(for:customPose,in:w)==nil) ||
             (c.radius<14 && (blocked(c,by:lanes) || eyeInside(c,any:foreground)))
         )
         if customBlocked || (c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground)))) {
             r.captureTransition=true;changedAt=clock
-            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
+            isCustomViewpoint=false;isEaveCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
             cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             c=cameraStart
         }

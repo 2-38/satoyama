@@ -177,6 +177,7 @@ extension Game {
         }
 
         // Capture live state exactly once when entering moment replay from live.
+        viewpointTour.stop(keepResume: false)
         if replay == nil {
             stopTalk()
             if momentReturn == nil {
@@ -273,15 +274,23 @@ extension Game {
     func returnToPresent(keepJournalOpen: Bool = false, announce: Bool = true) {
         guard replay != nil || pendingMoment != nil || activeMoment != nil || momentReturn != nil else { return }
         stopTalk()
+        viewpointTour.stop(keepResume: false)
         pendingMoment?.job.cancel()
         pendingMoment = nil
         activeMoment = nil
         replay = nil
+        showWaterBudget = false
+        guide = false
+        census = false
+        genealogy = nil
+        renderer.compareLineage = nil
         if !keepJournalOpen {
             journal = false
         }
         if let saved = momentReturn {
             momentReturn = nil
+            showTalk = false
+            watchTalk = false
             saved.apply(to: self, announceReturn: announce)
         } else if let context = conversationReturn {
             conversationReturn = nil

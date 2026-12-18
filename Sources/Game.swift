@@ -366,6 +366,7 @@ final class Game:MTKView,MTKViewDelegate {
         hud.interactiveContainers.append(journalPanel)
         waterBudgetPanel.prepare(self);panel(waterBudgetPanel);waterBudgetPanel.isHidden=true
         hud.scrollContainers.append(waterBudgetPanel.scroll)
+        hud.interactiveContainers.append(waterBudgetPanel)
         panel(top);panel(controls)
         panel(globeBar);globeBar.isHidden=true
         func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
@@ -834,7 +835,7 @@ final class Game:MTKView,MTKViewDelegate {
             nextLogHidden=true
             if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
         }
-        if showWaterBudget {nextLogHidden=true}
+        if showWaterBudget || journal {nextLogHidden=true}
         log.isHidden=nextLogHidden
         var logChanged=false
         if !nextLogHidden && log.stringValue != nextLogText {

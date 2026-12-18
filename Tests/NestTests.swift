@@ -25,8 +25,8 @@ func sparrowNestTrials(auditDir: URL? = nil) throws {
         setting.climate = region.climate
         setting.terrain = north ? 2 : 1
         var a = Archive.natural(seed: seed, setting: setting, region: region, at: startDate, zone: zone)
-        Study.require(a.dynamics == 9 && a.world.setting.sparrowVersion == 2 && a.world.ecology.nesting != nil)
-        Study.require(a.commands.filter { $0.kind == 17 }.count == 1)
+        Study.require(a.dynamics == 10 && a.world.setting.sparrowVersion == 2 && a.world.ecology.nesting != nil)
+        Study.require(a.commands.filter { $0.tick == 0 }.map(\.kind) == [14, 15, 16, 17])
 
         // While still wilderness (no house built yet), ZERO eave nests may exist.
         a.advanceCalendar(3 * Season.day)
@@ -491,7 +491,9 @@ private func testLegacyIsolationAndUpgrade(start: Date, zone: TimeZone) throws {
     try Test.same(c.past(pre17.tick).world, pre17)
     try Test.same(c.past(post17.tick).world, post17)
 
-    // 2. Simulated existing v9 natural world (sparrowVersion == 1, NO kind=17) upgraded mid-stream via startSparrowNesting().
+    // 2. Simulated existing v9 natural world (sparrowVersion == 1, NO kind=16/17):
+    //    (a) pure v9 progression + read-only replay keeps dynamics=9, waterworks=nil, nesting=nil
+    //    (b) first live `forward()` upgrades automatically via kind=16 -> kind=17 -> dynamics=10
     let region = Region.japan(false)
     var v9Setting = Setting()
     v9Setting.coastline = true
@@ -504,18 +506,34 @@ private func testLegacyIsolationAndUpgrade(start: Date, zone: TimeZone) throws {
     v9.lastWall = CivilOrigin.instant(start)
     v9.startHouseholds()
     v9.startHydrology()
-    // Advance 35 days as pure v9 (must NOT auto-enable nesting!).
-    v9.advanceCalendar(35 * Season.day)
-    Study.require(v9.dynamics == 9 && v9.world.setting.sparrowVersion == 1 && v9.world.ecology.nesting == nil)
+    // Advance 35 days as pure v9 (simulating pre-v10 binary without live v10 upgrade).
+    var rem = 35 * Season.day
+    while rem > 0 {
+        let amount = v9.world.spanForActions(min(rem, Season.pulse))
+        v9.setInterval(amount)
+        v9.world.step()
+        rem -= amount
+    }
+    v9.setInterval(1)
+    Study.require(v9.dynamics == 9 && v9.world.season?.waterworks == nil && v9.world.setting.sparrowVersion == 1 && v9.world.ecology.nesting == nil)
+    Study.require(v9.commands.filter { $0.kind == 16 || $0.kind == 17 }.isEmpty)
     let beforeUpgrade = v9.world
-    // Remember any female already pregnant before kind=17 so she is never double-mated.
+    // Read-only past replay of v9 must NEVER upgrade or alter state.
+    var v9ReadOnly = v9
+    v9ReadOnly.snapshots = []
+    try Test.same(v9ReadOnly.past(beforeUpgrade.tick).world, beforeUpgrade)
+    Study.require(v9ReadOnly.dynamics == 9 && v9ReadOnly.world.ecology.nesting == nil)
+    // Remember any female already pregnant before upgrade so she is never double-mated.
     let prePregnant = Set(beforeUpgrade.ecology.animals.filter { $0.species == .sparrow && $0.due > 0 }.map { $0.id })
 
+    // First live tick triggers automatic 16 -> 17 upgrade to dynamics=10.
+    let cmdCountBeforeUpgrade = v9.commands.count
     v9.forward()
-    v9.startSparrowNesting()
-    v9.startSparrowNesting() // idempotent!
-    Study.require(v9.dynamics == 9 && v9.commands.filter { $0.kind == 17 }.count == 1)
-    Study.require(v9.world.setting.sparrowVersion == 2 && v9.world.ecology.nesting != nil)
+    v9.startWaterworks() // idempotent
+    v9.startSparrowNesting() // idempotent
+    let addedUpgradeKinds = v9.commands.dropFirst(cmdCountBeforeUpgrade).filter { $0.kind == 16 || $0.kind == 17 }.map(\.kind)
+    Study.require(addedUpgradeKinds == [16, 17], "v9 live upgrade must record 16 then 17 once in order")
+    Study.require(v9.dynamics == 10 && v9.world.season?.waterworks == 1 && v9.world.setting.sparrowVersion == 2 && v9.world.ecology.nesting != nil)
     let rightAfterUpgrade = v9.world
     let upgradeTick = rightAfterUpgrade.tick
     v9.forward()
@@ -538,12 +556,12 @@ private func testLegacyIsolationAndUpgrade(start: Date, zone: TimeZone) throws {
     Study.require(sawNextNest)
     let afterUpgrade = v9.world
 
-    // Verify full replay from tick 0 without snapshots crosses the kind=17 boundary bit-identically!
+    // Verify full replay from tick 0 without snapshots crosses the kind=16/17 boundary bit-identically!
     v9.snapshots = []
     try Test.same(v9.past(beforeUpgrade.tick).world, beforeUpgrade)
     try Test.same(v9.past(upgradeTick).world, rightAfterUpgrade)
     try Test.same(v9.past(afterUpgrade.tick).world, afterUpgrade)
-    print("legacy isolation & mid-stream kind=17 replay OK (prePregnant:", prePregnant.count, ")")
+    print("legacy isolation & mid-stream kind=16->17 replay OK (prePregnant:", prePregnant.count, ")")
 }
 
 private func testAuditFixtures(_ root: URL) throws {
@@ -560,47 +578,48 @@ private func testAuditFixtures(_ root: URL) throws {
         let copyURL = tmp.appendingPathComponent(name)
         try origBytes.write(to: copyURL)
 
-        var a = try Store(url: copyURL).load()
+        let a = try Store(url: copyURL).load()
         let saved = a.world
-        Study.require(saved.ecology.nesting == nil)
+        Study.require(saved.ecology.nesting == nil && saved.season?.waterworks == nil)
         Study.require((a.dynamics ?? 1) <= 9)
 
-        // Verify bit-exact replay of the old archive from snapshots and from zero.
+        // (a) Read-only load & bit-exact replay of the old archive (with and without snapshots)
+        // must NEVER upgrade dynamics or enable nesting/waterworks.
         let sparrowKinBefore = saved.ecology.stock?.family.values.filter { $0.kind == Species.sparrow.rawValue }.count ?? 0
         try Test.same(a.past(saved.tick).world, saved)
         var fromZero = a
         fromZero.snapshots = []
         try Test.same(fromZero.past(saved.tick).world, saved)
+        Study.require(a.dynamics == fromZero.dynamics && (a.dynamics ?? 1) <= 9 && a.world.ecology.nesting == nil)
 
-        // Advance without enabling kind=17 -> nesting must remain nil (no retroactive migration!).
+        // (b) First live progression (`forward()`) upgrades v9 -> v10 via kind=16 -> kind=17 once in order,
+        // preserves Versions backup on save, and replays pre/at/post upgrade from tick 0 without snapshots.
         let countBefore = a.commands.count
-        for _ in 0..<60 { a.forward() }
-        Study.require(a.world.ecology.nesting == nil && a.commands.filter { $0.kind == 17 }.isEmpty)
-        let sparrowKinAfter = a.world.ecology.stock?.family.values.filter { $0.kind == Species.sparrow.rawValue }.count ?? 0
+        var upgraded = try Store(url: copyURL).load()
+        let preTick = upgraded.world.tick
+        let preWorld = upgraded.world
+        upgraded.forward()
+        let optTick = upgraded.world.tick
+        upgraded.startWaterworks()
+        upgraded.startSparrowNesting()
+        let newKinds = upgraded.commands.dropFirst(countBefore).filter { $0.kind == 16 || $0.kind == 17 }.map(\.kind)
+        Study.require(newKinds == [16, 17], "live upgrade of \(name) must record 16 then 17")
+        Study.require(upgraded.dynamics == 10 && upgraded.world.season?.waterworks == 1 && upgraded.world.ecology.nesting != nil)
+        let rightAfterOptIn = upgraded.world
+        for _ in 0..<120 { upgraded.forward() }
+        let postWorld = upgraded.world
+        let sparrowKinAfter = postWorld.ecology.stock?.family.values.filter { $0.kind == Species.sparrow.rawValue }.count ?? 0
         Study.require(sparrowKinAfter >= sparrowKinBefore)
-
-        // Now test opt-in mid-stream kind=17 on a separate copy (matching future integration path).
-        var optIn = try Store(url: copyURL).load()
-        let preTick = optIn.world.tick
-        let preWorld = optIn.world
-        optIn.forward()
-        let optTick = optIn.world.tick
-        optIn.startSparrowNesting()
-        optIn.startSparrowNesting()
-        Study.require(optIn.commands.filter { $0.kind == 17 }.count == 1)
-        let rightAfterOptIn = optIn.world
-        for _ in 0..<120 { optIn.forward() }
-        let postWorld = optIn.world
-        optIn.snapshots = []
-        try Test.same(optIn.past(preTick).world, preWorld)
-        try Test.same(optIn.past(optTick).world, rightAfterOptIn)
-        try Test.same(optIn.past(postWorld.tick).world, postWorld)
+        upgraded.snapshots = []
+        try Test.same(upgraded.past(preTick).world, preWorld)
+        try Test.same(upgraded.past(optTick).world, rightAfterOptIn)
+        try Test.same(upgraded.past(postWorld.tick).world, postWorld)
 
         // Original fixture file must remain 100% byte-identical and untouched.
         let afterBytes = try Data(contentsOf: src)
         Study.require(origBytes == afterBytes)
-        print("audit fixture", name, "dynamics", a.dynamics ?? -1, "tick", saved.tick,
-              "sparrowKin", sparrowKinBefore, "cmds", countBefore, "replay + opt-in kind=17 OK")
+        print("audit fixture", name, "dynamics", a.dynamics ?? -1, "-> 10 tick", saved.tick,
+              "sparrowKin", sparrowKinBefore, "cmds", countBefore, "read-only replay + live 16->17 OK")
         fflush(stdout)
     }
 }

@@ -89,6 +89,7 @@ struct Archive:Codable {
         if let s=world.season,s.households==nil {startHouseholds()}
         if let s=world.season,s.hydrology==nil {startHydrology()}
         if let s=world.season,s.waterworks==nil {startWaterworks()}
+        if world.season != nil,(world.setting.sparrowVersion ?? 0)<2 {startSparrowNesting()}
         if world.season?.households != nil {
             if (world.kennel?.adoptions ?? 0)>adopted {
                 let kind=world.kennel?.lastKind==1 ? "犬":"猫"
@@ -309,6 +310,8 @@ extension Archive {
                         at date:Date=Date(),zone:TimeZone = .current) -> Archive {
         var fresh=setting
         fresh.origin=CivilOrigin(date,zone)
+        fresh.sparrowVersion=1
+        fresh.streetVersion=2
         var archive=Archive(seed:seed,setting:fresh,region:region)
         archive.lastWall=CivilOrigin.instant(date)
         archive.startHouseholds()
@@ -318,6 +321,31 @@ extension Archive {
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
+    var validSparrowNestingState:Bool {
+        guard world.season != nil,dynamics==10 else {return true}
+        let kind17=commands.filter{$0.kind==17}
+        guard world.setting.sparrowVersion==2,
+              kind17.count==1,kind17[0].tick>=0,kind17[0].tick<=world.tick,
+              let nesting=world.ecology.nesting,nesting.nests.count<=8 else {
+            return false
+        }
+        for nest in nesting.nests {
+            guard world.lots.indices.contains(nest.lot),
+                  nest.progress.isFinite,nest.progress>=0,nest.progress<=1.01,
+                  nest.eggs>=0,nest.eggs<=8,
+                  nest.fledgedTotal>=0,nest.chicks.count<=8,
+                  nest.feedTimer>=0 else {
+                return false
+            }
+        }
+        for a in world.ecology.animals {
+            if let role=a.nestRole {
+                guard (0...9).contains(role) else {return false}
+                if role != 0 && a.nestID==nil {return false}
+            }
+        }
+        return true
+    }
     var validClock:Bool {
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
@@ -325,7 +353,7 @@ extension Archive {
             || (dynamics==8 && time.households==1 && time.hydrology==nil && time.waterworks==nil)
             || (dynamics==9 && time.households==1 && time.hydrology==1 && time.waterworks==nil)
             || (dynamics==10 && time.households==1 && time.hydrology==1 && time.waterworks==1)
-        return compatible && validWaterworksState && (0...99_999_999_999).contains(anchor) &&
+        return compatible && validWaterworksState && validSparrowNestingState && (0...99_999_999_999).contains(anchor) &&
             (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
             && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)
             && (-100_000...1_000_000).contains(date.midnight)

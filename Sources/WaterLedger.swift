@@ -351,4 +351,3 @@ extension World {
         return (head, lines.joined(separator: "\n"), true)
     }
 }
-

@@ -248,6 +248,7 @@ extension Game {
             guard let first=Conversation(player.world,archive.commands),first.start==start,!first.silent else {return}
         }
         stopTalk()
+        viewpointTour.stop(keepResume: false)
         guard testing || readonly || save() else {return}
         autoTalkEnd=nil
         conversationReturn=ConversationReturn(self)

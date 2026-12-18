@@ -35,6 +35,7 @@ extension Game {
         viewpointEdits.clear()
         viewpointTour.reset()
         viewpoints.applySnapshot(viewpointStore.loadState(for: archive))
+        reconcileJournalBookmarkSelection()
         syncSavedViewpointsMenu()
         syncSceneryViewpoints(flush: true)
     }
@@ -112,7 +113,8 @@ extension Game {
             say("この視点は登録できません")
             return
         }
-        let hint: String? = watchingSite?.title ?? (watchFerry ? "渡し船のあたり" : nil)
+        let eaveHint: String? = ViewpointOcclusion.eaveNestLot(for: pose.tourPose, in: world) != nil ? "軒下のスズメの巣" : nil
+        let hint: String? = watchingSite?.title ?? (watchFerry ? "渡し船のあたり" : eaveHint)
         var candidate = viewpoints
         switch candidate.register(pose, name: name, hint: hint, in: world) {
         case .added(let index, let bookmark):

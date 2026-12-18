@@ -230,7 +230,7 @@ struct Scenery:Codable {
                     radius: $0.radius,
                     in: w,
                     minRadius: 0.45
-                )
+                ) || ViewpointOcclusion.eaveNestLot(for: $0, in: w) != nil
             }.prefix(SceneryTourSchedule.maxStops).map {
                 TourPose(
                     center: $0.center,
@@ -286,7 +286,9 @@ struct Scenery:Codable {
             }
             if let groundWater {
                 guard [groundWater.wetTop,groundWater.wetMid,groundWater.wetDeep,groundWater.drops].allSatisfy({$0.isFinite}),
-                      [groundWater.flux,groundWater.fast,groundWater.slow].allSatisfy({Float($0).isFinite}) else {return nil}
+                      [groundWater.flux,groundWater.fast,groundWater.slow].allSatisfy({Float($0).isFinite}),
+                      groundWater.pond.map({$0.isFinite && $0>=0}) ?? true,
+                      groundWater.cistern.map({$0.isFinite && $0>=0}) ?? true else {return nil}
                 w.reservoir=groundWater
             }
             if let diver {

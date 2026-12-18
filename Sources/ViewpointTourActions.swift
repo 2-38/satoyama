@@ -80,6 +80,7 @@ extension Game {
             return false
         }
         viewpoints.applySnapshot(clean)
+        reconcileJournalBookmarkSelection()
         if tourSelectionChanged {
             viewpointEdits.markTourSelectionChanged()
         }
@@ -106,6 +107,7 @@ extension Game {
         }
         _ = viewpointEdits.commitUndo()
         viewpoints.applySnapshot(target)
+        reconcileJournalBookmarkSelection()
         _ = viewpointTour.reconcile(with: viewpoints.tourIDs)
         syncSavedViewpointsMenu()
         syncSceneryViewpoints(flush: true)
@@ -125,11 +127,22 @@ extension Game {
         }
         _ = viewpointEdits.commitRedo()
         viewpoints.applySnapshot(target)
+        reconcileJournalBookmarkSelection()
         _ = viewpointTour.reconcile(with: viewpoints.tourIDs)
         syncSavedViewpointsMenu()
         syncSceneryViewpoints(flush: true)
         say(entry.kind.redoneNotice)
         refresh()
+    }
+
+    /// Keep Journal camera bookmark selection strictly bound by UUID; if the selected
+    /// bookmark is deleted or undone out of existence, fall back to "今の視点のまま" (nil)
+    /// and never silently switch to a different bookmark.
+    func reconcileJournalBookmarkSelection() {
+        if let bmID = journalCameraBookmarkID,
+           !viewpoints.bookmarks.contains(where: { $0.id == bmID }) {
+            journalCameraBookmarkID = nil
+        }
     }
 
     /// Validates Edit -> Undo / Redo and Observe -> Viewpoint Tour menu items (tags 300...339).

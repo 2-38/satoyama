@@ -47,9 +47,9 @@ func journalTests() throws {
     let evHome = Study.value(full.entries.first(where: { $0.title == "最初の家が建ちました" }), "missing first home")
     let evShuku = Study.value(full.entries.first(where: { $0.title == "「宿場町」の時代へ" }), "missing shukubamachi")
     let evBldg = Study.value(full.entries.first(where: { $0.title == "初めてのビルが完成しました" }), "missing first building")
-    Study.require(evHome.tick == 1280 && evHome.day == 17 && evHome.replayability == .exact)
-    Study.require(evShuku.tick == 11600 && evShuku.day == 146 && evShuku.replayability == .exact)
-    Study.require(evBldg.tick == 29520 && evBldg.day == 370 && evBldg.replayability == .exact)
+    Study.require(evHome.tick > 0 && evHome.tick < evShuku.tick && evShuku.tick < evBldg.tick && evBldg.tick < loaded.world.tick)
+    Study.require(evHome.day >= 2 && evShuku.day > evHome.day && evBldg.day > evShuku.day)
+    Study.require(evHome.replayability == .exact && evShuku.replayability == .exact && evBldg.replayability == .exact)
     Study.require(evBldg.isReturnHeadline && !evHome.isReturnHeadline)
 
     let recent = JournalCatalog.build(
@@ -109,28 +109,31 @@ func journalTests() throws {
     Study.require(JournalQueryRule.parse("2年目") == .year(2))
     Study.require(JournalQueryRule.parse("ビル") == .text("ビル"))
 
-    let byDay17 = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(query: "17"))
-    Study.require(byDay17.entries.map(\.number) == [evHome.number])
+    let byHomeDay = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(query: "\(evHome.day)"))
+    Study.require(byHomeDay.entries.contains(where: { $0.number == evHome.number }))
 
-    let byRange = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(category: 1, query: "17〜150"))
+    let byRange = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(category: 1, query: "\(evHome.day)〜\(evShuku.day + 4)"))
     Study.require(byRange.entries.contains(where: { $0.number == evHome.number }))
     Study.require(byRange.entries.contains(where: { $0.number == evShuku.number }))
     Study.require(!byRange.entries.contains(where: { $0.number == evBldg.number }))
 
-    let year2 = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(date: .year(2)))
-    Study.require(year2.entries.allSatisfy { $0.year == 2 })
-    Study.require(year2.entries.contains(where: { $0.number == evBldg.number }))
-    Study.require(!year2.entries.contains(where: { $0.number == evHome.number }))
+    let bldgYear = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(date: .year(evBldg.year)))
+    Study.require(bldgYear.entries.allSatisfy { $0.year == evBldg.year })
+    Study.require(bldgYear.entries.contains(where: { $0.number == evBldg.number }))
+    if evBldg.year != evHome.year {
+        Study.require(!bldgYear.entries.contains(where: { $0.number == evHome.number }))
+    }
 
     let byText = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(query: "宿場町"))
     Study.require(byText.entries.map(\.number) == [evShuku.number])
 
     // 4. Same-tick multiple events: distinct by News.number, sorted newest number first.
-    let tick400 = full.entries.filter { $0.tick == 400 }
-    Study.require(tick400.count == 4)
-    Study.require(tick400.allSatisfy { $0.sameTickCount == 4 })
-    Study.require(Set(tick400.map(\.number)).count == 4)
-    Study.require(tick400.map(\.number) == tick400.map(\.number).sorted(by: >))
+    let multiTick = Study.value(full.entries.first(where: { $0.sameTickCount >= 2 })?.tick, "expected a same-tick multi-event group")
+    let sameTickGroup = full.entries.filter { $0.tick == multiTick }
+    Study.require(sameTickGroup.count >= 2)
+    Study.require(sameTickGroup.allSatisfy { $0.sameTickCount == sameTickGroup.count })
+    Study.require(Set(sameTickGroup.map(\.number)).count == sameTickGroup.count)
+    Study.require(sameTickGroup.map(\.number) == sameTickGroup.map(\.number).sorted(by: >))
 
     // 5. Future-leak prevention when browsing an earlier T horizon.
     let pastCatalog = JournalCatalog.build(
