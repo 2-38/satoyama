@@ -192,9 +192,8 @@ final class Application: NSObject, NSApplicationDelegate {
             arch1.world.waterLedger = l
         }
         game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810)
-        game.resize(); game.install(arch1)
-        if game.waterBudgetPanel.isHidden { game.command(340) }
-        game.refresh()
+        game.resize(); game.install(arch1); game.refresh()
+        if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
         Study.require(!game.waterBudgetPanel.trendStrip.isHidden && game.waterBudgetPanel.trendStrip.points.count == 1,
                       "1-day partial world must show single trend bar")
         Study.require(game.waterBudgetPanel.trendStrip.points[0].pondReleased &&
@@ -204,16 +203,15 @@ final class Application: NSObject, NSApplicationDelegate {
 
         // Verify classic (no measurements) hides trend strip cleanly
         let classicArch = Archive(seed: 81, setting: Setting(), region: nil)
-        game.install(classicArch)
-        if game.waterBudgetPanel.isHidden { game.command(340) }
-        game.refresh()
+        game.install(classicArch); game.refresh()
+        if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
         Study.require(game.waterBudgetPanel.trendStrip.isHidden && game.waterBudgetPanel.trendStrip.points.isEmpty,
                       "classic no-data world must hide trend strip")
         verifyPanelGeometry(game.waterBudgetPanel, game.frame, "nodata-classic")
 
         // Verify replay hides future days beyond the replayed past tick
-        game.install(archive)
-        if game.waterBudgetPanel.isHidden { game.command(340) }
+        game.install(archive); game.refresh()
+        if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
         let pastTick = max(0, archive.world.tick - 3 * 80)
         let pastPlay = archive.past(pastTick)
         game.replay = pastPlay
@@ -230,10 +228,12 @@ final class Application: NSObject, NSApplicationDelegate {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             // No-data
             game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810); game.resize()
-            game.install(classicArch); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            game.install(classicArch); game.refresh()
+            if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
             try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_01_nodata.png"))
             // 1-day partial
-            game.install(arch1); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            game.install(arch1); game.refresh()
+            if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
             try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_02_1day_partial.png"))
             // 7-day with active pond release days (large 1440x810 and small 900x560)
             var archRel = archive
@@ -245,13 +245,14 @@ final class Application: NSObject, NSApplicationDelegate {
                 archRel.world.water = 28.7
                 archRel.world.waterLedger = l
             }
-            game.install(archRel); if game.waterBudgetPanel.isHidden { game.command(340) }; game.refresh()
+            game.install(archRel); game.refresh()
+            if game.waterBudgetPanel.isHidden { game.command(340); game.refresh() }
             try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_03_7day_large.png"))
             game.frame = NSRect(x: 0, y: 0, width: 900, height: 560); game.resize(); game.refresh()
             try snapshotPanel(game.waterBudgetPanel, to: dir.appendingPathComponent("panel_04_7day_small.png"))
             // Restore archive & large frame
             game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810); game.resize()
-            game.install(archive)
+            game.install(archive); game.refresh()
         }
 
         game.command(341)
