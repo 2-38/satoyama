@@ -304,52 +304,77 @@ extension World {
         lines.append("")
         lines.append("直近\(recent.count)日間の日別内訳（村の備蓄・前日差）")
 
+        func clean(_ v: Float, _ tol: Float) -> Float {
+            abs(v) < tol ? 0 : v
+        }
         func fmtSigned(_ v: Float) -> String {
-            String(format: "%+.2f", v)
+            let c = clean(v, 0.005)
+            return c == 0 ? "0.00" : String(format: "%+.2f", c)
+        }
+        func fmtResidual(_ v: Float) -> String {
+            String(format: "%.3f", clean(v, 0.0005))
+        }
+        func fmtMag2(_ v: Float) -> String {
+            String(format: "%.2f", clean(max(0, v), 0.005))
+        }
+        func fmtPondIn(_ v: Float) -> String {
+            let c = clean(max(0, v), 0.05)
+            return c == 0 ? "0.0" : String(format: "+%.1f", c)
+        }
+        func fmtPondOut(_ v: Float) -> String {
+            let c = clean(max(0, v), 0.05)
+            return c == 0 ? "0.0" : String(format: "-%.1f", c)
         }
 
         for r in recent {
             let tag = r.day == day ? "進行中" : (r.partial ? "途中" : "完了")
             lines.append(String(
-                format: "■ %d日目（%d月・%@） %.1f → %.1f（差 %@ / 残差 %.3f）",
-                r.day, r.calendarMonth, tag, r.startWater, r.endWater, fmtSigned(r.actualDelta), r.residual
+                format: "■ %d日目（%d月・%@） %.1f → %.1f（差 %@ / 残差 %@）",
+                r.day, r.calendarMonth, tag,
+                clean(r.startWater, 0.05), clean(r.endWater, 0.05),
+                fmtSigned(r.actualDelta), fmtResidual(r.residual)
             ))
             var inParts = [
-                String(format: "川・湧水 %.2f", r.riverSpringIn),
-                String(format: "水汲み %.2f", r.streamFetchIn),
-                String(format: "雨水 %.2f", r.rainCatchIn)
+                "川・湧水 \(fmtMag2(r.riverSpringIn))",
+                "水汲み \(fmtMag2(r.streamFetchIn))",
+                "雨水 \(fmtMag2(r.rainCatchIn))"
             ]
             if r.pondReleaseIn > 0.0005 || r.pondCapacity > 0 {
-                inParts.append(String(format: "ため池放流 %.2f", r.pondReleaseIn))
+                inParts.append("ため池放流 \(fmtMag2(r.pondReleaseIn))")
             }
-            if r.giftIn > 0.0005 { inParts.append(String(format: "贈り物 %.2f", r.giftIn)) }
-            if r.settlementIn > 0.0005 { inParts.append(String(format: "開拓・返却 %.2f", r.settlementIn)) }
-            lines.append(String(format: "  入 +%.2f｜%@", r.totalIn, inParts.joined(separator: " / ")))
+            if r.giftIn > 0.0005 { inParts.append("贈り物 \(fmtMag2(r.giftIn))") }
+            if r.settlementIn > 0.0005 { inParts.append("開拓・返却 \(fmtMag2(r.settlementIn))") }
+            let inTot = clean(max(0, r.totalIn), 0.005)
+            let inLead = inTot == 0 ? "0.00" : String(format: "+%.2f", inTot)
+            lines.append("  入 \(inLead)｜\(inParts.joined(separator: " / "))")
 
             var outParts = [
-                String(format: "生活 %.2f", r.domesticOut),
-                String(format: "自動灌漑 %.2f", r.autoIrrigationOut),
-                String(format: "手作業 %.2f", r.manualIrrigationOut),
-                String(format: "蒸発 %.2f", r.storageEvapOut)
+                "生活 \(fmtMag2(r.domesticOut))",
+                "自動灌漑 \(fmtMag2(r.autoIrrigationOut))",
+                "手作業 \(fmtMag2(r.manualIrrigationOut))",
+                "蒸発 \(fmtMag2(r.storageEvapOut))"
             ]
-            if r.settlementOut > 0.0005 { outParts.append(String(format: "転入・普請 %.2f", r.settlementOut)) }
-            if r.hazardOut > 0.0005 { outParts.append(String(format: "災害・解体 %.2f", r.hazardOut)) }
-            lines.append(String(format: "  出 -%.2f｜%@", r.totalOut, outParts.joined(separator: " / ")))
+            if r.settlementOut > 0.0005 { outParts.append("転入・普請 \(fmtMag2(r.settlementOut))") }
+            if r.hazardOut > 0.0005 { outParts.append("災害・解体 \(fmtMag2(r.hazardOut))") }
+            let outTot = clean(max(0, r.totalOut), 0.005)
+            let outLead = outTot == 0 ? "0.00" : String(format: "-%.2f", outTot)
+            lines.append("  出 \(outLead)｜\(outParts.joined(separator: " / "))")
 
             if r.overflowClamped > 0.0005 || r.shortfallUnmet > 0.0005 {
-                lines.append(String(
-                    format: "  上限超過 -%.2f / 不足未達 +%.2f",
-                    r.overflowClamped, r.shortfallUnmet
-                ))
+                let ov = clean(max(0, r.overflowClamped), 0.005)
+                let sh = clean(max(0, r.shortfallUnmet), 0.005)
+                let ovStr = ov == 0 ? "0.00" : String(format: "-%.2f", ov)
+                let shStr = sh == 0 ? "0.00" : String(format: "+%.2f", sh)
+                lines.append("  上限超過 \(ovStr) / 不足未達 \(shStr)")
             }
             if r.pondCapacity > 0 || r.pondTotalIn > 0 || r.pondTotalOut > 0 {
                 let k = Float(Waterworks.villagePerBasin)
                 lines.append(String(
-                    format: "  池 %.1f→%.1f（雨+%.1f 斜面+%.1f｜蒸発-%.1f 浸透-%.1f 放流-%.1f 越流-%.1f）",
-                    r.pondStart * k, r.pondEnd * k,
-                    r.pondRainIn * k, r.pondSlopeIn * k,
-                    r.pondEvapOut * k, r.pondSeepOut * k,
-                    r.pondReleasePhys * k, r.pondSpillOut * k
+                    format: "  池 %.1f→%.1f（雨%@ 斜面%@｜蒸発%@ 浸透%@ 放流%@ 越流%@）",
+                    clean(r.pondStart * k, 0.05), clean(r.pondEnd * k, 0.05),
+                    fmtPondIn(r.pondRainIn * k), fmtPondIn(r.pondSlopeIn * k),
+                    fmtPondOut(r.pondEvapOut * k), fmtPondOut(r.pondSeepOut * k),
+                    fmtPondOut(r.pondReleasePhys * k), fmtPondOut(r.pondSpillOut * k)
                 ))
             }
         }

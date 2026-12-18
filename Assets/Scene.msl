@@ -4256,16 +4256,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base+=float3(.033,.037,.041)*(.54+.46*wet);
         rough=mix(.8,.285,wet);
     }
-    if(m==179) {
-        float flow=saturate((in.m-179.)*1.5);
+    if(m==304) {
+        float flow=saturate(in.local.x);
         float2 drift=flow>.15 ? float2(t*.95,-t*.65):float2(t*.12,t*.08);
         float w1=sin(p.x*5.2+p.z*4.7+drift.x*2.4)*cos(p.z*6.1-p.x*3.3+drift.y*2.1);
         float w2=noise(p.xz*3.8+drift)-.5;
         float w3=noise(p.xz*11.5-drift*1.7)-.5;
-        float amp=.038+.045*flow;
+        float amp=.038+.052*flow;
         n=normalize(n+float3((w1*.45+w2*.55+w3*.35)*amp,0.,(w2*.55-w1*.45+w3*.35)*amp));
         float depth=saturate(in.c.w);
-        base=mix(base*1.12,base*.78,depth);
+        base=mix(base*1.08,base*.56,depth);
         rough=.055+.04*flow;
         ao=1.;
     }
@@ -5846,19 +5846,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color=mix(color,dome*(.57+.38*sun),saturate(f+.061*rim+.145*band*exp(-12.*d)*sip));
         color+=day*float3(.027,.047,.026)*rim;
     }
-    if(m==179) {
+    if(m==304) {
         float3 ray=reflect(-view,n);
-        float f=.07+.86*pow(1.-nv,4.4);
+        float f=.04+.86*pow(1.-nv,4.8);
         float canopy=noise(ray.xz*5.2+float2(.02,-.01)*t);
-        float shade=smoothstep(.02,.18,ray.y*.72+.36*canopy-.16);
-        float3 hills=float3(.06,.11,.07)*(.55+.65*canopy)*(.09+day);
-        float3 dome=mix(hills,sky(ray,u),shade);
-        float spec=pow(max(0.,dot(ray,l)),92.)*sun*day;
-        float flow=saturate((in.m-179.)*1.5);
-        float foam=flow*(.18+.22*noise(p.xz*9.2+float2(t*1.8,-t*1.4)));
-        color=mix(color,dome*(.66+.34*sun),saturate(f*.85+.12));
-        color+=float3(1.,.96,.88)*spec*.72;
-        color=mix(color,float3(.82,.88,.90)*(.22+.78*day),saturate(foam*.42));
+        float shade=smoothstep(.04,.24,ray.y*.70+.32*canopy-.14);
+        float3 hills=float3(.035,.075,.050)*(.55+.65*canopy)*(.08+day);
+        float3 dome=mix(hills,sky(ray,u)*float3(.62,.70,.74),shade);
+        float spec=pow(max(0.,dot(ray,l)),110.)*sun*day;
+        float flow=saturate(in.local.x);
+        float foam=flow*(.24+.28*noise(p.xz*9.6+float2(t*1.8,-t*1.4)));
+        color=mix(color*.76,dome*(.48+.24*sun),saturate(f*.72));
+        color+=float3(1.,.96,.88)*spec*.55;
+        color=mix(color,float3(.84,.90,.92)*(.24+.76*day),saturate(foam*.58));
     }
     if(day<1. && u.stage.w>0. && u.stage.y==0. && (u.lens.w==0. || u.screen.w>=2.) &&
        p.z< -38. && p.z> -51.2 && p.x> -17. && p.x< -4.) {
@@ -6150,7 +6150,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     // illumination limit the darkening of those surfaces.
     float response=1.-.48*sun*nl*day*(1.-rain);
     if(figures && (m==39 || m==40 || m==35 || m==36 || m==38 || m==32 || m==53 || m==54 || m==220 || m==221))response*=.23;
-    if(m==8 || m==45 || m==30 || m==120 || m==62 || m==179)response*=.3;
+    if(m==8 || m==45 || m==30 || m==120 || m==62 || m==304)response*=.3;
     if(m==4 || m==17)response*=.6;
     response*=1.-.41*film;
     if(figures && (m==31 || m==118) && u.eye.w>0. && u.dive.x==0. && u.sun.w>0. && pixel<.00164) {
