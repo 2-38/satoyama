@@ -202,7 +202,7 @@ func observeIntegrationStudy(_ r: Renderer) throws {
 
     // Apply real Watch.view (which delegates to SparrowNesting.eaveCamera) and register with ⌘D!
     let eaveCam = Watch.view(g.world, g.world.seconds, 4, observedBird, after: nil, elapsed: 0, reduced: false)
-    Study.require(eaveCam.radius >= 0.30 && eaveCam.radius <= 0.43, "expected eaveCamera radius 0.33..0.41, got \(eaveCam.radius)")
+    Study.require(eaveCam.radius >= 0.30 && eaveCam.radius <= 0.43, "expected eaveCamera radius 0.32..0.39, got \(eaveCam.radius)")
     r.camera = eaveCam
     g.cameraTransition = nil
     g.registerCurrentViewpoint() // real ⌘D path without explicit name
@@ -211,12 +211,16 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     Study.require(bmNest.name.contains("軒下のスズメの巣"), "expected eave nest hint name, got \(bmNest.name)")
     Study.require(ViewpointOcclusion.eaveNestLot(for: bmNest.pose.tourPose, in: g.world) != nil)
 
-    // Add eave nest bookmark as 3rd tour stop (tag 312), start main-app tour, verify NO fallback!
+    // Add eave nest bookmark as 3rd tour stop (tag 312), start main-app tour, verify NO fallback & dissolve transition!
     g.command(312)
     Study.require(g.viewpoints.tourIDs == [bmBridge.id, bmPond.id, bmNest.id])
     let resolvedNest = Study.value(g.resolveTourCamera(for: bmNest.id))
-    Study.require(!resolvedNest.usedFallback && approxCam(resolvedNest.camera, eaveCam, tol: 0.02),
-                  "main-app tour must show active eave nest without fallback")
+    Study.require(!resolvedNest.usedFallback && !resolvedNest.usedAlternative && approxCam(resolvedNest.camera, eaveCam, tol: 0.02),
+                  "main-app tour must show active eave nest without fallback or angle shift")
+    Study.require(ViewpointOcclusion.evaluateTourTransition(from: camPond.viewpointPose.tourPose, to: bmNest.pose.tourPose, in: g.world) == .dissolve,
+                  "entering eave nest from pond stop must dissolve cleanly without flying through roofs/walls")
+    Study.require(ViewpointOcclusion.evaluateTourTransition(from: bmNest.pose.tourPose, to: camBridge.viewpointPose.tourPose, in: g.world) == .dissolve,
+                  "exiting eave nest to bridge stop must dissolve cleanly without flying through roofs/walls")
 
     // Render 4K main-app eave feeding still.
     r.camera = resolvedNest.camera

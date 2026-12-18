@@ -105,6 +105,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func detachCameraTracking(keepDetails:Bool=true) {
         viewpointTour.stop(keepResume:true)
+        clearTourVisualTransition()
         cameraTransition=nil
         releaseFollow()
         wildlifeID=nil;inspectedLot=nil;watchFerry=false;watchBird=false;watchTalk=false
@@ -515,6 +516,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     private func resetForTarget() {
         viewpointTour.stop(keepResume:true)
+        clearTourVisualTransition()
         closeDetails();summaryOpen=false
         tool=0;renderer.preview = .zero;updateToolCursor()
         renderer.underground.mode=0;renderer.clearPortrait();renderer.resetWeatherBlend();portraitMode=false
@@ -585,6 +587,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
             viewpointTour.stop(keepResume:true)
+            clearTourVisualTransition()
             stopTalk()
             if replay==nil {
                 save()
@@ -601,11 +604,13 @@ final class Game:MTKView,MTKViewDelegate {
             }
         case 9:
             viewpointTour.stop(keepResume:true)
+            clearTourVisualTransition()
             let target=defaultCamera
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
         case 10:
             viewpointTour.stop(keepResume:true)
+            clearTourVisualTransition()
             let target=Camera()
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
@@ -685,6 +690,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 16:slots(buttons[40]!)
         case 17,18:
             viewpointTour.stop(keepResume:true)
+            clearTourVisualTransition()
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:nil,in:world)}
             cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;inspectedLot=nil;renderer.preview = .zero;updateToolCursor()
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
@@ -1065,20 +1071,7 @@ final class Game:MTKView,MTKViewDelegate {
             if heldCameraKeys.contains(125) {dy-=speed}
             if dx != 0 || dy != 0 {panCamera(dx:dx,dy:dy)}
         }
-        advanceViewpointTour(now:now)
-        if let tr=cameraTransition {
-            let u=sat(Float((now-tr.start)/max(0.001,tr.duration)))
-            let k=1-pow(1-u,3)
-            let dYaw=atan2(sin(tr.to.yaw-tr.from.yaw),cos(tr.to.yaw-tr.from.yaw))
-            let r0=max(0.01,tr.from.radius),r1=max(0.01,tr.to.radius)
-            renderer.camera=Camera(
-                center:tr.from.center+(tr.to.center-tr.from.center)*k,
-                yaw:tr.from.yaw+dYaw*k,
-                pitch:tr.from.pitch+(tr.to.pitch-tr.from.pitch)*k,
-                radius:r0*pow(r1/r0,k)
-            )
-            if u>=1 {cameraTransition=nil}
-        }
+        stepViewpointTourFrame(at:now)
         centerVisitor(w)
         if watchFerry {centerFerry(w,t)}
         if watchTalk {renderer.camera=followConversation(w,renderer.camera,Float(dt))}
@@ -1198,6 +1191,7 @@ final class Game:MTKView,MTKViewDelegate {
         renderer.portraitLens.reduced=reduceMotion
         let weatherStep:Float=(!frozen && !testing && creation==nil && jump==nil && cameraTransition==nil) ? Float(dt):0
         let cmd=renderer.draw(w,drawable.texture,portrait:watchTalk ? nil:follow,weatherFadeStep:weatherStep)
+        viewpointTour.markRenderedFrame()
         lastView = renderer.portraitView ?? renderer.camera
         renderer.glance=nil
         renderer.camera=orbit

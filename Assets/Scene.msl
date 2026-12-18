@@ -6426,7 +6426,7 @@ inline float4 resolveLens(Screen in,constant U& u,texture2d<float> img,depth2d<f
     }
     c=c*(1.-float(hairs.a))+float3(hairs.rgb);
     saved=half4(half3(c),1.h);
-    if(u.saver.x>0. && u.saver.z<1.) {
+    if(u.saver.x!=0. && u.saver.z<1.) {
         // Drift the outgoing plate during the dissolve, without a camera flight.
         float2 q=(uv-.5)*(1.-.018*u.saver.z)+.5;
         c=mix(previous.sample(linearS,q).rgb,c,u.saver.z);

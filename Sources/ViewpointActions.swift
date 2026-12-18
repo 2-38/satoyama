@@ -34,6 +34,7 @@ extension Game {
         viewpoints.history.clear()
         viewpointEdits.clear()
         viewpointTour.reset()
+        clearTourVisualTransition()
         viewpoints.applySnapshot(viewpointStore.loadState(for: archive))
         reconcileJournalBookmarkSelection()
         syncSavedViewpointsMenu()
