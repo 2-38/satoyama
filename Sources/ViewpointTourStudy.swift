@@ -67,7 +67,7 @@ func viewpointTourStudy(_ r: Renderer) throws {
 
     // 2. Register 3 distinct viewpoints in Hiroshima Bay & verify Undo/Redo for all 5 edit operations.
     let camBridge = Camera(center: V(0.0, 1.2, -0.8), yaw: 0.0, pitch: 0.36, radius: 8.8)
-    let camVillage = Camera(center: V(8.0, 1.2, 5.0), yaw: -0.42, pitch: 0.44, radius: 11.5)
+    let camVillage = Camera(center: V(8.0, 1.35, 4.0), yaw: 2.96, pitch: 0.48, radius: 5.25)
     let camHarbour = Camera(center: V(-11.04, 1.658, -48.73), yaw: 0.583, pitch: 0.219, radius: 9.53)
     let camExtra = Camera(center: V(-3.0, 3.0, 1.0), yaw: -0.58, pitch: 0.81, radius: 48.0)
 
@@ -490,30 +490,63 @@ func viewpointTourStudy(_ r: Renderer) throws {
     Study.require(!g.viewpointTour.isRunning && approxCam(r.camera, preTourCam))
     print("main_app_tour_cycle_stop_resume_return_ok")
 
-    // 8. Obstruction fallback in main-app tour (same world, same sun hour, vacant lot -> tower blocks view!).
+    // 8. Foliage-buried pose near-target evasion (preserving original saved pose) +
+    // full building-buried target standard-composition fallback!
+    // 8a. Problematic farm pose V(8,1.2,5) yaw=-0.42 pitch=0.44 r=11.5 (buried in Lot 6 / river maple crown):
+    // manual recall still uses exact pose, while tour avoids leaves via a nearby clear angle around V(8,1.2,5)!
+    var foliageArchive = bayArchive
+    foliageArchive.id = UUID()
+    let buriedFarmCam = Camera(center: V(8.0, 1.2, 5.0), yaw: -0.42, pitch: 0.44, radius: 11.5)
+    Study.require(!ViewpointOcclusion.isClear(buriedFarmCam.viewpointPose.tourPose, in: foliageArchive.world),
+                  "buried farm pose must be detected as foliage-obstructed")
+    g.install(foliageArchive)
+    r.camera = buriedFarmCam
+    g.registerCurrentViewpoint(name: "樹冠退避試験")
+    let savedBuriedPose = g.viewpoints.bookmarks[0].pose
+    // Manual recall preserves the user's exact saved framing.
+    r.camera = camBridge
+    g.recallViewpoint(at: 0)
+    Study.require(approxCam(r.camera, buriedFarmCam), "manual recall must keep exact stored pose")
+    // Tour detects foliage obstruction, keeps stored bookmark untouched, and picks a clear near-target angle!
+    g.command(310)
+    g.startViewpointTour(resume: false, now: 180.0)
+    Study.require(g.viewpointTour.isRunning && g.viewpointTour.lastUsedAlternative && !g.viewpointTour.lastUsedFallback,
+                  "foliage-buried farm stop must resolve to a clear near-target alternative")
+    Study.require(g.viewpoints.bookmarks[0].pose == savedBuriedPose,
+                  "tour evasion must never overwrite the user's stored bookmark pose")
+    Study.require(distance(r.camera.center, buriedFarmCam.center) < 1e-4 &&
+                  ViewpointOcclusion.isClear(r.camera.viewpointPose.tourPose, in: g.world),
+                  "evaded camera must stay focused on the target farm from a clear angle")
+    if captureAssets {
+        try capture(r, g.world, "tour-foliage-evaded.png", 3840, 2160)
+    }
+    g.stopViewpointTour(keepResume: false, silent: true)
+    print("foliage_near_target_evasion_ok")
+
+    // 8b. Tower built directly over the saved target -> no clear nearby angle -> safe fallback to standard overview!
     var occArchive = bayArchive
     occArchive.id = UUID()
     let vacantLot = Study.value(occArchive.world.lots.indices.first { occArchive.world.lots[$0].use == .vacant }, "need vacant lot")
     let site = occArchive.world.site(vacantLot)
-    let occPose = Camera(center: V(site.x, floorY(site) + 2.2, site.y + 8.0), yaw: Float.pi, pitch: 0.05, radius: 8.0)
+    let occPose = Camera(center: V(site.x, floorY(site) + 2.2, site.y), yaw: -1.75, pitch: 0.28, radius: 4.1)
     Study.require(ViewpointOcclusion.isClear(occPose.viewpointPose.tourPose, in: occArchive.world))
     g.install(occArchive)
     r.camera = occPose
     g.registerCurrentViewpoint(name: "遮蔽試験視点")
     g.command(310)
     g.startViewpointTour(resume: false, now: 200.0)
-    Study.require(g.viewpointTour.isRunning && !g.viewpointTour.lastUsedFallback && approxCam(r.camera, occPose))
+    Study.require(g.viewpointTour.isRunning && !g.viewpointTour.lastUsedFallback && !g.viewpointTour.lastUsedAlternative && approxCam(r.camera, occPose))
     if captureAssets {
         try capture(r, g.world, "tour-obstructed-before.png", 3840, 2160)
     }
     g.stopViewpointTour(keepResume: false, silent: true)
 
-    // Now grow a tower right on that lot so the viewpoint eye is obstructed!
+    // Now grow a tower directly on that lot so the target itself is inside the tower!
     occArchive.world.lots[vacantLot].use = .tower
     g.archive = occArchive
     g.previous = g.world
     g.startViewpointTour(resume: false, now: 220.0)
-    Study.require(g.viewpointTour.isRunning && g.viewpointTour.lastUsedFallback, "obstructed stop must fall back to standard framing")
+    Study.require(g.viewpointTour.isRunning && g.viewpointTour.lastUsedFallback, "building-buried target must fall back to standard framing")
     Study.require(approxCam(r.camera, g.defaultCamera), "fallback must use standard overview framing")
     if captureAssets {
         try capture(r, g.world, "tour-obstructed-fallback.png", 3840, 2160)
