@@ -418,7 +418,8 @@ func formerCalendar(_ root:URL)throws {
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
         Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
-        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1)
+        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
+        Study.require(a.commands.dropFirst(count).filter{(14...17).contains($0.kind)}.map(\.kind)==[14,15,16,17])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -460,7 +461,8 @@ func formerHydrology(_ root:URL)throws {
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
         Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
-        Study.require(a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1)
+        Study.require(a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
+        Study.require(a.commands.dropFirst(count).filter{(15...17).contains($0.kind)}.map(\.kind)==[15,16,17])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -515,7 +517,8 @@ func formerWaterworks(_ root:URL)throws {
         // Advance 3 days to verify migration partial first day + complete next day continuity.
         let delta=Season.day*3
         Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
-        Study.require(a.commands.filter{$0.kind==16}.count==1 && a.world.season?.waterworks==1)
+        Study.require(a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
+        Study.require(a.commands.dropFirst(count).filter{(16...17).contains($0.kind)}.map(\.kind)==[16,17])
         if let balOld,let balNow=a.world.atmosphere?.balance(a.world.reservoir) {
             Study.require(abs(balNow-balOld)<1e-8,"mass balance jumped on v9->v10 migration: \(balNow-balOld)")
         }

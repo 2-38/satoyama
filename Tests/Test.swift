@@ -94,12 +94,14 @@ import Foundation
         }
         if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();try viewpointTourTests();return}
         if CommandLine.arguments.contains("--journal") {try journalTests();return}
+        if CommandLine.arguments.contains("--observe-integrate") {try observeIntegrationTests();return}
         movieTimelineTests()
         try viewpointsTests()
         try viewpointTourTests()
         try journalTests()
         try sparrowTrials()
         try sparrowNestTrials()
+        try observeIntegrationTests()
         try talkRecoveryTests()
         try councilTests()
         try strollTests()

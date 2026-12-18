@@ -322,26 +322,38 @@ extension Archive {
         return archive
     }
     var validSparrowNestingState:Bool {
-        guard world.season != nil,dynamics==10 else {return true}
-        let kind17=commands.filter{$0.kind==17}
+        guard world.season != nil else {return true}
+        let kind17=commands.enumerated().filter{$0.element.kind==17}
+        if dynamics != 10 {
+            return kind17.isEmpty && (world.setting.sparrowVersion ?? 0)<2 && world.ecology.nesting==nil
+        }
+        let kind16=commands.enumerated().filter{$0.element.kind==16}
         guard world.setting.sparrowVersion==2,
-              kind17.count==1,kind17[0].tick>=0,kind17[0].tick<=world.tick,
-              let nesting=world.ecology.nesting,nesting.nests.count<=8 else {
+              kind16.count==1,kind17.count==1,
+              kind16[0].offset<kind17[0].offset,
+              kind16[0].element.tick==kind17[0].element.tick,
+              kind17[0].element.tick>=0,kind17[0].element.tick<=world.tick,
+              let nesting=world.ecology.nesting,
+              nesting.nests.count<=world.lots.count else {
             return false
         }
         for nest in nesting.nests {
-            guard world.lots.indices.contains(nest.lot),
+            guard nest.id>0,world.lots.indices.contains(nest.lot),
                   nest.progress.isFinite,nest.progress>=0,nest.progress<=1.01,
-                  nest.eggs>=0,nest.eggs<=8,
-                  nest.fledgedTotal>=0,nest.chicks.count<=8,
-                  nest.feedTimer>=0 else {
+                  (0...8).contains(nest.eggs),
+                  (nest.fledgedTotal ?? 0)>=0,
+                  nest.chicks.count<=8,nest.fledgedChicks.count<=8,
+                  nest.deliveries>=0,nest.feedings>=0,
+                  nest.motherTimer>=0,nest.fatherTimer>=0,
+                  nest.sitTimer>=0,nest.abandonmentTicks>=0 else {
                 return false
             }
         }
         for a in world.ecology.animals {
             if let role=a.nestRole {
                 guard (0...9).contains(role) else {return false}
-                if role != 0 && a.nestID==nil {return false}
+                // Emergency fledging on house demolition/collapse legitimately has nestID == nil.
+                if role != 0 && role != SparrowNestRole.fledging.rawValue && a.nestID==nil {return false}
             }
         }
         return true
