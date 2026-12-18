@@ -604,7 +604,82 @@ func observeIntegrationStudy(_ r: Renderer) throws {
         Study.require(g.saveForTermination())
         let yDiskTestingAfter = try Data(contentsOf: yURL)
         Study.require(yDiskTestingAfter == yDiskTestingBefore, "testing mode must never write disk on termination")
-        print("termination_save_replay_all_ok")
+
+        // 7h. Wall-clock absence alignment between `saveForTermination(at:)` and `returnToPresent(at:)`:
+        //     (1) Without pending absence (`returnThrough == nil`), browsing past for 10 min then quitting
+        //         must exclude the 10-min browse time, matching `returnToPresent(at: tQuit)` + `save()` and
+        //         matching quitting live at `tQuit` when reopened 2 min later!
+        //     (2) With unfinished real absence (`returnThrough > lastWall`), quitting during past replay
+        //         must NOT erase the pending real absence catch-up!
+        let t0 = Date(timeIntervalSince1970: 1_820_000_000)
+        let tQuit = t0.addingTimeInterval(600)    // 10 min spent browsing past
+        let tReopen = tQuit.addingTimeInterval(120) // 2 min real absence after quit
+        let t0Instant = CivilOrigin.instant(t0)
+        let tQuitInstant = CivilOrigin.instant(tQuit)
+
+        // Prepare identical baseline archives for: A (quit in replay), B (returnToPresent then quit), C (quit live at tQuit)
+        func makeWallCase(_ name: String, returnThrough: Int?) throws -> (Store, Archive) {
+            let u = tempDir.appendingPathComponent("wall_\(name).plist")
+            let s = Store(url: u)
+            var a = loaded
+            a.lastWall = t0Instant
+            try s.save(&a)
+            return (s, a)
+        }
+
+        let (storeA, archA) = try makeWallCase("quit_replay", returnThrough: nil)
+        g.testing = true; g.store = storeA; g.readonly = false; g.returnThrough = nil; g.install(archA)
+        g.testing = false
+        for _ in 0..<45 { g.archive.forward() }
+        let evWall = Study.value(g.currentJournalCatalog().entries.first(where: { $0.title == "最初の家が建ちました" }))
+        Study.require(g.jumpToJournalEntry(evWall))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(g.saveForTermination(at: tQuit))
+        var reopenA = try storeA.load()
+        Study.require(reopenA.lastWall == tQuitInstant, "quit-in-replay must advance lastWall to tQuit")
+        let elapsedA = reopenA.reopen(at: tReopen)
+
+        let (storeB, archB) = try makeWallCase("return_then_quit", returnThrough: nil)
+        g.testing = true; g.store = storeB; g.readonly = false; g.returnThrough = nil; g.install(archB)
+        g.testing = false
+        for _ in 0..<45 { g.archive.forward() }
+        Study.require(g.jumpToJournalEntry(evWall))
+        Study.require(g.pollMomentReplay(wait: true))
+        g.returnToPresent(keepJournalOpen: false, announce: false, at: tQuit)
+        Study.require(g.saveForTermination(at: tQuit))
+        var reopenB = try storeB.load()
+        Study.require(reopenB.lastWall == tQuitInstant)
+        let elapsedB = reopenB.reopen(at: tReopen)
+
+        let (storeC, archC) = try makeWallCase("quit_live", returnThrough: nil)
+        g.testing = true; g.store = storeC; g.readonly = false; g.returnThrough = nil; g.install(archC)
+        g.testing = false
+        for _ in 0..<45 { g.archive.forward() }
+        g.archive.lastWall = tQuitInstant
+        Study.require(g.saveForTermination(at: tQuit))
+        var reopenC = try storeC.load()
+        let elapsedC = reopenC.reopen(at: tReopen)
+
+        Study.require(elapsedA == 1200 && elapsedB == 1200 && elapsedC == 1200,
+                      "reopen after quit-in-replay must catch up only real 2-min absence (1200 ticks), got A=\(elapsedA) B=\(elapsedB) C=\(elapsedC)")
+        Study.require(reopenA.world.tick == reopenB.world.tick && reopenA.world.tick == reopenC.world.tick,
+                      "reopen world tick must match across quit-in-replay, returnToPresent+quit, and live-quit")
+
+        // (2) Unfinished real absence (`returnThrough = t0 + 3600s`, `lastWall = t0`) MUST be preserved!
+        let (storeD, archD) = try makeWallCase("pending_absence", returnThrough: CivilOrigin.instant(t0.addingTimeInterval(3600)))
+        g.testing = true; g.store = storeD; g.readonly = false; g.install(archD)
+        g.returnThrough = CivilOrigin.instant(t0.addingTimeInterval(3600))
+        g.testing = false
+        Study.require(g.jumpToJournalEntry(evWall))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(g.saveForTermination(at: tQuit))
+        var reopenD = try storeD.load()
+        Study.require(reopenD.lastWall == t0Instant,
+                      "unfinished real absence must NOT be erased on quit-in-replay: lastWall=\(String(describing: reopenD.lastWall)) expected=\(t0Instant)")
+        let elapsedD = reopenD.reopen(at: tReopen)
+        Study.require(elapsedD == 7200, "reopen with unfinished absence must retain full 12-min elapsed (7200 ticks), got \(elapsedD)")
+        g.returnThrough = nil
+        print("termination_save_replay_all_ok", "wallAlignedTicks=\(elapsedA)", "preservedPendingTicks=\(elapsedD)")
     }
 
     print("OBSERVE_INTEGRATION_STUDY_ALL_OK", "heavyBytes=\(heavyData.count)")

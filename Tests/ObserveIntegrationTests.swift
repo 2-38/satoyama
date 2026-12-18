@@ -299,40 +299,52 @@ func observeIntegrationTests() throws {
     let wNest = nestArchive.world
 
     let mid = (eaveSite.nestWorld + eaveSite.perchWorld) * 0.5 + up * 0.056
-    let eaveYaw = eaveSite.outwardYaw + eaveSite.viewSide * 1.12
+    let primaryYaw = eaveSite.outwardYaw + eaveSite.viewSide * 0.84
+    let oppositeYaw = eaveSite.outwardYaw - eaveSite.viewSide * 0.88
 
-    // Real SparrowNesting.eaveCamera radii (0.32, 0.34, 0.39) and pitch 0.01 must pass both main tour (0.24) and Saver (0.45)!
-    for r: Float in [0.32, 0.34, 0.39] {
-        let pose = TourPose(center: mid, yaw: eaveYaw, pitch: 0.01, radius: r)
-        Study.require(ViewpointOcclusion.eaveNestLot(for: pose, in: wNest) == activeNest.lot,
-                      "expected eaveNestLot match for radius=\(r)")
-        Study.require(ViewpointOcclusion.isClear(pose, in: wNest, minRadius: 0.45),
-                      "active eave nest viewpoint must pass Saver minRadius=0.45 at r=\(r)")
-        Study.require(ViewpointOcclusion.isClear(pose, in: wNest, minRadius: 0.24),
-                      "active eave nest viewpoint must pass main tour minRadius=0.24 at r=\(r)")
+    // Both real SparrowNesting.eaveCamera oblique sides (+viewSide*0.84 and Tab -viewSide*0.88)
+    // across real radii (0.32, 0.34, 0.39) and pitch 0.03 must pass both main tour (0.24) and Saver (0.45)!
+    for yaw in [primaryYaw, oppositeYaw] {
+        for r: Float in [0.32, 0.34, 0.39] {
+            let pose = TourPose(center: mid, yaw: yaw, pitch: 0.03, radius: r)
+            Study.require(ViewpointOcclusion.eaveNestLot(for: pose, in: wNest) == activeNest.lot,
+                          "expected eaveNestLot match for yaw=\(yaw) radius=\(r)")
+            Study.require(ViewpointOcclusion.isClear(pose, in: wNest, minRadius: 0.45),
+                          "active eave nest viewpoint must pass Saver minRadius=0.45 at r=\(r)")
+            Study.require(ViewpointOcclusion.isClear(pose, in: wNest, minRadius: 0.24),
+                          "active eave nest viewpoint must pass main tour minRadius=0.24 at r=\(r)")
+        }
     }
 
-    let validEavePose = TourPose(center: mid, yaw: eaveYaw, pitch: 0.01, radius: 0.34)
+    let validEavePose = TourPose(center: mid, yaw: primaryYaw, pitch: 0.03, radius: 0.34)
     // Transitioning between an open bridge view and the under-eave nest MUST dissolve (never fly through walls/eaves).
     let bridgePose = TourPose(center: V(0, 1.2, -0.8), yaw: 0, pitch: 0.36, radius: 8.8)
     Study.require(ViewpointOcclusion.evaluateTourTransition(from: bridgePose, to: validEavePose, in: wNest) == .dissolve)
     Study.require(ViewpointOcclusion.evaluateTourTransition(from: validEavePose, to: bridgePose, in: wNest) == .dissolve)
 
-    // Bad angle (past clear-side cone or opposite-side wide angle), bad pitch (through roof), behind wall, too close MUST be rejected.
-    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: eaveSite.outwardYaw + eaveSite.viewSide * 1.48, pitch: 0.01, radius: 0.34), in: wNest) == nil)
-    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: eaveSite.outwardYaw + eaveSite.viewSide * 1.48, pitch: 0.01, radius: 0.34), in: wNest, minRadius: 0.45))
+    // Non-oblique directions (straight-on front, grazing walls on either side, behind wall),
+    // bad pitch (through roof), and out-of-envelope radii MUST all be rejected!
+    for badYaw in [
+        eaveSite.outwardYaw,
+        eaveSite.outwardYaw + eaveSite.viewSide * 0.40,
+        eaveSite.outwardYaw + eaveSite.viewSide * 1.25,
+        eaveSite.outwardYaw - eaveSite.viewSide * 1.25,
+        eaveSite.outwardYaw + .pi
+    ] {
+        let badPose = TourPose(center: mid, yaw: badYaw, pitch: 0.03, radius: 0.34)
+        Study.require(ViewpointOcclusion.eaveNestLot(for: badPose, in: wNest) == nil,
+                      "non-eaveCamera direction yaw=\(badYaw) must be rejected")
+        Study.require(!ViewpointOcclusion.isClear(badPose, in: wNest, minRadius: 0.45),
+                      "non-eaveCamera direction yaw=\(badYaw) must not pass Saver minRadius=0.45")
+    }
 
-    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: eaveSite.outwardYaw - eaveSite.viewSide * 1.12, pitch: 0.01, radius: 0.34), in: wNest) == nil)
-    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: eaveSite.outwardYaw - eaveSite.viewSide * 1.12, pitch: 0.01, radius: 0.34), in: wNest, minRadius: 0.45))
+    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: primaryYaw, pitch: 0.22, radius: 0.34), in: wNest) == nil)
+    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: primaryYaw, pitch: 0.22, radius: 0.34), in: wNest, minRadius: 0.45))
 
-    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: eaveYaw, pitch: 0.22, radius: 0.34), in: wNest) == nil)
-    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: eaveYaw, pitch: 0.22, radius: 0.34), in: wNest, minRadius: 0.45))
+    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: primaryYaw, pitch: 0.03, radius: 0.18), in: wNest) == nil)
+    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: primaryYaw, pitch: 0.03, radius: 0.18), in: wNest, minRadius: 0.45))
 
-    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: eaveSite.outwardYaw + .pi, pitch: 0.01, radius: 0.34), in: wNest) == nil)
-    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: eaveSite.outwardYaw + .pi, pitch: 0.01, radius: 0.34), in: wNest, minRadius: 0.45))
-
-    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: eaveYaw, pitch: 0.01, radius: 0.18), in: wNest) == nil)
-    Study.require(!ViewpointOcclusion.isClear(TourPose(center: mid, yaw: eaveYaw, pitch: 0.01, radius: 0.18), in: wNest, minRadius: 0.45))
+    Study.require(ViewpointOcclusion.eaveNestLot(for: TourPose(center: mid, yaw: primaryYaw, pitch: 0.03, radius: 0.56), in: wNest) == nil)
 
     // Normal ultra-close viewpoint NOT at an active nest MUST still be rejected by Saver minRadius=0.45.
     let nonNestClose = TourPose(center: V(0, 1.5, 0), yaw: 0.4, pitch: 0.2, radius: 0.36)

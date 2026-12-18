@@ -274,9 +274,18 @@ extension Game {
         }
     }
 
+    /// Advance wall cursor when exiting read-only past replay so past-browsing duration
+    /// is not replayed as absence catch-up, while preserving any unfinished real absence
+    /// (`returnThrough != nil` while `cursor < returnThrough`).
+    func excludeReplayBrowseTimeFromWallClock(at now: Date = Date()) {
+        guard !testing, !readonly, let cursor = archive.lastWall else { return }
+        if let opened = returnThrough, cursor < opened { return }
+        archive.lastWall = max(cursor, Int(now.timeIntervalSince1970 * 10))
+    }
+
     /// Unified return-to-present path restoring exact live camera, tracking, selection,
     /// speed, pause state, and sub-tick / status remaining time.
-    func returnToPresent(keepJournalOpen: Bool = false, keepGuideOpen: Bool = false, announce: Bool = true) {
+    func returnToPresent(keepJournalOpen: Bool = false, keepGuideOpen: Bool = false, announce: Bool = true, at now: Date = Date()) {
         guard replay != nil || pendingMoment != nil || activeMoment != nil || momentReturn != nil else { return }
         stopTalk()
         viewpointTour.stop(keepResume: false)
@@ -319,9 +328,7 @@ extension Game {
         }
         // In interactive non-test play without pending absence catch-up, advance wall cursor
         // so returning from a paused past inspection does not fast-forward the live village.
-        if !testing, returnThrough == nil, let cursor = archive.lastWall {
-            archive.lastWall = max(cursor, Int(Date().timeIntervalSince1970 * 10))
-        }
+        excludeReplayBrowseTimeFromWallClock(at: now)
         resize()
         refresh()
     }

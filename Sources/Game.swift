@@ -938,8 +938,10 @@ final class Game:MTKView,MTKViewDelegate {
     // Cancels any in-flight past jump and quietly closes read-only replay so
     // unsaved live progress in `archive` is persisted via `save()` while never
     // writing past replay state and preserving readonly/conflict/sharing guards.
+    // Advances `archive.lastWall` identically to `returnToPresent` when no real
+    // absence catch-up is pending, so past-browsing time is not replayed as absence.
     @discardableResult
-    func saveForTermination()->Bool {
+    func saveForTermination(at now:Date=Date())->Bool {
         if replay != nil || pendingMoment != nil || activeMoment != nil || jump != nil {
             pendingMoment?.job.cancel()
             pendingMoment=nil
@@ -951,6 +953,7 @@ final class Game:MTKView,MTKViewDelegate {
             conversationReturn=nil
             replay=nil
             previous=archive.world
+            excludeReplayBrowseTimeFromWallClock(at:now)
         }
         return save()
     }

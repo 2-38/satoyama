@@ -211,14 +211,15 @@ enum ViewpointOcclusion {
     /// on an existing intact traditional house. Returns the nest's lot index only when:
     /// - an active nest exists on an intact house (`SparrowEaveSite.locate != nil`),
     /// - target center matches that nest/perch,
-    /// - distance (0.28...0.72 m), pitch (-0.28...0.08 rad), and outward angle (±0.85 rad)
-    ///   stay within the safe under-eave envelope, and
+    /// - distance (0.29...0.46 m), pitch (-0.18...0.16 rad), and yaw match one of the
+    ///   two real `SparrowNesting.eaveCamera` oblique sides (`+viewSide*0.84` or `-viewSide*0.88` ± 0.22 rad),
+    ///   rejecting front-on, grazing, and rear directions, and
     /// - eye and sightline stay strictly outside the front wall and below the roof overhang.
     /// Reverts immediately to standard occlusion checks once the nest or house is gone.
     static func eaveNestLot(for pose: TourPose, in world: World) -> Int? {
         guard pose.isFinite,
-              pose.radius >= 0.28 && pose.radius <= 0.72,
-              pose.pitch >= -0.28 && pose.pitch <= 0.12,
+              pose.radius >= 0.29 && pose.radius <= 0.46,
+              pose.pitch >= -0.18 && pose.pitch <= 0.16,
               let nests = world.ecology.nesting?.nests, !nests.isEmpty else {
             return nil
         }
@@ -230,9 +231,9 @@ enum ViewpointOcclusion {
             let anchor = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.056
             guard distance(pose.center, anchor) <= 0.34 else { continue }
             let signedYaw = normalizedYaw(pose.yaw - site.outwardYaw)
-            let onClearSide = signedYaw * site.viewSide >= -0.05
-            let maxYaw: Float = onClearSide ? 1.32 : 0.85
-            guard abs(signedYaw) <= maxYaw else { continue }
+            let primaryDelta = abs(normalizedYaw(signedYaw - site.viewSide * 0.84))
+            let oppositeDelta = abs(normalizedYaw(signedYaw + site.viewSide * 0.88))
+            guard primaryDelta <= 0.22 || oppositeDelta <= 0.22 else { continue }
 
             func toLocal(_ p: V) -> V {
                 let d = p - site.houseBase
