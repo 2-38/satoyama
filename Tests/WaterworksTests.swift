@@ -89,6 +89,23 @@ func waterworksTrials() throws {
         Study.require((spillTest.atmosphere?.pondSpill ?? 0) > 0, "full pond under rain must spill excess into river")
         Study.require(spillTest.reservoir.pondStored <= cap + 1e-9)
         Study.require(abs(spillTest.atmosphere!.balance(spillTest.reservoir) - balSpill0) < 1e-9)
+        Study.require(spillTest.waterBudgetReport(replay: false).detail.contains("余水吐から越流中"))
+
+        // Verify 99% full with pondSpill==0 is NOT reported as spilling, and releasing/low/empty states are distinct.
+        var stateCheck = spillTest
+        stateCheck.reservoir.pond = cap * 0.99
+        stateCheck.atmosphere?.pondSpill = 0
+        stateCheck.atmosphere?.pondRelease = 0
+        let repFullCalm = stateCheck.waterBudgetReport(replay: false).detail
+        Study.require(repFullCalm.contains("満水付近・貯水待機中") && !repFullCalm.contains("越流中"), "99% full with zero spill must not report overflowing")
+        stateCheck.atmosphere?.pondRelease = 0.01
+        let repFullRel = stateCheck.waterBudgetReport(replay: false).detail
+        Study.require(repFullRel.contains("水路へ放流中") && !repFullRel.contains("越流中"), "releasing without spill must show releasing, not overflowing")
+        stateCheck.reservoir.pond = cap * 0.12
+        stateCheck.atmosphere?.pondRelease = 0
+        Study.require(stateCheck.waterBudgetReport(replay: false).detail.contains("残量少・貯水待機中"))
+        stateCheck.reservoir.pond = 0
+        Study.require(stateCheck.waterBudgetReport(replay: false).detail.contains("枯渇（実流入待ち）"))
 
         // Verify cistern escrow strictly at the instant of pond release (no premature return to sea/soil).
         var escrowTest = filling
