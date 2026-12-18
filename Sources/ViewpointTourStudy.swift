@@ -528,7 +528,7 @@ func viewpointTourStudy(_ r: Renderer) throws {
     occArchive.id = UUID()
     let vacantLot = Study.value(occArchive.world.lots.indices.first { occArchive.world.lots[$0].use == .vacant }, "need vacant lot")
     let site = occArchive.world.site(vacantLot)
-    let occPose = Camera(center: V(site.x, floorY(site) + 2.2, site.y), yaw: Float.pi, pitch: 0.14, radius: 9.0)
+    let occPose = Camera(center: V(site.x, floorY(site) + 2.2, site.y), yaw: -1.75, pitch: 0.28, radius: 4.1)
     Study.require(ViewpointOcclusion.isClear(occPose.viewpointPose.tourPose, in: occArchive.world))
     g.install(occArchive)
     r.camera = occPose
