@@ -883,10 +883,22 @@ extension Ecology {
         if pulseDelta > 0 && !night && !stormy {
             let add = Float(pulseDelta) / Float(SparrowNest.buildDuration)
             nest.progress = min(1, nest.progress + add)
-            if coarse { nest.deliveries += max(1, pulseDelta / 10) }
         }
 
-        for pid in [nest.mother, nest.father] {
+        // Defensive single-holder invariant: at most one parent may weave on site.perchWorld at a time.
+        var perchHolder: Int? = nil
+        for pid in [nest.mother, nest.father] where animalIndex[pid] != nil && nest.task(for: pid) == .weaveNest {
+            if perchHolder == nil {
+                perchHolder = pid
+            } else {
+                nest.setTask(.carryStraw, for: pid)
+                nest.setTimer(0, for: pid)
+            }
+        }
+        var perchVacatedThisTick = false
+        let buildParents: [Int] = perchHolder == nest.father ? [nest.father, nest.mother] : [nest.mother, nest.father]
+
+        for pid in buildParents {
             guard let i = animalIndex[pid] else { continue }
             animals[i].nestID = nest.id
             animals[i].perch = nil
@@ -897,6 +909,8 @@ extension Ecology {
                 // At night during building, shelter on the eave perch/guard beam (mother) or nearby.
                 let isGuard = pid != nest.mother
                 let spot = isGuard ? site.guardWorld : site.perchWorld
+                if pid == perchHolder { perchHolder = nil }
+                nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "休息",
                          coarse: coarse, frame: frame, site: site, approach: isGuard ? site.guardApproachWorld : nil)
                 continue
@@ -905,6 +919,8 @@ extension Ecology {
                 // Pause straw trips during rain/high wind; shelter under the eave!
                 let isGuard = pid != nest.mother
                 let spot = isGuard ? site.guardWorld : site.perchWorld
+                if pid == perchHolder { perchHolder = nil }
+                nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "雨宿り",
                          coarse: coarse, frame: frame, site: site, approach: isGuard ? site.guardApproachWorld : nil)
                 continue
@@ -918,6 +934,7 @@ extension Ecology {
                 timer = 0
             }
 
+            let otherID = pid == nest.mother ? nest.father : nest.mother
             switch task {
             case .gatherStraw:
                 let groundPt = nest.target(for: pid)
@@ -940,20 +957,24 @@ extension Ecology {
             case .carryStraw:
                 animals[i].nestRole = SparrowNestRole.carryStraw.rawValue
                 animals[i].state = "巣材運び"
-                // Wait on the far-side guard beam via dedicated guard lane if mate is weaving at the nest.
-                let otherID = pid == nest.mother ? nest.father : nest.mother
-                let mateWeaving = nest.task(for: otherID) == .weaveNest
-                let dest = mateWeaving ? site.guardWorld : site.perchWorld
+                // Strict mutual exclusion on site.perchWorld in BOTH 1x and coarse/fast-forward steps!
+                let otherNearPerch = animalIndex[otherID].map { isNearPoint(animals[$0], site.perchWorld) } ?? false
+                let perchBlocked = (perchHolder != nil && perchHolder != pid) || perchVacatedThisTick || otherNearPerch
+                let dest = perchBlocked ? site.guardWorld : site.perchWorld
                 let arrived = flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse,
-                                        approach: mateWeaving ? site.guardApproachWorld : nil)
+                                        approach: perchBlocked ? site.guardApproachWorld : nil)
                 if arrived {
-                    if mateWeaving && !coarse {
+                    if perchBlocked {
                         let toNest = P(site.nestWorld.x - site.guardWorld.x, site.nestWorld.z - site.guardWorld.z)
                         let guardYaw = length_squared(toNest) > 1e-6 ? atan2(toNest.x, toNest.y) : site.outwardYaw
                         placeOnBeam(index: i, world: site.guardWorld, yaw: guardYaw)
                     } else {
                         task = .weaveNest
-                        timer = 0
+                        timer = coarse ? 8 : 0
+                        perchHolder = pid
+                        animals[i].nestRole = SparrowNestRole.weaveNest.rawValue
+                        animals[i].state = "巣作り"
+                        placeOnBeam(index: i, world: site.perchWorld, yaw: site.inwardYaw)
                     }
                 }
             case .weaveNest:
@@ -969,7 +990,15 @@ extension Ecology {
                     nest.progress = min(1, nest.progress + stepGain)
                     task = .gatherStraw
                     timer = 0
-                    nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                    perchHolder = nil
+                    perchVacatedThisTick = true
+                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
+                    nest.setTarget(nextTarget, for: pid)
+                    // Immediately vacate site.perchWorld (grounded in coarse; smooth takeoff in 1x)
+                    // so Critter.nestRole matches nest.task and partner never overlaps on the beam.
+                    animals[i].nestRole = SparrowNestRole.none.rawValue
+                    animals[i].state = "巣材集め"
+                    _ = flyToGround(index: i, groundTarget: nextTarget, site: site, frame: frame, people: people, coarse: coarse)
                 }
             default:
                 task = .gatherStraw
@@ -1040,18 +1069,31 @@ extension Ecology {
             }
         }
 
-        for pid in [nest.mother, nest.father] {
+        // Process outgoing (off-duty) parent FIRST so incubation handovers always clear the nest cup
+        // before the incoming sitting parent enters cupWorld (zero overlap in both 1x and coarse modes).
+        let cupWorld = site.nestWorld + up * 0.018 + site.forward * 0.016
+        let incParents: [Int] = nest.sitParent == nest.mother ? [nest.father, nest.mother] : [nest.mother, nest.father]
+        for pid in incParents {
             guard let i = animalIndex[pid] else { continue }
             animals[i].nestID = nest.id
             animals[i].perch = nil
+            let otherID = pid == nest.mother ? nest.father : nest.mother
             if pid == nest.sitParent {
-                nest.setTask(.incubate, for: pid)
-                animals[i].nestRole = SparrowNestRole.incubate.rawValue
-                animals[i].state = "抱卵"
-                let cupWorld = site.nestWorld + up * 0.018 + site.forward * 0.016
-                let arrived = flyToEave(index: i, eaveWorld: cupWorld, site: site, frame: frame, coarse: coarse)
-                if arrived {
-                    placeOnBeam(index: i, world: cupWorld, yaw: site.outwardYaw)
+                let otherInCup = animalIndex[otherID].map { isNearPoint(animals[$0], cupWorld) } ?? false
+                if otherInCup {
+                    // Wait cleanly on the far-side guard beam until the outgoing mate lifts out of the nest cup.
+                    nest.setTask(.guardPerch, for: pid)
+                    settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
+                             stateLabel: "見張り", coarse: coarse, frame: frame, site: site,
+                             approach: site.guardApproachWorld)
+                } else {
+                    nest.setTask(.incubate, for: pid)
+                    animals[i].nestRole = SparrowNestRole.incubate.rawValue
+                    animals[i].state = "抱卵"
+                    let arrived = flyToEave(index: i, eaveWorld: cupWorld, site: site, frame: frame, coarse: coarse)
+                    if arrived {
+                        placeOnBeam(index: i, world: cupWorld, yaw: site.outwardYaw)
+                    }
                 }
             } else if night || stormy {
                 nest.setTask(.guardPerch, for: pid)
@@ -1177,35 +1219,42 @@ extension Ecology {
             }
         }
 
-        if coarse && pulseDelta > 0 && !night && !nest.chicks.isEmpty {
-            nest.feedings += max(1, pulseDelta / 4)
-        }
-
         // Both parents feed chicks (or surviving single parent feeds solo!).
         let momAlive = animalIndex[nest.mother] != nil
         let dadAlive = animalIndex[nest.father] != nil
-        let activeParents = [nest.mother, nest.father].filter { animalIndex[$0] != nil }
+        let activeParents: [Int] = [nest.mother, nest.father].filter { animalIndex[$0] != nil }
 
         // If night or heavy rain/early brood, one parent broods chicks in the cup.
         if (night || (stormy && earlyBrood)) && !nest.chicks.isEmpty {
             nest.sitParent = momAlive ? nest.mother : (dadAlive ? nest.father : 0)
+            nest.feedingChick = nil
         } else {
             nest.sitParent = 0
         }
 
+        // Strict single-feeder invariant: at most ONE parent may hold .feedChick at a time.
         var activeFeeder: Int? = nil
         for pid in activeParents where nest.task(for: pid) == .feedChick {
-            activeFeeder = pid
+            if activeFeeder == nil && !nest.chicks.isEmpty {
+                activeFeeder = pid
+            } else {
+                nest.setTask(.carryFood, for: pid)
+                nest.setTimer(0, for: pid)
+            }
         }
-        if activeFeeder == nil { nest.feedingChick = nil }
+        if activeFeeder == nil || nest.chicks.isEmpty { nest.feedingChick = nil }
+        var perchVacatedThisTick = false
+        // Always step the active feeder FIRST so departure vacates site.perchWorld cleanly before the mate acts.
+        let orderedParents: [Int] = activeFeeder == nest.father ? Array(activeParents.reversed()) : activeParents
 
-        for pid in activeParents {
+        for pid in orderedParents {
             guard let i = animalIndex[pid] else { continue }
             animals[i].nestID = nest.id
             animals[i].perch = nil
             if coarse { animals[i].energy = max(animals[i].energy, 0.72) }
 
             if pid == nest.sitParent {
+                if pid == activeFeeder { activeFeeder = nil }
                 nest.setTask(.incubate, for: pid)
                 let cupWorld = site.nestWorld + up * 0.024 + site.forward * 0.018
                 settleAt(index: i, world: cupWorld, yaw: site.outwardYaw, role: .incubate,
@@ -1213,12 +1262,14 @@ extension Ecology {
                 continue
             }
             if night {
+                if pid == activeFeeder { activeFeeder = nil }
                 nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
                          stateLabel: "休息", coarse: coarse, frame: frame, site: site, approach: site.guardApproachWorld)
                 continue
             }
             if stormy && earlyBrood {
+                if pid == activeFeeder { activeFeeder = nil }
                 nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
                          stateLabel: "雨宿り", coarse: coarse, frame: frame, site: site, approach: site.guardApproachWorld)
@@ -1233,6 +1284,7 @@ extension Ecology {
                 timer = 0
             }
 
+            let otherID = pid == nest.mother ? nest.father : nest.mother
             switch task {
             case .forageFood:
                 animals[i].nestRole = SparrowNestRole.none.rawValue
@@ -1252,53 +1304,102 @@ extension Ecology {
                     }
                 }
             case .carryFood:
+                if nest.chicks.isEmpty {
+                    task = .forageFood
+                    timer = 0
+                    animals[i].nestRole = SparrowNestRole.none.rawValue
+                    animals[i].state = "餌探し"
+                    _ = flyToGround(index: i, groundTarget: nest.target(for: pid), site: site, frame: frame, people: people, coarse: coarse)
+                    break
+                }
                 animals[i].nestRole = SparrowNestRole.carryFood.rawValue
                 animals[i].state = "餌運び"
-                let mateFeeding = activeFeeder != nil && activeFeeder != pid
-                let dest = mateFeeding ? site.guardWorld : site.perchWorld
+                // Strict mutual exclusion on site.perchWorld in BOTH 1x and coarse/fast-forward steps!
+                let otherNearPerch = animalIndex[otherID].map { isNearPoint(animals[$0], site.perchWorld) } ?? false
+                let perchBlocked = (activeFeeder != nil && activeFeeder != pid) || perchVacatedThisTick || otherNearPerch
+                let dest = perchBlocked ? site.guardWorld : site.perchWorld
                 if flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse,
-                             approach: mateFeeding ? site.guardApproachWorld : nil) {
-                    if mateFeeding && !coarse {
+                             approach: perchBlocked ? site.guardApproachWorld : nil) {
+                    if perchBlocked {
                         let toNest = P(site.nestWorld.x - site.guardWorld.x, site.nestWorld.z - site.guardWorld.z)
                         let guardYaw = length_squared(toNest) > 1e-6 ? atan2(toNest.x, toNest.y) : site.outwardYaw
                         placeOnBeam(index: i, world: site.guardWorld, yaw: guardYaw)
                     } else {
                         task = .feedChick
-                        timer = 0
+                        // In coarse snapshots start right in the active transfer pose (timer 10 -> larva held, chick gaping)
+                        // so Scenery & 1x resume stay smooth; in 1x start at 0 so bird lands upright then leans in.
+                        timer = coarse ? 10 : 0
                         activeFeeder = pid
-                        if !nest.chicks.isEmpty {
-                            let targetIdx = nest.feedings % nest.chicks.count
-                            nest.feedingChick = nest.chicks[targetIdx]
+                        let targetIdx = nest.feedings % nest.chicks.count
+                        let fcid = nest.chicks[targetIdx]
+                        nest.feedingChick = fcid
+                        let seat = site.chickSeat(index: targetIdx, count: nest.chicks.count, leaning: 1)
+                        let targetChickWorld = seat.world
+                        if let ci = animalIndex[fcid] {
+                            animals[ci].p = P(seat.world.x, seat.world.z)
+                            animals[ci].goal = animals[ci].p
+                            animals[ci].heading = seat.yaw
+                            animals[ci].state = "給餌待ち"
+                            animals[ci].flight = SparrowFlight(height: max(0, seat.world.y - floorY(animals[ci].p)), vertical: 0, bank: 0, spread: 0)
                         }
+                        let toChick = P(targetChickWorld.x - site.perchWorld.x, targetChickWorld.z - site.perchWorld.z)
+                        let aimYaw = length_squared(toChick) > 1e-6 ? atan2(toChick.x, toChick.y) : site.inwardYaw
+                        animals[i].nestRole = SparrowNestRole.feedChick.rawValue
+                        animals[i].state = "給餌"
+                        placeOnBeam(index: i, world: site.perchWorld, yaw: aimYaw)
                     }
                 }
             case .feedChick:
+                if nest.chicks.isEmpty {
+                    nest.feedingChick = nil
+                    activeFeeder = nil
+                    perchVacatedThisTick = true
+                    task = .forageFood
+                    timer = 0
+                    animals[i].nestRole = SparrowNestRole.none.rawValue
+                    animals[i].state = "餌探し"
+                    _ = flyToGround(index: i, groundTarget: nest.target(for: pid), site: site, frame: frame, people: people, coarse: coarse)
+                    break
+                }
+                if nest.feedingChick == nil || !nest.chicks.contains(nest.feedingChick!) {
+                    nest.feedingChick = nest.chicks[nest.feedings % nest.chicks.count]
+                }
                 animals[i].nestRole = SparrowNestRole.feedChick.rawValue
                 animals[i].state = "給餌"
                 // Perch solidly on the timber beam ledge facing inward toward the target chick!
                 let targetChickWorld: V
                 if let fcid = nest.feedingChick, let cIdx = nest.chicks.firstIndex(of: fcid) {
-                    targetChickWorld = site.chickSeat(index: cIdx, count: count, leaning: 1).world
+                    targetChickWorld = site.chickSeat(index: cIdx, count: nest.chicks.count, leaning: 1).world
                 } else {
                     targetChickWorld = site.nestWorld
                 }
                 let toChick = P(targetChickWorld.x - site.perchWorld.x, targetChickWorld.z - site.perchWorld.z)
                 let aimYaw = length_squared(toChick) > 1e-6 ? atan2(toChick.x, toChick.y) : site.inwardYaw
                 placeOnBeam(index: i, world: site.perchWorld, yaw: aimYaw)
+                let prevTimer = timer
                 timer += 1
-                if timer == 16, let fcid = nest.feedingChick, let ci = animalIndex[fcid] {
-                    animals[ci].energy = min(1, animals[ci].energy + 0.12)
-                }
-                if timer >= 30 || coarse {
+                // Grant chick energy and count the feeding ONCE at exact transfer (timer == 18 in 1x,
+                // right before carryPhase >= 0.62 hides the larva on timer == 19), or once on coarse completion
+                // if transfer had not yet occurred on the prior tick (prevTimer < 18, including 17 -> coarse).
+                if (!coarse && timer == 18) || (coarse && prevTimer < 18) {
                     nest.feedings += 1
                     if let fcid = nest.feedingChick, let ci = animalIndex[fcid] {
                         animals[ci].energy = min(1, animals[ci].energy + 0.12)
                     }
+                }
+                if timer >= 30 || coarse {
                     nest.feedingChick = nil
                     activeFeeder = nil
+                    perchVacatedThisTick = true
                     task = .forageFood
                     timer = 0
-                    nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
+                    nest.setTarget(nextTarget, for: pid)
+                    // Immediately leave site.perchWorld (grounded in coarse; smooth takeoff in 1x)
+                    // so Critter.nestRole matches nest.task and the waiting mate never overlaps on the beam!
+                    animals[i].nestRole = SparrowNestRole.none.rawValue
+                    animals[i].state = "餌探し"
+                    _ = flyToGround(index: i, groundTarget: nextTarget, site: site, frame: frame, people: people, coarse: coarse)
                 }
             default:
                 task = .forageFood
@@ -1421,6 +1522,13 @@ extension Ecology {
         return SparrowEaveSite.safeGroundPoint(near: raw, lots: lots, isNatural: isNatural, seed: seed)
     }
 
+    private func isNearPoint(_ a: Critter, _ world: V, planar: Float = 0.22, vertical: Float = 0.28) -> Bool {
+        let wp = P(world.x, world.z)
+        let wh = max(0, world.y - floorY(wp))
+        let ah = a.flight?.height ?? 0
+        return distance(a.p, wp) < planar && abs(ah - wh) < vertical
+    }
+
     private mutating func placeOnBeam(index i: Int, world: V, yaw: Float) {
         animals[i].p = P(world.x, world.z)
         animals[i].goal = animals[i].p
@@ -1524,12 +1632,15 @@ extension Ecology {
             return f.spread <= 0.02
         }
 
-        // First clear the eave overhang outward before turning toward the ground target.
+        // First clear the eave overhang straight forward and slightly downward (natural swoop-off),
+        // keeping departing birds well separated from a waiting mate flying in from guardWorld/approachWorld.
         let relFromNest = P(a.p.x - site.nestWorld.x, a.p.y - site.nestWorld.z)
         let outDist = dot(relFromNest, P(site.forward.x, site.forward.z))
         let eaveSpan = distance(site.approachP, site.nestP)
+        let departW = site.perchWorld + site.forward * max(0.75, eaveSpan) - up * 0.30
+        let departP = P(departW.x, departW.z)
         let underEave = outDist < eaveSpan * 0.72 && distance(a.p, site.nestP) < eaveSpan && f.height > 1.3
-        let wp = underEave ? site.approachP : groundTarget
+        let wp = underEave ? departP : groundTarget
         let d = wp - a.p
         let dist = length(d)
         let priorHeading = a.heading
@@ -1552,7 +1663,7 @@ extension Ecology {
         }
         let desiredH: Float
         if underEave {
-            desiredH = max(0, site.approachWorld.y - floorY(a.p))
+            desiredH = max(0, departW.y - floorY(a.p))
         } else {
             let cruise = 1.45 + 0.12 * sin(Float(frame) * 0.24 + Float(a.id))
             desiredH = max(obstacle, min(cruise, max(0, distToGoal - 0.05) * 0.92))
