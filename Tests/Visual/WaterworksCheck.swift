@@ -215,12 +215,12 @@ final class Application: NSObject, NSApplicationDelegate {
         game.install(archive)
         if game.waterBudgetPanel.isHidden { game.command(340) }
         let pastTick = max(0, archive.world.tick - 3 * 80)
-        let pastWorld = archive.past(pastTick).world
-        game.replay = pastWorld
+        let pastPlay = archive.past(pastTick)
+        game.replay = pastPlay
         game.refresh()
         let replayPts = game.waterBudgetPanel.trendStrip.points
-        Study.require(replayPts.allSatisfy { $0.day <= pastWorld.day },
-                      "replay trend strip must never show future days beyond day \(pastWorld.day)")
+        Study.require(replayPts.allSatisfy { $0.day <= pastPlay.world.day },
+                      "replay trend strip must never show future days beyond day \(pastPlay.world.day)")
         game.replay = nil
         game.refresh()
 
