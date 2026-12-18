@@ -361,12 +361,16 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     g.undo(nil) // restore bmBridge too
 
     // Text editing / IME guard inside Journal query field: single-keys, Tab, Return, ⌘Z must not misfire.
-    let imeWin = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 320, height: 80),
+    let imeWin = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 1440, height: 810),
                           styleMask: [.borderless], backing: .buffered, defer: false)
+    let imeHost = NSView(frame: NSRect(x: 0, y: 0, width: 1440, height: 810))
     let imeView = NSTextView(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-    imeView.setMarkedText("すずめ", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-    imeWin.contentView = imeView
+    imeHost.addSubview(g)
+    imeHost.addSubview(imeView)
+    imeWin.contentView = imeHost
     imeWin.makeFirstResponder(imeView)
+    imeView.setMarkedText("すずめ", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    Study.require(imeView.hasMarkedText() && g.hasActiveTextInput, "offscreen text editor must activate Game.hasActiveTextInput")
     let undoMenu = Study.value(mainBar.items.first(where: { $0.title == "編集" })?.submenu, "missing Edit menu")
     let undoItem = Study.value(undoMenu.items.first(where: { $0.action == #selector(Game.undo(_:)) }))
     let savedJournalState = g.journal
@@ -377,7 +381,9 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     g.keyDown(with: makeKey("\t", code: 48))
     g.keyDown(with: makeKey("\r", code: 36))
     Study.require(g.journal == savedJournalState && (g.replay != nil) == savedReplayState && g.showWaterBudget == savedWaterState)
-    Study.require(!g.validateMenuItem(undoItem) || imeWin.firstResponder === imeView)
+    Study.require(!g.validateMenuItem(undoItem) && imeWin.firstResponder === imeView)
+    imeView.unmarkText()
+    g.removeFromSuperview()
     imeWin.contentView = nil
 
     // -------------------------------------------------------------------------
