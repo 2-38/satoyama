@@ -25,9 +25,14 @@ extension SparrowNesting {
         let targetCenter = role == SparrowNestRole.guardPerch.rawValue
             ? (center * 0.55 + mid * 0.45)
             : (mid * 0.78 + center * 0.22)
-        // True side-3/4 profile on the guaranteed clear side opposite guardWorld & partner arrival lane.
-        let desiredYaw = site.outwardYaw + site.viewSide * 1.12
-        let desiredPitch: Float = 0.01
+        // Unobstructed 3/4 oblique framing on the clear outer side (separates sibling chicks side-by-side
+        // while keeping the feeding parent in crisp profile and clear of the far-side guard lane).
+        // Pressing Tab to the second nestling shifts to the opposite oblique angle when clear.
+        let useOpposite = role == SparrowNestRole.nestling.rawValue &&
+            nest.chicks.count >= 2 && a.id == nest.chicks.last &&
+            nest.motherTask != .guardPerch && nest.fatherTask != .guardPerch
+        let desiredYaw = site.outwardYaw + (useOpposite ? (-site.viewSide * 0.88) : (site.viewSide * 0.84))
+        let desiredPitch: Float = 0.03
         let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.34
             : role == SparrowNestRole.nestling.rawValue ? 0.32
             : 0.39
@@ -479,11 +484,10 @@ extension Mesh {
 
     // MARK: - Altricial Nestling Mesh (Hatchling -> Pin-Feathers -> Pre-Fledging)
 
-    /// Renders a Passer montanus nestling (nestlingAge 0.0...0.72) sitting inside the nest cup,
-    /// with pink skin -> emerging brown feather tracts, sparse natal down, and animated
-    /// wide-open yellow-flanged gape (黄色い口角) for 4K bill-to-bill feeding inspection.
-    /// Compensates for Mesh.sparrowPose's adult-maturity `size` scale so the rendered world-space
-    /// nestling matches true Passer montanus nestling millimetres and meets the parent's larva cleanly.
+    /// Renders a Passer montanus nestling (nestlingAge 0.0...0.70) sitting inside the nest cup,
+    /// using a single continuous Catmull-Rom lofted body-neck-head surface (zero cylinder/sphere seams),
+    /// soft curved smoky-buff natal down, sculpted upper/lower mandibles with rounded yellow gape flanges
+    /// (黄色い口角), and concave coral-red palate for 4K close-up inspection.
     func sparrowNestling(
         _ t: Float,
         age: Float,
@@ -505,157 +509,257 @@ extension Mesh {
         // True world-space growth across days 0..10 (hatchling ~28 mm -> feathered nestling ~54 mm).
         let scaleBody: Float = 0.70 + 0.44 * smooth(0.0, 0.70, a)
 
-        let skin = rgb(0xd99982)
-        let skinDark = rgb(0xb87764)
-        let downCol = rgb(0xd8ccb8)
-        let pinBrown = rgb(0x7c5a40)
-        let breastBuff = rgb(0xd6cab6)
-        let yellowFlange = rgb(0xf6d32d) // unmistakable bright yellow gape flange (黄色い口角)!
-        let throatRed = rgb(0xd44d45)
-        let billHorn = rgb(0x8a7459) + (rgb(0x4a3d34) - rgb(0x8a7459)) * feather
+        let skin = rgb(0xd99e87)
+        let skinWarm = rgb(0xc98570)
+        let skinDark = rgb(0xb0725f)
+        let downCol = rgb(0xc7bba7)
+        let pinBrown = rgb(0x76553d)
+        let crownBrown = rgb(0x825f46)
+        let breastBuff = rgb(0xd8cbb6)
+        let yellowFlange = rgb(0xf5d43a)
+        let yellowCrease = rgb(0xdab02e)
+        let throatRed = rgb(0xc94a44)
+        let gulletDeep = rgb(0x882828)
+        let billHorn = rgb(0x846f57) + (rgb(0x463a32) - rgb(0x846f57)) * feather
 
         let bodyCol = skin + (breastBuff - skin) * (feather * 0.85)
         let backCol = skinDark + (pinBrown - skinDark) * feather
-        let segs = near ? 18 : 8
 
         // Subtle breathing + hungry begging stretch upward/forward toward the feeding parent.
-        let wobble = sin(t * 14.5 + phase) * 0.0014 * g
-        let breathe = sin(t * 4.8 + phase) * 0.0007
-        let rx = 0.0135 * scaleBody
-        let ry = 0.0118 * scaleBody
-        let rz = 0.0175 * scaleBody
-        let bodyCenter = V(0, ry + 0.001 + breathe, -0.002)
-
-        // Plump altricial belly & emerging dorsal feather mantle.
-        let bodyStart = start
-        let bRings = near ? 12 : 6
-        let bStride = UInt32(segs + 1)
-        for ir in 0...bRings {
-            let vf = Float(ir) / Float(bRings)
-            let phi = vf * Float.pi
-            let sy = -cos(phi)
-            let rr = sin(phi)
-            for iu in 0...segs {
-                let th = Float(iu) * tau / Float(segs)
-                let lx = sin(th) * rr * rx
-                let ly = sy * ry
-                let lz = cos(th) * rr * rz
-                let p = bodyCenter + V(lx, ly, lz)
-                let n = normalize(V(sin(th) * rr / rx, sy / ry, cos(th) * rr / rz))
-                let dorsal = smooth(-0.1, 0.55, sy)
-                let col = bodyCol + (backCol - bodyCol) * (dorsal * (0.35 + 0.65 * feather))
-                add(toLocal(p), n, col, feather > 0.4 ? 35 : 0, 0, 0.85)
-                if ir > 0 && iu > 0 {
-                    let k = bodyStart + UInt32(ir) * bStride + UInt32(iu)
-                    face(k - bStride - 1, k - bStride, k, k - 1)
-                }
-            }
-        }
-
-        // Stubby wing buds -> emerging pin-feather wing pads.
-        for s: Float in [-1, 1] {
-            let wingRoot = bodyCenter + V(s * rx * 0.88, ry * 0.18, 0.002)
-            let wingTip = bodyCenter + V(s * (rx * 0.96 + 0.0016 * g), -ry * 0.10, -rz * (0.72 + 0.25 * feather))
-            let wingCol = skinDark + (rgb(0x5d4433) - skinDark) * feather
-            rod(toLocal(wingRoot), toLocal(wingTip), rad(0.0038 * scaleBody), rad(0.0025 * scaleBody), wingCol, 15, near ? 10 : 6)
-            if near && feather > 0.25 {
-                for k in 0..<4 {
-                    let f = Float(k) / 3
-                    let r0 = wingRoot + (wingTip - wingRoot) * (0.2 + 0.6 * f) + V(s * 0.0018, 0.0015, 0)
-                    let r1 = r0 + V(s * 0.0008, -0.0016, -0.0075 * feather)
-                    vane(toLocal(r0), toLocal(r1), up * rad(0.0018 * feather), V(s, 0.3, 0), V(s * rad(0.0006), 0, 0), rgb(0x634836), rgb(0xdcc6a0), 0.72, false)
-                }
-            }
-        }
-
-        // Stretched altricial neck & large rounded head reaching cleanly over the nest rim toward the parent's bill.
-        let neckBase = bodyCenter + V(0, ry * 0.55, rz * 0.42)
-        let headPos = bodyCenter + V(wobble, ry + 0.0062 * scaleBody + 0.0052 * g, rz * 0.45 + 0.0072 * g)
-        rod(toLocal(neckBase), toLocal(headPos - V(0, 0.004, 0.0015)), rad(0.0056 * scaleBody), rad(0.0050 * scaleBody), bodyCol, 0, near ? 10 : 6)
-
-        let headR = V(0.0098, 0.0090, 0.0106) * scaleBody
-        let headPitch: Float = -0.24 * g // tilt head gently upward so open yellow gape meets parent larva cleanly!
+        let wobble = sin(t * 14.5 + phase) * 0.0012 * g
+        let breathe = sin(t * 4.8 + phase) * 0.0006
+        let stretchY: Float = 0.0052 * g
+        let stretchZ: Float = 0.0072 * g
+        let headPitch: Float = -0.22 * g
         let headRot = simd_float3x3(simd_quatf(angle: headPitch, axis: east))
-        func hPt(_ local: V) -> V { toLocal(headPos + headRot * local) }
+        let neckPivot = V(0, 0.0245 * scaleBody, 0.0050 * scaleBody)
+        let headCenterBase = V(0, 0.0325 * scaleBody, 0.0068 * scaleBody)
 
-        let headStart = start
-        let hRings = near ? 10 : 6
-        let hStride = UInt32(segs + 1)
-        for ir in 0...hRings {
-            let vf = Float(ir) / Float(hRings)
-            let phi = vf * Float.pi
-            let sy = -cos(phi)
-            let rr = sin(phi)
-            for iu in 0...segs {
-                let th = Float(iu) * tau / Float(segs)
-                let local = V(sin(th) * rr * headR.x, sy * headR.y, cos(th) * rr * headR.z)
-                let nLocal = normalize(V(sin(th) * rr / headR.x, sy / headR.y, cos(th) * rr / headR.z))
-                let crown = smooth(0.15, 0.72, sy)
-                let col = bodyCol + (rgb(0x88644a) - bodyCol) * (crown * feather)
-                add(hPt(local), headRot * nLocal, col, feather > 0.4 ? 35 : 0, 0, 0.90)
-                if ir > 0 && iu > 0 {
-                    let k = headStart + UInt32(ir) * hStride + UInt32(iu)
-                    face(k - hStride - 1, k - hStride, k, k - 1)
+        // Seamless continuous anatomical loft profile in millimetres: (y, halfWidth, zBack, zFront).
+        // Flows smoothly from plump belly & crop through curved supple neck into rounded skull & crown!
+        let profile: [F] = [
+            F( 0.8,  0.4,  -1.0,   1.0),
+            F( 2.6,  8.6, -12.5,   9.5),
+            F( 6.4, 12.6, -18.2,  14.2),
+            F(11.4, 13.8, -19.2,  15.6),
+            F(16.0, 12.6, -15.6,  15.0),
+            F(19.8, 10.0,  -9.8,  13.2),
+            F(22.8,  7.4,  -4.6,  11.6), // supple lower neck transition
+            F(25.6,  6.7,  -2.2,  11.2), // mid-neck (smooth, zero cylinder seam!)
+            F(28.4,  8.0,  -2.4,  13.2), // base of skull / jaw swell
+            F(31.4,  9.5,  -3.4,  15.8), // cheeks & eye level
+            F(34.8,  9.7,  -3.8,  16.6), // broad cranium
+            F(38.0,  8.6,  -3.0,  15.2), // upper brow
+            F(40.6,  6.2,  -1.4,  12.4), // crown taper
+            F(42.4,  2.8,   1.4,   8.8), // dome top
+            F(43.2,  0.3,   4.8,   5.4)  // apex
+        ]
+
+        let sides = near ? 32 : 12
+        let subSteps = near ? 3 : 1
+        let rings = (profile.count - 1) * subSteps + 1
+        var surface = [V]()
+        var ringMeta = [(yMM: Float, zNorm: Float)]()
+        surface.reserveCapacity(rings * sides)
+        ringMeta.reserveCapacity(rings * sides)
+
+        for row in 0..<rings {
+            let k = min(profile.count - 2, row / subSteps)
+            let u = Float(row - k * subSteps) / Float(subSteps)
+            let a0 = profile[max(0, k - 1)], b0 = profile[k]
+            let c0 = profile[k + 1], d0 = profile[min(profile.count - 1, k + 2)]
+            let t0 = (c0 - a0) * 0.5
+            let off = c0 - b0
+            let t1 = (d0 - b0) * 0.5
+            let pr = b0 + t0 * u + (off * 3 - t0 * 2 - t1) * (u * u) + (t0 + t1 - off * 2) * (u * u * u)
+            let yMM = pr.x
+            let wHead = smooth(19.0, 29.5, yMM)
+            let wStretch = smooth(14.5, 29.5, yMM)
+            for j in 0..<sides {
+                let ang = tau * Float(j) / Float(sides)
+                let zMM = pr.z + (pr.w - pr.z) * (cos(ang) * 0.5 + 0.5)
+                let xMM = pr.y * sin(ang)
+                var p = V(xMM, yMM, zMM) * (0.001 * scaleBody)
+                // Smoothly articulate neck stretch & upward head pitch with zero crease.
+                let rotated = neckPivot + headRot * (p - neckPivot)
+                p = p + (rotated - p) * wHead
+                p += V(wobble * wHead, breathe + stretchY * wStretch, stretchZ * wStretch)
+                surface.append(p)
+                ringMeta.append((yMM, cos(ang)))
+            }
+        }
+
+        let bodyStart = start
+        let downTriStart = i.count
+        for row in 0..<rings {
+            for j in 0..<sides {
+                let idx = row * sides + j
+                let left = row * sides + (j + sides - 1) % sides
+                let right = row * sides + (j + 1) % sides
+                let below = max(row - 1, 0) * sides + j
+                let above = min(rings - 1, row + 1) * sides + j
+                let p = surface[idx]
+                let nRaw = cross(surface[right] - surface[left], surface[above] - surface[below])
+                let n = length_squared(nRaw) > 1e-12 ? normalize(nRaw) : up
+                let meta = ringMeta[idx]
+                let fibre = sin(p.x * 1600 + p.z * 900) * cos(p.y * 1500 - p.z * 700)
+                let dorsal = smooth(-0.15, 0.72, -meta.zNorm) * smooth(6.0, 26.0, meta.yMM)
+                let crownMask = smooth(32.0, 41.0, meta.yMM)
+                let neckShade = smooth(20.0, 25.5, meta.yMM) * (1 - smooth(25.5, 31.0, meta.yMM))
+                var col = bodyCol + (skinWarm - bodyCol) * (neckShade * 0.25)
+                col = col + (backCol - col) * (dorsal * (0.30 + 0.70 * feather))
+                col = col + (crownBrown - col) * (crownMask * (0.18 + 0.82 * feather))
+                col *= (1 + 0.025 * fibre)
+                let ao: Float = 0.88 - 0.08 * neckShade
+                let mat: Float = feather > 0.32 ? 35 : 0
+                add(toLocal(p), n, col, mat, (p.z + abs(p.x) * 0.35) * 1000, p.y * 1000)
+                v[v.count - 1].n.w = mat
+                _ = ao
+                if row < rings - 1 {
+                    let l = bodyStart + UInt32(idx)
+                    let h = bodyStart + UInt32(right)
+                    let k = UInt32(sides)
+                    i.append(contentsOf: [l, h, h + k, l, h + k, l + k])
+                }
+            }
+        }
+        if near && feather > 0.30 {
+            pelt(downTriStart, "sparrow", 0.075 * scaleBody)
+        }
+
+        // Smooth folded wing buds -> emerging feathered wing pads nestled organically along the flanks.
+        let bodyCenter = V(0, 0.0115 * scaleBody + breathe, -0.002 * scaleBody)
+        for s: Float in [-1, 1] {
+            let wingRoot = bodyCenter + V(s * 0.0115 * scaleBody, 0.0030 * scaleBody, 0.001)
+            let wingMid = bodyCenter + V(s * 0.0128 * scaleBody, 0.0010 * scaleBody, -0.006 * scaleBody)
+            let wingTip = bodyCenter + V(s * (0.0112 * scaleBody + 0.0012 * g), -0.0015 * scaleBody, -0.0145 * scaleBody)
+            let wingCol = skinDark + (rgb(0x5c4332) - skinDark) * feather
+            strawTube([toLocal(wingRoot), toLocal(wingMid), toLocal(wingTip)],
+                      radius: rad(0.0030 * scaleBody), color: wingCol, sides: near ? 8 : 5, tipWind: 0)
+            if near && feather > 0.25 {
+                for k in 0..<5 {
+                    let f = Float(k) / 4
+                    let r0 = wingRoot + (wingTip - wingRoot) * (0.18 + 0.62 * f) + V(s * 0.0014, 0.0012, 0)
+                    let r1 = r0 + V(s * 0.0006, -0.0015, -0.0072 * feather)
+                    vane(toLocal(r0), toLocal(r1), up * rad(0.0017 * feather), V(s, 0.3, 0),
+                         V(s * rad(0.0005), 0, 0), rgb(0x614634), rgb(0xd8c29c), 0.72, false)
                 }
             }
         }
 
-        // Sparse wispy pale natal down tufts on crown & back (most visible on young hatchlings).
-        if near && a < 0.55 {
-            let downAmt = 1 - smooth(0.28, 0.55, a)
-            for k in 0..<9 {
-                let ang = Float(k) * 0.72 - 2.8
-                let rootW = headPos + headRot * V(sin(ang) * headR.x * 0.55, headR.y * 0.85, cos(ang) * headR.z * 0.45)
-                let tipW = rootW + V(sin(ang) * 0.0024, 0.0044 * downAmt, cos(ang) * 0.0016)
-                rod(toLocal(rootW), toLocal(tipW), rad(0.00045), rad(0.00014), downCol, 0, 4)
+        // Helper mapping head-local coordinates seamlessly into the articulated upper-loft head frame.
+        let headR = V(0.0095, 0.0090, 0.0102) * scaleBody
+        func hPt(_ local: V) -> V {
+            let base = headCenterBase + local
+            let p = neckPivot + headRot * (base - neckPivot) + V(wobble, breathe + stretchY, stretchZ)
+            return toLocal(p)
+        }
+        func hWorld(_ local: V) -> V {
+            let base = headCenterBase + local
+            return neckPivot + headRot * (base - neckPivot) + V(wobble, breathe + stretchY, stretchZ)
+        }
+
+        // Delicate, softly curving translucent smoky-buff natal down wisps (neossoptiles) — NEVER stiff horns!
+        if near && a < 0.58 {
+            let downAmt = 1 - smooth(0.30, 0.58, a)
+            let tuftCount = 14
+            for k in 0..<tuftCount {
+                let side: Float = (k % 2 == 0 ? 1 : -1)
+                let band = Float(k / 2) / 6.0 // 0 = brow/supercilium, 1 = occiput/nape
+                let x0 = side * (0.0032 + 0.0028 * sin(band * Float.pi)) * scaleBody
+                let y0 = (0.0084 + 0.0016 * sin(band * Float.pi) - 0.0022 * band) * scaleBody
+                let z0 = (0.0032 - 0.0085 * band) * scaleBody
+                let p0 = hWorld(V(x0, y0, z0))
+                let sweep = V(side * 0.0018, 0.0022 * downAmt, -0.0026)
+                let p1 = p0 + sweep * 0.45 + up * (0.0010 * downAmt)
+                let p2 = p0 + sweep * 0.85 + up * (0.0005 * downAmt)
+                let p3 = p0 + sweep * 1.15 - up * (0.0004 * downAmt)
+                strawTube([toLocal(p0), toLocal(p1), toLocal(p2), toLocal(p3)],
+                          radius: rad(0.00018 * (0.7 + 0.3 * downAmt)), color: downCol * (0.92 + 0.08 * sin(Float(k))), sides: 4, tipWind: 0)
             }
         }
 
-        // Eyes: closed dark swollen lids for days 0-4, open shiny black beads from day 4+.
+        // Eyes with built-in soft skin eyelid rim from birdEye (closed swollen lids days 0-4, glossy dark eyes day 4+).
         for s: Float in [-1, 1] {
-            let eyePos = hPt(V(s * headR.x * 0.84, headR.y * 0.16, headR.z * 0.42))
+            let eyeLocal = V(s * headR.x * 0.87, headR.y * 0.14, headR.z * 0.42)
+            let eyePos = hPt(eyeLocal)
             let eyeOut = headRot * normalize(V(s, 0.14, 0.38))
             if a < 0.28 {
                 oval(eyePos, V(0.0020, 0.0017, 0.0023) * (scaleBody * invScale), rgb(0x5c4749), 0, near ? 10 : 6)
             } else if near {
-                birdEye(eyePos, eyeOut, headRot * up, rad(0.0017 * scaleBody), rgb(0x4b3526), rgb(0x52392c))
+                birdEye(eyePos, eyeOut, headRot * up, rad(0.00176 * scaleBody), rgb(0x523927), skinWarm)
             } else {
                 oval(eyePos, V(repeating: rad(0.0018 * scaleBody)), rgb(0x141313), 22, 6)
             }
         }
 
-        // Articulated Nestling Bill + Vivid Yellow Fleshy Gape Flanges (黄色い口角) + Pink-Red Palate!
-        let billRoot = V(0, -headR.y * 0.06, headR.z * 0.78)
-        let billLen: Float = (0.0072 + 0.0024 * a) * scaleBody
+        // Sculpted Continuous Lofted Nestling Mandibles + Rounded Fleshy Yellow Gape Flanges + Concave Throat!
+        let billRoot = V(0, -headR.y * 0.04, headR.z * 0.78)
+        let billLen: Float = (0.0074 + 0.0024 * a) * scaleBody
         let billW: Float = 0.0036 * scaleBody
-        let upperRot = simd_float3x3(simd_quatf(angle: -0.44 * g, axis: east))
-        let lowerRot = simd_float3x3(simd_quatf(angle: 0.54 * g, axis: east))
-        let bSeg = near ? 12 : 6
+        let upperRot = simd_float3x3(simd_quatf(angle: -0.42 * g, axis: east))
+        let lowerRot = simd_float3x3(simd_quatf(angle: 0.50 * g, axis: east))
+        let bSeg = near ? 16 : 6
 
         for (jawSign, jawRot) in [(Float(1), upperRot), (Float(-1), lowerRot)] {
-            let tipLocal = billRoot + jawRot * V(0, jawSign * 0.0004, billLen)
-            let midLocal = billRoot + jawRot * V(0, jawSign * 0.0011, billLen * 0.45)
-            let rStart = rad(billW * (jawSign > 0 ? 0.85 : 0.78))
-            rod(hPt(billRoot + jawRot * V(0, jawSign * 0.0008, 0)), hPt(midLocal), rStart, rStart * 0.62, billHorn, 0, bSeg)
-            rod(hPt(midLocal), hPt(tipLocal), rStart * 0.62, rad(0.0004), billHorn, 0, bSeg)
-            if g > 0.08 {
-                let innerA = billRoot + jawRot * V(0, jawSign * 0.00025, 0.0010)
-                let innerB = billRoot + jawRot * V(0, jawSign * 0.00025, billLen * 0.78)
-                rod(hPt(innerA), hPt(innerB), rStart * 0.68, rStart * 0.25, throatRed, 0, max(6, bSeg - 2))
+            let stations: [Float] = [0.0, 0.24, 0.56, 0.84, 1.0]
+            let wScale: [Float]   = [1.02, 0.94, 0.64, 0.30, 0.04]
+            let hScale: [Float]   = [0.95, 0.86, 0.58, 0.26, 0.04]
+            let jawStart = start
+            for (ri, u) in stations.enumerated() {
+                let z = u * billLen
+                let wx = billW * wScale[ri]
+                let hy = billW * (jawSign > 0 ? 0.58 : 0.50) * hScale[ri]
+                let archY = jawSign * (0.00045 * sin(u * Float.pi))
+                for j in 0..<bSeg {
+                    let ang = tau * Float(j) / Float(bSeg)
+                    let ca = cos(ang), sa = sin(ang)
+                    // Outer dome on jawSign side, slightly concave palate on inner side.
+                    let yOff = (sa * jawSign > 0 ? sa * hy : sa * hy * 0.32) + archY
+                    let local = billRoot + jawRot * V(ca * wx, yOff, z)
+                    let nLocal = jawRot * normalize(V(ca, sa, 0.20 + u * 0.22))
+                    let innerMask = smooth(0.05, -0.35, sa * jawSign) * smooth(0.05, 0.20, g) * (1 - smooth(0.75, 0.98, u))
+                    let col = billHorn + (throatRed - billHorn) * innerMask
+                    add(hPt(local), headRot * nLocal, col, 0, 0, 0.88)
+                    if ri > 0 {
+                        let baseIdx = jawStart + UInt32((ri - 1) * bSeg)
+                        let r0 = baseIdx + UInt32(j)
+                        let r1 = baseIdx + UInt32((j + 1) % bSeg)
+                        face(r0, r1, r1 + UInt32(bSeg), r0 + UInt32(bSeg))
+                    }
+                }
             }
         }
-        // Bright yellow swollen gape flanges along both mouth corners (unmistakable in 4K close-up!).
+
+        // Smooth continuous rounded fleshy yellow gape flanges (黄色い口角) hugging both mouth corners!
+        let fSteps = near ? 7 : 3
         for s: Float in [-1, 1] {
-            let corner = billRoot + V(s * billW * 0.98, 0, -0.0006)
-            let upperLip = billRoot + upperRot * V(s * billW * 0.76, 0.0007, billLen * 0.56)
-            let lowerLip = billRoot + lowerRot * V(s * billW * 0.74, -0.0007, billLen * 0.56)
-            let flangeR = rad((0.00145 + 0.00040 * g) * scaleBody)
-            oval(hPt(corner), V(flangeR * 1.15, flangeR * 1.15, flangeR * 1.35), yellowFlange, 0, near ? 10 : 6)
-            rod(hPt(corner), hPt(upperLip), flangeR * 0.92, flangeR * 0.42, yellowFlange, 0, near ? 8 : 5)
-            rod(hPt(corner), hPt(lowerLip), flangeR * 0.92, flangeR * 0.42, yellowFlange, 0, near ? 8 : 5)
+            var upperPts = [V]()
+            var lowerPts = [V]()
+            upperPts.reserveCapacity(fSteps + 1)
+            lowerPts.reserveCapacity(fSteps + 1)
+            for k in 0...fSteps {
+                let f = Float(k) / Float(fSteps)
+                let zU = -0.0008 + f * (billLen * 0.62)
+                let xU = s * billW * (1.04 - 0.36 * f)
+                let yU = 0.0003 * sin(f * Float.pi)
+                upperPts.append(hPt(billRoot + upperRot * V(xU, yU, zU)))
+                let yL = -0.0003 * sin(f * Float.pi)
+                lowerPts.append(hPt(billRoot + lowerRot * V(xU, yL, zU)))
+            }
+            let flangeR = rad((0.00145 + 0.00035 * g) * scaleBody)
+            // Soft swollen yellow rictus corner + tapered upper/lower fleshy yellow lips.
+            oval(hPt(billRoot + V(s * billW * 1.00, 0, -0.0007)),
+                 V(flangeR * 1.12, flangeR * 1.18, flangeR * 1.38), yellowFlange, 0, near ? 12 : 6)
+            for (idx, pts) in [upperPts, lowerPts].enumerated() {
+                let col = idx == 0 ? yellowFlange : (yellowFlange * 0.85 + yellowCrease * 0.15)
+                strawTube(pts, radius: flangeR * 0.86, color: col, sides: near ? 6 : 4, tipWind: 0)
+            }
         }
-        if g > 0.12 {
-            oval(hPt(billRoot + V(0, 0, 0.0010)), V(rad(billW * 0.78), rad(billW * 0.68 * g), rad(0.0026)), throatRed, 0, near ? 10 : 6)
+        // Deep concave coral-red palate & shaded crimson gullet when mouth is open.
+        if g > 0.10 {
+            oval(hPt(billRoot + V(0, 0, 0.0012)), V(rad(billW * 0.78), rad(billW * 0.64 * g), rad(0.0028)), throatRed, 0, near ? 12 : 6)
+            oval(hPt(billRoot + V(0, 0, -0.0008)), V(rad(billW * 0.56), rad(billW * 0.46 * g), rad(0.0020)), gulletDeep, 0, near ? 10 : 6)
         }
     }
 
@@ -703,28 +807,60 @@ extension Mesh {
                 }
             }
         case .larva:
-            // Segmented fresh leaf-green moth larva / caterpillar (~22 mm long, ~3.4 mm diameter),
-            // held crosswise in the parent's bill — unmistakably distinct from golden straw!
-            let segCount = near ? 9 : 5
-            let totalLen: Float = 0.022
-            let wriggle = sin(t * 15.0 + phase) * 0.0016
-            let greenBody = rgb(0x7cb342)
-            let greenStripe = rgb(0xb4d968)
-            let headCap = rgb(0x6b4728)
-            for s in 0..<segCount {
-                let u = Float(s) / Float(segCount - 1) - 0.5 // -0.5 ... +0.5
-                let archY = -0.0038 * (4 * u * u) + wriggle * u * 2
-                let archZ = 0.0022 * (1 - 4 * u * u)
-                let center = tip(pinch + V(u * totalLen, archY, archZ))
-                let taper = 0.68 + 0.32 * sin(Float(s + 1) / Float(segCount + 1) * Float.pi)
-                let rad: Float = 0.00185 * taper
-                let col: V
-                if s == 0 {
-                    col = headCap // darker amber-brown larval head capsule
-                } else {
-                    col = (s % 2 == 0) ? greenBody : (greenBody * 0.65 + greenStripe * 0.35)
+            // Single continuous, organically segmented leaf-green moth larva / caterpillar (~20 mm long),
+            // with smooth peristaltic rings, dorsal/ventral shading, pale lateral spiracle stripe, and amber head capsule.
+            let rings = near ? 24 : 9
+            let sides = near ? 14 : 6
+            let totalLen: Float = 0.020
+            let wriggle = sin(t * 15.0 + phase) * 0.0014
+            let greenDorsal = rgb(0x6b9d3b)
+            let greenSide   = rgb(0xb0cf68)
+            let greenBelly  = rgb(0x8bb452)
+            let headCap     = rgb(0x6c4829)
+            let stride = UInt32(sides)
+            var spine = [V]()
+            spine.reserveCapacity(rings + 1)
+            for ri in 0...rings {
+                let f = Float(ri) / Float(rings)
+                let u = f - 0.5 // -0.5 ... +0.5
+                let archY = -0.0034 * (4 * u * u) + wriggle * sin(u * 5.2)
+                let archZ = 0.0020 * (1 - 4 * u * u)
+                spine.append(tip(pinch + V(u * totalLen, archY, archZ)))
+            }
+            for ri in 0...rings {
+                let f = Float(ri) / Float(rings)
+                let p = spine[ri]
+                let tan = normalize(spine[min(rings, ri + 1)] - spine[max(0, ri - 1)])
+                let ref = abs(tan.y) > 0.92 ? east : up
+                let sx = normalize(cross(ref, tan))
+                let sy = cross(tan, sx)
+                // Smooth tapered silhouette with organic caterpillar body-ring undulations.
+                let env = sin(pow(max(0.002, min(0.998, f)), 0.92) * Float.pi)
+                let segWave: Float = (f > 0.08 && f < 0.94) ? (1.0 + 0.11 * sin((f - 0.08) * 9.0 * tau)) : 1.0
+                let baseR: Float = 0.00168 * (0.28 + 0.72 * env) * segWave
+                let rowStart = start
+                let isHead = f < 0.11
+                for j in 0..<sides {
+                    let a = Float(j) * tau / Float(sides)
+                    let ca = cos(a), sa = sin(a)
+                    let n = normalize(sx * ca + sy * sa)
+                    let q = p + sx * (ca * baseR * 1.04) + sy * (sa * baseR * 0.94)
+                    let col: V
+                    if isHead {
+                        col = headCap * (0.85 + 0.20 * max(0, sa))
+                    } else {
+                        let latStripe = exp(-pow((sa + 0.05) * 3.2, 2)) * 0.58
+                        let baseBody = sa > 0 ? greenDorsal : (greenDorsal * 0.4 + greenBelly * 0.6)
+                        let segShade: Float = 0.90 + 0.12 * sin((f - 0.08) * 9.0 * tau)
+                        col = (baseBody + (greenSide - baseBody) * latStripe) * segShade
+                    }
+                    add(q, n, col, 0, 0, 0.88)
+                    if ri > 0 {
+                        let next = rowStart + UInt32((j + 1) % sides)
+                        let cur = rowStart + UInt32(j)
+                        face(cur - stride, next - stride, next, cur)
+                    }
                 }
-                oval(center, V(rad * 1.28, rad * 0.96, rad * 0.98), col, 0, near ? 10 : 6)
             }
         }
     }
