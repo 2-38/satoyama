@@ -43,12 +43,13 @@ struct Selection {
         let wild=w.ecology.animals.first{$0.id==id}
         let live=group==1 ? w.people.contains{$0.pet?.id==id}:wild != nil
         var status=live ? "生存":"記録"
-        if group==2,let a=wild,a.species == .sparrow {status=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"}
+        if group==2,let a=wild,a.species == .sparrow {status=SparrowNesting.stageLabel(w,a)}
+        let nestLine=(group==2 && p.kind==Species.sparrow.rawValue) ? SparrowNesting.summaryLine(w,id).map{"\n"+$0} ?? "":""
         let summary=s.cohorts(p.kind).suffix(4).map{ g in
             "第\(g.0)世代　\(g.1)体　\(g.2*100/g.1)%　\(g.3)体"
         }.joined(separator:"\n")
         return """
-        \(title)　#\(id)　\(status)　\(p.genes.mutated ? "変異あり":"")
+        \(title)　#\(id)　\(status)　\(p.genes.mutated ? "変異あり":"")\(nestLine)
         第\(p.generation)世代　色素指数 \(Int(p.pigment*100))
         親　\(p.mother==0 ? "初代":"母 #"+String(p.mother)+"　父 #"+String(p.father))
         子　\(p.offspring)体

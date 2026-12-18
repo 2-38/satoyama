@@ -108,13 +108,22 @@ extension Mesh {
     /// Only the reference mesh is cached. The head, wings and legs still
     /// follow the individual whose simulation is being drawn.
     func treeSparrow(_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool,_ flight:SparrowFlight?,
-                     age:Float=1, phase:Float=0, near:Bool=true, size:Float=1, pace:Float=0, groundHop:Bool=false) {
+                     age:Float=1, phase:Float=0, near:Bool=true, size:Float=1, pace:Float=0, groundHop:Bool=false,
+                     nestRole:Int=0, nestlingAge:Float=1, gape:Float=0, feedLean:Float=0, carryPhase:Float=0) {
+        if nestRole == SparrowNestRole.nestling.rawValue && nestlingAge < 0.70 {
+            sparrowNestling(t, age: nestlingAge, gape: gape, phase: phase, near: near, size: size)
+            return
+        }
         let bird=FieldBird.sparrow
         let f=bird.form
         let open=flight?.spread ?? (flying ? 1:0)
         let height=flight?.height ?? (flying ? 1:0)
+        let onEave = [SparrowNestRole.nestling.rawValue, SparrowNestRole.weaveNest.rawValue,
+                      SparrowNestRole.incubate.rawValue, SparrowNestRole.feedChick.rawValue,
+                      SparrowNestRole.guardPerch.rawValue].contains(nestRole)
+        let incubating = nestRole == SparrowNestRole.incubate.rawValue
         let tuck=smooth(0.01,0.29,height)*smooth(0.25,1,open)
-        let roost=height>1.95 && open<0.1
+        let roost = !onEave && height>1.95 && open<0.1
 
         // Two-footed ground hopping and landing cushion (active in live/world rendering;
         // disabled during static/feeding reference geometry tests where groundHop == false && pace == 0).
@@ -131,8 +140,8 @@ extension Mesh {
         let hopping = smooth(0.001, 0.008, hopLift + hopLegTuck * 0.02 + totalCrouch * 0.01)
         let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open)*(1-hopping):0
         let look=sin(2.7*t+phase)+0.48*sin(4.8*t+phase*0.38)
-        let turn=tanh(look*1.62)*(1-open)*(1-dip)*(roost ? 0.46:0.31)
-        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082
+        let turn=tanh(look*1.62)*(1-open)*(1-dip)*(1-sat(feedLean)*0.85)*(roost ? 0.46:0.31)
+        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.08-(nestRole == SparrowNestRole.nestling.rawValue ? gape*0.32:0)
         let pitch=simd_quatf(angle:nod,axis:east)
         let swivel=simd_quatf(angle:turn,axis:up)
         let neck=simd_float3x3(swivel*pitch)
@@ -181,7 +190,8 @@ extension Mesh {
                 let a=tau*Float(j)/Float(segments)
                 let slope:Float=sin(a)
                 let h=slope>0 ? top[row]:bottom[row]
-                let p=V(width*cos(a)*chord[row],y+depth*h*slope,z)
+                let jawLift:Float = gape > 0.01 ? (slope > 0 ? 1 : -1) * gape * (point - root) * u * (slope > 0 ? 0.24 : 0.30) : 0
+                let p=V(width*cos(a)*chord[row],y+depth*h*slope+jawLift,z)
                 let n=normalize(V(cos(a),slope,0.14+u*0.16))
                 var ink=slope > 0 ? rgb(0x3c3635):rgb(0x211c1b)
                 if abs(slope)<0.05 {ink=black}
@@ -193,6 +203,23 @@ extension Mesh {
                     face(r,h,h+UInt32(segments),r+UInt32(segments))
                 }
             }
+        }
+        // Bright yellow gape flanges (黄色い口角) on late nestlings and fresh fledglings.
+        if age < 0.16 && (onEave || nestRole == SparrowNestRole.fledging.rawValue || nestRole == SparrowNestRole.fledgling.rawValue) {
+            let yellow = rgb(0xf3cb38)
+            for s: Float in [-1, 1] {
+                let corner = tip(V(s * width * 1.06, 0.0202, root + 0.0014))
+                let lip = tip(V(s * width * 0.80, 0.0200, root + (point - root) * 0.42))
+                oval(corner, V(0.00125, 0.00125, 0.0016), yellow, 0, near ? 10 : 6)
+                rod(corner, lip, 0.00095, 0.00045, yellow, 0, near ? 8 : 5)
+            }
+        }
+        // Carried nest material (straw) or chick food (green larva) pinched inside articulated beak.
+        let carry: SparrowCarryKind =
+            (nestRole == SparrowNestRole.carryStraw.rawValue || (nestRole == SparrowNestRole.weaveNest.rawValue && carryPhase < 0.72)) ? .straw :
+            (nestRole == SparrowNestRole.carryFood.rawValue || (nestRole == SparrowNestRole.feedChick.rawValue && carryPhase < 0.62)) ? .larva : .none
+        if carry != .none {
+            sparrowBillCarry(kind: carry, pinch: V(0, 0.0196, point - 0.0034), tip: tip, neck: neck, t: t, phase: phase, near: near)
         }
 
         for sign:Float in [-1,1] {
@@ -223,9 +250,9 @@ extension Mesh {
 
         // Feeding, ground-hop launch/arc, and landing cushion hinge & translate the trunk
         // while keeping planted toes locked on the ground via analytical 2-bone leg IK.
-        let bodyAngle:Float=0.971*dip+hopPitch
-        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift
-        let shiftBody = V(0, bodyY, hopForward)
+        let bodyAngle:Float=0.971*dip+hopPitch+0.12*feedLean-(incubating ? 0.10:0)
+        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.002*feedLean - (incubating ? 0.015:0)
+        let shiftBody = V(0, bodyY, hopForward + 0.007*feedLean)
         let pivot=simd_float3x3(simd_quatf(angle:bodyAngle,axis:east))
         if abs(bodyAngle)>1e-4 || length_squared(shiftBody)>1e-10 {
             for j in from..<v.count {
@@ -236,7 +263,7 @@ extension Mesh {
                 v[j].n=F(rotate(u),v[j].n.w)
             }
         }
-        let effectiveTuck = max(0, tuck - landingReach * 0.55)
+        let effectiveTuck = incubating ? 1 : max(0, tuck - landingReach * 0.55)
         if effectiveTuck>=0.996 {return}
 
         // 3-Segment Avian Legs (hip -> femur -> knee -> tibiotarsus -> ankle -> tarsometatarsus -> 4 toes)

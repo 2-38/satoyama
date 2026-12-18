@@ -685,10 +685,12 @@ final class Game:MTKView,MTKViewDelegate {
                 let next:Critter
                 if let index=animals.firstIndex(where:{$0.id==wildlifeID}) {
                     next=animals[(index+1)%animals.count]
+                } else if kind == .sparrow, let nested=SparrowNesting.preferredObserved(world) {
+                    next=nested
                 } else if kind != nil {
                     next=animals[renderer.wildlifeEntry(animals,world)]
                 } else {next=animals[0]}
-                let target=renderer.wildlifeLens(next,world)
+                let target=(next.species == .sparrow ? SparrowNesting.eaveCamera(world,next,FieldBird.sparrowCenter(world,next,world.seconds,next.size(world.wildTime)),after:nil,elapsed:0,reduced:reduceMotion):nil) ?? renderer.wildlifeLens(next,world)
                 if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
                 resetForTarget()
                 wildlifeID=next.id
@@ -873,7 +875,7 @@ final class Game:MTKView,MTKViewDelegate {
         }
         if watchBird && msg.isEmpty {
             if birdSlot==4,let a=w.ecology.animals.first(where:{$0.id==observedSparrow}) {
-                let stage=w.wildTime-a.born<Species.sparrow.maturity ? "幼鳥":"成鳥"
+                let stage=SparrowNesting.stageLabel(w,a)
                 let bay=w.community.north ? "函館湾":"広島湾"
                 msg="\(bay) ・ スズメ #\(a.id)　\(stage)　\(a.state)"
                 if genealogy==nil && !guide && !showTalk {msg+="　Tab 次の一羽　K 家系　O 次の鳥　Esc 解除"}

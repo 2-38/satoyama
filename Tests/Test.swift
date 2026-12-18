@@ -87,6 +87,11 @@ import Foundation
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}
         if CommandLine.arguments.contains("--paths") {pathTests();return}
         if CommandLine.arguments.contains("--sparrows") {try sparrowTrials();return}
+        if let i=CommandLine.arguments.firstIndex(of:"--nesting") {
+            let dir = (i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("-"))
+                ? URL(fileURLWithPath: CommandLine.arguments[i + 1]) : nil
+            try sparrowNestTrials(auditDir: dir); return
+        }
         if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();try viewpointTourTests();return}
         if CommandLine.arguments.contains("--journal") {try journalTests();return}
         movieTimelineTests()
@@ -94,6 +99,7 @@ import Foundation
         try viewpointTourTests()
         try journalTests()
         try sparrowTrials()
+        try sparrowNestTrials()
         try talkRecoveryTests()
         try councilTests()
         try strollTests()

@@ -73,6 +73,11 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:16,p:.zero)
         commands.append(e);world.act(e);dynamics=10
     }
+    mutating func startSparrowNesting(){
+        guard (world.setting.sparrowVersion ?? 0)<2 else {return}
+        let e=Event(tick:world.tick,kind:17,p:.zero)
+        commands.append(e);world.act(e)
+    }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         let former=world.season
@@ -168,6 +173,7 @@ struct Archive:Codable {
         let point=snapshots.last(where:{$0.world.tick<=target && $0.world.tick >= (migration?.world.tick ?? 0)}) ?? migration
         var initial=world.setting
         if point==nil && commands.contains(where:{$0.kind==12}) {initial.sparrowVersion=nil}
+        else if point==nil && commands.contains(where:{$0.kind==17}) {initial.sparrowVersion=1}
         if point==nil && commands.contains(where:{$0.kind==11}) {initial.streetVersion=nil}
         return Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
     }
@@ -308,6 +314,7 @@ extension Archive {
         archive.startHouseholds()
         archive.startHydrology()
         archive.startWaterworks()
+        archive.startSparrowNesting()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }

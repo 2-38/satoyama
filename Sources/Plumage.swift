@@ -26,14 +26,16 @@ enum FieldBird:Int,CaseIterable {
     var perch:V { self == .tit ? V(-12,ground(P(-12,30))+2.34,30):V(11,ground(P(11,31))+1.88,31) }
     var height:Float {form.tarsusMM*0.001+form.lengthMM*0.001*(wagtail ? 0.112:0.133)}
     static func observed(_ w:World)->Critter? {
+        if let nested=SparrowNesting.preferredObserved(w) {return nested}
         // Do not turn a bird inside a building into an observation target.
-        w.ecology.animals.first { a in
+        return w.ecology.animals.first { a in
             a.species == .sparrow && Walkway.clear(a.p) &&
             !w.people.contains(where:{distance_squared($0.p,a.p)<0.35})
         } ?? w.ecology.animals.first { inView($0,w) }
     }
     static func inView(_ a:Critter,_ w:World)->Bool {
-        a.species == .sparrow && !w.lots.indices.contains { i in
+        if SparrowNesting.inEaveView(a,w) {return true}
+        return a.species == .sparrow && !w.lots.indices.contains { i in
             let d=abs(a.p-w.site(i))
             return d.x<3.8 && d.y<3.3 && w.lots[i].use != .farm && w.lots[i].use != .vacant
         }
@@ -103,6 +105,9 @@ enum FieldBird:Int,CaseIterable {
                 after previous:Camera?=nil, elapsed:Float=0, reduced:Bool=false)->Camera {
         if self == .sparrow, let bird = individual ?? Self.observed(w), let flight = bird.flight {
             let center = Self.sparrowCenter(w,bird,t,bird.size(w.wildTime))
+            if let eave = SparrowNesting.eaveCamera(w,bird,center,after:previous,elapsed:elapsed,reduced:reduced) {
+                return eave
+            }
             let air = smooth(0,0.24,flight.height) * flight.spread
             let resting = flight.height > 1.9 && flight.spread < 0.02
             let r: Float = (0.395 + 0.143*air + (resting ? 0.063:0)) * max(0.52,pow(bird.size(w.wildTime),0.78))

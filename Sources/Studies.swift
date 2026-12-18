@@ -32,6 +32,7 @@ func studies(_ r:Renderer,_ mode:String)throws ->Bool {
     if mode=="scale" || mode=="dimensions" {try scaleStudy(r,mode=="scale");return true}
     if mode=="plumage" {try sparrowForms(r);return true}
     if mode=="sparrows" {try sparrowStudy(r);return true}
+    if mode=="nesting" {try sparrowNestStudy(r);return true}
     if mode=="faces-live" {
         _=NSApplication.shared
         let g=Game(r,true);g.isPaused=true;g.agentMode=3

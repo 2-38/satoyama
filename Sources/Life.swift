@@ -896,6 +896,7 @@ extension Mesh {
         lifeClock?.actor()
         #endif
         poseWildlife(world,eye,time)
+        sparrowNests(world,eye,time)
         #if DETAIL_STUDY
         lifeClock?.actor("wildlife")
         #endif
