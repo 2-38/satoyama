@@ -63,8 +63,8 @@ final class Game:MTKView,MTKViewDelegate {
         return panel
     }
     var world:World { replay?.world ?? archive.world }
-    private(set) var portraitMode=false
-    private var closeLook:(kind:CloseLook,site:Int,base:Camera)?
+    var portraitMode=false
+    var closeLook:(kind:CloseLook,site:Int,base:Camera)?
     var watchingSite:CloseLook? {closeLook?.kind}
     var closestSite:Float? {
         guard let look=closeLook else {return nil}
@@ -141,8 +141,16 @@ final class Game:MTKView,MTKViewDelegate {
     let chart=FamilyChart()
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
     let conversationPanel=ConversationPanel()
+    let journalPanel=JournalPanel()
+    var journalFilter=JournalFilter()
+    var journalSelectedEvent:Int?
+    var journalCameraBookmarkID:UUID?
+    var journalHeadline:JournalHeadline?
     var returnThrough:Int?
     var conversationReturn:ConversationReturn?
+    var momentReturn:MomentReturnState?
+    var activeMoment:MomentReplaySession?
+    var pendingMoment:PendingMomentJump?
     var autoTalkEnd:Double?
     let log=NSTextField(wrappingLabelWithString:""), logScroll=PassiveScrollView(), controls=NSView(), top=NSView(), globeBar=NSView()
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
@@ -176,6 +184,7 @@ final class Game:MTKView,MTKViewDelegate {
                 let open=try store.openWorld(seed:seed,offerNature:offer,at:opened)
                 returnThrough=CivilOrigin.instant(opened)
                 archive=open.archive;store=open.store;away=open.elapsed;keptCity=open.keptCity
+                if away>0 {journalHeadline=JournalHeadline.resolve(in:archive,elapsed:away)}
                 preferences.set(store.url.lastPathComponent,forKey:"currentSlot")
                 preferences.set(true,forKey:"nature-introduced-v1")
             } catch {archive=Archive.natural(seed:seed);readonly=true}
@@ -284,8 +293,12 @@ final class Game:MTKView,MTKViewDelegate {
             let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
             conversationPanel.update(self,space,min(k,1.2))
         }
-        let detail=conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame
-        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden
+        if !journalPanel.isHidden {
+            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
+            journalPanel.update(self,available:space,scale:min(k,1.15))
+        }
+        let detail = !journalPanel.isHidden ? journalPanel.frame:(conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame)
+        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden && journalPanel.isHidden
         buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
         for (view,plate) in plates {
             plate.isHidden=view.isHidden
@@ -336,6 +349,8 @@ final class Game:MTKView,MTKViewDelegate {
         panel(logScroll);logScroll.isHidden=true;log.isHidden=true
         hud.scrollContainers.append(logScroll)
         conversationPanel.prepare(self);panel(conversationPanel);conversationPanel.isHidden=true
+        journalPanel.prepare(self);panel(journalPanel);journalPanel.isHidden=true
+        hud.interactiveContainers.append(journalPanel)
         panel(top);panel(controls)
         panel(globeBar);globeBar.isHidden=true
         func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
@@ -437,7 +452,10 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func back(){
         if creation != nil {finishCreation()}
-        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden {closeDetails()}
+        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden {
+            if pendingMoment != nil {cancelMomentJump()}
+            closeDetails()
+        }
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
         else if renderer.underground.mode != 0 {command(9)}
@@ -482,7 +500,7 @@ final class Game:MTKView,MTKViewDelegate {
         if [0,1,2,3,4,8,9,10,17,18,20].contains(j) {closeDetails();summaryOpen=false}
         if [9,10,20].contains(j) {tool=0;renderer.preview = .zero}
         if j==9 || j==10 {renderer.underground.mode=0;renderer.clearPortrait();portraitMode=false}
-        if j<=4 || [8,9,10,11,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
+        if j<=4 || [8,9,10,17,18,19,20].contains(j) {if j != 20 {wildlifeID=nil};inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false}
         if j<=4 || [8,9,10,17,18,20,44].contains(j){closeLook=nil}
         switch j {
         case 0...4:
@@ -539,13 +557,12 @@ final class Game:MTKView,MTKViewDelegate {
                 replay=archive.past(archive.migration?.world.tick ?? start)
                 speed=2; follow=nil;tool=0;renderer.preview = .zero;updateToolCursor()
                 until=0
-            } else { replay=nil;speed=0;say("現在に戻りました") }
-            frozen=false;carry=0;previous=world;renderer.resetWeatherBlend()
-            if replay==nil,let context=conversationReturn {
-                context.apply(self)
-                conversationReturn=nil
+                frozen=false;carry=0;previous=world;renderer.resetWeatherBlend()
+                resize()
+            } else {
+                returnToPresent(keepJournalOpen:false,announce:true)
+                return
             }
-            resize()
         case 9:
             let target=defaultCamera
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
@@ -663,6 +680,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func seek(){
         guard replay != nil else { return }
+        pendingMoment?.job.cancel();pendingMoment=nil;activeMoment=nil
         renderer.resetWeatherBlend()
         let target=Int(scrub.doubleValue)
         if archive.world.season != nil && !testing {
@@ -691,6 +709,7 @@ final class Game:MTKView,MTKViewDelegate {
         info.isHidden=creation==nil && !summaryOpen
         if let g=creation {
             conversationPanel.isHidden=true
+            journalPanel.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
             globeButtons[913]?.title=volcanic ? " 火山有":" 火山無"
@@ -757,13 +776,8 @@ final class Game:MTKView,MTKViewDelegate {
         if replay != nil {
             scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(jump?.target ?? w.tick)
         }
-        var nextLogHidden = !journal
+        var nextLogHidden = true
         var nextLogText = ""
-        if journal {
-            nextLogText="\nできごと\n\n"+archive.history.filter{$0.tick<=w.tick}.suffix(12).reversed().map{ e in
-                "\(e.day ?? ((e.tick+800)/2400+1))日目　"+e.title
-            }.joined(separator:"\n")
-        }
         if census {
             let regional=w.community.values.filter{$0>0.072}.count
             nextLogHidden=false
@@ -779,6 +793,7 @@ final class Game:MTKView,MTKViewDelegate {
             fadeConversation(at:CACurrentMediaTime(),hover:conversationPanel.frame.contains(cursor))
         }
         conversationPanel.isHidden = !showTalk
+        journalPanel.isHidden = !journal
         if showTalk {
             nextLogHidden=true
             if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
@@ -837,8 +852,8 @@ final class Game:MTKView,MTKViewDelegate {
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}
-        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
-        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk {
+        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
+        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal {
             lastLayoutKey=layoutKey
             alignGlass()
         }
@@ -889,6 +904,10 @@ final class Game:MTKView,MTKViewDelegate {
     // During sleep or a covered window there may be no draws. Reuse the
     // on-disk catch-up path so this cannot magnify a long pause.
     private func liveFrame(_ dt:Double) {
+        if replay != nil {
+            if !stillUI {advance(dt)}
+            return
+        }
         guard !testing,!readonly,let cursor=archive.lastWall else {
             if creation==nil && !stillUI {advance(dt)}
             return
@@ -903,7 +922,7 @@ final class Game:MTKView,MTKViewDelegate {
             let elapsed=archive.resume(at:Int(now),limit:limit)
             follow=actor.flatMap { key in world.people.firstIndex{$0.actorKey==key} }
             previous=world;carry=0
-            if elapsed>=600 {archive.lastRead=archive.serial;say(archive.returnMessage(elapsed),5)}
+            if elapsed>=600 {archive.lastRead=archive.serial;journalHeadline=JournalHeadline.resolve(in:archive,elapsed:elapsed);say(archive.returnMessage(elapsed),5)}
             return
         }
         archive.lastWall=max(cursor,Int(now))
@@ -951,7 +970,9 @@ final class Game:MTKView,MTKViewDelegate {
             renderer.descend(g,Float(now-start))
             if now-start>=10 {finishCreation()}
         }
-        if let seek=jump,let completed=seek.result(in:archive.id) {
+        if pendingMoment != nil {
+            _=pollMomentReplay(wait:false)
+        } else if let seek=jump,let completed=seek.result(in:archive.id) {
             replay=completed;previous=world;carry=0;renderer.resetWeatherBlend()
             if seek.conversation && showTalk {
                 speed=0;frozen=false;watchTalk=true;autoTalkEnd=nil
