@@ -235,7 +235,9 @@ struct SparrowEaveSite {
             lat = xs[k]; fwdOff = zs[k]; yawBias = ys[k]
         }
         let lift: Float = 0.017 + leaning * 0.0020
-        let reach: Float = fwdOff + leaning * 0.0080
+        // When leaning forward to receive food (leaning == 1), every chick (whether front or rear seat)
+        // reaches the same forward feeding line (0.030 m) so the parent's larva meets its gape cleanly.
+        let reach: Float = fwdOff + leaning * (0.030 - fwdOff)
         let w = nestWorld + right * lat + up * lift + forward * reach
         let yaw = outwardYaw + yawBias * (1 - leaning * 0.85)
         return (w, yaw)
@@ -581,6 +583,7 @@ extension Ecology {
                     nest.fatherTimer = 0
                     nest.feedingChick = nil
                     nest.sitParent = 0
+                    nest.sitTimer = 0
                     nest.abandonmentTicks = 0
                 } else if animals[mi].due == 0 && tick > nest.stageAt + 20 {
                     // Mother's due date passed without hatching (e.g. capacity full or low energy) -> clutch failed.
@@ -591,6 +594,8 @@ extension Ecology {
                     nest.eggs = 0
                     nest.stageAt = tick
                     nest.fledgedAt = tick
+                    nest.sitParent = 0
+                    nest.sitTimer = 0
                 }
             }
 
@@ -618,6 +623,7 @@ extension Ecology {
                         nest.stageAt = tick
                         nest.fledgedAt = tick
                         nest.sitParent = 0
+                        nest.sitTimer = 0
                     }
                 } else {
                     nest.abandonmentTicks = 0
@@ -842,7 +848,7 @@ extension Ecology {
         nest.fatherTask = .gatherStraw
         if let site = SparrowEaveSite.locate(lot: chosenLot, lots: lots, isNatural: isNatural, camp: camp, seed: seed) {
             nest.motherTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
-            nest.fatherTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
+            nest.fatherTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed, avoid: [nest.motherTarget])
         }
         if let mi = animalIndex[mom.id] {
             animals[mi].nestID = nest.id
@@ -926,15 +932,16 @@ extension Ecology {
                 continue
             }
 
+            let otherID = pid == nest.mother ? nest.father : nest.mother
             var task = nest.task(for: pid)
             var timer = nest.timer(for: pid)
             if task == .idle || task == .guardPerch {
                 task = .gatherStraw
-                nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                 avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex)), for: pid)
                 timer = 0
             }
 
-            let otherID = pid == nest.mother ? nest.father : nest.mother
             switch task {
             case .gatherStraw:
                 let groundPt = nest.target(for: pid)
@@ -992,7 +999,8 @@ extension Ecology {
                     timer = 0
                     perchHolder = nil
                     perchVacatedThisTick = true
-                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
+                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                       avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex))
                     nest.setTarget(nextTarget, for: pid)
                     // Immediately vacate site.perchWorld (grounded in coarse; smooth takeoff in 1x)
                     // so Critter.nestRole matches nest.task and partner never overlaps on the beam.
@@ -1056,9 +1064,10 @@ extension Ecology {
         // Choose which parent sits on the eggs (primarily female, especially at night/rain; male relieves in daytime).
         if night || stormy || !dadAlive {
             nest.sitParent = momAlive ? nest.mother : 0
+            nest.sitTimer = max(0, nest.sitTimer)
         } else {
-            nest.sitTimer -= 1
-            if nest.sitTimer <= 0 {
+            nest.sitTimer = max(0, nest.sitTimer - 1)
+            if nest.sitTimer == 0 {
                 if nest.sitParent == nest.mother && dadAlive {
                     nest.sitParent = nest.father
                     nest.sitTimer = 95  // male relief turn
@@ -1106,7 +1115,8 @@ extension Ecology {
                 var timer = nest.timer(for: pid)
                 if task != .forageFood && task != .guardPerch {
                     task = .forageFood
-                    nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                    nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                     avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex)), for: pid)
                     timer = 0
                 }
                 if task == .forageFood {
@@ -1130,7 +1140,8 @@ extension Ecology {
                         if timer >= 45 || coarse {
                             task = .forageFood
                             timer = 0
-                            nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                            nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                             avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex)), for: pid)
                         }
                     }
                 }
@@ -1276,15 +1287,16 @@ extension Ecology {
                 continue
             }
 
+            let otherID = pid == nest.mother ? nest.father : nest.mother
             var task = nest.task(for: pid)
             var timer = nest.timer(for: pid)
             if task != .forageFood && task != .carryFood && task != .feedChick {
                 task = .forageFood
-                nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed), for: pid)
+                nest.setTarget(forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                 avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex)), for: pid)
                 timer = 0
             }
 
-            let otherID = pid == nest.mother ? nest.father : nest.mother
             switch task {
             case .forageFood:
                 animals[i].nestRole = SparrowNestRole.none.rawValue
@@ -1393,7 +1405,8 @@ extension Ecology {
                     perchVacatedThisTick = true
                     task = .forageFood
                     timer = 0
-                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed)
+                    let nextTarget = forageGroundPoint(around: site, rng: &state.rng, lots: lots, isNatural: isNatural, seed: seed,
+                                                       avoid: mateAvoidPoints(nest, otherID: otherID, animalIndex: animalIndex))
                     nest.setTarget(nextTarget, for: pid)
                     // Immediately leave site.perchWorld (grounded in coarse; smooth takeoff in 1x)
                     // so Critter.nestRole matches nest.task and the waiting mate never overlaps on the beam!
@@ -1454,16 +1467,45 @@ extension Ecology {
                 animals[fi].energy = min(1, animals[fi].energy + 0.008)
             }
         }
-        // Parents occasionally drop down near a fledgling to feed/guard it, then resume normal life.
-        if !night, let firstFledgling = nest.fledgedChicks.first, let fi = animalIndex[firstFledgling] {
-            for pid in [nest.mother, nest.father] {
-                guard let pi = animalIndex[pid] else { continue }
+        // Parents occasionally drop down near a fledgling to feed/guard it, using distinct sides so they never stack.
+        if !night, !nest.fledgedChicks.isEmpty {
+            let pairs: [(Int, Int?, P)] = [
+                (nest.mother, nest.fledgedChicks.first, P(-0.46, 0.18)),
+                (nest.father, nest.fledgedChicks.last, P(0.46, -0.18))
+            ]
+            for (pid, fid, offset) in pairs {
+                guard let pi = animalIndex[pid], let fid, let fi = animalIndex[fid] else { continue }
                 if animals[pi].nestID == nest.id {
                     animals[pi].nestRole = SparrowNestRole.none.rawValue
                     if frame % 120 < 40 && distance(animals[pi].p, animals[fi].p) > 0.45 {
-                        animals[pi].goal = SparrowFlight.landing(animals[fi].p + P(0.28, 0.12))
+                        animals[pi].goal = SparrowFlight.landing(animals[fi].p + offset)
                         animals[pi].state = "幼鳥見守り"
                     }
+                }
+            }
+        }
+        // Keep co-parenting mates cleanly separated when flying out of outer lot lanes
+        // (where SparrowFlight.passage == 0 disables legacy alley steering) or crossing aloft.
+        if let mi = animalIndex[nest.mother], let di = animalIndex[nest.father],
+           animals[mi].nestID == nest.id && animals[di].nestID == nest.id {
+            let m = animals[mi], f = animals[di]
+            let mh = m.flight?.height ?? 0, fh = f.flight?.height ?? 0
+            let dadMovingOrFree = f.perch == nil || f.pace > 0
+            if dadMovingOrFree && (mh > 0.3 || fh > 0.3) {
+                let dx = f.p.x - m.p.x
+                let dz = f.p.y - m.p.y
+                let dy = (floorY(f.p) + fh) - (floorY(m.p) + mh)
+                let dist3D = length(V(dx, dy, dz))
+                if abs(m.p.y) > 1.12 && SparrowFlight.passage(m.p.x) == 0 && abs(dx) < 0.34 && abs(dz) < 0.85 {
+                    let side: Float = dx >= 0 ? 1 : -1
+                    let shift = min(0.08, 0.36 - abs(dx))
+                    animals[di].p.x = max(-33.5, min(33.5, f.p.x + side * shift))
+                } else if dist3D < 0.24 {
+                    let horiz = P(dx, dz)
+                    let hLen = length(horiz)
+                    let pushDir = hLen > 1e-4 ? (horiz / hLen) : P(1, 0)
+                    let shift = min(0.08, 0.26 - hLen)
+                    animals[di].p = simd_clamp(f.p + pushDir * shift, P(repeating: -33.5), P(repeating: 33.5))
                 }
             }
         }
@@ -1513,13 +1555,44 @@ extension Ecology {
 
     // MARK: - Deterministic Eave / Ground Flight Helpers
 
-    private func forageGroundPoint(around site: SparrowEaveSite, rng: inout RNG, lots: [Lot], isNatural: Bool, seed: UInt64) -> P {
+    private func mateAvoidPoints(_ nest: SparrowNest, otherID: Int, animalIndex: [Int: Int]) -> [P] {
+        var pts = [P]()
+        let t = nest.target(for: otherID)
+        if length_squared(t) > 1e-4 { pts.append(t) }
+        if let oi = animalIndex[otherID] { pts.append(animals[oi].p) }
+        return pts
+    }
+
+    private func forageGroundPoint(
+        around site: SparrowEaveSite,
+        rng: inout RNG,
+        lots: [Lot],
+        isNatural: Bool,
+        seed: UInt64,
+        avoid: [P] = []
+    ) -> P {
         // Pick a nearby open lane/yard/bank foraging spot 2.2...6.5 m from the house front.
         let lateral = rng.r(-5.2, 5.2)
         let forwardDist = rng.r(0.2, 2.2)
         let raw = site.landingP + P(site.right.x * lateral + site.forward.x * forwardDist,
                                     site.right.z * lateral + site.forward.z * forwardDist)
-        return SparrowEaveSite.safeGroundPoint(near: raw, lots: lots, isNatural: isNatural, seed: seed)
+        let base = SparrowEaveSite.safeGroundPoint(near: raw, lots: lots, isNatural: isNatural, seed: seed)
+        func clear(_ q: P) -> Bool {
+            avoid.allSatisfy { distance(q, $0) >= 0.72 && abs(q.x - $0.x) >= 0.42 }
+        }
+        if avoid.isEmpty || clear(base) { return base }
+        // Deterministic fallback shifts (zero extra RNG calls) when safeGroundPoint clamping collapses
+        // both mates onto the same lot edge or stream margin.
+        var best = base
+        var bestMinDist: Float = avoid.map { distance(base, $0) }.min() ?? 0
+        for shift: Float in [1.15, -1.15, 2.35, -2.35, 3.60, -3.60, 4.90, -4.90] {
+            let shifted = raw + P(site.right.x * shift, site.right.z * shift)
+            let cand = SparrowEaveSite.safeGroundPoint(near: shifted, lots: lots, isNatural: isNatural, seed: seed)
+            if clear(cand) { return cand }
+            let d = avoid.map { distance(cand, $0) }.min() ?? 0
+            if d > bestMinDist { bestMinDist = d; best = cand }
+        }
+        return best
     }
 
     private func isNearPoint(_ a: Critter, _ world: V, planar: Float = 0.22, vertical: Float = 0.28) -> Bool {
