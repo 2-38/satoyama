@@ -113,7 +113,7 @@ final class Application: NSObject, NSApplicationDelegate {
         game.refresh()
         Study.require(!game.waterBudgetPanel.isHidden, "command 340 must open 7-day water budget panel")
         let panelText = game.waterBudgetPanel.body.stringValue
-        Study.require(panelText.contains("直近7日間") && !panelText.contains("-0.000") && !panelText.contains("-0.00") && !panelText.contains("-0.0"),
+        Study.require(panelText.contains("直近7日間") && panelText.range(of: #"-0\.0+(?![0-9])"#, options: .regularExpression) == nil,
                       "water budget panel must show 7-day breakdown without negative-zero artifacts")
 
         game.command(341)

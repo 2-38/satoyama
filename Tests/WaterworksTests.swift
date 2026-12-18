@@ -295,9 +295,8 @@ func waterworksTrials() throws {
             negZeroWorld.waterLedger?.current.riverSpringIn = 0.00001
             negZeroWorld.waterLedger?.current.domesticOut = 0.00002
             let cleanReport = negZeroWorld.waterBudgetReport(replay: false)
-            Study.require(!cleanReport.detail.contains("-0.000"), "report must not contain -0.000")
-            Study.require(!cleanReport.detail.contains("-0.00"), "report must not contain -0.00")
-            Study.require(!cleanReport.detail.contains("-0.0"), "report must not contain -0.0")
+            Study.require(cleanReport.detail.range(of: #"-0\.0+(?![0-9])"#, options: .regularExpression) == nil,
+                          "report must not contain negative-zero strings: \(cleanReport.detail)")
             print("waterworks clean-zero formatting OK")
         }
     }
