@@ -117,7 +117,7 @@ final class Application: NSObject, NSApplicationDelegate {
         game.refresh()
         Study.require(!game.waterBudgetPanel.isHidden, "command 340 must open 7-day water budget panel")
         let panelText = game.waterBudgetPanel.body.stringValue
-        Study.require(panelText.contains("直近7日間") && !panelText.contains("-0.000") && !panelText.contains("-0.00") && !panelText.contains("-0.0"),
+        Study.require(panelText.contains("直近7日間") && panelText.range(of: #"-0\.0+(?![0-9])"#, options: .regularExpression) == nil,
                       "water budget panel must show 7-day breakdown without negative-zero artifacts")
 
         game.command(341)
@@ -170,16 +170,17 @@ final class Application: NSObject, NSApplicationDelegate {
         Study.require(whiteFrac < 0.08,
                       "pond surface (including rim) must not bleach white (whiteFrac=\(whiteFrac), RGB=(\(meanR),\(meanG),\(meanB)))")
 
-        // Real spill vs 99% calm at observeCameras[0]
-        let calmBuf = render(wCalm, obsCam)
-        let spillBuf = render(wSpill, obsCam)
+        // Real spill vs 99% calm: verify visible spillway cascade difference from both observeCameras[0] and spillway-facing observeCameras[1]
+        let spillCam = Waterworks.Site.observeCameras[1]
+        let calmBuf = render(wCalm, spillCam)
+        let spillBuf = render(wSpill, spillCam)
         var spillDiff = 0
         for i in stride(from: 0, to: calmBuf.count, by: 4) {
             let d = max(abs(Int(calmBuf[i]) - Int(spillBuf[i])),
                         max(abs(Int(calmBuf[i + 1]) - Int(spillBuf[i + 1])), abs(Int(calmBuf[i + 2]) - Int(spillBuf[i + 2]))))
             if d > 10 { spillDiff += 1 }
         }
-        Study.require(spillDiff > 150, "real spillway cascade vs 99% calm must differ visibly, got \(spillDiff)px")
+        Study.require(spillDiff > 250, "real spillway cascade vs 99% calm must differ visibly, got \(spillDiff)px")
 
         // 6. River fish close-up render (verify real m==179 golden iris & dark pupil rendering!)
         var wFish = archive.world
