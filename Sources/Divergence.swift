@@ -89,3 +89,158 @@ extension Ecology {
         }
     }
 }
+
+/// Pure, deterministic comparison evaluation for butterfly lineages.
+/// Kept alongside `Divergence` with zero Journal/UI dependencies so `Mesh.specimens(_:_:)`
+/// compiles cleanly across main app, `SAVER`, `DETAIL_STUDY`, and pure-Swift CLI tests.
+enum LineageComparison {
+    enum Status {
+        case ready(
+            branch: Branch,
+            ancestor: Critter,
+            descendant: Critter,
+            ancestorAdults: Int,
+            descendantAdults: Int,
+            ancestorTotal: Int,
+            descendantTotal: Int
+        )
+        case notButterfly(species: Species)
+        case branchNotPresentInWorld(branchID: Int, worldDay: Int)
+        case missingDescendant(branch: Branch, ancestorAdults: Int, descendantTotal: Int)
+        case missingAncestor(branch: Branch, descendantAdults: Int, ancestorTotal: Int)
+        case missingBoth(branch: Branch, ancestorTotal: Int, descendantTotal: Int)
+
+        var isReady: Bool {
+            if case .ready = self { return true }
+            return false
+        }
+
+        var pair: (ancestor: Critter, descendant: Critter)? {
+            if case .ready(_, let ancestor, let descendant, _, _, _, _) = self {
+                return (ancestor, descendant)
+            }
+            return nil
+        }
+
+        /// Human-readable Japanese explanation for why comparison is unavailable (nil when ready).
+        func unavailableReason(
+            inPast: Bool,
+            canReplayDivergence: Bool,
+            divergenceStamp: String?,
+            liveExtinctDay: Int?
+        ) -> String? {
+            let replayHint: String = {
+                guard !inPast, canReplayDivergence else { return "" }
+                if let stamp = divergenceStamp {
+                    return "「分岐当時へ（E）」で\(stamp)へ戻ると当時の実個体で比較できます。"
+                }
+                return "「分岐当時へ（E）」で分岐当時の実個体で比較できます。"
+            }()
+
+            switch self {
+            case .ready:
+                return nil
+            case .notButterfly(let species):
+                return "\(species.name)の系統は蝶の同寸比較の対象外です。分岐日の水中観察をご利用ください。"
+            case .branchNotPresentInWorld(_, let worldDay):
+                return "表示中の時点（\(worldDay)日目）にはこの系統がまだ分岐していません。"
+            case .missingDescendant(let branch, _, let descendantTotal):
+                if branch.extinct != nil || (liveExtinctDay != nil && !inPast) {
+                    return "現在この系統は絶滅しているため比較できません。\(replayHint)"
+                }
+                if descendantTotal > 0 {
+                    return "新系統は未成熟個体のみ（\(descendantTotal)匹）で、比較できる成体がいません。\(replayHint)"
+                }
+                return "新系統の成体がいないため比較できません。\(replayHint)"
+            case .missingAncestor(_, _, let ancestorTotal):
+                if ancestorTotal > 0 {
+                    return "祖先群は未成熟個体のみ（\(ancestorTotal)匹）で、比較できる成体がいません。\(replayHint)"
+                }
+                return "祖先群の成体がいないため比較できません。\(replayHint)"
+            case .missingBoth(let branch, let ancestorTotal, let descendantTotal):
+                if branch.extinct != nil || (liveExtinctDay != nil && !inPast) {
+                    return "現在は新系統が絶滅しており、祖先群の成体も揃っていません。\(replayHint)"
+                }
+                if ancestorTotal + descendantTotal > 0 {
+                    return "両群とも未成熟個体のみで、比較できる成体が揃っていません。\(replayHint)"
+                }
+                return "表示中の時点では両群とも成体がいないため比較できません。\(replayHint)"
+            }
+        }
+    }
+
+    /// Adult butterflies eligible for the specimen plate, matching `Mesh.specimens` verbatim.
+    static func adultButterflies(in world: World, branch: Int?) -> [Critter] {
+        world.ecology.animals.filter {
+            $0.species == .butterfly && $0.branch == branch && $0.size(world.wildTime) > 0.99
+        }
+    }
+
+    /// Choose the real adult individual closest to the population trait mean without altering genes.
+    static func representative(in world: World, branch: Int?) -> (critter: Critter, adults: Int)? {
+        let group = adultButterflies(in: world, branch: branch)
+        guard !group.isEmpty else { return nil }
+        let mean = group.reduce(V.zero) { $0 + Divergence.traits($1) } / Float(group.count)
+        guard let chosen = group.min(by: {
+            distance(Divergence.traits($0), mean) < distance(Divergence.traits($1), mean)
+        }) else {
+            return nil
+        }
+        return (chosen, group.count)
+    }
+
+    /// Evaluate specimen comparison eligibility strictly for `branchID` in `world`.
+    static func evaluate(in world: World, branchID: Int, fallbackBranch: Branch? = nil) -> Status {
+        guard let branch = world.ecology.lineages.first(where: { $0.id == branchID }) else {
+            if let fallback = fallbackBranch, (fallback.kind ?? .butterfly) != .butterfly {
+                return .notButterfly(species: fallback.kind ?? .fish)
+            }
+            return .branchNotPresentInWorld(branchID: branchID, worldDay: world.day)
+        }
+        let kind = branch.kind ?? .butterfly
+        guard kind == .butterfly else {
+            return .notButterfly(species: kind)
+        }
+
+        let ancestorTotal = world.ecology.animals.filter {
+            $0.species == .butterfly && $0.branch == branch.ancestor
+        }.count
+        let descendantTotal = world.ecology.animals.filter {
+            $0.species == .butterfly && $0.branch == branch.id
+        }.count
+
+        let ancestorRep = representative(in: world, branch: branch.ancestor)
+        let descendantRep = representative(in: world, branch: branch.id)
+
+        switch (ancestorRep, descendantRep) {
+        case (let a?, let d?):
+            return .ready(
+                branch: branch,
+                ancestor: a.critter,
+                descendant: d.critter,
+                ancestorAdults: a.adults,
+                descendantAdults: d.adults,
+                ancestorTotal: ancestorTotal,
+                descendantTotal: descendantTotal
+            )
+        case (nil, nil):
+            return .missingBoth(
+                branch: branch,
+                ancestorTotal: ancestorTotal,
+                descendantTotal: descendantTotal
+            )
+        case (let a?, nil):
+            return .missingDescendant(
+                branch: branch,
+                ancestorAdults: a.adults,
+                descendantTotal: descendantTotal
+            )
+        case (nil, let d?):
+            return .missingAncestor(
+                branch: branch,
+                descendantAdults: d.adults,
+                ancestorTotal: ancestorTotal
+            )
+        }
+    }
+}
