@@ -40,12 +40,12 @@ enum Basin {
         let x0 = -1500 + Float(l) * 4
         let z0 = -1500 + Float(j) * 4
         let h00 = Cone.height(P(x0, z0))
-        let h10 = Cone.height(P(x0 + 4, z0))
-        let h01 = Cone.height(P(x0, z0 + 4))
         let h11 = Cone.height(P(x0 + 4, z0 + 4))
         if u >= v {
+            let h10 = Cone.height(P(x0 + 4, z0))
             return h00 + u * (h10 - h00) + v * (h11 - h10)
         }
+        let h01 = Cone.height(P(x0, z0 + 4))
         return h00 + u * (h11 - h01) + v * (h01 - h00)
     }
 
@@ -53,13 +53,13 @@ enum Basin {
         max(Cone.height(p), meshHeight(p)) + lift
     }
 
-    static func floorMinY(_ p: P) -> Float {
-        min(Cone.height(p), meshHeight(p))
+    static func floorMinY(_ p: P, height: Float? = nil) -> Float {
+        min(height ?? Cone.height(p), meshHeight(p))
     }
 
     // Coastal beach ribbon along the actual shoreline only; zero on inland plains.
-    static func beachFactor(_ p: P) -> Float {
-        let h = Cone.height(p)
+    static func beachFactor(_ p: P, height: Float? = nil) -> Float {
+        let h = height ?? Cone.height(p)
         let coastal = p.y - Cone.shore(p.x)
         let shoreRibbon = (1 - smooth(1.5, 16.5, coastal)) * (1 - smooth(0.85, 2.5, h))
         let villageBeach = (1 - smooth(-31.2, -30.0, p.y)) * (1 - smooth(36, 46, abs(p.x)))
@@ -73,10 +73,10 @@ enum Basin {
         return 0.94 + 0.045 * a + 0.025 * b
     }
 
-    static func mountainVertexColor(_ p: P) -> V {
+    static func mountainVertexColor(_ p: P, height: Float? = nil) -> V {
         let border = max(abs(p.x), abs(p.y))
         let nearVillage = 1 - smooth(36, 128, border)
-        return V(macroTone(p), beachFactor(p), nearVillage)
+        return V(macroTone(p), beachFactor(p, height: height), nearVillage)
     }
 
     // Distance from p to any active trail road segment.
@@ -132,9 +132,9 @@ enum Basin {
 
     // Forest clearing respects topographic slope so steep volcanic slopes stay
     // forested down to the valley edge instead of carving bald circles uphill.
-    static func isClearedForForest(_ p: P) -> Bool {
+    static func isClearedForForest(_ p: P, slope cachedSlope: Float? = nil) -> Bool {
         if roadClearance(p) < 5.4 { return true }
-        let s = slope(p)
+        let s = cachedSlope ?? slope(p)
         if s > 0.26 { return false }
         for hub in Trail.hubs {
             let d2 = distance_squared(p, hub)
@@ -148,9 +148,9 @@ enum Basin {
     }
 
     // Aperiodic organic woodland openings to replace the periodic sine/cosine polka dots.
-    static func isNaturalGlade(_ p: P) -> Bool {
+    static func isNaturalGlade(_ p: P, height: Float? = nil) -> Bool {
         // Keep the lower volcanic slopes naturally forested without bare holes.
-        if length(p - Cone.vent) < 520 && Cone.height(p) < 75 { return false }
+        if length(p - Cone.vent) < 520 && (height ?? Cone.height(p)) < 75 { return false }
         let a = sin(p.x * 0.0083 + p.y * 0.0051) + cos(p.y * 0.0097 - p.x * 0.0043)
         let b = sin(p.x * 0.0191 - p.y * 0.0149 + 1.3) * cos(p.x * 0.0067 + p.y * 0.0173)
         let c = sin(p.x * 0.031 + p.y * 0.027 - 0.8)
@@ -313,13 +313,31 @@ extension Mesh {
 
     func mountain(trails: Bool = true) {
         box(V(0, -91, 0), V(3048, 145, 3048), rgb(0xa67549), 2)
+        v.reserveCapacity(v.count + 751 * 751)
+        i.reserveCapacity(i.count + 750 * 750 * 6)
+        // Reuse shared half-grid Cone.height samples across adjacent 4 m nodes:
+        // (x+2, z) for column l equals (x-2, z) for column l+1, and (x, z+2) for row j
+        // equals (x, z-2) for row j+1. Bit-exact to Basin.normal(p).
+        var hNorth = [Float](repeating: 0, count: 751)
+        for l in 0...750 {
+            hNorth[l] = Cone.height(P(-1500 + Float(l) * 4, -1502))
+        }
         for j in 0...750 {
+            let z = -1500 + Float(j) * 4
+            var hWest = Cone.height(P(-1502, z))
             for l in 0...750 {
-                let p = P(-1500 + Float(l) * 4, -1500 + Float(j) * 4)
+                let x = -1500 + Float(l) * 4
+                let p = P(x, z)
                 let q = Cone.point(p)
-                let n = Basin.normal(p)
+                let hEast = Cone.height(P(x + 2, z))
+                let hSouth = Cone.height(P(x, z + 2))
+                let dx = (hEast - hWest) * 0.25
+                let dz = (hSouth - hNorth[l]) * 0.25
+                hWest = hEast
+                hNorth[l] = hSouth
+                let n = normalize(V(-dx, 1, -dz))
                 let k = start
-                add(q, n, Basin.mountainVertexColor(p), 27)
+                add(q, n, Basin.mountainVertexColor(p, height: q.y), 27)
                 // Leave [-40, 40] open for the 0.2 m playable terrain + perimeter stitch collar.
                 if l > 0 && j > 0 && !(p.x > -40 && p.x <= 40 && p.y > -40 && p.y <= 40) {
                     face(k - 752, k - 751, k, k - 1)
@@ -930,12 +948,13 @@ extension Mesh {
             let h = rng.r(6.0, 16.5)
             let tone = rng.r()
             let scaleTint = rng.r(0.76, 1.18)
-            let s = Basin.slope(p)
             let treeline = 144 + 24 * sin(p.x * 0.019 + p.y * 0.011) + 12 * cos(p.y * 0.041 - p.x * 0.017)
-            if q.y < 0.42 || Basin.beachFactor(p) > 0.24 || q.y > treeline { continue }
+            if q.y < 0.42 || q.y > treeline { continue }
             if abs(p.x) < 42 && abs(p.y) < 42 { continue }
-            if Basin.isClearedForForest(p) { continue }
-            if Basin.isNaturalGlade(p) { continue }
+            if Basin.beachFactor(p, height: q.y) > 0.24 { continue }
+            let s = Basin.slope(p)
+            if Basin.isClearedForForest(p, slope: s) { continue }
+            if Basin.isNaturalGlade(p, height: q.y) { continue }
             // Keep open valley flat meadow clear around the central coastal plain.
             if q.y < 4.8 && abs(p.y - 32) < 126 && s < 0.14 && p.x > -175 && p.x < 185 { continue }
             // Thin only near the high rocky crater treeline, never on lower forested flanks.
@@ -953,7 +972,7 @@ extension Mesh {
             let treeH = h * stunt
             // Seat root slightly deeper on steep volcano slopes so trunks stay anchored.
             let seatDrop = min(1.4, max(0, (s - 0.5) * 0.75))
-            let root = V(p.x, Basin.floorMinY(p) - seatDrop, p.y)
+            let root = V(p.x, Basin.floorMinY(p, height: q.y) - seatDrop, p.y)
 
             let color: V
             if conifer {

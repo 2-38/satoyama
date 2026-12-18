@@ -642,14 +642,18 @@ struct ViewCone {
 
 final class DetailLibrary {
     let device:MTLDevice
-    let surface,shadow,solid,straw,leaf,growth,roof,submerged,forest,forestClip:MTLRenderPipelineState
+    let surface,shadow,solid,straw,leaf,growth,roof,submerged,weed,weedClip,forest,forestClip,pebble,pebbleClip,headland,headlandClip,coast,coastClip:MTLRenderPipelineState
     #if DETAIL_STUDY
     var rawLeaves=false
     #endif
     private var growthDraws=Set<Int>()
     private var submergedDraws=Set<Int>()
+    private var weedDraws=Set<Int>()
     private var roofDraws=Set<Int>()
     private var forestDraws=Set<Int>()
+    private var pebbleDraws=Set<Int>()
+    private var headlandDraws=Set<Int>()
+    private var coastDraws=Set<Int>()
     private var closedDraws=Set<Int>()
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
@@ -660,7 +664,7 @@ final class DetailLibrary {
     private var main=[(Batch,MTLBuffer,Int,Int)]()
     private var directL0=[(MTLBuffer,Int,Int,Int,Bool)]()
     private var backdrop=[Parts]()
-    private var mirror=[(Batch,MTLBuffer,Int)]()
+    private var mirror=[(Batch,MTLBuffer,Int,Int)]()
     private var reflected=[[Placement]](repeating:[],count:Piece.allCases.count*2)
     private var hasShelf=false
     private var droplets:Batch?
@@ -813,10 +817,17 @@ final class DetailLibrary {
     init(_ device:MTLDevice,_ surface:MTLRenderPipelineState,_ shadow:MTLRenderPipelineState,
          _ solid:MTLRenderPipelineState,_ straw:MTLRenderPipelineState,_ leaf:MTLRenderPipelineState,
          _ growth:MTLRenderPipelineState,_ roof:MTLRenderPipelineState,_ submerged:MTLRenderPipelineState,
-         _ forest:MTLRenderPipelineState,_ forestClip:MTLRenderPipelineState) {
+         _ weed:MTLRenderPipelineState,_ weedClip:MTLRenderPipelineState,_ forest:MTLRenderPipelineState,_ forestClip:MTLRenderPipelineState,
+         _ pebble:MTLRenderPipelineState,_ pebbleClip:MTLRenderPipelineState,
+         _ headland:MTLRenderPipelineState,_ headlandClip:MTLRenderPipelineState,
+         _ coast:MTLRenderPipelineState,_ coastClip:MTLRenderPipelineState) {
         self.device=device;self.surface=surface;self.shadow=shadow
-        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof;self.submerged=submerged
+        self.solid=solid;self.straw=straw;self.leaf=leaf;self.growth=growth;self.roof=roof
+        self.submerged=submerged;self.weed=weed;self.weedClip=weedClip
         self.forest=forest;self.forestClip=forestClip
+        self.pebble=pebble;self.pebbleClip=pebbleClip
+        self.headland=headland;self.headlandClip=headlandClip
+        self.coast=coast;self.coastClip=coastClip
     }
     func reflectionModel(_ piece:Piece)->Batch {
         if let mesh=reflectionTemplate[piece] {return mesh}
@@ -845,8 +856,20 @@ final class DetailLibrary {
         if !model.v.isEmpty && model.v.allSatisfy({v in
             v.n.w==182 || (v.n.w>=281 && v.n.w<=296)
         }) {submergedDraws.insert(index)}
+        if !model.v.isEmpty && model.v.allSatisfy({Int($0.n.w+0.5)==181}) {
+            weedDraws.insert(index)
+        }
         if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==97 || m==98}) {
             forestDraws.insert(index)
+        }
+        if !model.v.isEmpty && model.v.allSatisfy({Int($0.n.w+0.5)==50}) {
+            pebbleDraws.insert(index)
+        }
+        if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==115 || m==117}) {
+            headlandDraws.insert(index)
+        }
+        if !model.v.isEmpty && model.v.allSatisfy({let m=Int($0.n.w+0.5);return m==114 || m==116 || m==297}) {
+            coastDraws.insert(index)
         }
         if piece == .mountainBroadleaf || (piece == .mountainCedar && index%4 == 0) {
             closedDraws.insert(index)
@@ -961,9 +984,10 @@ final class DetailLibrary {
             }
         }
         for j in reflected.indices where !reflected[j].isEmpty {
-            let item=model((j/2)*4+j%2),n=reflected[j].count
+            let idx=(j/2)*4+j%2
+            let item=model(idx),n=reflected[j].count
             let bytes=device.makeBuffer(bytes:reflected[j],length:n*MemoryLayout<Placement>.stride)!
-            mirror.append((item,bytes,n))
+            mirror.append((item,bytes,n,idx))
         }
         for j in close.indices where !close[j].isEmpty {
             let item=model(j),n=close[j].count
@@ -1065,6 +1089,10 @@ final class DetailLibrary {
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
                 let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
                           forestDraws.contains(index) ? forest:
+                          headlandDraws.contains(index) ? headland:
+                          coastDraws.contains(index) ? coast:
+                          pebbleDraws.contains(index) ? pebble:
+                          weedDraws.contains(index) ? weed:
                           growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
                           submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
@@ -1117,9 +1145,26 @@ final class DetailLibrary {
                         let state:MTLRenderPipelineState
                         if isMountainTree {
                             state = (masked || cut) ? forestClip : forest
+                        } else if leafDraws.contains(index) {
+                            state = foliage
+                        } else if !solidDraws.contains(index) {
+                            state = surface
+                        } else if pebbleDraws.contains(index) {
+                            state = (masked || cut) ? pebbleClip : pebble
+                        } else if weedDraws.contains(index) {
+                            state = (masked || cut) ? weedClip : weed
+                        } else if !masked && !cut && submergedDraws.contains(index) {
+                            state = submerged
+                        } else if headlandDraws.contains(index) {
+                            state = (masked || cut) ? headlandClip : headland
+                        } else if coastDraws.contains(index) {
+                            state = (masked || cut) ? coastClip : coast
+                        } else if !masked && !cut && roofDraws.contains(index) {
+                            state = roof
+                        } else if !masked && !cut && growthDraws.contains(index) {
+                            state = growth
                         } else {
-                            state = leafDraws.contains(index) ? foliage:
-                                (masked || !solidDraws.contains(index) ? surface:submergedDraws.contains(index) ? submerged:solid)
+                            state = masked ? surface : solid
                         }
                         if state !== current {current=state;e.setRenderPipelineState(state)}
                         // Planar Y-mirror reverses winding, so .front culls backfaces of closed CW solids.
@@ -1181,8 +1226,10 @@ final class DetailLibrary {
             }
             if !depth {
                 setCull(.none)
-                if current !== surface {e.setRenderPipelineState(surface)}
-                for (item,buffer,count) in mirror {
+                for (item,buffer,count,index) in mirror {
+                    let state=headlandDraws.contains(index) ? headlandClip:
+                              coastDraws.contains(index) ? coastClip:surface
+                    if current !== state {current=state;e.setRenderPipelineState(state)}
                     e.setVertexBuffer(buffer,offset:0,index:3)
                     issue(item,count,0)
                 }

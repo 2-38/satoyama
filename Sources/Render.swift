@@ -132,9 +132,9 @@ class Renderer {
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume,flatVolume,dermis,undertone,ocular:MTLTexture
-    let soil,soilClip:MTLRenderPipelineState
-    let scene,figures,opaque,actors,shadow,sky,post,planet,section,separate,aperture:MTLRenderPipelineState
-    let less,readDepth:MTLDepthStencilState
+    let soil,soilClip,coastPipe,coastClip,mountainPipe,mountainClip:MTLRenderPipelineState
+    let scene,figures,opaque,actors,shadow,sky,skyReflect,post,planet,section,separate,aperture:MTLRenderPipelineState
+    let less,readDepth,backgroundDepth:MTLDepthStencilState
     private let particles:MTLRenderPipelineState
     var worldBatch:Batch
     let fittings:DetailLibrary
@@ -393,7 +393,7 @@ class Renderer {
             return function
         }
         func pipeline(_ vertex:String,_ frag:String?,_ format:MTLPixelFormat = .rgba16Float,
-                      characters:Bool=false,kind:Int32=0) throws ->MTLRenderPipelineState {
+                      characters:Bool=false,kind:Int32=0,reflectSky:Bool=false) throws ->MTLRenderPipelineState {
             let p=MTLRenderPipelineDescriptor()
             p.vertexFunction=try function(vertex)
             if let frag {
@@ -403,6 +403,11 @@ class Renderer {
                     values.setConstantValue(&animated,type:.bool,index:0)
                     var surface=kind
                     values.setConstantValue(&surface,type:.int,index:1)
+                    p.fragmentFunction=try lib.makeFunction(name:frag,constantValues:values)
+                } else if frag=="skyFS" {
+                    let values=MTLFunctionConstantValues()
+                    var refl=reflectSky
+                    values.setConstantValue(&refl,type:.bool,index:2)
                     p.fragmentFunction=try lib.makeFunction(name:frag,constantValues:values)
                 } else {
                     p.fragmentFunction=try function(frag)
@@ -431,7 +436,11 @@ class Renderer {
                                    pipeline("instanceVS","sceneFS",kind:-1),pipeline("instanceVS","sceneFS",kind:86),
                                    pipeline("instanceVS","sceneFS",kind:-2),pipeline("instanceVS","sceneFS",kind:-4),
                                    pipeline("instanceVS","sceneFS",kind:-5),pipeline("instanceVS","sceneFS",kind:-6),
-                                   pipeline("instanceVS","sceneFS",kind:-7),pipeline("instanceVS","sceneFS",kind:-8))
+                                   pipeline("instanceVS","sceneFS",kind:181),pipeline("instanceVS","sceneFS",kind:-12),
+                                   pipeline("instanceVS","sceneFS",kind:-7),pipeline("instanceVS","sceneFS",kind:-8),
+                                   pipeline("instanceVS","sceneFS",kind:50),pipeline("instanceVS","sceneFS",kind:-11),
+                                   pipeline("instanceVS","sceneFS",kind:-9),pipeline("instanceVS","sceneFS",kind:-10),
+                                   pipeline("instanceVS","sceneFS",kind:-13),pipeline("instanceVS","sceneFS",kind:-14))
         patches=try SunPatches(d,lib)
         currents=try pipeline("streamVS","streamFS")
         pool=try RainPool(d)
@@ -446,10 +455,15 @@ class Renderer {
         figures=try pipeline("sceneVS","sceneFS",characters:true)
         soil=try pipeline("sceneVS","sceneFS",kind:1)
         soilClip=try pipeline("sceneVS","sceneFS",kind:-3)
+        coastPipe=try pipeline("sceneVS","sceneFS",kind:-13)
+        coastClip=try pipeline("sceneVS","sceneFS",kind:-14)
+        mountainPipe=try pipeline("sceneVS","sceneFS",kind:27)
+        mountainClip=try pipeline("sceneVS","sceneFS",kind:-15)
         opaque=try pipeline("sceneVS","sceneFS",kind:-1)
         actors=try pipeline("sceneVS","sceneFS",characters:true,kind:-1)
         shadow=try pipeline("depthVS","depthFS",.invalid)
         sky=try pipeline("screenVS","skyFS")
+        skyReflect=try pipeline("screenVS","skyFS",reflectSky:true)
         section=try pipeline("screenVS","caveFS")
         planet=try pipeline("screenVS","planetFS",.bgra8Unorm)
         post=try pipeline("screenVS","postFS",.bgra8Unorm)
@@ -467,6 +481,9 @@ class Renderer {
         state.isDepthWriteEnabled=false
         guard let test=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
         readDepth=test
+        state.depthCompareFunction = .equal
+        guard let bgState=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
+        backgroundDepth=bgState
         particles=try pipeline("planktonVS","planktonFS")
         let load=MTKTextureLoader(device:d)
         dermis=try load.newTexture(URL:url.appendingPathComponent("dermis.png"),
@@ -896,13 +913,18 @@ class Renderer {
         if outgoing==nil {u.saver.z=1}
         if saver.x<=0 && world.season != nil && !world.hasBridge {u.saver.w=1}
         var overlay=false
-        func encoder(_ target:MTLTexture?,_ z:MTLTexture?,resume:Bool=false)->MTLRenderCommandEncoder {
+        func encoder(_ target:MTLTexture?,_ z:MTLTexture?,resume:Bool=false,clear:MTLClearColor?=nil)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
             if let target {
                 let veil=(overlay || resolvedSaver) && target === output
                 let screen=p.colorAttachments[veil ? 1:0]!
                 screen.texture=target
-                screen.loadAction = resume ? .load:.dontCare
+                if let clear,!resume {
+                    screen.loadAction = .clear
+                    screen.clearColor=clear
+                } else {
+                    screen.loadAction = resume ? .load:.dontCare
+                }
                 screen.storeAction = .store
                 if veil {
                     let layer=p.colorAttachments[0]!
@@ -1108,17 +1130,20 @@ class Renderer {
             }
             if main {u.vp=vp;u.inv=vp.inverse;u.eye=F(camera.eye+shake,1)}
             let cone=pass==0 ? reflected:lensView
-            var e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth)
+            let diveClear=pass==0 && u.dive.x>0
+            let clearCol:MTLClearColor?=diveClear ? {
+                let g=Double(0.076+u.sun.w)
+                return MTLClearColor(red:0.059*g,green:0.188*g,blue:0.162*g,alpha:1)
+            }():nil
+            var e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth,clear:clearCol)
             let crop=pass==0 ? window:basin ? washArea:nil
             if let crop {e.setScissorRect(crop)}
-            e.setRenderPipelineState(sky)
             e.setFragmentTexture(airVolume,index:28)
             e.setFragmentTexture(flatVolume,index:36)
             e.setFragmentTexture(patches.atlas ?? maps[0],index:37)
             e.setFragmentTexture(dermis,index:38)
             e.setFragmentTexture(undertone,index:39)
             e.setFragmentTexture(ocular,index:40)
-            e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
                 e.setFragmentBytes(bytes.baseAddress!,length:bytes.count,index:2)
@@ -1137,17 +1162,25 @@ class Renderer {
             let tide:Float=main || basin || (u.stage.w==0 && u.stage.y==0) ? 0:u.stage.z
             #if DETAIL_STUDY
             let full=broadPass
+            let keepAll=wholeScene
             #else
             let full=false
+            let keepAll=false
             #endif
             var current=scene
-            func setShader(_ people:Bool,_ clip:Bool,_ land:Bool=false) {
+            func setShader(_ people:Bool,_ clip:Bool,_ surface:SurfaceKind = .general) {
                 #if DETAIL_STUDY
                 let masked=clip || u.cave.x==1 || alwaysClip
                 #else
                 let masked=clip || u.cave.x==1
                 #endif
-                let state=land ? (masked ? soilClip:soil):people ? (masked ? figures:actors):(masked ? scene:opaque)
+                let state:MTLRenderPipelineState
+                switch surface {
+                case .soil:state=masked ? soilClip:soil
+                case .coast:state=masked ? coastClip:coastPipe
+                case .mountain:state=masked ? mountainClip:mountainPipe
+                case .general:state=people ? (masked ? figures:actors):(masked ? scene:opaque)
+                }
                 if current !== state {e.setRenderPipelineState(state);current=state}
             }
             var activeField=F.zero
@@ -1180,10 +1213,10 @@ class Renderer {
                     } else if window != nil {ordinary(0..<batch.count)} else {batch.draw(e)}
                     continue
                 }
-                var first=0,last=0,masked=false,land=false
+                var first=0,last=0,masked=false,surface:SurfaceKind = .general
                 func issue() {
                     if last>first {
-                        setShader(batch.figures,masked,land)
+                        setShader(batch.figures,masked,surface)
                         ordinary(first..<last)
                     }
                 }
@@ -1204,16 +1237,31 @@ class Renderer {
                         if !verify && (relation<0 || !cone.sees(dirs,d,size)) {continue}
                         clip=verify || part.masked || relation<=0
                     } else {
-                        #if DETAIL_STUDY
-                        if !wholeScene && !part.visible(cone,plane,tide) {continue}
-                        #else
-                        if !part.visible(cone,plane,tide) {continue}
-                        #endif
-                        clip=part.masked || (!main && (u.dive.x>0 || basin && part.basin ||
-                            part.low.y<(plane ?? 0)+max(tide,0)+0.002))
+                        if !keepAll && !part.visible(cone,plane,tide) {continue}
+                        if !main && !keepAll {
+                            if basin {
+                                if part.high.y<u.wash.y-0.002 {continue}
+                            } else if u.dive.x>0 {
+                                let wiltMargin:Float=batch.field != nil ? 0.25:0
+                                if part.low.y-wiltMargin>max(tide,0)+0.005 {continue}
+                            } else {
+                                if part.high.y<min(tide,0)-0.015 {continue}
+                            }
+                        }
+                        let planeClip:Bool
+                        if main {
+                            planeClip=false
+                        } else if basin {
+                            planeClip=part.basin || part.low.y<u.wash.y+0.002
+                        } else if u.dive.x>0 {
+                            planeClip=part.high.y>min(tide,0)-0.002
+                        } else {
+                            planeClip=part.low.y<max(tide,0)+0.002
+                        }
+                        clip=part.masked || planeClip
                     }
-                    if part.start != last || masked != clip || land != part.soil {
-                        issue();first=part.start;masked=clip;land=part.soil
+                    if part.start != last || masked != clip || surface != part.surface {
+                        issue();first=part.start;masked=clip;surface=part.surface
                     }
                     last=part.end
                 }
@@ -1232,6 +1280,12 @@ class Renderer {
             let lens=trimInstances ? MirrorLens(u,tide,crop,
                                                 basin ? max(1,w/3):ref.width,basin ? max(1,h/3):ref.height):nil
             fittings.encode(e,primary:main,cut:u.cave.x==1,dive:!main && u.dive.x>0,reflection:lens)
+            if !diveClear {
+                e.setDepthStencilState(backgroundDepth)
+                e.setRenderPipelineState(main ? sky:skyReflect)
+                e.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+                if main {e.setDepthStencilState(less)}
+            }
             if main {
                 fittings.glaze(e,fin,fins:true)
                 if !pools.isEmpty {
