@@ -35,6 +35,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
             // Verify bright yellow gape flange vertices exist (r > 0.85, g > 0.70, b < 0.35).
             let yellowCount = m.v.filter { $0.c.x > 0.85 && $0.c.y > 0.70 && $0.c.z < 0.35 }.count
             Study.require(yellowCount > 20)
+            // Verify mat==0 skin vertices use true wind==0 and bounded sculptural AO (never mm-scale coordinates!).
+            let skinVerts = m.v.filter { $0.n.w == 0 }
+            Study.require(skinVerts.allSatisfy { $0.p.w == 0 && $0.c.w >= 0.45 && $0.c.w <= 1.01 })
         }
     }
     // Verify straw carry vs larva carry are both valid and visually distinct.
@@ -285,7 +288,7 @@ func sparrowNestStudy(_ r: Renderer) throws {
             bestLarvaGapMM = min(bestLarvaGapMM, minLarvaToGape * 1000)
             worstHeadGapMM = min(worstHeadGapMM, minHeadGap * 1000)
             samples += 1
-            if tCur == 13 || (!found && samples >= 4) {
+            if tCur == 11 || (!found && samples >= 3) {
                 found = true
                 snapshot = arch
             }
@@ -312,10 +315,11 @@ func sparrowNestStudy(_ r: Renderer) throws {
     )
     g.archive = feedArchiveSnapshot
 
-    // Capture 4K feeding close-up from the unobstructed 3/4 oblique profile (separates sibling chicks!) + opposite oblique!
+    // Capture 4K feeding close-up from the primary 3/4 oblique angle (BOTH sibling faces & eyes cleanly separated!)
+    // plus the opposite-side oblique verification angle!
     r.fraction = 1; r.reportHUD = nil
-    let closeFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 0.84, pitch: 0.03, radius: 0.28)
-    let obliqueFeedCam = Camera(center: eaveMid + up * 0.006, yaw: site.outwardYaw - site.viewSide * 0.88, pitch: 0.03, radius: 0.30)
+    let closeFeedCam = Camera(center: eaveMid + up * 0.005, yaw: site.outwardYaw - site.viewSide * 0.86, pitch: 0.03, radius: 0.29)
+    let obliqueFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 0.84, pitch: 0.03, radius: 0.28)
     r.camera = closeFeedCam
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
     r.camera = obliqueFeedCam
