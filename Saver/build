@@ -16,37 +16,83 @@ if [[ ${1:-} == display ]]; then
 fi
 # Optional packaging for an in-place upgrade. Keep the prior, signed
 # module's assets at the same paths. Do not modify that module or its host.
+validate_resource_tree() {
+    local root=$1
+    test -d "$root" && test ! -L "$root" || exit 1
+    test -z "$(find "$root" -type l -print -quit)" || exit 1
+    test -z "$(find "$root" -type f \( -perm +0111 -o -name '*.dylib' -o -name '*.so' \) -print -quit)" || exit 1
+    if [[ -n "$(find "$root" -type f -print -quit)" ]] && find "$root" -type f -exec file -b {} + | grep -qi 'Mach-O'; then
+        echo "unexpected executable code inside resource tree: $root" >&2
+        exit 1
+    fi
+}
+validate_woodland_bundle() {
+    local b=$1 n=$2 entry
+    test -d "$b" && test ! -L "$b" || exit 1
+    validate_resource_tree "$b"
+    while IFS= read -r entry; do
+        [[ "$(basename "$entry")" == "Contents" ]] || { echo "unexpected entry in $b: $entry" >&2; exit 1; }
+    done < <(find "$b" -maxdepth 1 -mindepth 1)
+    test -d "$b/Contents" && test ! -L "$b/Contents" || exit 1
+    while IFS= read -r entry; do
+        case "$(basename "$entry")" in
+            Info.plist|Resources|_CodeSignature) ;;
+            *) echo "unexpected Contents entry in $b: $entry" >&2; exit 1 ;;
+        esac
+    done < <(find "$b/Contents" -maxdepth 1 -mindepth 1)
+    test -f "$b/Contents/Info.plist" || exit 1
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$b/Contents/Info.plist")" = "run.kan.satoyama.woodland${n}" || exit 1
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$b/Contents/Info.plist")" = BNDL || exit 1
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$b/Contents/Info.plist")" = "$n" || exit 1
+    if /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$b/Contents/Info.plist" >/dev/null 2>&1; then
+        echo "resource-only bundle must not declare CFBundleExecutable: $b" >&2
+        exit 1
+    fi
+    test -d "$b/Contents/Resources" && test ! -L "$b/Contents/Resources" || exit 1
+    while IFS= read -r entry; do
+        [[ "$(basename "$entry")" == "Assets" ]] || { echo "unexpected resource in $b: $entry" >&2; exit 1; }
+    done < <(find "$b/Contents/Resources" -maxdepth 1 -mindepth 1)
+    test -d "$b/Contents/Resources/Assets" && test ! -L "$b/Contents/Resources/Assets" || exit 1
+    test -s "$b/Contents/Resources/Assets/Scene.msl" || exit 1
+    if [[ "$n" == "11" ]]; then
+        diff -qr Assets "$b/Contents/Resources/Assets"
+    fi
+}
 if [[ ${1:-} == compatible ]]; then
     test "$#" = 2
     previous=$2
     test -d "$previous" && test ! -L "$previous" || exit 1
+    mkdir -p .build/Compatible
+    prev_real=$(cd "$previous" && pwd -P)
+    out_parent=$(cd .build/Compatible && pwd -P)
+    out_real="$out_parent/Satoyama.saver"
+    if [[ "$prev_real" == "$out_real" || "$prev_real" == "$out_real/"* || "$out_real" == "$prev_real/"* ]]; then
+        echo "refusing to overwrite previous saver at $prev_real" >&2
+        exit 1
+    fi
     codesign --verify --strict --deep "$previous"
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$previous/Contents/Info.plist")" = run.kan.satoyama.scenery
+    prev_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$previous/Contents/Info.plist")
+    [[ "$prev_ver" =~ ^[0-9]+$ ]] && test "$prev_ver" -le 11
     old="$previous/Contents/Resources/Assets"
+    validate_resource_tree "$old"
     test -s "$old/Scene.msl"
-    test -z "$(find "$old" -type l -print -quit)"
-    # v6 and v7/v8 have different layouts and bindings. Verify and
-    # retain both while the new module uses a separate copy of its art.
-    current="$previous/Contents/Resources/Woodland9.bundle"
-    if [[ -e "$current" || -L "$current" ]]; then
-        test -d "$current" && test ! -L "$current" || exit 1
-        test -z "$(find "$current" -type l -print -quit)"
-        diff -qr Assets "$current/Contents/Resources/Assets"
-    fi
-    shared="$previous/Contents/Resources/Woodland7.bundle"
-    if [[ -e "$shared" || -L "$shared" ]]; then
-        test -d "$shared" && test ! -L "$shared" || exit 1
-        test -z "$(find "$shared" -type l -print -quit)"
-        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$shared/Contents/Info.plist")" = run.kan.satoyama.woodland7
-        test -s "$shared/Contents/Resources/Assets/Scene.msl"
-    fi
-    woodland="$previous/Contents/Resources/Woodland6.bundle"
-    if [[ -e "$woodland" || -L "$woodland" ]]; then
-        test -d "$woodland" && test ! -L "$woodland" || exit 1
-        test -z "$(find "$woodland" -type l -print -quit)"
-        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$woodland/Contents/Info.plist")" = run.kan.satoyama.woodland6
-        test -s "$woodland/Contents/Resources/Assets/Scene.msl"
-    fi
+    # Verify and retain prior resource-only Woodland bundles (6/7/9/10) unchanged,
+    # accept Woodland11 only if identical to current Assets, and reject unknown/newer generations.
+    shopt -s nullglob
+    prior_woodlands=()
+    for candidate in "$previous/Contents/Resources"/Woodland*; do
+        base=$(basename "$candidate")
+        case "$base" in
+            Woodland6.bundle) validate_woodland_bundle "$candidate" 6; prior_woodlands+=("$candidate") ;;
+            Woodland7.bundle) validate_woodland_bundle "$candidate" 7; prior_woodlands+=("$candidate") ;;
+            Woodland9.bundle) validate_woodland_bundle "$candidate" 9; prior_woodlands+=("$candidate") ;;
+            Woodland10.bundle) validate_woodland_bundle "$candidate" 10; prior_woodlands+=("$candidate") ;;
+            Woodland11.bundle) validate_woodland_bundle "$candidate" 11 ;;
+            *) echo "refusing unknown or newer woodland bundle: $base" >&2; exit 1 ;;
+        esac
+    done
+    shopt -u nullglob
 fi
 if [[ ${1:-} == detail ]]; then
     dir=.build/detail
@@ -66,35 +112,40 @@ if [[ ${1:-} == pixels ]]; then
     exit
 fi
 name=Satoyama.saver
+stage="$name"
 if [[ ${1:-} == compatible ]];then
     mkdir -p .build/Compatible
     name=.build/Compatible/Satoyama.saver
+    stage=".build/Compatible/.Satoyama.saver.staging.$$"
+    rm -rf "$stage"
+    trap 'rm -rf "$stage"' EXIT
+else
+    rm -rf "$name/Contents/Resources"/Woodland*.bundle
 fi
-d=$name/Contents
+d=$stage/Contents
 mkdir -p "$d/MacOS" "$d/Resources"
 xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaScenery -parse-as-library -whole-module-optimization -emit-object "${files[@]}" -o .build/Scenery.o
 xcrun swiftc -target arm64-apple-macosx27.0 -Xlinker -bundle .build/Scenery.o -o "$d/MacOS/SatoyamaScenery"
 if [[ ${1:-} == compatible ]]; then
     # Only resources go here. There is no loadable code in this bundle.
-    art="$d/Resources/Woodland9.bundle/Contents"
+    art="$d/Resources/Woodland11.bundle/Contents"
     mkdir -p "$art/Resources"
     cat > "$art/Info.plist" <<'BUNDLE'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland9</string>
+<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland11</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleName</key><string>Woodland</string>
-<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleVersion</key><string>11</string>
 </dict></plist>
 BUNDLE
     ditto Assets "$art/Resources/Assets"
-    if [[ -d "$shared" ]]; then
-        ditto "$shared" "$d/Resources/Woodland7.bundle"
-        diff -qr "$shared" "$d/Resources/Woodland7.bundle"
-    fi
-    if [[ -d "$woodland" ]]; then
-        ditto "$woodland" "$d/Resources/Woodland6.bundle"
-        diff -qr "$woodland" "$d/Resources/Woodland6.bundle"
+    if [[ ${#prior_woodlands[@]} -gt 0 ]]; then
+        for prior in "${prior_woodlands[@]}"; do
+            base=$(basename "$prior")
+            ditto "$prior" "$d/Resources/$base"
+            diff -qr "$prior" "$d/Resources/$base"
+        done
     fi
     ditto "$old" "$d/Resources/Assets"
     diff -qr "$old" "$d/Resources/Assets"
@@ -103,5 +154,11 @@ else
     ditto Assets "$d/Resources/Assets"
 fi
 cp Saver/Info.plist "$d/Info.plist"
-codesign --force --sign - "$name"
-codesign --verify --deep --strict "$name"
+codesign --force --sign - "$stage"
+codesign --verify --deep --strict "$stage"
+if [[ ${1:-} == compatible ]]; then
+    rm -rf "$name"
+    mv "$stage" "$name"
+    trap - EXIT
+    codesign --verify --deep --strict "$name"
+fi
