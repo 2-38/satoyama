@@ -159,11 +159,11 @@ extension Mesh {
             }
         }
 
-        // 3. Two hillside catchment feeder ditches (山側集水路) descending the northern slope
-        // and continuing down the inner embankment slope to the pond bed so the outlet never floats.
+        // 3. Two hillside catchment feeder ditches (山側集水路) embedded cleanly into the northern slope
+        // with a grounded intake sill (suppressing protruding grass) and inner-bank apron down to the pond bed.
         for dx: Float in [-1.55, 1.55] {
             let fx = c.x + dx
-            let zStart: Float = 33.35
+            let zStart: Float = 32.55
             let zRim: Float = c.y + inH.y
             let zToe: Float = c.y + floorH.y + 0.05
             let rimY: Float = crestY - 0.06
@@ -174,24 +174,36 @@ extension Mesh {
             for k in 0...hillSteps {
                 let t = Float(k) / Float(hillSteps)
                 let z = zStart + (zRim - zStart) * t
-                let y = (k == hillSteps) ? rimY : max(rimY, ground(P(fx, z)) + 0.02)
+                let y = (k == hillSteps) ? rimY : max(rimY + 0.04, ground(P(fx, z)) + 0.09)
                 pts.append((z, y))
             }
+            // Grounded intake sill & masonry apron at the upper hillside mouth to seal grass out
+            let intakeY = pts[0].y
+            box(V(fx, intakeY - 0.10, zStart + 0.08), V((halfW + 0.16) * 2, 0.28, 0.28), wallCol * 0.90, wallMat)
             // Inner-bank apron connecting rim down to pond floor
             pts.append((zRim + (zToe - zRim) * 0.5, (rimY + toeY) * 0.5))
             pts.append((zToe, toeY))
             for k in 0..<(pts.count - 1) {
                 let za = pts[k].z, ya = pts[k].y
                 let zb = pts[k + 1].z, yb = pts[k + 1].y
-                // Bed
-                quad(V(fx - halfW, ya, za), V(fx + halfW, ya, za), V(fx + halfW, yb, zb), V(fx - halfW, yb, zb), bedCol * 1.15, wallMat)
-                // Side cheeks
+                // Solid grounded bed slab (thick underside hides any grass blades beneath the channel)
+                quad(V(fx - halfW, ya, za), V(fx + halfW, ya, za), V(fx + halfW, yb, zb), V(fx - halfW, yb, zb), bedCol * 1.05, wallMat)
+                // Side cheeks anchored into terrain
                 for s: Float in [-1, 1] {
                     let sx = fx + s * (halfW + 0.08)
+                    let dropA = min(ya - 0.14, ground(P(sx, za)) - 0.12)
+                    let dropB = min(yb - 0.14, ground(P(sx, zb)) - 0.12)
                     let a = V(sx, ya + 0.14, za), b = V(sx, yb + 0.14, zb)
-                    let c0 = V(sx, ya - 0.06, za), d0 = V(sx, yb - 0.06, zb)
+                    let c0 = V(sx, dropA, za), d0 = V(sx, dropB, zb)
                     if s > 0 { quad(c0, d0, b, a, wallCol, wallMat) }
                     else { quad(d0, c0, a, b, wallCol, wallMat) }
+                    // Top coping lip of cheek
+                    let innerX = fx + s * halfW
+                    if s > 0 {
+                        quad(V(innerX, ya + 0.14, za), V(sx, ya + 0.14, za), V(sx, yb + 0.14, zb), V(innerX, yb + 0.14, zb), capCol * 0.95, capMat)
+                    } else {
+                        quad(V(sx, ya + 0.14, za), V(innerX, ya + 0.14, za), V(innerX, yb + 0.14, zb), V(sx, yb + 0.14, zb), capCol * 0.95, capMat)
+                    }
                 }
             }
         }
@@ -359,11 +371,12 @@ extension Mesh {
             }
         }
 
-        // 2. Catchment inflow trickles down the north hillside ditches and inner-bank apron
-        // directly into the current pond waterline (never floating above a drawn-down pond).
+        // 2. Catchment inflow trickles down the north hillside ditches (deep blue-teal gentle channel flow)
+        // and aerates ONLY at the steep inner-bank plunge into the current pond waterline.
         let inflowActive = world.rain || (world.atmosphere?.pondRain ?? 0) > 1e-5 || (world.atmosphere?.pondSlope ?? 0) > 1e-5
         if inflowActive {
-            let flowCol = rgb(0x285662)
+            let centerCol = rgb(0x16424c)
+            let edgeCol = rgb(0x285960)
             let tFill = sat((waterY - Waterworks.Site.bedY) / max(0.01, Waterworks.Site.crestY - Waterworks.Site.bedY))
             let zRim: Float = c.y + inH.y
             let zToe: Float = c.y + floorH.y + 0.05
@@ -373,35 +386,43 @@ extension Mesh {
             let yWaterTarget: Float = (world.reservoir.pondStored > 1e-6)
                 ? (waterY - 0.015)
                 : (Waterworks.Site.bedY + 0.04)
-            let rimY: Float = Waterworks.Site.crestY - 0.03
-            let hw: Float = 0.18
+            let rimY: Float = Waterworks.Site.crestY - 0.02
+            let hw: Float = 0.20
             for dx: Float in [-1.55, 1.55] {
                 let fx = c.x + dx
-                let zStart: Float = 33.25
-                var pts: [(z: Float, y: Float)] = []
+                let zStart: Float = 32.50
+                var pts: [(z: Float, y: Float, flow: Float)] = []
                 let hillSteps = 4
                 for k in 0...hillSteps {
                     let t = Float(k) / Float(hillSteps)
                     let z = zStart + (zRim - zStart) * t
-                    let y = (k == hillSteps) ? rimY : max(rimY, ground(P(fx, z)) + 0.05)
-                    pts.append((z, y))
+                    let y = (k == hillSteps) ? rimY : max(rimY + 0.04, ground(P(fx, z)) + 0.12)
+                    // Gentle hillside run stays below foam threshold (flow = 0.36); lip starts accelerating (0.55)
+                    let f: Float = (k == hillSteps) ? 0.55 : 0.36
+                    pts.append((z, y, f))
                 }
-                pts.append((zWaterEdge, yWaterTarget))
+                // Steep inner-bank plunge into the pond surface gets localized splash-in foam (flow = 0.88)
+                pts.append((zWaterEdge, yWaterTarget, 0.88))
                 for k in 0..<(pts.count - 1) {
-                    let za = pts[k].z, ya = pts[k].y
-                    let zb = pts[k + 1].z, yb = pts[k + 1].y
+                    let za = pts[k].z, ya = pts[k].y, fa = pts[k].flow
+                    let zb = pts[k + 1].z, yb = pts[k + 1].y, fb = pts[k + 1].flow
                     let n = normalize(V(0, za - zb, yb - ya))
+                    // 3-column ribbon (left edge -> deep center -> right edge) shows channel depth & current
                     let k0 = start
-                    add(V(fx - hw, ya, za), n, flowCol, 304.0, 0.85, 0.35)
-                    add(V(fx + hw, ya, za), n, flowCol, 304.0, 0.85, 0.35)
-                    add(V(fx + hw, yb, zb), n, flowCol, 304.0, 0.85, 0.35)
-                    add(V(fx - hw, yb, zb), n, flowCol, 304.0, 0.85, 0.35)
-                    face(k0, k0 + 1, k0 + 2, k0 + 3)
+                    add(V(fx - hw, ya, za), n, edgeCol, 304.0, fa, 0.25)
+                    add(V(fx, ya + 0.004, za), n, centerCol, 304.0, fa, 0.78)
+                    add(V(fx + hw, ya, za), n, edgeCol, 304.0, fa, 0.25)
+                    add(V(fx - hw, yb, zb), n, edgeCol, 304.0, fb, 0.25)
+                    add(V(fx, yb + 0.004, zb), n, centerCol, 304.0, fb, 0.78)
+                    add(V(fx + hw, yb, zb), n, edgeCol, 304.0, fb, 0.25)
+                    face(k0, k0 + 1, k0 + 4, k0 + 3)
+                    face(k0 + 1, k0 + 2, k0 + 5, k0 + 4)
                 }
             }
         }
 
         // 3. East spillway overflow cascade ONLY when water is actually spilling over the weir.
+        // Weir crest flows smoothly teal; stepped drops aerate into localized lacy whitewater into the upper stream.
         let spilling = (world.atmosphere?.pondSpill ?? 0) > 1e-6
         if spilling {
             let spZ = c.y
@@ -409,7 +430,7 @@ extension Mesh {
             let x1: Float = -1.30
             let steps = 6
             let hw: Float = 0.38
-            let spCol = rgb(0x2a5b68)
+            let spCol = rgb(0x225460)
             for k in 0..<steps {
                 let t0 = Float(k) / Float(steps)
                 let t1 = Float(k + 1) / Float(steps)
@@ -418,11 +439,13 @@ extension Mesh {
                 let ya = (Waterworks.Site.fullWaterY + 0.02) * (1 - t0) + 0.01 * t0
                 let yb = (Waterworks.Site.fullWaterY + 0.02) * (1 - t1) + 0.01 * t1
                 let n = normalize(V(ya - yb, xb - xa, 0))
+                let fa: Float = (k == 0) ? 0.48 : 0.86
+                let fb: Float = 0.88
                 let k0 = start
-                add(V(xa, ya, spZ - hw), n, spCol, 304.0, 0.90, 0.45)
-                add(V(xb, yb, spZ - hw), n, spCol, 304.0, 0.90, 0.45)
-                add(V(xb, yb, spZ + hw), n, spCol, 304.0, 0.90, 0.45)
-                add(V(xa, ya, spZ + hw), n, spCol, 304.0, 0.90, 0.45)
+                add(V(xa, ya, spZ - hw), n, spCol, 304.0, fa, 0.45)
+                add(V(xb, yb, spZ - hw), n, spCol, 304.0, fb, 0.45)
+                add(V(xb, yb, spZ + hw), n, spCol, 304.0, fb, 0.45)
+                add(V(xa, ya, spZ + hw), n, spCol, 304.0, fa, 0.45)
                 face(k0, k0 + 1, k0 + 2, k0 + 3)
             }
         }
