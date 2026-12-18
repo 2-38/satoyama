@@ -60,6 +60,36 @@ func waterworksTrials() throws {
         // Downstream river level is measurably lower while pond diverts rain + slope runoff.
         Study.require(sumRivFill < sumRivNo, "downstream river must reflect pond diversion while filling")
 
+        // Verify sluice reserve boundary strictly around 30.0:
+        // Above 30 (including inside the 30..<62 stream-fetch range), residents fetch from the
+        // river first and the pond sluice stays closed; below 30 it opens proportionally.
+        var boundaryTest = filling
+        boundaryTest.reservoir.pond = min(boundaryTest.waterworksSpec.capacity, max(2.0, boundaryTest.reservoir.pondStored))
+        boundaryTest.reservoir.cistern = 0
+        let pondHold = boundaryTest.reservoir.pondStored
+        boundaryTest.water = 30.1
+        let budgetAt301 = boundaryTest.pulseWaterBudget()
+        Study.require(budgetAt301.streamFetch > 0, "stream fetch must be active at water=30.1 (<62)")
+        Study.require(boundaryTest.releasePondViaCanal() == 0, "pond must stay closed at water=30.1 while stream fetch serves demand")
+        Study.require(abs(boundaryTest.reservoir.pondStored - pondHold) < 1e-12)
+        boundaryTest.water = 50.0
+        Study.require(boundaryTest.releasePondViaCanal() == 0, "pond must stay closed at water=50.0")
+        boundaryTest.water = 29.5
+        let justBelow = boundaryTest.releasePondViaCanal()
+        Study.require(justBelow > 0 && abs(justBelow - (30.0 - 29.5) * 0.09) < 1e-4, "sluice must open smoothly just below 30.0")
+
+        // Verify full-pond spillway returns excess directly to downstream river without mass drift.
+        var spillTest = filling
+        let cap = spillTest.waterworksSpec.capacity
+        spillTest.reservoir.pond = cap
+        spillTest.atmosphere?.override = 24
+        let balSpill0 = spillTest.atmosphere!.balance(spillTest.reservoir)
+        spillTest.season?.span = Season.pulse
+        spillTest.step()
+        Study.require((spillTest.atmosphere?.pondSpill ?? 0) > 0, "full pond under rain must spill excess into river")
+        Study.require(spillTest.reservoir.pondStored <= cap + 1e-9)
+        Study.require(abs(spillTest.atmosphere!.balance(spillTest.reservoir) - balSpill0) < 1e-9)
+
         // Verify cistern escrow strictly at the instant of pond release (no premature return to sea/soil).
         var escrowTest = filling
         escrowTest.water = 24.0
@@ -69,7 +99,7 @@ func waterworksTrials() throws {
         let soilBefore = escrowTest.reservoir.soil
         let pondBefore = escrowTest.reservoir.pondStored
         let balBefore = escrowTest.atmosphere!.balance(escrowTest.reservoir)
-        let delivered = escrowTest.releasePondViaCanal(irrigationCost: 0.08)
+        let delivered = escrowTest.releasePondViaCanal()
         let grossPhys = escrowTest.atmosphere?.pondRelease ?? 0
         let lossPhys = escrowTest.atmosphere?.canalLoss ?? 0
         let netPhys = grossPhys - lossPhys
