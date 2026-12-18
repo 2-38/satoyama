@@ -313,6 +313,7 @@ extension WaterLedger {
     }
 }
 
+#if !SAVER
 extension Archive {
     // Structural integrity check for v10 waterworks boundaries, ledger, and physical reservoirs.
     // Rejects missing/duplicate Event.kind==16, missing waterLedger, or non-finite/negative pond/cistern.
@@ -338,3 +339,4 @@ extension Archive {
             && world.reservoir.pond == nil && world.reservoir.cistern == nil
     }
 }
+#endif
