@@ -100,17 +100,19 @@ class SaverSurface: NSObject {
         if sharedViews {
             scenery.viewpoints=[
                 TourPose(center:V(0,1.2,-0.8),yaw:0.0,pitch:0.36,radius:8.8),
-                TourPose(center:V(8.0,1.2,5.0),yaw:-0.42,pitch:0.44,radius:11.5),
+                TourPose(center:V(8.0,1.35,4.0),yaw:2.96,pitch:0.48,radius:5.25),
                 TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
             ]
         } else if obstructedViews {
-            // Mix: (0) eye buried inside an existing building or ground, (1) NaN invalid, (2) valid coastal harbour view.
+            // Mix: (0) target buried inside an existing building -> standard fallback 0,
+            //      (1) foliage-buried farm V(8,1.2,5) yaw=-0.42 pitch=0.44 r=11.5 -> near-target clear alternative,
+            //      (2) NaN invalid pose -> standard fallback 1.
             let builtLot=world.lots.indices.first{[.home,.shop,.mill,.flat,.tower].contains(world.lots[$0].use)} ?? 0
             let lotPos=world.site(builtLot)
             scenery.viewpoints=[
-                TourPose(center:V(lotPos.x,1.5,lotPos.y+1.0),yaw:0.0,pitch:0.05,radius:1.1),
-                TourPose(center:V(.nan,1,0),yaw:0,pitch:0.3,radius:10),
-                TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
+                TourPose(center:V(lotPos.x,2.0,lotPos.y),yaw:0.0,pitch:0.12,radius:2.2),
+                TourPose(center:V(8.0,1.2,5.0),yaw:-0.42,pitch:0.44,radius:11.5),
+                TourPose(center:V(.nan,1,0),yaw:0,pitch:0.3,radius:10)
             ]
         }
         let data=Study.value(scenery.encoded(),"missing fixture")

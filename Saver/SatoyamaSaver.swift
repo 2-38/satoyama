@@ -453,45 +453,62 @@ final class SatoyamaSaver:SaverSurface {
         }
         return false
     }
-    private func customCamera(_ pose:TourPose,_ w:World,_ r:Renderer)->Camera? {
-        guard ViewpointOcclusion.isClear(pose,in:w,minRadius:0.45) else {return nil}
-        var base=Camera(center:pose.center,yaw:ViewpointOcclusion.normalizedYaw(pose.yaw),pitch:pose.pitch,radius:pose.radius)
-        if bounds.height>bounds.width && base.radius<24 {
-            let maxR:Float=w.setting.volcano ? 6800:230
-            let scale=min(1.32,max(1.0,Float(bounds.height/bounds.width)*0.68))
-            let adjusted=Camera(center:base.center,yaw:base.yaw,pitch:base.pitch,radius:min(maxR,base.radius*scale))
-            if ViewpointOcclusion.isClear(center:adjusted.center,yaw:adjusted.yaw,pitch:adjusted.pitch,radius:adjusted.radius,in:w,minRadius:0.45) {
-                base=adjusted
-            }
-        }
-        let drift:Float=slow ? 0.26:1
-        let side=V(cos(base.yaw),0,-sin(base.yaw))
-        let trunks=(w.season != nil && base.radius<18) ? r.groveRoots:[]
-        for u:Float in [-0.5,0,0.5] {
-            var sample=base
-            sample.center+=side*(u*sample.radius*0.11*drift)
-            sample.yaw+=u*drift*(sample.radius<14 ? 0.10:0.18)
-            sample.radius*=1-0.08*u*drift
-            if !ViewpointOcclusion.isClear(center:sample.center,yaw:sample.yaw,pitch:sample.pitch,radius:sample.radius,in:w,minRadius:0.45) {
-                return nil
-            }
-            if sample.radius<14 {
-                if blocked(sample,by:lanes) || eyeInside(sample,any:foreground) {return nil}
-                if distance(sample.unobstructed(w).eye,sample.eye)>0.12 {return nil}
-            }
-            if !trunks.isEmpty {
-                let eye=sample.eye
-                let eye2=P(eye.x,eye.z),target2=P(sample.center.x,sample.center.z)
-                let ray2=target2-eye2,rayLenSq=max(0.001,length_squared(ray2))
-                for root in trunks {
-                    if distance(eye2,root)<0.55 {return nil}
-                    let proj=sat(dot(root-eye2,ray2)/rayLenSq)
-                    let along=proj*sqrt(rayLenSq)
-                    if along<2.2 && distance(eye2+ray2*proj,root)<0.36 {return nil}
+    private func customCamera(_ pose:TourPose,_ w:World,_ r:Renderer)->(camera:Camera,adjusted:Bool)? {
+        let extraRoots=w.season != nil ? r.groveRoots:[]
+        func sweepClear(_ candidate:TourPose)->Camera? {
+            var base=Camera(center:candidate.center,yaw:ViewpointOcclusion.normalizedYaw(candidate.yaw),pitch:candidate.pitch,radius:candidate.radius)
+            if bounds.height>bounds.width && base.radius<24 {
+                let maxR:Float=w.setting.volcano ? 6800:230
+                let scale=min(1.32,max(1.0,Float(bounds.height/bounds.width)*0.68))
+                let adjusted=Camera(center:base.center,yaw:base.yaw,pitch:base.pitch,radius:min(maxR,base.radius*scale))
+                if ViewpointOcclusion.isClear(center:adjusted.center,yaw:adjusted.yaw,pitch:adjusted.pitch,radius:adjusted.radius,in:w,extraRoots:extraRoots,minRadius:0.45) {
+                    base=adjusted
                 }
             }
+            let drift:Float=slow ? 0.26:1
+            let side=V(cos(base.yaw),0,-sin(base.yaw))
+            let trunks=(w.season != nil && base.radius<18) ? extraRoots:[]
+            for u:Float in [-0.5,0,0.5] {
+                var sample=base
+                sample.center+=side*(u*sample.radius*0.11*drift)
+                sample.yaw+=u*drift*(sample.radius<14 ? 0.10:0.18)
+                sample.radius*=1-0.08*u*drift
+                if !ViewpointOcclusion.isClear(center:sample.center,yaw:sample.yaw,pitch:sample.pitch,radius:sample.radius,in:w,extraRoots:extraRoots,minRadius:0.45) {
+                    return nil
+                }
+                if sample.radius<14 {
+                    if blocked(sample,by:lanes) || eyeInside(sample,any:foreground) {return nil}
+                    if distance(sample.unobstructed(w).eye,sample.eye)>0.12 {return nil}
+                }
+                if !trunks.isEmpty {
+                    let eye=sample.eye
+                    let eye2=P(eye.x,eye.z),target2=P(sample.center.x,sample.center.z)
+                    let ray2=target2-eye2,rayLenSq=max(0.001,length_squared(ray2))
+                    for root in trunks {
+                        if distance(eye2,root)<0.55 {return nil}
+                        let proj=sat(dot(root-eye2,ray2)/rayLenSq)
+                        let along=proj*sqrt(rayLenSq)
+                        if along<2.2 && distance(eye2+ray2*proj,root)<0.36 {return nil}
+                    }
+                }
+            }
+            return base
         }
-        return base
+        var chosen:Camera?
+        guard let resolved=ViewpointOcclusion.resolveTourPose(
+            pose,
+            in:w,
+            extraRoots:extraRoots,
+            minRadius:0.45,
+            extraClear:{ candidate in
+                if let cam=sweepClear(candidate) {
+                    chosen=cam
+                    return true
+                }
+                return false
+            }
+        ),let cam=chosen else {return nil}
+        return (cam,resolved.adjusted)
     }
     private func standardShot(_ kind:Int,pass:Int,_ w:World,_ r:Renderer)->Camera {
         subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=(kind==7);lastCheck=clock
@@ -625,15 +642,16 @@ final class SatoyamaSaver:SaverSurface {
             isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=false
             return standardShot(kind,pass:pass,w,r)
         case .custom(let pass,let order,let fallbackKind):
-            if shared.indices.contains(order),let cam=customCamera(shared[order],w,r) {
+            if shared.indices.contains(order),let hit=customCamera(shared[order],w,r) {
                 subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=false
                 isCustomViewpoint=true;activeCustomOrder=order;customShotUsedFallback=false;lastCheck=clock
+                let tag=hit.adjusted ? "alt":"ok"
                 #if OFFSCREEN_TOUR
-                print("custom",index,order,"ok",cam.radius)
+                print("custom",index,order,tag,hit.camera.radius)
                 #else
-                if probe != nil {print("custom",index,order,"ok",cam.radius);fflush(stdout)}
+                if probe != nil {print("custom",index,order,tag,hit.camera.radius);fflush(stdout)}
                 #endif
-                return cam
+                return hit.camera
             }
             isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
             #if OFFSCREEN_TOUR
@@ -730,7 +748,7 @@ final class SatoyamaSaver:SaverSurface {
         // Dissolve to the river rather than pushing through a vehicle or building.
         let tracking=subject != nil || wild != nil
         let customBlocked=isCustomViewpoint && (
-            !ViewpointOcclusion.isClear(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius,in:w,minRadius:0.45) ||
+            !ViewpointOcclusion.isClear(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius,in:w,extraRoots:w.season != nil ? r.groveRoots:[],minRadius:0.45) ||
             (c.radius<14 && (blocked(c,by:lanes) || eyeInside(c,any:foreground)))
         )
         if customBlocked || (c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground)))) {
