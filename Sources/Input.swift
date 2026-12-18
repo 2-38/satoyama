@@ -451,6 +451,7 @@ extension Game {
         if dragged || renderer.underground.mode != 0 { return }
         if showTalk && conversationPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if journal && !journalPanel.isHidden && journalPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if showWaterBudget && waterBudgetPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}

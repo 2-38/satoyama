@@ -63,6 +63,7 @@ struct Season: Codable {
     var companionWave = 0
     var households:Int?
     var hydrology:Int?
+    var waterworks:Int?
     var dryTicks:Int?
     var lastArrival = 0
     var pulses: Int { elapsed / Self.pulse }
@@ -213,16 +214,17 @@ extension World {
         var riverSpringIntake:Float=0
         var streamFetch:Float=0
         var rainCatchment:Float=0
+        var pondRelease:Float=0
         var unbackedInflow:Float=0
         var domesticUse:Float=0
         var irrigationUse:Float=0
         var storageEvap:Float=0
-        var totalInflow:Float {riverSpringIntake+streamFetch+rainCatchment+unbackedInflow}
+        var totalInflow:Float {riverSpringIntake+streamFetch+rainCatchment+pondRelease+unbackedInflow}
         var totalOutflow:Float {domesticUse+irrigationUse+storageEvap}
         var net:Float {totalInflow-totalOutflow}
     }
 
-    func pulseWaterBudget(irrigationUse:Float=0)->WaterBudget {
+    func pulseWaterBudget(irrigationUse:Float=0,pondRelease:Float=0)->WaterBudget {
         guard !isWilderness else {return WaterBudget()}
         let human=Float(population)
         let companions:Float=season?.households==nil ? 0:Float(people.count-population)
@@ -231,7 +233,7 @@ extension World {
             let rainBonus:Float=rain ? 5.0/80.0:0
             let draw:Float=season?.households != nil && water<48 && !activeHazard ? min(5,human*0.15)/80:0
             return WaterBudget(riverSpringIntake:0,streamFetch:0,rainCatchment:rainBonus,
-                               unbackedInflow:12.0/80.0+draw,domesticUse:domestic,
+                               pondRelease:0,unbackedInflow:12.0/80.0+draw,domesticUse:domestic,
                                irrigationUse:0,storageEvap:0)
         }
         let river=Float(max(0,atmosphere?.river ?? 7))
@@ -240,13 +242,15 @@ extension World {
         let sourceFactor=0.72*riverFactor+0.28*springFactor
         let baseIntake=(9.2+min(8.0,human*0.21))*sourceFactor/80
         let fetch:Float=(water<62 && !activeHazard) ? min(5.8,human*0.20)*riverFactor/80:0
-        let rainAmt=Float(max(0,atmosphere?.rainfall ?? (rain ? 0.25:0)))
+        let rawRain=Float(max(0,atmosphere?.rainfall ?? (rain ? 0.25:0)))
+        let pondFrac:Float=hasWaterworks ? Float(waterworksSpec.areaFrac):0
+        let rainAmt=rawRain*max(0,1-pondFrac)
         let rainCatch=rainAmt*(0.18+Float(era)*0.03)
         let sun=max(0,cos((hour-12)*Float.pi/max(0.01,daylight)))
         let heat=min(1.45,max(0.22,(temperature+9)/32))
         let evap=(water/180)*(0.65+1.55*heat*(0.35+0.65*sun))*(rain ? 0.15:1.0)/80
         return WaterBudget(riverSpringIntake:baseIntake,streamFetch:fetch,rainCatchment:rainCatch,
-                           unbackedInflow:0,domesticUse:domestic,
+                           pondRelease:max(0,pondRelease),unbackedInflow:0,domesticUse:domestic,
                            irrigationUse:max(0,irrigationUse),storageEvap:max(0,evap))
     }
 
@@ -399,6 +403,36 @@ extension World {
         let forage:Float=forageBase*(0.72+0.28*smooth(0.05,0.50,reservoir.wetTop))
         let harvest=forage+farmHarvest
         food=min(180,max(0,food+(harvest-human*0.41-companions*0.105)/80))
+        if hasWaterworks {
+            let pondDelivered=releasePondViaCanal(irrigationCost:irrigationCost)
+            let budget=pulseWaterBudget(irrigationUse:irrigationCost,pondRelease:pondDelivered)
+            let stockBefore=water+budget.totalInflow
+            let ovfBefore=waterLedger?.current.overflowClamped ?? 0
+            if waterLedger != nil {
+                waterLedger?.applyPulseBudget(
+                    &water,maxCap:180,
+                    riverSpringIn:budget.riverSpringIntake,
+                    streamFetchIn:budget.streamFetch,
+                    rainCatchIn:budget.rainCatchment,
+                    pondReleaseIn:budget.pondRelease,
+                    unbackedIn:budget.unbackedInflow,
+                    domesticOut:budget.domesticUse,
+                    autoIrrigationOut:budget.irrigationUse,
+                    storageEvapOut:budget.storageEvap
+                )
+            } else {
+                water=min(180,max(0,water+budget.net))
+            }
+            let ovfDelta=(waterLedger?.current.overflowClamped ?? 0)-ovfBefore
+            settleCisternReturn(
+                waterBefore:stockBefore,
+                evapVillage:budget.storageEvap,
+                irrigationVillage:budget.irrigationUse,
+                domesticVillage:budget.domesticUse,
+                overflowVillage:ovfDelta
+            )
+            return
+        }
         let budget=pulseWaterBudget(irrigationUse:irrigationCost)
         water=min(180,max(0,water+budget.net))
     }
@@ -433,7 +467,7 @@ extension World {
             guard d>=wait, !activeHazard, habitat>0.32, waterInNature>10,
                   let place=chooseLand(.home,around:nil) else {return}
             s.camp=place;s.arrival=d;s.lastArrival=d;s.nextProject=d+4
-            food+=18;water+=21
+            food+=18;addWater(21,kind:.settlement)
             for _ in 0..<3 {newArrival(0,place)}
             familyLife()
             return
@@ -457,7 +491,7 @@ extension World {
             let capacity=min(housing, min(28,4+(d-s.arrival)/13))
             if population<capacity && d-s.lastArrival>=11 {
                 newArrival(0,homes[(population+camp)%homes.count])
-                food-=2;water-=1;s.lastArrival=d;familyLife()
+                food-=2;spendWater(1,kind:.settlement,floor:0);s.lastArrival=d;familyLife()
             }
             if s.companionWave==0 && d>=s.arrival+30 {
                 newArrival(2,homes[0]);newArrival(2,homes[0]);s.companionWave=1
@@ -508,7 +542,7 @@ extension World {
         let duration=workDays(target,parcel,camp)+winter
         lots[parcel]=Lot(plan:target,work:duration)
         s.started=d;s.nextProject=d+(target == .tower || target == .flat ? 48:14)
-        food-=1;water-=1
+        food-=1;spendWater(1,kind:.settlement,floor:0)
     }
 }
 

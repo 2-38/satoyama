@@ -359,7 +359,7 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         Study.require(w.ecology.animals.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
         let pets=w.people.compactMap{$0.pet}
         Study.require(pets.count==w.people.count-w.population && Set(pets.map{$0.id}).count==pets.count)
-        Study.require(pets.count<=16 && a.dynamics==9)
+        Study.require(pets.count<=16 && a.dynamics==10)
         if let book=w.kennel {
             let families=Study.value(book.stock).family
             Study.require(families.count==4+book.births+(book.adoptions ?? 0))
@@ -417,8 +417,8 @@ func formerCalendar(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==9)
-        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -459,8 +459,8 @@ func formerHydrology(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==9)
-        Study.require(a.commands.filter{$0.kind==15}.count==1 && a.world.season?.hydrology==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -483,6 +483,79 @@ func formerHydrology(_ root:URL)throws {
         let untouched=try Data(contentsOf:earlier)
         Study.require(before==after && untouched==copy)
         print("from v8",days,old.tick,"to",now.day,now.tick,"original and replay match")
+        fflush(stdout)
+    }
+}
+
+// Verify real v9 saves (including mixed-speed/intervention and 730-day saves)
+// migrate cleanly to v10 (dynamics=10, Event.kind=16), preserve byte-for-byte
+// backups in Versions/, replay verbatim across the boundary from tick 0, and
+// maintain exact partial-first-day -> next-day ledger continuity.
+func formerWaterworks(_ root:URL)throws {
+    let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer{try? FileManager.default.removeItem(at:dir)}
+    let fm=FileManager.default
+    let entries=try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+        .filter{$0.pathExtension=="plist"}
+        .sorted{$0.lastPathComponent<$1.lastPathComponent}
+    Study.require(!entries.isEmpty,"no v9 .plist fixtures found in \(root.path)")
+    for file in entries {
+        let before=try Data(contentsOf:file)
+        var a=try Store(url:file).load()
+        let old=a.world
+        Study.require(a.dynamics==9 && a.validClock && old.season?.households==1 && old.season?.hydrology==1 && old.season?.waterworks==nil)
+        Study.require(old.waterLedger==nil && old.reservoir.pond==nil && old.reservoir.cistern==nil)
+        Study.require(!old.waterBudgetReport(replay:true).hasMeasurements)
+        a.snapshots=[]
+        try Test.same(a.past(old.tick).world,old)
+        let count=a.commands.count
+        let wall=Study.value(a.lastWall)
+        let balOld=old.atmosphere?.balance(old.reservoir)
+
+        // Advance 3 days to verify migration partial first day + complete next day continuity.
+        let delta=Season.day*3
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.commands.filter{$0.kind==16}.count==1 && a.world.season?.waterworks==1)
+        if let balOld,let balNow=a.world.atmosphere?.balance(a.world.reservoir) {
+            Study.require(abs(balNow-balOld)<1e-8,"mass balance jumped on v9->v10 migration: \(balNow-balOld)")
+        }
+        let ledger=Study.value(a.world.waterLedger,"upgraded v10 archive must have waterLedger")
+        Study.require(ledger.days.count>=2,"expected migration day + next full day")
+        let firstDay=ledger.days[0], secondDay=ledger.days[1]
+        Study.require(firstDay.partial,"migration first day must be flagged partial")
+        Study.require(!secondDay.partial,"day after migration must be a full 24h day")
+        Study.require(abs(firstDay.endWater-secondDay.startWater)<1e-4,"first day endWater must equal next day startWater")
+        Study.require(abs(firstDay.pondEnd-secondDay.pondStart)<1e-4,"first day pondEnd must equal next day pondStart")
+        Study.require(abs(firstDay.residual)<0.01 && abs(secondDay.residual)<0.01,"migration day & next day residuals must vanish")
+
+        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+        let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
+        try fm.copyItem(at:file,to:other.url)
+        let earlier=other.earlierWorld(a)
+        try other.save(&a)
+        let copy=try Data(contentsOf:earlier)
+        Study.require(before==copy,"Versions backup must match original v9 bytes")
+        let savedVersion=try Store(url:earlier).load()
+        Study.require(savedVersion.dynamics==9)
+        try Test.same(savedVersion.world,old)
+
+        var b=try other.load()
+        b.snapshots=[]
+        let now=b.world
+        var prefix=b
+        prefix.commands=Array(prefix.commands.prefix(count))
+        try Test.same(prefix.past(old.tick).world,old)
+        try Test.same(b.past(now.tick).world,now)
+        // Replaying to old.tick on the upgraded archive must show "no measurement" prior to Event.kind==16.
+        let replayedOld=b.past(old.tick).world
+        Study.require(!replayedOld.waterBudgetReport(replay:true).hasMeasurements)
+        try other.save(&b)
+        let after=try Data(contentsOf:file)
+        let untouched=try Data(contentsOf:earlier)
+        Study.require(before==after && untouched==copy)
+        print("from v9",file.lastPathComponent,"tick",old.tick,"to day",now.day,"tick",now.tick,
+              "firstDay(part=\(firstDay.partial),res=\(String(format:"%.4f",firstDay.residual)))",
+              "nextDay(part=\(secondDay.partial),res=\(String(format:"%.4f",secondDay.residual))) OK")
         fflush(stdout)
     }
 }

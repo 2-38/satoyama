@@ -100,7 +100,8 @@ extension World {
         if phase==1 {
             if activeHazard {a.trip=nil;a.next=tick}
             else if distance(a.p,start)<1.56 && food>2 && water>2 {
-                a.trip=2;food-=2;water-=2
+                a.trip=2;food-=2
+                if hasWaterworks {spendWater(2,kind:.settlement,floor:0)} else {water-=2}
             }
             return false
         }

@@ -189,7 +189,7 @@ extension World {
               let i=people.firstIndex(where:{$0.identity==m.helper}),
               let j=people.firstIndex(where:{$0.identity==m.receiver}),
               people[i].flee<tick,people[j].flee<tick,people[i].trip==nil,people[j].trip==nil else {
-            if meal {food+=job.amount} else {water+=job.amount};job.amount=0;job.phase=6;job.at=tick;job.receipt="避難・不在・期限で中止、未使用分返却";council=job;return
+            if meal {food+=job.amount} else {addWater(job.amount,kind:.settlement)};job.amount=0;job.phase=6;job.at=tick;job.receipt="避難・不在・期限で中止、未使用分返却";council=job;return
         }
         let a=people[i].p,b=people[j].p
         if job.phase==0 && tick-job.at>=48 {job.phase=job.answer.agree ? 1:7;job.at=tick}
@@ -201,7 +201,7 @@ extension World {
             if before<1 {
                 job.phase=6;job.receipt=m.source+"の在庫なし"
             } else {
-                if meal {food-=1} else {water-=1}
+                if meal {food-=1} else {spendWater(1,kind:.domestic,floor:0)}
                 job.receipt=String(format:"%@ %.1f → %.1f",m.source,before,before-1)
                 if job.selfService {
                     if meal {people[j].hunger=max(0,people[j].hunger-0.75)}

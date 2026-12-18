@@ -133,7 +133,8 @@ extension World {
                     let child=line.register(tick,line.members[id].home,"出生",[id,father])
                     let o=people[j].p+P(0.21,0.28)
                     people.append(Person(species:0,p:o,goal:people[j].p,identity:child))
-                    population+=1;food-=2;water-=1
+                    population+=1;food-=2
+                    if hasWaterworks {spendWater(1,kind:.settlement,floor:0)} else {water-=1}
                     line.members[id].due=nil;line.members[id].conceivedWith=nil;line.members[id].ready=tick+2050
                 }
             } else if m.female,let spouse=m.partner,age>=18 && age<46 && m.children.count<4 && tick>=m.ready && food>10 && water>9 && population<min(36,housing) && !activeHazard {
