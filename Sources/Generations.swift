@@ -65,7 +65,8 @@ extension World {
                         child.genes=record.stock?.birth(child.id,s,tick,p.id,p.sire)
                         let young=Person(species:s,p:o,goal:a.p,trait:record.rng.r(),pet:child)
                         offspring.append(young)
-                        record.births+=1;food-=1;water-=0.5
+                        record.births+=1;food-=1
+                        if hasWaterworks {spendWater(0.5,kind:.settlement,floor:0)} else {water-=0.5}
                         if p.mother>0 {record.grandchildren+=1}
                     }
                 }
@@ -193,7 +194,8 @@ extension World {
             newArrival(s,host.home)
             record.host=host.id;record.lastWelcome=day;record.lastKind=s
             record.adoptions=(record.adoptions ?? 0)+1
-            food-=1;water-=0.5
+            food-=1
+            if hasWaterworks {spendWater(0.5,kind:.settlement,floor:0)} else {water-=0.5}
             break
         }
         kennel=record

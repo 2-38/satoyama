@@ -40,7 +40,11 @@ struct Setting:Codable {
 struct Reservoir:Codable {
     var soil:Double=3, fast:Double=0, slow:Double=1, discharged:Double=0, evaporated:Double=0, flux:Double=0
     var wetTop:Float=0, wetMid:Float=0, wetDeep:Float=0, drops:Float=0
-    var total:Double { soil+fast+slow+discharged+evaporated }
+    var pond:Double?
+    var cistern:Double?
+    var pondStored:Double { pond ?? 0 }
+    var cisternStored:Double { cistern ?? 0 }
+    var total:Double { soil+fast+slow+discharged+evaporated+pondStored+cisternStored }
     mutating func step(_ rain:Double,_ demand:Double=0.009) {
         soil+=rain
         let loss=min(soil,demand)
@@ -146,7 +150,19 @@ extension World {
         if season?.changedPulse ?? (tick%10==0) {
             var air=atmosphere ?? Atmosphere()
             if season?.hydrology != nil {
-                rain=air.stepHydrology(&reservoir,hour,temperature,daylight,precipitation,Float(wildTime),habitat,imperviousFraction)
+                let pondSpec=hasWaterworks ? waterworksSpec:nil
+                rain=air.stepHydrology(&reservoir,hour,temperature,daylight,precipitation,Float(wildTime),habitat,imperviousFraction,pondSpec:pondSpec)
+                if hasWaterworks {
+                    waterLedger?.recordPondCatchment(
+                        rainIn:Float(air.pondRain ?? 0),
+                        slopeIn:Float(air.pondSlope ?? 0),
+                        evapOut:Float(air.pondEvap ?? 0),
+                        seepOut:Float(air.pondSeep ?? 0),
+                        spillOut:Float(air.pondSpill ?? 0),
+                        pondAfter:Float(reservoir.pondStored),
+                        pondCapacity:Float(pondSpec?.capacity ?? 0)
+                    )
+                }
             } else {
                 rain=air.step(&reservoir,hour,temperature,daylight,precipitation,season == nil ? seconds:Float(wildTime),habitat)
                 if !isWilderness {water=min(220,water+Float(reservoir.flux)*0.16)}
@@ -193,7 +209,8 @@ extension World {
                 }
             }
             if count>0 {
-                food=max(0,food-Float(count)*5);water=max(0,water-Float(count)*4)
+                food=max(0,food-Float(count)*5)
+                spendWater(Float(count)*4,kind:.hazard,floor:0)
                 habitat=max(0.06,habitat-Float(count)*0.035)
             }
             for j in people.indices where distance(people[j].p,h.p)<(h.kind==8 ? 778:49) {
@@ -221,7 +238,9 @@ struct Atmosphere:Codable {
     var evaporation=0.0, wind=0.0, downpour=false, override=0
     var taggedLow=0.0, taggedHigh=0.0, taggedCloud=0.0, fromSea=0.0
     var rainfall:Double?, runoffRate:Double?
-    func balance(_ r:Reservoir)->Double {sea+river+low+high+cloud+r.soil+r.fast+r.slow-external}
+    var pondRain:Double?, pondSlope:Double?, pondEvap:Double?, pondSeep:Double?, pondSpill:Double?
+    var pondRelease:Double?, canalLoss:Double?
+    func balance(_ r:Reservoir)->Double {sea+river+low+high+cloud+r.soil+r.fast+r.slow+r.pondStored+r.cisternStored-external}
     mutating func step(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float)->Bool {
         let sun=max(0,cos((Double(hour)-12)*Double.pi/max(0.01,Double(daylight))))
         let heat=min(1.45,max(0.2,(Double(temp)+9)/32))
@@ -262,7 +281,10 @@ struct Atmosphere:Codable {
     }
     // Synoptic wet/dry spells, regional precipitation scaling, water-limited
     // evapotranspiration, and impervious + saturation-excess runoff (v9 hydrology).
-    mutating func stepHydrology(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float,_ impervious:Float=0.05)->Bool {
+    // When pondSpec is provided (v10 waterworks), direct rainfall and hillside slope
+    // runoff enter the irrigation pond without double-counting; evaporation returns to
+    // atmosphere.low, seepage to reservoir.slow, and spillway overflow to river.
+    mutating func stepHydrology(_ r:inout Reservoir,_ hour:Float,_ temp:Float,_ daylight:Float,_ ppt:Float,_ t:Float,_ green:Float,_ impervious:Float=0.05,pondSpec:Waterworks.Spec?=nil)->Bool {
         let sun=max(0,cos((Double(hour)-12)*Double.pi/max(0.01,Double(daylight))))
         let heat=min(1.45,max(0.22,(Double(temp)+9)/32))
         wind=0.5+0.27*sin(Double(t)*0.093)+0.2*cos(Double(t)*0.017)
@@ -315,6 +337,49 @@ struct Atmosphere:Codable {
         returned+=natural;cloud-=natural;external+=manual
         let rain=manual+natural
         let imp=max(0.0,min(0.65,Double(impervious)))
+        if let spec=pondSpec {
+            let pRain=spec.active ? rain*spec.areaFrac:0
+            let landRain=rain-pRain
+            let directRunoff=landRain*imp*0.72
+            let perviousRain=landRain-directRunoff
+            let satFrac=max(0.0,min(0.58,(r.soil-3.6)*0.30))
+            let landRunoff=directRunoff+perviousRain*satFrac
+            let pSlope=spec.active ? landRunoff*spec.slopeFrac:0
+            let riverRunoff=landRunoff-pSlope
+            rainfall=rain
+            runoffRate=landRunoff
+            r.stepHydrology(landRain-landRunoff,land)
+            var stored=r.pondStored+pRain+pSlope
+            let pEvap:Double
+            let pSeep:Double
+            let pSpill:Double
+            if spec.active && stored>0 {
+                let fillRatio=min(1.0,max(0.0,stored/spec.capacity))
+                let exposure=pow(fillRatio,0.6)
+                pEvap=min(stored,demand*0.018*(spec.areaFrac/0.016)*exposure)
+                stored-=pEvap
+                low+=pEvap
+                pSeep=min(stored,stored*spec.seepRate)
+                stored-=pSeep
+                r.slow+=pSeep
+                if stored>spec.capacity {
+                    pSpill=stored-spec.capacity
+                    stored=spec.capacity
+                } else {
+                    pSpill=0
+                }
+            } else {
+                pEvap=0;pSeep=0
+                pSpill=stored
+                stored=0
+            }
+            r.pond=stored
+            pondRain=pRain;pondSlope=pSlope;pondEvap=pEvap;pondSeep=pSeep;pondSpill=pSpill
+            river+=r.flux+riverRunoff+pSpill
+            let out=river*0.0022+max(0,river-6.0)*0.048
+            river-=out;sea+=out
+            return rain>0
+        }
         let directRunoff=rain*imp*0.72
         let perviousRain=rain-directRunoff
         let satFrac=max(0.0,min(0.58,(r.soil-3.6)*0.30))

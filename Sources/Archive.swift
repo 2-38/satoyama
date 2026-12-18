@@ -68,6 +68,11 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:15,p:.zero)
         commands.append(e);world.act(e);dynamics=9
     }
+    mutating func startWaterworks(){
+        guard world.season != nil,world.season?.waterworks==nil else {return}
+        let e=Event(tick:world.tick,kind:16,p:.zero)
+        commands.append(e);world.act(e);dynamics=10
+    }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         let former=world.season
@@ -78,6 +83,7 @@ struct Archive:Codable {
         // v7/v8 worlds, including absences before this tick, still replay verbatim.
         if let s=world.season,s.households==nil {startHouseholds()}
         if let s=world.season,s.hydrology==nil {startHydrology()}
+        if let s=world.season,s.waterworks==nil {startWaterworks()}
         if world.season?.households != nil {
             if (world.kennel?.adoptions ?? 0)>adopted {
                 let kind=world.kennel?.lastKind==1 ? "犬":"猫"
@@ -220,7 +226,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=9, a.validClock else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=10, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
@@ -248,6 +254,7 @@ struct Store {
         guard fm.contentsEqual(atPath:url.path,andPath:target.path) else {throw StoreError.conflict}
     }
     func save(_ a:inout Archive) throws {
+        guard a.validClock else { throw StoreError.version }
         let fm=FileManager.default
         try fm.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         let lock=url.appendingPathExtension("lock")
@@ -258,7 +265,7 @@ struct Store {
         if fm.fileExists(atPath:url.path) {
             let prior=try load()
             guard prior.id==a.id && prior.generation==a.generation && prior.revision==a.revision else { throw StoreError.conflict }
-            if (prior.dynamics==7 || prior.dynamics==8) && (a.dynamics ?? 0)>(prior.dynamics ?? 0) {try preserve(prior)}
+            if (prior.dynamics==7 || prior.dynamics==8 || prior.dynamics==9) && (a.dynamics ?? 0)>(prior.dynamics ?? 0) {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -300,16 +307,18 @@ extension Archive {
         archive.lastWall=CivilOrigin.instant(date)
         archive.startHouseholds()
         archive.startHydrology()
+        archive.startWaterworks()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
     var validClock:Bool {
-        if world.setting.origin==nil {return world.season==nil && lastWall==nil}
+        if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
-        let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil)
-            || (dynamics==8 && time.households==1 && time.hydrology==nil)
-            || (dynamics==9 && time.households==1 && time.hydrology==1)
-        return compatible && (0...99_999_999_999).contains(anchor) &&
+        let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil && time.waterworks==nil)
+            || (dynamics==8 && time.households==1 && time.hydrology==nil && time.waterworks==nil)
+            || (dynamics==9 && time.households==1 && time.hydrology==1 && time.waterworks==nil)
+            || (dynamics==10 && time.households==1 && time.hydrology==1 && time.waterworks==1)
+        return compatible && validWaterworksState && (0...99_999_999_999).contains(anchor) &&
             (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
             && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)
             && (-100_000...1_000_000).contains(date.midnight)

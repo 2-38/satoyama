@@ -61,6 +61,7 @@ extension Person {
 }
 struct World:Codable {
     var season:Season?
+    var waterLedger:WaterLedger?
     var sips:[Sip]?
     var bonds:[String:Int]?
     var memory:[Agreement]?
@@ -108,6 +109,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==16 {enableWaterworks();return}
         if e.kind==15 {enableHydrology();return}
         if e.kind==14 {season?.households=1;return}
         if e.kind==13 {
@@ -126,7 +128,7 @@ struct World:Codable {
         if e.kind==5 { rain.toggle();atmosphere?.override=rain ? 48:-48; return }
         effects.append(e)
         if e.kind<=2 {
-            if e.kind==1 { food+=14 } else { water+=17;reservoir.soil+=0.75;atmosphere?.external+=0.75 }
+            if e.kind==1 { food+=14 } else { addWater(17,kind:.gift);reservoir.soil+=0.75;atmosphere?.external+=0.75 }
             gifts.append(e)
         }
         if e.kind==3 { impact(e) }
@@ -144,7 +146,7 @@ struct World:Codable {
             }
         }
         food=max(0,food-Float(lost*6+(meteor ? 10:0)))
-        water=max(0,water-Float(lost*5+(meteor ? 8:0)))
+        spendWater(Float(lost*5+(meteor ? 8:0)),kind:.hazard,floor:0)
         for j in people.indices where distance(people[j].p,e.p)<(meteor ? 13:7) {
             people[j].flee=tick+65; people[j].next=tick
         }
@@ -302,6 +304,7 @@ struct World:Codable {
         tick+=1
         let lastFamily=familyTime,lastPet=petTime
         if let origin=setting.origin {season?.advance(origin)}
+        rolloverWaterLedger()
         environment()
         if season?.hydrology != nil {
             let prevDry = season?.dryTicks ?? 0
@@ -458,7 +461,18 @@ struct World:Codable {
                     a.experience=sat(a.experience+0.002)
                     if let f=lots.indices.first(where:{lots[$0].use == .farm && distance(entrance($0),a.p)<3.5}) {
                         let m=farmMoisture(f)
-                        if m<0.60 && water>4.0 {
+                        if hasWaterworks {
+                            let floor=Waterworks.irrigationFloor
+                            if m<0.60 && water>floor {
+                                let desiredAdd:Float=0.004
+                                let cost=min(water-floor,desiredAdd*3.5)
+                                let applied=cost/3.5
+                                lots[f].moisture=sat(m+applied)
+                                spendWater(cost,kind:.manualIrrigation,floor:floor)
+                            } else if m>0.84 {
+                                lots[f].moisture=max(0.76,m-0.005)
+                            }
+                        } else if m<0.60 && water>4.0 {
                             let add:Float=0.004
                             lots[f].moisture=sat(m+add)
                             water=max(4.0,water-add*3.5)
