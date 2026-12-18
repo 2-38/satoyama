@@ -934,6 +934,26 @@ final class Game:MTKView,MTKViewDelegate {
             return true
         } catch {readonly=true;say("保存できませんでした。世界の切り替えを止めました",10);refresh();return false}
     }
+    // Called only on app termination (`applicationWillTerminate`).
+    // Cancels any in-flight past jump and quietly closes read-only replay so
+    // unsaved live progress in `archive` is persisted via `save()` while never
+    // writing past replay state and preserving readonly/conflict/sharing guards.
+    @discardableResult
+    func saveForTermination()->Bool {
+        if replay != nil || pendingMoment != nil || activeMoment != nil || jump != nil {
+            pendingMoment?.job.cancel()
+            pendingMoment=nil
+            pendingLineagePostAction=nil
+            jump?.cancel()
+            jump=nil
+            activeMoment=nil
+            momentReturn=nil
+            conversationReturn=nil
+            replay=nil
+            previous=archive.world
+        }
+        return save()
+    }
     func advance(_ dt:Double){
         guard !frozen && jump==nil else { return }
         let rate=effectiveRate

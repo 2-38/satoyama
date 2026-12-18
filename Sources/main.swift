@@ -52,7 +52,7 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
         return .terminateLater
     }
     func applicationWillTerminate(_ notification:Notification) {
-        if let game { game.stopTalk();if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.save() }
+        if let game { game.stopTalk();if let panel=game.watchPanel,!game.testing {UserDefaults.standard.set(NSStringFromRect(panel.frame),forKey:"watchFrame")};game.saveForTermination() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {game?.watchPanel==nil}
     func windowDidBecomeKey(_ notification:Notification) {

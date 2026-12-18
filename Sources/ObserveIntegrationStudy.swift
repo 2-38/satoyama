@@ -387,5 +387,225 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     Study.require(g.sceneryFeed.set(false, g.archive))
     Study.require(g.sceneryFeed.previewRecord().data == nil)
 
+    // -------------------------------------------------------------------------
+    // 7. Quit-while-replaying (`saveForTermination`) across J, Y, and normal T
+    //    (both in-flight async ReplayJump and settled past replay), plus all
+    //    guards: ⌘S blocked during replay, T return does not save, readonly &
+    //    external conflict blocked, Scenery sharing OFF preserved, past never written.
+    // -------------------------------------------------------------------------
+    do {
+        // 7a. Natural v10 world: unsaved normal ticks + fast-forward days -> J in-flight & settled
+        let termURL = tempDir.appendingPathComponent("term_v10_j_t.plist")
+        let termStore = Store(url: termURL)
+        var termArch = loaded
+        try termStore.save(&termArch)
+        let initialSavedTick = termArch.world.tick
+        let initialSavedGen = termArch.generation
+
+        g.store = termStore
+        g.readonly = false
+        g.install(termArch)
+        Study.require(g.sceneryFeed.set(true, g.archive))
+        g.testing = false
+        defer { g.testing = true }
+
+        // Advance 150 normal live ticks (15s, under 20s checkpoint) without saving.
+        for _ in 0..<150 { g.archive.forward() }
+        let liveTickJInFlight = g.archive.world.tick
+        Study.require(liveTickJInFlight == initialSavedTick + 150)
+
+        let evForTerm = Study.value(g.currentJournalCatalog().entries.first(where: { $0.title == "最初の家が建ちました" }))
+        Study.require(evForTerm.tick < initialSavedTick)
+
+        // J in-flight jump: quit before jump completes -> saves liveTickJInFlight (not older disk tick, not evForTerm.tick).
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.replay != nil && g.pendingMoment != nil && g.jump != nil)
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during J in-flight jump")
+        Study.require(g.replay == nil && g.pendingMoment == nil && g.jump == nil && g.activeMoment == nil)
+        let loadedAfterJInFlight = try termStore.load()
+        Study.require(loadedAfterJInFlight.world.tick == liveTickJInFlight && loadedAfterJInFlight.generation == initialSavedGen + 1,
+                      "J in-flight quit lost live ticks or wrote past: disk=\(loadedAfterJInFlight.world.tick) expected=\(liveTickJInFlight)")
+
+        // Advance 3 fast-forward days without saving, then enter J and wait until settled.
+        g.archive.advanceCalendar(3 * Season.day, reset: false)
+        let liveTickJSettled = g.archive.world.tick
+        Study.require(liveTickJSettled > liveTickJInFlight)
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(g.replay != nil && g.world.tick == evForTerm.tick && g.jump == nil)
+
+        // While browsing past, ⌘S (command 14) and direct save() MUST remain blocked.
+        let diskBeforeReplaySave = try Data(contentsOf: termURL)
+        g.command(14)
+        let savedDuringReplay = g.save(false)
+        let diskAfterReplaySave = try Data(contentsOf: termURL)
+        Study.require(!savedDuringReplay, "direct save() must remain blocked during replay")
+        Study.require(diskAfterReplaySave == diskBeforeReplaySave, "disk must not change while browsing past")
+
+        // Quit while settled in J -> saves liveTickJSettled (NEVER evForTerm.tick).
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during J settled replay")
+        Study.require(g.replay == nil && g.activeMoment == nil)
+        let loadedAfterJSettled = try termStore.load()
+        Study.require(loadedAfterJSettled.world.tick == liveTickJSettled,
+                      "J settled quit lost fast-forward days or wrote past: disk=\(loadedAfterJSettled.world.tick) expected=\(liveTickJSettled)")
+        let saverAfterJ = try PropertyListDecoder().decode(Scenery.self, from: Study.value(g.sceneryFeed.previewRecord().data))
+        Study.require(saverAfterJ.moment == liveTickJSettled, "Scenery published on quit must be live, never past")
+
+        // 7b. Normal T: in-flight async ReplayJump + settled replay + T return does NOT save
+        g.archive.advanceCalendar(2 * Season.day, reset: false)
+        let liveTickTInFlight = g.archive.world.tick
+        // Enter J (no save on entry), then scrub T slider to enter normal T async ReplayJump with unsaved live ticks.
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.pollMomentReplay(wait: true))
+        g.scrub.minValue = 0
+        g.scrub.maxValue = Double(g.archive.world.tick)
+        g.scrub.doubleValue = Double(evForTerm.tick / 2)
+        g.seek()
+        Study.require(g.replay != nil && g.activeMoment == nil && g.pendingMoment == nil && g.jump != nil,
+                      "T scrub on natural world must launch normal async ReplayJump")
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during T in-flight jump")
+        Study.require(g.replay == nil && g.jump == nil)
+        let loadedAfterTInFlight = try termStore.load()
+        Study.require(loadedAfterTInFlight.world.tick == liveTickTInFlight,
+                      "T in-flight quit lost live ticks: disk=\(loadedAfterTInFlight.world.tick) expected=\(liveTickTInFlight)")
+
+        // Settled normal T replay + confirm T return (command 8) does NOT save.
+        g.command(8) // enters T (saves once on entry)
+        Study.require(g.replay != nil)
+        let genOnTEnter = (try termStore.load()).generation
+        g.scrub.maxValue = Double(g.archive.world.tick)
+        g.scrub.doubleValue = Double(evForTerm.tick)
+        g.seek()
+        let tCompleted = Study.value(g.jump?.result(in: g.archive.id, wait: true), "T jump failed")
+        g.replay = tCompleted
+        g.previous = g.world
+        Study.require(g.replay != nil && g.jump == nil && g.world.tick == evForTerm.tick)
+        g.command(8) // return to present via T: MUST NOT save!
+        Study.require(g.replay == nil)
+        let genAfterTReturn = (try termStore.load()).generation
+        Study.require(genAfterTReturn == genOnTEnter, "returning via T must not trigger an extra save")
+
+        // Now advance unsaved live ticks, enter J -> T scrub -> settle -> quit!
+        for _ in 0..<90 { g.archive.forward() }
+        let liveTickTSettled = g.archive.world.tick
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.pollMomentReplay(wait: true))
+        g.scrub.maxValue = Double(g.archive.world.tick)
+        g.scrub.doubleValue = Double(evForTerm.tick / 2)
+        g.seek()
+        let tSettled = Study.value(g.jump?.result(in: g.archive.id, wait: true))
+        g.replay = tSettled
+        g.previous = g.world
+        Study.require(g.replay != nil && g.activeMoment == nil && g.jump == nil && g.world.tick == evForTerm.tick / 2)
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during T settled replay")
+        let loadedAfterTSettled = try termStore.load()
+        Study.require(loadedAfterTSettled.world.tick == liveTickTSettled,
+                      "T settled quit lost live ticks or wrote past: disk=\(loadedAfterTSettled.world.tick) expected=\(liveTickTSettled)")
+
+        // 7c. Sharing OFF preserved + in-flight Checkpoint flushed cleanly on quit during J
+        Study.require(g.sceneryFeed.set(false, g.archive))
+        Study.require(!g.sceneryFeed.enabled && g.sceneryFeed.previewRecord().data == nil)
+        for _ in 0..<40 { g.archive.forward() }
+        g.pending = Checkpoint(g.archive, termStore)
+        for _ in 0..<60 { g.archive.forward() }
+        let liveTickShareOff = g.archive.world.tick
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(g.saveForTermination(), "saveForTermination must flush checkpoint and save with sharing OFF")
+        Study.require(g.pending == nil && !g.sceneryFeed.enabled && g.sceneryFeed.previewRecord().data == nil,
+                      "quit with sharing OFF must never re-enable or publish Scenery")
+        let loadedShareOff = try termStore.load()
+        Study.require(loadedShareOff.world.tick == liveTickShareOff)
+
+        // 7d. readonly == true blocked on quit during J
+        g.readonly = true
+        for _ in 0..<50 { g.archive.forward() }
+        let diskBeforeReadonly = try Data(contentsOf: termURL)
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(!g.saveForTermination(), "saveForTermination must refuse to save when readonly")
+        let diskAfterReadonly = try Data(contentsOf: termURL)
+        Study.require(diskAfterReadonly == diskBeforeReadonly, "readonly quit must not modify disk")
+        Study.require(g.sceneryFeed.previewRecord().data == nil)
+        g.readonly = false
+
+        // 7e. External file conflict rejected on quit during J
+        var externalCopy = try termStore.load()
+        externalCopy.forward()
+        try termStore.save(&externalCopy)
+        let externalBytes = try Data(contentsOf: termURL)
+        for _ in 0..<50 { g.archive.forward() }
+        Study.require(g.jumpToJournalEntry(evForTerm))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(!g.saveForTermination(), "saveForTermination must reject external file conflict")
+        Study.require(g.readonly, "conflict during termination save must enter readonly")
+        let diskAfterConflict = try Data(contentsOf: termURL)
+        Study.require(diskAfterConflict == externalBytes, "conflict must never overwrite external save")
+        g.readonly = false
+
+        // 7f. Y (Lineage / 系統樹) in-flight jump & settled divergence comparison quit
+        var legacySetting = Setting()
+        legacySetting.streetVersion = nil
+        legacySetting.sparrowVersion = nil
+        var yArch = Archive(seed: 17, setting: legacySetting)
+        while yArch.world.tick < 47999 { yArch.world.step() }
+        yArch.snapshots = [Snapshot(world: yArch.world, count: 0)]
+        yArch.forward()
+        yArch.upgradeSparrows()
+        let yBranch = Study.value(yArch.world.ecology.divergence?.branch, "seed 17 must diverge")
+        Study.require(yBranch.born == 48000)
+        for _ in 0..<600 { yArch.forward() }
+
+        let yURL = tempDir.appendingPathComponent("term_lineage_y.plist")
+        let yStore = Store(url: yURL)
+        try yStore.save(&yArch)
+
+        g.testing = true
+        g.store = yStore
+        g.readonly = false
+        g.install(yArch)
+        g.testing = false
+
+        // Advance unsaved live ticks, open Y, start in-flight divergence jump, quit!
+        for _ in 0..<180 { g.archive.forward() }
+        let liveTickYInFlight = g.archive.world.tick
+        g.command(22) // open Y
+        Study.require(g.guide)
+        Study.require(g.jumpToSelectedLineageDivergence(autoCompare: true))
+        Study.require(g.replay != nil && g.pendingMoment != nil && g.jump != nil)
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during Y in-flight divergence jump")
+        Study.require(g.replay == nil && g.pendingMoment == nil && g.jump == nil)
+        let loadedYInFlight = try yStore.load()
+        Study.require(loadedYInFlight.world.tick == liveTickYInFlight,
+                      "Y in-flight quit lost live ticks or wrote divergence tick")
+
+        // Advance more unsaved live ticks, open Y, settle at divergence with specimen compare, verify ⌘S blocked, then quit!
+        for _ in 0..<180 { g.archive.forward() }
+        let liveTickYSettled = g.archive.world.tick
+        g.guide = false
+        g.command(22)
+        Study.require(g.jumpToSelectedLineageDivergence(autoCompare: true))
+        Study.require(g.pollMomentReplay(wait: true))
+        Study.require(g.replay != nil && g.world.tick == 48000 && r.compareLineage == yBranch.id)
+        let yDiskBefore = try Data(contentsOf: yURL)
+        g.command(14)
+        let ySavedDuringReplay = g.save(false)
+        let yDiskAfterReplaySave = try Data(contentsOf: yURL)
+        Study.require(!ySavedDuringReplay && yDiskAfterReplaySave == yDiskBefore)
+        Study.require(g.saveForTermination(), "saveForTermination must succeed during Y settled divergence replay")
+        let loadedYSettled = try yStore.load()
+        Study.require(loadedYSettled.world.tick == liveTickYSettled,
+                      "Y settled quit lost live ticks or wrote divergence tick 48000")
+
+        // 7g. testing == true must never write to disk on saveForTermination
+        g.testing = true
+        for _ in 0..<30 { g.archive.forward() }
+        let yDiskTestingBefore = try Data(contentsOf: yURL)
+        Study.require(g.jumpToSelectedLineageDivergence(autoCompare: false))
+        Study.require(g.saveForTermination())
+        let yDiskTestingAfter = try Data(contentsOf: yURL)
+        Study.require(yDiskTestingAfter == yDiskTestingBefore, "testing mode must never write disk on termination")
+        print("termination_save_replay_all_ok")
+    }
+
     print("OBSERVE_INTEGRATION_STUDY_ALL_OK", "heavyBytes=\(heavyData.count)")
 }
