@@ -6721,6 +6721,7 @@ final class StageClock {
         if args.contains("--closure") {shutterTest();if args.count==1 {return}}
         if args.contains("--shelf") {shelfTest();if args.count==1 {return}}
         if args==["--vista-fit"] {try vistaFit();return}
+        if args==["--gpu-opt-check"] {try gpuOptCheck();return}
         if args.contains("--berths") {berthTest()}
         if args.contains("--grip") {gripTest()}
         if args==["--frontage-fit"] {frontageTest();return}
