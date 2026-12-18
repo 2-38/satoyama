@@ -91,7 +91,8 @@ func observeIntegrationTests() throws {
         ("missing_nesting", { $0.world.ecology.nesting = nil }),
         ("bad_sparrow_version", { $0.world.setting.sparrowVersion = 1 }),
         ("bad_nest_lot", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 999)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 999)
             $0.world.ecology.nesting?.nests.append(
                 SparrowNest(id: 999, lot: 99, mother: 1, father: 2, stage: .building, progress: 0.5,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: 0,
@@ -99,7 +100,8 @@ func observeIntegrationTests() throws {
             )
         }),
         ("nan_nest_progress", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 998)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 998)
             $0.world.ecology.nesting?.nests.append(
                 SparrowNest(id: 998, lot: 35, mother: 1, father: 2, stage: .building, progress: .nan,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: 0,
@@ -107,7 +109,8 @@ func observeIntegrationTests() throws {
             )
         }),
         ("negative_mother_timer", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 997)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 997)
             $0.world.ecology.nesting?.nests.append(
                 SparrowNest(id: 997, lot: 35, mother: 1, father: 2, stage: .building, progress: 0.4,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: nil,
@@ -115,21 +118,24 @@ func observeIntegrationTests() throws {
             )
         }),
         ("duplicate_nest_id", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 996)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 996)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 996, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0),
                 SparrowNest(id: 996, lot: 1, mother: 3, father: 4, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
             ]
         }),
         ("duplicate_nest_lot", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 995)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 995)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 994, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0),
                 SparrowNest(id: 995, lot: 0, mother: 3, father: 4, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
             ]
         }),
         ("same_mother_father", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 993)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 993)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 993, lot: 0, mother: 7, father: 7, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
             ]
@@ -144,21 +150,24 @@ func observeIntegrationTests() throws {
             $0.world.ecology.nesting?.serial = -1
         }),
         ("nan_mother_target", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 992)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 992)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 992, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4,
                             startedAt: 0, stageAt: 0, motherTarget: P(.nan, 0))
             ]
         }),
         ("inf_father_target", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 991)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 991)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 991, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4,
                             startedAt: 0, stageAt: 0, fatherTarget: P(0, .infinity))
             ]
         }),
         ("stage_before_started", {
-            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 990)
+            let cur = $0.world.ecology.nesting?.serial ?? 0
+            $0.world.ecology.nesting?.serial = max(cur, 990)
             $0.world.ecology.nesting?.nests = [
                 SparrowNest(id: 990, lot: 0, mother: 1, father: 2, stage: .incubating, progress: 1.0,
                             startedAt: 100, stageAt: 50)

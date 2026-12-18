@@ -6,8 +6,8 @@
 //   and river fish eye (m==179) keeps its golden iris / dark pupil intact.
 // - UI tags 340 (7-day water budget panel) and 341 (observe pond/canal) avoid viewpoint tour range 300...339.
 //
-// Compile & run (headless, no GUI):
-//   xcrun swiftc -O -parse-as-library $(ls Sources/*.swift | grep -v '/Main.swift$') Tests/Visual/WaterworksCheck.swift \
+// Compile & run (headless, no GUI, from repo root):
+//   mkdir -p .build && xcrun swiftc -O -parse-as-library $(ls Sources/*.swift | grep -v '/main.swift$') Tests/Visual/WaterworksCheck.swift \
 //     -framework AppKit -framework Metal -framework MetalKit -framework QuartzCore -framework AVFoundation \
 //     -framework CoreImage -framework CoreMedia -framework CoreVideo -framework AudioToolbox \
 //     -o .build/waterworks-visual-check && .build/waterworks-visual-check
@@ -19,10 +19,13 @@ import simd
 @main struct WaterworksVisualCheck {
     static func main() throws {
         // 1. Build real v10 Hiroshima world in Era 1+ with active waterworks
+        let region = Region.japan(false)
         var setting = Setting()
-        setting.coast = .south; setting.latitude = 34.4; setting.longitude = 132.45
-        setting.land = .coast; setting.relief = .bay
-        let region = Place.geography(for: setting)
+        setting.coastline = true
+        setting.latitude = region.lat
+        setting.climate = region.climate
+        setting.terrain = 1
+        setting.altitude = Float(region.heights.reduce(0) { $0 + max($1, 0) }) / Float(region.heights.count)
         let start = Date(timeIntervalSince1970: 1_797_224_400) // 2026-12-14 14:00 JST
         let zone = TimeZone(secondsFromGMT: 9 * 3600)!
         var archive = Archive.natural(seed: 37, setting: setting, region: region, at: start, zone: zone)
@@ -73,6 +76,10 @@ import simd
         renderer.region(region, 37)
 
         let game = Game(renderer, true)
+        defer {
+            _ = game.sceneryFeed.set(false, game.archive)
+            game.sceneryFeed.clearTestPreferences()
+        }
         game.isPaused = true
         game.frame = NSRect(x: 0, y: 0, width: 1440, height: 810)
         game.resize()
@@ -87,6 +94,9 @@ import simd
 
         game.command(341)
         let obsCam = Waterworks.Site.observeCameras[0]
+        Study.require(distance(renderer.camera.center, obsCam.center) < 1e-3 &&
+                      abs(renderer.camera.radius - obsCam.radius) < 1e-3,
+                      "command 341 must aim camera at observeCameras[0]")
         Study.require(obsCam.eye.z < 32.4, "observeCameras[0] eye must stay south of northern cedar rim z=32.4, got z=\(obsCam.eye.z)")
 
         // 5. Offscreen Metal render verification:
