@@ -174,7 +174,7 @@ struct Archive:Codable {
         let point=snapshots.last(where:{$0.world.tick<=target && $0.world.tick >= (migration?.world.tick ?? 0)}) ?? migration
         var initial=world.setting
         if point==nil && commands.contains(where:{$0.kind==12}) {initial.sparrowVersion=nil}
-        else if point==nil && commands.contains(where:{$0.kind==17}) {initial.sparrowVersion=1}
+        else if point==nil && (initial.sparrowVersion ?? 0)>=2 {initial.sparrowVersion=1}
         if point==nil && commands.contains(where:{$0.kind==11}) {initial.streetVersion=nil}
         return Playback(world:point?.world ?? World(seed:origin,setting:initial),index:point?.count ?? 0)
     }
