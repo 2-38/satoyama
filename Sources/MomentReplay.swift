@@ -170,6 +170,7 @@ extension Game {
                 origin: request.origin,
                 horizonTick: horizon
             )
+            finishLineageMomentArrival(for: request)
             if !request.keepJournalOpen { journal = false }
             refresh()
             resize()
@@ -194,6 +195,7 @@ extension Game {
             jump = nil
         }
 
+        renderer.compareLineage = nil
         detachTrackingForMomentReplay()
         frozen = true
         speed = 0
@@ -222,6 +224,7 @@ extension Game {
         }
         guard completed.world.tick == pending.request.tick else {
             pendingMoment = nil
+            pendingLineagePostAction = nil
             jump = nil
             say("指定した時点を正確に再現できませんでした", 4)
             refresh()
@@ -244,6 +247,7 @@ extension Game {
             origin: pending.request.origin,
             horizonTick: pending.horizonTick
         )
+        finishLineageMomentArrival(for: pending.request)
         if !pending.request.keepJournalOpen {
             journal = false
         }
@@ -257,6 +261,7 @@ extension Game {
         guard let pending = pendingMoment else { return }
         pending.job.cancel()
         pendingMoment = nil
+        pendingLineagePostAction = nil
         jump?.cancel()
         jump = nil
         if activeMoment == nil && momentReturn != nil {
@@ -275,6 +280,8 @@ extension Game {
         stopTalk()
         pendingMoment?.job.cancel()
         pendingMoment = nil
+        pendingLineagePostAction = nil
+        renderer.compareLineage = nil
         activeMoment = nil
         replay = nil
         if !keepJournalOpen {
@@ -381,5 +388,6 @@ extension Game {
         journalSelectedEvent = nil
         journalCameraBookmarkID = nil
         journalPanel.resetForWorldChange()
+        resetLineageSessionForWorldChange()
     }
 }
