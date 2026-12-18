@@ -1,0 +1,606 @@
+import Foundation
+import simd
+
+/// Permanent regression suite for eave-nesting sparrows (sparrowVersion == 2, Event kind == 17).
+/// Exercises the real simulation, kinship stock, weather, disasters, parent loss, pulse boundaries,
+/// save/reload/rewind determinism, and legacy v9/old-archive compatibility.
+func sparrowNestTrials(auditDir: URL? = nil) throws {
+    let zone = TimeZone(secondsFromGMT: 9 * 3600)!
+    // Spring start (2026-04-05 09:00 JST) so breeding season begins immediately once the first house finishes.
+    let spring = Date(timeIntervalSince1970: 1_775_347_200)
+    // Winter start (2026-12-14 09:00 JST, same epoch as Year.swift) to verify seasonal transition into spring.
+    let winter = Date(timeIntervalSince1970: 1_797_224_400)
+
+    // 1. Natural progression across Hiroshima Bay and Hakodate Bay (multiple seeds).
+    for (north, seed, startDate) in [
+        (false, UInt64(81), spring),
+        (true,  UInt64(81), spring),
+        (false, UInt64(13), spring),
+        (true,  UInt64(37), winter)
+    ] {
+        let region = Region.japan(north)
+        var setting = Setting()
+        setting.coastline = true
+        setting.latitude = region.lat
+        setting.climate = region.climate
+        setting.terrain = north ? 2 : 1
+        var a = Archive.natural(seed: seed, setting: setting, region: region, at: startDate, zone: zone)
+        Study.require(a.dynamics == 9 && a.world.setting.sparrowVersion == 2 && a.world.ecology.nesting != nil)
+        Study.require(a.commands.filter { $0.kind == 17 }.count == 1)
+
+        // While still wilderness (no house built yet), ZERO eave nests may exist.
+        a.advanceCalendar(3 * Season.day)
+        Study.require(a.world.lots.allSatisfy { $0.use == .vacant })
+        Study.require(a.world.ecology.nesting?.nests.isEmpty == true)
+
+        var sawBuilding = false
+        var sawIncubating = false
+        var sawBrooding = false
+        var sawFledged = false
+        var trackedNestID: Int?
+        var trackedMother = 0
+        var trackedFather = 0
+        var trackedChicks = [Int]()
+        var broodingTick = 0
+
+        // Advance day-by-day up to 210 days to observe full natural lifecycle.
+        for _ in 0..<210 {
+            a.advanceCalendar(Season.day, reset: false)
+            if let nests = a.world.ecology.nesting?.nests {
+                for nest in nests {
+                    // Every active nest must sit on a real intact house/shop with valid eave clearance.
+                    let site = Study.value(SparrowEaveSite.locate(in: a.world, lot: nest.lot), "floating nest on lot \(nest.lot)")
+                    Study.require(site.roofClearance >= 0.14 && site.beamHalfWidth >= 0.04)
+                    if trackedNestID == nil {
+                        trackedNestID = nest.id
+                        trackedMother = nest.mother
+                        trackedFather = nest.father
+                    }
+                    if nest.id == trackedNestID {
+                        switch nest.stage {
+                        case .building:
+                            sawBuilding = true
+                        case .incubating:
+                            sawIncubating = true
+                            Study.require((3...4).contains(nest.eggs))
+                        case .brooding:
+                            sawBrooding = true
+                            if trackedChicks.isEmpty && !nest.chicks.isEmpty {
+                                trackedChicks = nest.chicks
+                                broodingTick = a.world.tick
+                                // Verify every hatched chick is a REAL Critter with real Stock genealogy (never forged!).
+                                for cid in trackedChicks {
+                                    let chick = Study.value(a.world.ecology.animals.first { $0.id == cid }, "missing real chick \(cid)")
+                                    Study.require(chick.species == .sparrow)
+                                    Study.require(chick.mother == trackedMother && chick.father == trackedFather)
+                                    Study.require(chick.nestID == nest.id && chick.nestRole == SparrowNestRole.nestling.rawValue)
+                                    let record = Study.value(a.world.ecology.stock?.family[cid], "missing genealogy record for chick \(cid)")
+                                    Study.require(record.mother == trackedMother && record.father == trackedFather)
+                                    Study.require(record.kind == Species.sparrow.rawValue)
+                                }
+                            }
+                        case .fledged:
+                            if !trackedChicks.isEmpty { sawFledged = true }
+                        }
+                    }
+                }
+            }
+            if sawFledged { break }
+        }
+        a.setInterval(1)
+        print("nest-natural", north ? "hakodate" : "hiroshima", "seed", seed,
+              "day", a.world.day, "building", sawBuilding, "incubating", sawIncubating,
+              "brooding", sawBrooding, "fledged", sawFledged, "chicks", trackedChicks,
+              "parents", trackedMother, trackedFather, "broodTick", broodingTick)
+        fflush(stdout)
+        Study.require(sawBuilding && sawIncubating && sawBrooding && sawFledged)
+        Study.require(!trackedChicks.isEmpty)
+
+        // Verify post-fledging independence and permanent K genealogy linkage.
+        a.advanceCalendar(12 * Season.day)
+        for cid in trackedChicks {
+            let record = Study.value(a.world.ecology.stock?.family[cid])
+            Study.require(record.mother == trackedMother && record.father == trackedFather)
+            if let live = a.world.ecology.animals.first(where: { $0.id == cid }) {
+                Study.require(live.nestRole == nil)
+            }
+        }
+
+        // Verify save/load + full from-zero rewind determinism.
+        let encoded = try PropertyListEncoder().encode(a)
+        var decoded = try PropertyListDecoder().decode(Archive.self, from: encoded)
+        try Test.same(a.world, decoded.world)
+        let midTick = broodingTick > 0 ? broodingTick : a.world.tick / 2
+        let midSnap = decoded.past(midTick).world
+        decoded.snapshots = []
+        try Test.same(decoded.past(midTick).world, midSnap)
+        try Test.same(decoded.past(a.world.tick).world, a.world)
+    }
+
+    // 2. Real-time 1x, 48x (span=12) and 120x (span=30) pulse-boundary continuity test!
+    // Must NEVER teleport a flying/perched parent or chick across an 18-minute pulse boundary.
+    try testPulseBoundaryContinuity(start: spring, zone: zone)
+
+    // 3. Real-time active feeding, straw delivery, fledging descent & landing test.
+    try testRealtimeTripsAndFledging(start: spring, zone: zone)
+
+    // 4. House demolition, meteor, disaster damage, and high-rise upgrade -> zero floating nests.
+    try testHouseLossAndDisasters(start: spring, zone: zone)
+
+    // 5. Parent death / absence in building, incubating, brooding (mother-only, father-only, both) & orphan fledgling.
+    try testParentDeathScenarios(start: spring, zone: zone)
+
+    // 6. Rain & high wind sheltering + deferred fledging.
+    try testRainAndWindSheltering(start: spring, zone: zone)
+
+    // 7. Legacy v0/v1/v9 isolation + idempotent kind=17 mid-stream upgrade + no double mating.
+    try testLegacyIsolationAndUpgrade(start: spring, zone: zone)
+
+    // 8. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
+    if let auditDir {
+        try testAuditFixtures(auditDir)
+    }
+    print("sparrowNestTrials OK")
+    fflush(stdout)
+}
+
+private func makeSpringHiroshima(_ seed: UInt64, _ start: Date, _ zone: TimeZone) -> Archive {
+    let region = Region.japan(false)
+    var setting = Setting()
+    setting.coastline = true
+    setting.latitude = region.lat
+    setting.climate = region.climate
+    setting.terrain = 1
+    return Archive.natural(seed: seed, setting: setting, region: region, at: start, zone: zone)
+}
+
+private func advanceUntilStage(_ a: inout Archive, _ target: SparrowNest.Stage, maxDays: Int = 90) -> SparrowNest {
+    for _ in 0..<(maxDays * 4) {
+        if let n = a.world.ecology.nesting?.nests.first(where: { $0.stage == target }) {
+            a.setInterval(1)
+            return n
+        }
+        a.advanceCalendar(6 * Season.hour, reset: false)
+    }
+    Study.fail("did not reach nesting stage \(target)")
+}
+
+private func testPulseBoundaryContinuity(start: Date, zone: TimeZone) throws {
+    var a = makeSpringHiroshima(81, start, zone)
+    _ = advanceUntilStage(&a, .building)
+    // Position the clock 30 ticks before an 18-minute pulse boundary during daytime.
+    for span in [1, 12, 30] {
+        var b = a
+        b.world.rain = false
+        b.world.atmosphere?.downpour = false
+        b.world.atmosphere?.override = -48
+        if let s = b.world.season {
+            let rem = Season.pulse - (s.elapsed % Season.pulse)
+            if rem > span * 40 {
+                b.advanceCalendar(rem - span * 25, reset: false)
+            }
+        }
+        b.setInterval(span)
+        var crossedPulse = false
+        var maxPlanar: Float = 0
+        var maxHeight: Float = 0
+        for _ in 0..<60 {
+            let before = Dictionary(uniqueKeysWithValues: b.world.ecology.animals.filter { $0.species == .sparrow }.map { ($0.id, $0) })
+            let prevPulse = b.world.wildTime
+            b.forward()
+            if b.world.wildTime > prevPulse { crossedPulse = true }
+            for cur in b.world.ecology.animals where cur.species == .sparrow {
+                guard let prev = before[cur.id], let pf = prev.flight, let cf = cur.flight else { continue }
+                let dp = distance(prev.p, cur.p)
+                let dh = abs(pf.height - cf.height)
+                maxPlanar = max(maxPlanar, dp)
+                maxHeight = max(maxHeight, dh)
+                Study.require(dp < 0.25 && dh < 0.22 && cf.validPose)
+            }
+        }
+        print("pulse-boundary span", span, "crossed", crossedPulse, "maxPlanar", maxPlanar, "maxHeight", maxHeight)
+        Study.require(crossedPulse)
+    }
+}
+
+private func testRealtimeTripsAndFledging(start: Date, zone: TimeZone) throws {
+    var a = makeSpringHiroshima(81, start, zone)
+    // Advance to building in daytime.
+    var nest = advanceUntilStage(&a, .building)
+    while a.world.hour < 8 || a.world.hour > 15 {
+        a.advanceCalendar(Season.hour)
+    }
+    a.setInterval(1)
+    a.world.rain = false
+    a.world.atmosphere?.downpour = false
+    a.world.atmosphere?.override = -48
+    if let refreshed = a.world.ecology.nesting?.nest(for: nest.id) { nest = refreshed }
+    Study.require(nest.stage == .building)
+    let startDeliveries = nest.deliveries
+    var sawCarryStraw = false
+    var sawWeave = false
+    for _ in 0..<600 {
+        let prev = a.world
+        a.forward()
+        let mid = a.world.interpolated(from: prev, 0.5)
+        Study.require(mid.ecology.animals.count == a.world.ecology.animals.count)
+        for b in a.world.ecology.animals where b.nestID == nest.id {
+            if b.nestRole == SparrowNestRole.carryStraw.rawValue { sawCarryStraw = true }
+            if b.nestRole == SparrowNestRole.weaveNest.rawValue { sawWeave = true }
+        }
+        if let cur = a.world.ecology.nesting?.nest(for: nest.id), cur.deliveries > startDeliveries, sawCarryStraw, sawWeave {
+            break
+        }
+    }
+    Study.require(sawCarryStraw && sawWeave)
+    let afterDeliveries = a.world.ecology.nesting?.nest(for: nest.id)?.deliveries ?? 0
+    Study.require(afterDeliveries > startDeliveries)
+
+    // Advance to brooding (real hatched chicks!) and watch real-time larva carry & bill-to-bill feeding.
+    nest = advanceUntilStage(&a, .brooding)
+    while a.world.hour < 8 || a.world.hour > 15 {
+        a.advanceCalendar(Season.hour)
+    }
+    a.setInterval(1)
+    a.world.rain = false
+    a.world.atmosphere?.override = -48
+    let startFeedings = nest.feedings
+    var sawCarryFood = false
+    var sawFeedChick = false
+    for _ in 0..<500 {
+        a.forward()
+        for b in a.world.ecology.animals where b.nestID == nest.id {
+            if b.nestRole == SparrowNestRole.carryFood.rawValue { sawCarryFood = true }
+            if b.nestRole == SparrowNestRole.feedChick.rawValue { sawFeedChick = true }
+        }
+        if let cur = a.world.ecology.nesting?.nest(for: nest.id), cur.feedings > startFeedings, sawCarryFood, sawFeedChick {
+            break
+        }
+    }
+    Study.require(sawCarryFood && sawFeedChick)
+    let afterFeedings = a.world.ecology.nesting?.nest(for: nest.id)?.feedings ?? 0
+    Study.require(afterFeedings > startFeedings)
+
+    // Advance to just before day 14 of brooding, then cross the fledging trigger at 1x speed to observe live launch & landing!
+    guard let hatchedAt = a.world.ecology.nesting?.nest(for: nest.id)?.hatchedAt else { Study.fail("missing hatchedAt") }
+    let fledgePulse = hatchedAt + SparrowNest.nestlingDuration
+    let preTarget = fledgePulse - 2
+    let needPulses = max(0, preTarget - a.world.wildTime)
+    if needPulses > 0 {
+        a.advanceCalendar(needPulses * Season.pulse)
+    }
+    let chickIDs = a.world.ecology.nesting?.nest(for: nest.id)?.chicks ?? []
+    Study.require(!chickIDs.isEmpty)
+    // If it's evening/night, advance to 06:28 (just before 06:30 fledging window) so chicks stay in nest until 1x!
+    if a.world.hour < 6.45 || a.world.hour > 16.5 {
+        let targetHour: Float = 6.47
+        let dh = targetHour >= a.world.hour ? (targetHour - a.world.hour) : (24 - a.world.hour + targetHour)
+        let tenths = Int(dh * Float(Season.hour))
+        if tenths > 0 { a.advanceCalendar(tenths) }
+    }
+    // Now advance to 10 ticks before the next pulse (or fledgePulse) while keeping rain off.
+    if a.world.wildTime < fledgePulse - 1 {
+        a.advanceCalendar((fledgePulse - 1 - a.world.wildTime) * Season.pulse)
+    }
+    if a.world.hour < 6.5 {
+        let remToSixThirty = Int((6.5 - a.world.hour) * Float(Season.hour))
+        if remToSixThirty > 20 { a.advanceCalendar(remToSixThirty - 10) }
+    } else if let rem = a.world.season.map({ Season.pulse - ($0.elapsed % Season.pulse) }), rem > 25 {
+        a.advanceCalendar(rem - 10)
+    }
+    a.setInterval(1)
+    a.world.rain = false; a.world.atmosphere?.downpour = false; a.world.atmosphere?.override = -48
+    for _ in 0..<80 {
+        a.forward()
+        if a.world.ecology.animals.contains(where: { chickIDs.contains($0.id) && $0.nestRole == SparrowNestRole.fledging.rawValue }) {
+            break
+        }
+    }
+    var sawFledgingAirborne = false
+    var sawLandedFledgling = false
+    for _ in 0..<180 {
+        let prev = a.world
+        a.forward()
+        for cid in chickIDs {
+            guard let c = a.world.ecology.animals.first(where: { $0.id == cid }), let f = c.flight else { continue }
+            if c.nestRole == SparrowNestRole.fledging.rawValue && f.height > 0.1 {
+                sawFledgingAirborne = true
+                if let p = prev.ecology.animals.first(where: { $0.id == cid }), let pf = p.flight {
+                    Study.require(abs(pf.height - f.height) < 0.22 && distance(p.p, c.p) < 0.22)
+                }
+            }
+            if c.nestRole == SparrowNestRole.fledgling.rawValue && f.height == 0 {
+                sawLandedFledgling = true
+                // Landed chick must be outside house wall box.
+                if let n = a.world.ecology.nesting?.nest(for: nest.id) {
+                    let d = abs(c.p - a.world.site(n.lot))
+                    Study.require(d.x > 3.5 || d.y > 3.2)
+                }
+            }
+        }
+        if sawFledgingAirborne && sawLandedFledgling { break }
+    }
+    print("realtime trips OK: deliveries", startDeliveries, "->", afterDeliveries,
+          "feedings", startFeedings, "->", afterFeedings,
+          "fledgingAir", sawFledgingAirborne, "landed", sawLandedFledgling)
+    Study.require(sawFledgingAirborne && sawLandedFledgling)
+}
+
+private func testHouseLossAndDisasters(start: Date, zone: TimeZone) throws {
+    var base = makeSpringHiroshima(81, start, zone)
+    let nest = advanceUntilStage(&base, .brooding)
+    let lotIdx = nest.lot
+    let sitePos = base.world.site(lotIdx)
+
+    // Case A: Player demolishes the nesting house (kind == 3).
+    var demo = base
+    demo.inject(3, sitePos)
+    demo.forward()
+    Study.require(demo.world.ecology.nesting?.nest(for: nest.id) == nil)
+    Study.require(SparrowEaveSite.locate(in: demo.world, lot: lotIdx) == nil)
+    // Surviving parents must have valid flight poses and cleared nestID.
+    for pid in [nest.mother, nest.father] {
+        if let p = demo.world.ecology.animals.first(where: { $0.id == pid }) {
+            Study.require(p.nestID == nil && p.flight?.validPose == true)
+        }
+    }
+
+    // Case B: House upgraded to modern apartment (.flat) or .tower.
+    var upgraded = base
+    upgraded.world.lots[lotIdx].use = .flat
+    upgraded.forward()
+    Study.require(upgraded.world.ecology.nesting?.nest(for: nest.id) == nil)
+
+    // Case C: Disaster damages house (lot.damage > 0) when chicks are near fledging (>= 72% age).
+    var disaster = base
+    if let hatched = nest.hatchedAt {
+        let delta = max(0, hatched + Int(Float(SparrowNest.nestlingDuration) * 0.80) - disaster.world.wildTime)
+        if delta > 0 { disaster.advanceCalendar(delta * Season.pulse) }
+    }
+    if let active = disaster.world.ecology.nesting?.nest(for: nest.id), !active.chicks.isEmpty {
+        let oldChicks = active.chicks
+        disaster.setInterval(1)
+        disaster.world.lots[lotIdx].damage = 320
+        disaster.forward()
+        Study.require(disaster.world.ecology.nesting?.nest(for: nest.id) == nil)
+        // Near-fledging chicks should emergency-fledge rather than vanish or float!
+        for cid in oldChicks {
+            let c = Study.value(disaster.world.ecology.animals.first { $0.id == cid }, "older chick should emergency-fledge")
+            Study.require(c.nestRole == SparrowNestRole.fledging.rawValue)
+        }
+    }
+    print("house loss, upgrade & disaster cleanup OK")
+}
+
+private func testParentDeathScenarios(start: Date, zone: TimeZone) throws {
+    // A. Father dies during incubating -> mother completes incubation & hatches real chicks solo!
+    var incBase = makeSpringHiroshima(81, start, zone)
+    let incNest = advanceUntilStage(&incBase, .incubating)
+    var soloMom = incBase
+    soloMom.world.ecology.animals.removeAll { $0.id == incNest.father }
+    var hatchedSolo = false
+    for _ in 0..<20 {
+        soloMom.advanceCalendar(Season.day, reset: false)
+        if let n = soloMom.world.ecology.nesting?.nest(for: incNest.id), n.stage == .brooding, !n.chicks.isEmpty {
+            hatchedSolo = true; break
+        }
+    }
+    Study.require(hatchedSolo)
+
+    // B. Mother dies during incubating -> nest abandons cleanly and father returns to flock, NEVER shown as fledged!
+    var noMom = incBase
+    noMom.world.ecology.animals.removeAll { $0.id == incNest.mother }
+    noMom.setInterval(1)
+    for _ in 0..<150 { noMom.forward() }
+    let abandoned = noMom.world.ecology.nesting?.nest(for: incNest.id)
+    Study.require(abandoned == nil || (abandoned?.stage == .fledged && (abandoned?.fledgedTotal ?? 0) == 0))
+    Study.require(SparrowNesting.summaryLine(noMom.world, incNest.father) == nil)
+    Study.require(!(SparrowNesting.menuSuffix(noMom.world)?.contains("巣立ち") ?? false))
+    if let dad = noMom.world.ecology.animals.first(where: { $0.id == incNest.father }) {
+        Study.require(dad.nestID == nil || abandoned?.stage == .fledged)
+    }
+
+    // C. One parent dies during brooding (test BOTH father-only and mother-only survival) -> chicks still fed & fledge!
+    var broodBase = makeSpringHiroshima(81, start, zone)
+    let broodNest = advanceUntilStage(&broodBase, .brooding)
+    for killMother in [false, true] {
+        var solo = broodBase
+        let victim = killMother ? broodNest.mother : broodNest.father
+        let survivor = killMother ? broodNest.father : broodNest.mother
+        solo.world.ecology.animals.removeAll { $0.id == victim }
+        solo.setInterval(1)
+        solo.world.rain = false
+        solo.world.atmosphere?.override = -48
+        while solo.world.hour < 8 || solo.world.hour > 15 { solo.advanceCalendar(Season.hour) }
+        solo.setInterval(1)
+        let beforeFeed = solo.world.ecology.nesting?.nest(for: broodNest.id)?.feedings ?? 0
+        for _ in 0..<450 { solo.forward() }
+        let afterFeed = solo.world.ecology.nesting?.nest(for: broodNest.id)?.feedings ?? 0
+        Study.require(afterFeed > beforeFeed)
+        Study.require(solo.world.ecology.animals.contains { $0.id == survivor })
+    }
+
+    // D. Both parents die during early brooding -> helpless chicks perish cleanly, no stuck nest!
+    var bothDead = broodBase
+    bothDead.world.ecology.animals.removeAll { $0.id == broodNest.mother || $0.id == broodNest.father }
+    bothDead.setInterval(1)
+    bothDead.forward()
+    let closed = bothDead.world.ecology.nesting?.nest(for: broodNest.id)
+    Study.require(closed == nil || (closed?.stage == .fledged && closed?.chicks.isEmpty == true))
+    print("parent death / solo rearing scenarios OK")
+}
+
+private func testRainAndWindSheltering(start: Date, zone: TimeZone) throws {
+    var a = makeSpringHiroshima(81, start, zone)
+    let nest = advanceUntilStage(&a, .building)
+    while a.world.hour < 8 || a.world.hour > 15 { a.advanceCalendar(Season.hour) }
+    a.setInterval(1)
+    // Force rain on!
+    a.inject(5, .zero)
+    if !a.world.rain { a.inject(5, .zero) }
+    Study.require(a.world.rain)
+    var sawShelter = false
+    for _ in 0..<120 {
+        a.forward()
+        if a.world.ecology.animals.contains(where: { $0.nestID == nest.id && $0.state == "雨宿り" }) {
+            sawShelter = true; break
+        }
+    }
+    Study.require(sawShelter)
+
+    // Verify fledging-age chick waits during rain instead of launching into a downpour.
+    var b = makeSpringHiroshima(81, start, zone)
+    let bNest = advanceUntilStage(&b, .brooding)
+    if let hatched = bNest.hatchedAt {
+        let delta = max(0, hatched + SparrowNest.nestlingDuration + 4 - b.world.wildTime)
+        if delta > 0 { b.advanceCalendar(delta * Season.pulse) }
+    }
+    if let live = b.world.ecology.nesting?.nest(for: bNest.id), !live.chicks.isEmpty {
+        b.setInterval(1)
+        b.world.rain = true
+        b.world.atmosphere?.override = 48
+        let countBefore = live.chicks.count
+        for _ in 0..<20 { b.forward() }
+        let countAfter = b.world.ecology.nesting?.nest(for: bNest.id)?.chicks.count ?? 0
+        Study.require(countAfter == countBefore)
+    }
+    print("rain and wind sheltering OK")
+}
+
+private func testLegacyIsolationAndUpgrade(start: Date, zone: TimeZone) throws {
+    // 1. Classic v0 (sparrowVersion == nil) -> kind=12 -> kind=17 (idempotent) -> full from-0 replay!
+    var legacySetting = Setting()
+    legacySetting.sparrowVersion = nil
+    var c = Archive(seed: 81, setting: legacySetting)
+    for _ in 0..<60 { c.forward() }
+    let pre12 = c.world
+    c.forward()
+    c.upgradeSparrows()
+    for _ in 0..<60 { c.forward() }
+    let pre17 = c.world
+    Study.require(pre17.ecology.nesting == nil && pre17.setting.sparrowVersion == 1)
+    c.forward()
+    c.startSparrowNesting()
+    c.startSparrowNesting() // idempotent!
+    Study.require(c.commands.filter { $0.kind == 17 }.count == 1)
+    Study.require(c.world.setting.sparrowVersion == 2 && c.world.ecology.nesting != nil)
+    for _ in 0..<180 { c.forward() }
+    let post17 = c.world
+    c.snapshots = []
+    try Test.same(c.past(pre12.tick).world, pre12)
+    try Test.same(c.past(pre17.tick).world, pre17)
+    try Test.same(c.past(post17.tick).world, post17)
+
+    // 2. Simulated existing v9 natural world (sparrowVersion == 1, NO kind=17) upgraded mid-stream via startSparrowNesting().
+    let region = Region.japan(false)
+    var v9Setting = Setting()
+    v9Setting.coastline = true
+    v9Setting.latitude = region.lat
+    v9Setting.climate = region.climate
+    v9Setting.terrain = 1
+    v9Setting.origin = CivilOrigin(start, zone)
+    v9Setting.sparrowVersion = 1
+    var v9 = Archive(seed: 81, setting: v9Setting, region: region)
+    v9.lastWall = CivilOrigin.instant(start)
+    v9.startHouseholds()
+    v9.startHydrology()
+    // Advance 35 days as pure v9 (must NOT auto-enable nesting!).
+    v9.advanceCalendar(35 * Season.day)
+    Study.require(v9.dynamics == 9 && v9.world.setting.sparrowVersion == 1 && v9.world.ecology.nesting == nil)
+    let beforeUpgrade = v9.world
+    // Remember any female already pregnant before kind=17 so she is never double-mated.
+    let prePregnant = Set(beforeUpgrade.ecology.animals.filter { $0.species == .sparrow && $0.due > 0 }.map { $0.id })
+
+    v9.forward()
+    v9.startSparrowNesting()
+    v9.startSparrowNesting() // idempotent!
+    Study.require(v9.dynamics == 9 && v9.commands.filter { $0.kind == 17 }.count == 1)
+    Study.require(v9.world.setting.sparrowVersion == 2 && v9.world.ecology.nesting != nil)
+    let rightAfterUpgrade = v9.world
+    let upgradeTick = rightAfterUpgrade.tick
+    v9.forward()
+
+    var sawNextNest = false
+    for _ in 0..<60 {
+        v9.advanceCalendar(Season.day, reset: false)
+        if let nests = v9.world.ecology.nesting?.nests, !nests.isEmpty {
+            sawNextNest = true
+            // None of the previously pregnant females should have been hijacked while due > 0.
+            for n in nests where n.stage == .building {
+                if let mom = v9.world.ecology.animals.first(where: { $0.id == n.mother }) {
+                    Study.require(mom.due == 0)
+                }
+            }
+            if nests.contains(where: { $0.stage == .brooding }) { break }
+        }
+    }
+    v9.setInterval(1)
+    Study.require(sawNextNest)
+    let afterUpgrade = v9.world
+
+    // Verify full replay from tick 0 without snapshots crosses the kind=17 boundary bit-identically!
+    v9.snapshots = []
+    try Test.same(v9.past(beforeUpgrade.tick).world, beforeUpgrade)
+    try Test.same(v9.past(upgradeTick).world, rightAfterUpgrade)
+    try Test.same(v9.past(afterUpgrade.tick).world, afterUpgrade)
+    print("legacy isolation & mid-stream kind=17 replay OK (prePregnant:", prePregnant.count, ")")
+}
+
+private func testAuditFixtures(_ root: URL) throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+    for name in ["old730.plist", "mixed.plist"] {
+        let src = root.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: src.path) else {
+            Study.fail("missing audit fixture \(src.path)")
+        }
+        let origBytes = try Data(contentsOf: src)
+        let copyURL = tmp.appendingPathComponent(name)
+        try origBytes.write(to: copyURL)
+
+        var a = try Store(url: copyURL).load()
+        let saved = a.world
+        Study.require(saved.ecology.nesting == nil)
+        Study.require((a.dynamics ?? 1) <= 9)
+
+        // Verify bit-exact replay of the old archive from snapshots and from zero.
+        let sparrowKinBefore = saved.ecology.stock?.family.values.filter { $0.kind == Species.sparrow.rawValue }.count ?? 0
+        try Test.same(a.past(saved.tick).world, saved)
+        var fromZero = a
+        fromZero.snapshots = []
+        try Test.same(fromZero.past(saved.tick).world, saved)
+
+        // Advance without enabling kind=17 -> nesting must remain nil (no retroactive migration!).
+        let countBefore = a.commands.count
+        for _ in 0..<60 { a.forward() }
+        Study.require(a.world.ecology.nesting == nil && a.commands.filter { $0.kind == 17 }.isEmpty)
+        let sparrowKinAfter = a.world.ecology.stock?.family.values.filter { $0.kind == Species.sparrow.rawValue }.count ?? 0
+        Study.require(sparrowKinAfter >= sparrowKinBefore)
+
+        // Now test opt-in mid-stream kind=17 on a separate copy (matching future integration path).
+        var optIn = try Store(url: copyURL).load()
+        let preTick = optIn.world.tick
+        let preWorld = optIn.world
+        optIn.forward()
+        let optTick = optIn.world.tick
+        optIn.startSparrowNesting()
+        optIn.startSparrowNesting()
+        Study.require(optIn.commands.filter { $0.kind == 17 }.count == 1)
+        let rightAfterOptIn = optIn.world
+        for _ in 0..<120 { optIn.forward() }
+        let postWorld = optIn.world
+        optIn.snapshots = []
+        try Test.same(optIn.past(preTick).world, preWorld)
+        try Test.same(optIn.past(optTick).world, rightAfterOptIn)
+        try Test.same(optIn.past(postWorld.tick).world, postWorld)
+
+        // Original fixture file must remain 100% byte-identical and untouched.
+        let afterBytes = try Data(contentsOf: src)
+        Study.require(origBytes == afterBytes)
+        print("audit fixture", name, "dynamics", a.dynamics ?? -1, "tick", saved.tick,
+              "sparrowKin", sparrowKinBefore, "cmds", countBefore, "replay + opt-in kind=17 OK")
+        fflush(stdout)
+    }
+}
