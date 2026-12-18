@@ -313,7 +313,8 @@ extension Mesh {
         pose()
 
         // 1. Pond water surface (expands outward along trapezoidal inner embankment as fill rises!)
-        if fill > 0.015 {
+        // Shown whenever usable water remains (reservoir.pondStored > 1e-6); vanishes cleanly when empty.
+        if world.reservoir.pondStored > 1e-6 {
             let t = sat((waterY - Waterworks.Site.bedY) / max(0.01, Waterworks.Site.crestY - Waterworks.Site.bedY))
             let hx = floorH.x + (inH.x - floorH.x) * t + 0.04
             let hz = floorH.y + (inH.y - floorH.y) * t + 0.04
@@ -372,8 +373,8 @@ extension Mesh {
             }
         }
 
-        // 3. East spillway overflow cascade when pond is full / spilling
-        let spilling = (world.atmosphere?.pondSpill ?? 0) > 1e-6 || fill >= 0.985
+        // 3. East spillway overflow cascade ONLY when water is actually spilling over the weir.
+        let spilling = (world.atmosphere?.pondSpill ?? 0) > 1e-6
         if spilling {
             let spZ = c.y
             let x0 = c.x + inH.x - 0.08
@@ -407,9 +408,9 @@ extension Mesh {
             let southEndZ = Waterworks.Site.canalSouthEndZ
             let levelY: Float = releasing ? 0.695 : (0.615 + 0.045 * fill)
             let hw: Float = 0.23
-            let matVal: Float = releasing ? 179.45 : 179.15
+            let matVal: Float = releasing ? 179.45 : 179.05
             let flowCol = releasing ? rgb(0x366571) : rgb(0x2e5356)
-            let depthA: Float = releasing ? 0.55 : 0.28
+            let depthA: Float = releasing ? 0.55 : 0.24
 
             func ribbon(_ x0: Float, _ z0: Float, _ x1: Float, _ z1: Float) {
                 let k0 = start

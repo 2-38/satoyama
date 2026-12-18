@@ -275,10 +275,15 @@ extension World {
         let fillPct = Int((pondFillRatio * 100).rounded())
         let pondLine: String
         if spec.active {
+            let spilling = (atmosphere?.pondSpill ?? 0) > 1e-6
+            let releasing = (atmosphere?.pondRelease ?? 0) > 1e-6
             let flowState: String
-            if (atmosphere?.pondSpill ?? 0) > 1e-6 || pondFillRatio >= 0.985 { flowState = "満水・余水吐から越流中" }
-            else if (atmosphere?.pondRelease ?? 0) > 1e-6 { flowState = "水路へ放流中" }
-            else if pondFillRatio < 0.02 { flowState = "枯渇（実流入待ち）" }
+            if spilling && releasing { flowState = "余水吐から越流中・水路へ放流中" }
+            else if spilling { flowState = "満水・余水吐から越流中" }
+            else if releasing { flowState = "水路へ放流中" }
+            else if reservoir.pondStored <= 1e-6 { flowState = "枯渇（実流入待ち）" }
+            else if pondFillRatio >= 0.95 { flowState = "満水付近・貯水待機中" }
+            else if pondFillRatio < 0.20 { flowState = "残量少・貯水待機中" }
             else { flowState = "貯水待機中" }
             pondLine = "ため池：\(spec.stage.label)\n貯水 \(String(format: "%.1f", pondEq)) / \(String(format: "%.1f", pondCapEq))（\(fillPct)%・\(flowState)）"
         } else {
