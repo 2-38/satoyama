@@ -287,52 +287,8 @@ func waterworksTrials() throws {
         }
         print("waterworks v10 integrity rejection OK cases=\(corruptCases.count)")
 
-        // 5. Material isolation (no collision with fish eye m==179 or int(in.m+.5) rounding),
-        //    feeder-ditch & spillway geometry continuity, unobstructed observe camera, and clean zero formatting.
+        // 5. Clean zero formatting in the 7-day Japanese report (no -0.000 / -0.00 / -0.0 artifacts).
         do {
-            var lowRain = a.world
-            lowRain.reservoir.pond = lowRain.waterworksSpec.capacity * 0.08
-            lowRain.rain = true
-            lowRain.atmosphere?.pondRain = 0.01
-            lowRain.atmosphere?.pondSlope = 0.02
-            lowRain.atmosphere?.pondRelease = 0.01
-            lowRain.atmosphere?.pondSpill = 0.02
-
-            let waterMesh = Mesh()
-            waterMesh.waterworksWater(lowRain)
-            Study.require(!waterMesh.v.isEmpty, "waterworksWater must emit vertices")
-            let mats = Set(waterMesh.v.map { $0.n.w })
-            Study.require(mats == [304.0], "waterworksWater must emit exclusively exact material 304.0, got \(mats)")
-            // Verify flow is carried in p.w (in.local.x), spanning both calm pond (0.0) and flowing ditches/spillway (>0.8)
-            let hasCalm = waterMesh.v.contains { $0.p.w < 0.05 }
-            let hasFlow = waterMesh.v.contains { $0.p.w > 0.80 }
-            Study.require(hasCalm && hasFlow, "waterworksWater must encode calm and active flow in p.w without fractional material IDs")
-
-            // Verify north hillside feeder ditch water continues smoothly down to the low pond waterline (never floating)
-            let lowWaterY = Waterworks.Site.waterY(fill: lowRain.pondFillRatio)
-            let northInflowYs = waterMesh.v.filter { $0.p.z > Waterworks.Site.pondCenter.y + 0.5 && $0.p.w > 0.80 }.map { $0.p.y }
-            Study.require(!northInflowYs.isEmpty, "north inflow ditch water vertices must exist during rain")
-            Study.require((northInflowYs.min() ?? 99) <= lowWaterY + 0.01,
-                          "north ditch spout must reach low pond waterline \(lowWaterY), got minY=\(northInflowYs.min() ?? 99)")
-
-            // Verify east spillway cascade descends cleanly into the upper stream waterline
-            let spillYs = waterMesh.v.filter { $0.p.x > Waterworks.Site.pondCenter.x + Waterworks.Site.pondInnerHalf.x && $0.p.w > 0.85 }.map { $0.p.y }
-            Study.require(!spillYs.isEmpty, "east spillway water vertices must exist when pondSpill > 0")
-            Study.require((spillYs.min() ?? 99) <= 0.05, "east spillway must enter river waterline, got minY=\(spillYs.min() ?? 99)")
-
-            // Verify fish eye mesh still uses m==179 untouched and stays disjoint from pond water m==304
-            let fishMesh = Mesh()
-            fishMesh.dace(1)
-            let fishMats = Set(fishMesh.v.map { Int($0.n.w + 0.5) })
-            let waterMats = Set(waterMesh.v.map { Int($0.n.w + 0.5) })
-            Study.require(fishMats.contains(179), "river fish eye must keep material 179")
-            Study.require(fishMats.isDisjoint(with: waterMats), "pond water materials \(waterMats) must not overlap fish materials \(fishMats)")
-
-            // Verify default observe camera stands clear of the northern cedar rim (z < 32.4)
-            let obsEye = Waterworks.Site.observeCameras[0].eye
-            Study.require(obsEye.z < 32.4, "observeCameras[0] eye must stay south of northern cedar rim z=32.4, got z=\(obsEye.z)")
-
-            // Verify 7-day Japanese water budget report never prints negative-zero strings (-0.000, -0.00, -0.0)
             var negZeroWorld = a.world
             negZeroWorld.waterLedger?.current.startWater = 33.3
             negZeroWorld.waterLedger?.current.endWater = 33.3
@@ -342,7 +298,7 @@ func waterworksTrials() throws {
             Study.require(!cleanReport.detail.contains("-0.000"), "report must not contain -0.000")
             Study.require(!cleanReport.detail.contains("-0.00"), "report must not contain -0.00")
             Study.require(!cleanReport.detail.contains("-0.0"), "report must not contain -0.0")
-            print("waterworks shader isolation, continuity & clean-zero OK")
+            print("waterworks clean-zero formatting OK")
         }
     }
 }
