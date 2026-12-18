@@ -529,9 +529,9 @@ extension Mesh {
         // Subtle breathing + hungry begging stretch upward/forward toward the feeding parent.
         let wobble = sin(t * 14.5 + phase) * 0.0012 * g
         let breathe = sin(t * 4.8 + phase) * 0.0006
-        let stretchY: Float = 0.0052 * g
+        let stretchY: Float = 0.0042 * g
         let stretchZ: Float = 0.0072 * g
-        let headPitch: Float = -0.22 * g
+        let headPitch: Float = -0.19 * g
         let headRot = simd_float3x3(simd_quatf(angle: headPitch, axis: east))
         let neckPivot = V(0, 0.0245 * scaleBody, 0.0050 * scaleBody)
         let headCenterBase = V(0, 0.0325 * scaleBody, 0.0068 * scaleBody)
