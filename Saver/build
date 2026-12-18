@@ -73,7 +73,13 @@ if [[ ${1:-} == compatible ]]; then
     codesign --verify --strict --deep "$previous"
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$previous/Contents/Info.plist")" = run.kan.satoyama.scenery
     prev_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$previous/Contents/Info.plist")
-    [[ "$prev_ver" =~ ^[0-9]+$ ]] && test "$prev_ver" -le 11
+    case "$prev_ver" in
+        ""|*[!0-9]*) echo "invalid previous CFBundleVersion: $prev_ver" >&2; exit 1 ;;
+    esac
+    if [[ "$prev_ver" -lt 1 || "$prev_ver" -gt 11 ]]; then
+        echo "unsupported previous CFBundleVersion: $prev_ver" >&2
+        exit 1
+    fi
     old="$previous/Contents/Resources/Assets"
     validate_resource_tree "$old"
     test -s "$old/Scene.msl"
@@ -116,9 +122,9 @@ stage="$name"
 if [[ ${1:-} == compatible ]];then
     mkdir -p .build/Compatible
     name=.build/Compatible/Satoyama.saver
-    stage=".build/Compatible/.Satoyama.saver.staging.$$"
-    rm -rf "$stage"
-    trap 'rm -rf "$stage"' EXIT
+    stage_root=$(mktemp -d .build/Compatible/.stage.XXXXXXXX)
+    stage="$stage_root/Satoyama.saver"
+    trap 'rm -rf "$stage_root"' EXIT
 else
     rm -rf "$name/Contents/Resources"/Woodland*.bundle
 fi
@@ -159,6 +165,7 @@ codesign --verify --deep --strict "$stage"
 if [[ ${1:-} == compatible ]]; then
     rm -rf "$name"
     mv "$stage" "$name"
+    rm -rf "$stage_root"
     trap - EXIT
     codesign --verify --deep --strict "$name"
 fi
