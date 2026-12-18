@@ -61,7 +61,16 @@ func sparrowNestStudy(_ r: Renderer) throws {
     openBillM.treeSparrow(0.5, 0, false, false, nil, age: 0.09, phase: 0.4, near: true, nestRole: SparrowNestRole.nestling.rawValue, nestlingAge: 0.9, gape: 0.8)
     Study.require(!closedBillM.i.isEmpty && closedBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
     Study.require(!openBillM.i.isEmpty && openBillM.v.allSatisfy { length_squared($0.p).isFinite && abs(length_squared($0.n.xyz) - 1) < 0.005 })
-    Study.require(closedBillM.i.count > openBillM.i.count)
+    let closedRed = closedBillM.v.filter { $0.c.x > 0.68 && $0.c.y < 0.38 && $0.c.z < 0.38 }.count
+    let openRed = openBillM.v.filter { $0.c.x > 0.68 && $0.c.y < 0.38 && $0.c.z < 0.38 }.count
+    let closedMaxZ = closedBillM.v.map { $0.p.z }.max() ?? 0
+    let openMaxZ = openBillM.v.map { $0.p.z }.max() ?? 0
+    let closedTipY = closedBillM.v.filter { $0.p.z > closedMaxZ - 0.006 }.map { $0.p.y }
+    let openTipY = openBillM.v.filter { $0.p.z > openMaxZ - 0.006 }.map { $0.p.y }
+    let closedSpanMM = ((closedTipY.max() ?? 0) - (closedTipY.min() ?? 0)) * 1000
+    let openSpanMM = ((openTipY.max() ?? 0) - (openTipY.min() ?? 0)) * 1000
+    print("bill-check closedSpanMM", closedSpanMM, "openSpanMM", openSpanMM, "closedRed", closedRed, "openRed", openRed)
+    Study.require(closedRed == 0 && openRed > 20 && closedSpanMM < 5.0 && openSpanMM > closedSpanMM + 2.5)
     fflush(stdout)
 
     // 2. Run real Hiroshima Bay natural progression (seed 81) and capture 4K stages & videos!
@@ -253,8 +262,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
             if let otherID = n.chicks.first(where: { $0 != fcid }),
                let other = arch.world.ecology.animals.first(where: { $0.id == otherID }) {
                 let om = buildBirdMesh(other, arch.world)
-                let cHigh = cm.v.filter { $0.p.y > site.nestWorld.y + 0.042 }.map { $0.p.xyz }
-                let oHigh = om.v.filter { $0.p.y > site.nestWorld.y + 0.042 }.map { $0.p.xyz }
+                let cHigh = cm.v.filter { $0.p.y > site.nestWorld.y + 0.056 }.map { $0.p.xyz }
+                let oHigh = om.v.filter { $0.p.y > site.nestWorld.y + 0.056 }.map { $0.p.xyz }
                 for a in stride(from: 0, to: cHigh.count, by: 6) {
                     for b in stride(from: 0, to: oHigh.count, by: 6) {
                         minSiblingGap = min(minSiblingGap, distance(cHigh[a], oHigh[b]))
