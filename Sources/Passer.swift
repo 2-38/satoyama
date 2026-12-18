@@ -142,7 +142,7 @@ extension Mesh {
         let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open)*(1-hopping):0
         let look=sin(2.7*t+phase)+0.48*sin(4.8*t+phase*0.38)
         let turn=tanh(look*1.62)*(1-open)*(1-dip)*(1-sat(feedLean)*0.85)*(roost ? 0.46:0.31)
-        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.01-(cupNestling ? gape*0.28:0)
+        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.01-(cupNestling ? gape*0.26:0)
         let pitch=simd_quatf(angle:nod,axis:east)
         let swivel=simd_quatf(angle:turn,axis:up)
         let neck=simd_float3x3(swivel*pitch)
@@ -191,7 +191,7 @@ extension Mesh {
                 let a=tau*Float(j)/Float(segments)
                 let slope:Float=sin(a)
                 let h=slope>0 ? top[row]:bottom[row]
-                let jawLift:Float = gape > 0.01 ? (slope > 0 ? 1 : -1) * gape * (point - root) * u * (slope > 0 ? 0.24 : 0.30) : 0
+                let jawLift:Float = gape > 0.01 ? (slope > 0 ? 1 : -1) * gape * (point - root) * u * (slope > 0 ? (cupNestling ? 0.32 : 0.24) : (cupNestling ? 0.38 : 0.30)) : 0
                 let p=V(width*cos(a)*chord[row],y+depth*h*slope+jawLift,z)
                 let n=normalize(V(cos(a),slope,0.14+u*0.16))
                 var ink=slope > 0 ? rgb(0x3c3635):rgb(0x211c1b)
@@ -199,23 +199,29 @@ extension Mesh {
                 if row<2 {ink+=(rgb(0xc78b49)-ink)*pow(1-maturity,2)}
                 add(tip(p),neck*n,ink,0)
                 if row>0 {
-                    let index=startBill+UInt32((row-1)*segments)
-                    let r=index+UInt32(j),h=index+UInt32((j+1)%segments)
-                    face(r,h,h+UInt32(segments),r+UInt32(segments))
+                    let nextA = tau*Float((j+1)%segments)/Float(segments)
+                    let splitsGape = gape > 0.05 && (slope * sin(nextA) <= 0)
+                    if !splitsGape {
+                        let index=startBill+UInt32((row-1)*segments)
+                        let r=index+UInt32(j),h=index+UInt32((j+1)%segments)
+                        face(r,h,h+UInt32(segments),r+UInt32(segments))
+                    }
                 }
             }
         }
         // Bright yellow gape flanges (黄色い口角) on late nestlings and fresh fledglings.
         if age < 0.16 && (onEave || nestRole == SparrowNestRole.fledging.rawValue || nestRole == SparrowNestRole.fledgling.rawValue) {
-            let yellow = rgb(0xf6d32d)
+            let yellow = rgb(0xf5d43a)
             for s: Float in [-1, 1] {
-                let corner = tip(V(s * width * 1.08, 0.0202, root + 0.0012))
-                let lip = tip(V(s * width * 0.80, 0.0200, root + (point - root) * 0.46))
-                oval(corner, V(0.00145, 0.00145, 0.00185), yellow, 0, near ? 10 : 6)
-                rod(corner, lip, 0.00110, 0.00050, yellow, 0, near ? 8 : 5)
+                let corner = tip(V(s * width * 1.06, 0.0202, root + 0.0012))
+                let lipU = tip(V(s * width * 0.78, 0.0204 + (cupNestling ? gape * 0.0018 : 0), root + (point - root) * 0.48))
+                let lipL = tip(V(s * width * 0.78, 0.0198 - (cupNestling ? gape * 0.0022 : 0), root + (point - root) * 0.48))
+                oval(corner, V(0.00145, 0.00150, 0.00185), yellow, 0, near ? 12 : 6)
+                rod(corner, lipU, 0.00105, 0.00042, yellow, 0, near ? 8 : 5)
+                rod(corner, lipL, 0.00105, 0.00042, yellow, 0, near ? 8 : 5)
             }
             if gape > 0.12 {
-                oval(tip(V(0, 0.0200, root + 0.0024)), V(width * 0.85, depth * 0.85 * gape, 0.0028), rgb(0xd44d45), 0, near ? 10 : 6)
+                oval(tip(V(0, 0.0200, root + 0.0024)), V(width * 0.85, depth * 0.95 * gape, 0.0030), rgb(0xc94a44), 0, near ? 10 : 6)
             }
         }
         // Carried nest material (straw) or chick food (green larva) pinched inside articulated beak.
@@ -254,9 +260,9 @@ extension Mesh {
 
         // Feeding, ground-hop launch/arc, and landing cushion hinge & translate the trunk
         // while keeping planted toes locked on the ground via analytical 2-bone leg IK.
-        let bodyAngle:Float=0.971*dip+hopPitch+0.02*feedLean-(incubating ? 0.08:0)-(cupNestling ? 0.06:0)
-        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.0045*feedLean - (incubating ? 0.015:0) - (cupNestling ? 0.013:0)
-        let shiftBody = V(0, bodyY, hopForward + 0.006*feedLean + (cupNestling ? 0.004*gape:0))
+        let bodyAngle:Float=0.971*dip+hopPitch+0.02*feedLean-(incubating ? 0.08:0)-(cupNestling ? 0.04:0)
+        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.0045*feedLean - (incubating ? 0.015:0) - (cupNestling ? 0.017:0)
+        let shiftBody = V(0, bodyY, hopForward + 0.006*feedLean + (cupNestling ? (-0.029 + 0.004*gape):0))
         let pivot=simd_float3x3(simd_quatf(angle:bodyAngle,axis:east))
         if abs(bodyAngle)>1e-4 || length_squared(shiftBody)>1e-10 {
             for j in from..<v.count {
