@@ -83,9 +83,18 @@ import Foundation
         if CommandLine.arguments.contains("--sparrows") {try sparrowTrials();return}
         if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();return}
         if CommandLine.arguments.contains("--journal") {try journalTests();return}
+        if CommandLine.arguments.contains("--lineage") {
+            let auditDir: URL? = {
+                guard let i = CommandLine.arguments.firstIndex(of: "--audit-dir"), i + 1 < CommandLine.arguments.count else { return nil }
+                return URL(fileURLWithPath: CommandLine.arguments[i + 1], isDirectory: true)
+            }()
+            try lineageTests(auditDir: auditDir)
+            return
+        }
         movieTimelineTests()
         try viewpointsTests()
         try journalTests()
+        try lineageTests()
         try sparrowTrials()
         try talkRecoveryTests()
         try councilTests()
