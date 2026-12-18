@@ -299,7 +299,7 @@ class Renderer {
         return (vb,ib)
     }
     var outposts=[Int:(Int,Batch)]()
-    private var port:Batch?,woodlandFloor:Batch?
+    private var port:Batch?,woodlandFloor:Batch?,waterworksBatch:(Int,Batch)?
     private var bareCoast=false,trailState=0
     // Metal copies these two arrays into the command's own buffers. Keep
     // only their capacity for the next pose, never the world or its mesh.
@@ -601,6 +601,14 @@ class Renderer {
             road=(world.era,Batch(roads,device))
         }
         if let road,fixedStreets { batches.append(road.1) }
+        let wwKey=Mesh.waterworksStaticKey(world)
+        if wwKey>0 {
+            if waterworksBatch?.0 != wwKey {
+                let ww=Mesh(instanced:true); ww.waterworksStatic(world)
+                waterworksBatch=(wwKey,Batch(ww,device))
+            }
+            if let waterworksBatch { batches.append(waterworksBatch.1) }
+        } else { waterworksBatch=nil }
         let urban=fixedStreets && world.era>=3
         if urban,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
             if grading?.source !== batches[slot].verts || grading?.layout != paving?.layout {
@@ -655,6 +663,7 @@ class Renderer {
             focal=portraitLens.available(camera,world,index,dynamic,moment)
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
+        if world.waterworksSpec.active {dynamic.waterworksWater(world)}
         #if DETAIL_STUDY
         stageClock?.actor("marine")
         stageClock?.lap("pose")
