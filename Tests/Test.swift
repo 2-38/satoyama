@@ -81,9 +81,10 @@ import Foundation
         if CommandLine.arguments.contains("--lineages") {try lineageTrial();return}
         if CommandLine.arguments.contains("--paths") {pathTests();return}
         if CommandLine.arguments.contains("--sparrows") {try sparrowTrials();return}
-        if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();return}
+        if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();try viewpointTourTests();return}
         movieTimelineTests()
         try viewpointsTests()
+        try viewpointTourTests()
         try sparrowTrials()
         try talkRecoveryTests()
         try councilTests()

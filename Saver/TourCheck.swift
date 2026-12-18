@@ -42,7 +42,7 @@ class SaverSurface: NSObject {
             seed=Study.value(UInt64(args[i+1]),"unsigned seed")
             args.removeSubrange(i...i+1)
         }
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let storeStills=args.contains("--stills")
         if storeStills {
@@ -59,9 +59,9 @@ class SaverSurface: NSObject {
             CGSize(width:width,height:height)
         let size=Study.value(SceneryResolution.drawable(backing))
         let w=Int(size.width),h=Int(size.height)
-        let views=args.contains("--views"),timing=args.contains("--timing")
-        Study.require(!timing || (!views && !args.contains("--brief")),"timing runs the full route")
-        let frames=views ? 35:args.contains("--brief") ? 40:timing ? 18*40-1:216*20
+        let views=args.contains("--views"),timing=args.contains("--timing"),cycleProbe=args.contains("--cycle-probe")
+        Study.require(!timing || (!views && !cycleProbe && !args.contains("--brief")),"timing runs the full route")
+        let frames=views ? 35:cycleProbe ? 144*4:args.contains("--brief") ? 40:timing ? 18*40-1:216*20
         print("drawable",w,h)
         var gpu=[Double](),wall=[Double]()
         let tick=args.contains("--night") ? 1_180:488
@@ -93,7 +93,27 @@ class SaverSurface: NSObject {
             world.season?.span=1
         }
         for _ in 0..<tick {world.step()}
-        let data=Study.value(Scenery(world,region).encoded(),"missing fixture")
+        let sharedViews=args.contains("--shared-views")
+        let obstructedViews=args.contains("--obstructed-views")
+        Study.require(!(sharedViews && obstructedViews),"select one custom viewpoint mode")
+        var scenery=Scenery(world,region)
+        if sharedViews {
+            scenery.viewpoints=[
+                TourPose(center:V(0,1.2,-0.8),yaw:0.0,pitch:0.36,radius:8.8),
+                TourPose(center:V(8.0,1.2,5.0),yaw:-0.42,pitch:0.44,radius:11.5),
+                TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
+            ]
+        } else if obstructedViews {
+            // Mix: (0) eye buried inside an existing building or ground, (1) NaN invalid, (2) valid coastal harbour view.
+            let builtLot=world.lots.indices.first{[.home,.shop,.mill,.flat,.tower].contains(world.lots[$0].use)} ?? 0
+            let lotPos=world.site(builtLot)
+            scenery.viewpoints=[
+                TourPose(center:V(lotPos.x,1.5,lotPos.y+1.0),yaw:0.0,pitch:0.05,radius:1.1),
+                TourPose(center:V(.nan,1,0),yaw:0,pitch:0.3,radius:10),
+                TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
+            ]
+        }
+        let data=Study.value(scenery.encoded(),"missing fixture")
         let record=try PropertyListDecoder().decode(Scenery.self,from:data)
         let preview=Study.value(record.scene(),"scenery restore")
         Study.require(preview.clockLabel==world.clockLabel && preview.day==world.day)
@@ -105,7 +125,7 @@ class SaverSurface: NSObject {
         print("calendar",world.clockLabel,world.day,world.settlement,world.population,world.lots.map{$0.key})
         Study.require(scene.load(data,reduced:reduced,renderer:renderer),"invalid scenery")
         print("fixture",north ? "north":"south",tick,world.people.count,world.ecology.animals.count,
-              "reduced",reduced,"bytes",data.count)
+              "reduced",reduced,"bytes",data.count,"views",record.viewpoints?.count ?? 0)
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,
                                                            width:w,height:h,mipmapped:false)
         desc.storageMode = .private
@@ -123,7 +143,7 @@ class SaverSurface: NSObject {
             // test can run at low priority without measuring desktop cadence.
             if i>0 {Thread.sleep(forTimeInterval:0.020)}
             autoreleasepool {
-                let time=views ? Double(i)*6:timing ? Double(i)*0.3:Double(i)/20
+                let time=views ? Double(i)*6:cycleProbe ? Double(i)*0.25:timing ? Double(i)*0.3:Double(i)/20
                 let start=ProcessInfo.processInfo.systemUptime
                 let cmd=Study.value(scene.encode(renderer,out,seconds:time))
                 let c=renderer.camera
@@ -152,7 +172,7 @@ class SaverSurface: NSObject {
                     wall.append(1000*(ProcessInfo.processInfo.systemUptime-start))
                     gpu.append(1000*(cmd.gpuEndTime-cmd.gpuStartTime))
                 }
-                let stride=views ? 2:timing ? 40:240
+                let stride=views ? 2:cycleProbe ? 48:timing ? 40:240
                 if let images, i%stride==stride/2 || (frames==40 && i==20) {
                     let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
                     let image=Study.value(CIImage(mtlTexture:out, options:[.colorSpace:space])).oriented(.downMirrored)

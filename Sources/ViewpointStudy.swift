@@ -277,22 +277,30 @@ func viewpointStudy(_ r: Renderer) throws {
     g.command(200)
     Study.require(approxCam(r.camera, cameraA, tol: 1e-6), "Back after cancelled globe must return to pre-globe viewpoint")
 
-    // 6. Replay interaction: replay allows Back/Forward/Bookmark recall & register without mutating replay tick or archive!
+    // 6. Replay interaction: replay allows Back/Forward/Bookmark recall for observation
+    // while blocking persistent bookmark writes without mutating replay tick or archive.
     g.command(8) // enter replay
     Study.require(g.replay != nil)
     let replayTickBefore = g.world.tick
     let replaySpeedBefore = g.speed
     let replayFrozenBefore = g.frozen
-    r.camera = Camera(center: V(6.5, 1.4, 4.0), yaw: 0.7, pitch: 0.35, radius: 7.5)
-    g.command(202) // register #2 during replay
-    Study.require(g.viewpoints.bookmarks.count == 2)
+    let cameraReplayDetour = Camera(center: V(6.5, 1.4, 4.0), yaw: 0.7, pitch: 0.35, radius: 7.5)
+    r.camera = cameraReplayDetour
+    Study.require(!g.validateMenuItem(makeMenuItem(202)), "Register must disable during replay")
+    Study.require(g.validateMenuItem(makeMenuItem(210)), "Bookmark recall must stay enabled during replay")
+    g.command(202) // blocked during replay
+    Study.require(g.viewpoints.bookmarks.count == 1, "Register must not persist during replay")
     g.command(210) // recall #1 during replay
     Study.require(approxCam(r.camera, cameraA, tol: 1e-6))
-    g.command(200) // back to #2 during replay
+    g.command(200) // back to detour pose during replay
+    Study.require(approxCam(r.camera, cameraReplayDetour, tol: 1e-5))
     Study.require(g.world.tick == replayTickBefore && g.speed == replaySpeedBefore && g.frozen == replayFrozenBefore,
                   "Viewpoint navigation during replay must not alter replay time or speed")
     g.command(8) // exit replay
     Study.require(g.replay == nil)
+    r.camera = cameraReplayDetour
+    g.command(202) // register #2 back in live world
+    Study.require(g.viewpoints.bookmarks.count == 2)
 
     // 7. Resize interaction (900x560 -> 1440x810 -> 1920x1080).
     for sz in [NSSize(width: 900, height: 560), NSSize(width: 1440, height: 810), NSSize(width: 1920, height: 1080)] {
