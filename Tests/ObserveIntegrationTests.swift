@@ -91,6 +91,7 @@ func observeIntegrationTests() throws {
         ("missing_nesting", { $0.world.ecology.nesting = nil }),
         ("bad_sparrow_version", { $0.world.setting.sparrowVersion = 1 }),
         ("bad_nest_lot", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 999)
             $0.world.ecology.nesting?.nests.append(
                 SparrowNest(id: 999, lot: 99, mother: 1, father: 2, stage: .building, progress: 0.5,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: 0,
@@ -98,18 +99,70 @@ func observeIntegrationTests() throws {
             )
         }),
         ("nan_nest_progress", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 998)
             $0.world.ecology.nesting?.nests.append(
-                SparrowNest(id: 998, lot: 0, mother: 1, father: 2, stage: .building, progress: .nan,
+                SparrowNest(id: 998, lot: 35, mother: 1, father: 2, stage: .building, progress: .nan,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: 0,
                             startedAt: 0, stageAt: 0)
             )
         }),
         ("negative_mother_timer", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 997)
             $0.world.ecology.nesting?.nests.append(
-                SparrowNest(id: 997, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4,
+                SparrowNest(id: 997, lot: 35, mother: 1, father: 2, stage: .building, progress: 0.4,
                             eggs: 0, chicks: [], fledgedChicks: [], fledgedTotal: nil,
                             startedAt: 0, stageAt: 0, motherTimer: -5)
             )
+        }),
+        ("duplicate_nest_id", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 996)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 996, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0),
+                SparrowNest(id: 996, lot: 1, mother: 3, father: 4, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
+            ]
+        }),
+        ("duplicate_nest_lot", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 995)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 994, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0),
+                SparrowNest(id: 995, lot: 0, mother: 3, father: 4, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
+            ]
+        }),
+        ("same_mother_father", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 993)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 993, lot: 0, mother: 7, father: 7, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
+            ]
+        }),
+        ("nest_id_exceeds_serial", {
+            $0.world.ecology.nesting?.serial = 1
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 5, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4, startedAt: 0, stageAt: 0)
+            ]
+        }),
+        ("negative_serial", {
+            $0.world.ecology.nesting?.serial = -1
+        }),
+        ("nan_mother_target", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 992)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 992, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4,
+                            startedAt: 0, stageAt: 0, motherTarget: P(.nan, 0))
+            ]
+        }),
+        ("inf_father_target", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 991)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 991, lot: 0, mother: 1, father: 2, stage: .building, progress: 0.4,
+                            startedAt: 0, stageAt: 0, fatherTarget: P(0, .infinity))
+            ]
+        }),
+        ("stage_before_started", {
+            $0.world.ecology.nesting?.serial = max($0.world.ecology.nesting?.serial ?? 0, 990)
+            $0.world.ecology.nesting?.nests = [
+                SparrowNest(id: 990, lot: 0, mother: 1, father: 2, stage: .incubating, progress: 1.0,
+                            startedAt: 100, stageAt: 50)
+            ]
         }),
         ("reversed_17_before_16", {
             if let i16 = $0.commands.firstIndex(where: { $0.kind == 16 }),
@@ -144,6 +197,41 @@ func observeIntegrationTests() throws {
         emergencyFledge.world.ecology.animals[idx].nestRole = SparrowNestRole.fledging.rawValue
     }
     Study.require(emergencyFledge.validClock, "emergency fledging (nestID==nil, nestRole==.fledging) must remain saveable")
+
+    // Verify real Store.openWorld migration path on natural v9:
+    // (a) opening at the exact saved wall timestamp (0 absence) keeps v9 untouched & creates no Versions backup;
+    // (b) opening with positive elapsed absence advances via reopen -> v10 (16->17), and first save backs up exact original v9 bytes in Versions/.
+    var v9OpenSetting = hSetting
+    v9OpenSetting.origin = CivilOrigin(spring, zone)
+    v9OpenSetting.sparrowVersion = 1
+    var v9Saved = Archive(seed: 81, setting: v9OpenSetting, region: hiroshima)
+    v9Saved.lastWall = CivilOrigin.instant(spring)
+    v9Saved.startHouseholds()
+    v9Saved.startHydrology()
+    let v9Dir = tempDir.appendingPathComponent("openworld_v9", isDirectory: true)
+    try FileManager.default.createDirectory(at: v9Dir, withIntermediateDirectories: true)
+    let v9URL = v9Dir.appendingPathComponent("world_v9.plist")
+    let v9Store = Store(url: v9URL)
+    try v9Store.save(&v9Saved)
+    let v9OrigBytes = try Data(contentsOf: v9URL)
+    let v9BackupURL = v9Store.earlierWorld(v9Saved)
+
+    // (a) Zero absence elapsed -> stays v9, no Versions backup
+    let zeroOpen = try v9Store.openWorld(seed: 81, offerNature: false, at: spring)
+    Study.require(zeroOpen.elapsed == 0 && zeroOpen.archive.dynamics == 9 && zeroOpen.archive.world.season?.waterworks == nil && zeroOpen.archive.world.ecology.nesting == nil)
+    Study.require(!FileManager.default.fileExists(atPath: v9BackupURL.path))
+    let v9AfterZero = try Data(contentsOf: v9URL)
+    Study.require(v9AfterZero == v9OrigBytes)
+
+    // (b) Positive absence elapsed (1 hour) -> reopen transitions to v10 (16 -> 17), first save writes exact original bytes to Versions/
+    var awayOpen = try v9Store.openWorld(seed: 81, offerNature: false, at: spring.addingTimeInterval(3600))
+    Study.require(awayOpen.elapsed == Season.hour && awayOpen.archive.dynamics == 10 && awayOpen.archive.validClock)
+    Study.require(awayOpen.archive.commands.filter { $0.kind == 16 || $0.kind == 17 }.map(\.kind) == [16, 17])
+    Study.require(!FileManager.default.fileExists(atPath: v9BackupURL.path), "Versions backup happens on first save, not before")
+    try v9Store.save(&awayOpen.archive)
+    Study.require(FileManager.default.fileExists(atPath: v9BackupURL.path), "first save after v9->v10 openWorld must preserve original bytes in Versions/")
+    let backupBytes = try Data(contentsOf: v9BackupURL)
+    Study.require(backupBytes == v9OrigBytes, "Versions backup bytes must match original v9 plist byte-for-byte")
 
     // Verify pre-v10 natural world contaminated with kind=17 or nesting is rejected!
     var v9ContamSetting = hSetting

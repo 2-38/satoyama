@@ -334,18 +334,31 @@ extension Archive {
               kind16[0].element.tick==kind17[0].element.tick,
               kind17[0].element.tick>=0,kind17[0].element.tick<=world.tick,
               let nesting=world.ecology.nesting,
+              nesting.serial>=0,
               nesting.nests.count<=world.lots.count else {
             return false
         }
+        var seenNestIDs=Set<Int>()
+        var seenNestLots=Set<Int>()
         for nest in nesting.nests {
-            guard nest.id>0,world.lots.indices.contains(nest.lot),
+            guard nest.id>0,nest.id<=nesting.serial,
+                  seenNestIDs.insert(nest.id).inserted,
+                  world.lots.indices.contains(nest.lot),
+                  seenNestLots.insert(nest.lot).inserted,
+                  nest.mother>0,nest.father>0,nest.mother != nest.father,
                   nest.progress.isFinite,nest.progress>=0,nest.progress<=1.01,
                   (0...8).contains(nest.eggs),
                   (nest.fledgedTotal ?? 0)>=0,
+                  nest.startedAt>=0,nest.stageAt>=nest.startedAt,
+                  (nest.hatchedAt.map{$0>=nest.startedAt} ?? true),
+                  (nest.fledgedAt.map{$0>=nest.startedAt} ?? true),
                   nest.chicks.count<=8,nest.fledgedChicks.count<=8,
                   nest.deliveries>=0,nest.feedings>=0,
+                  nest.motherTarget.x.isFinite,nest.motherTarget.y.isFinite,
+                  nest.fatherTarget.x.isFinite,nest.fatherTarget.y.isFinite,
                   nest.motherTimer>=0,nest.fatherTimer>=0,
-                  nest.sitTimer>=0,nest.abandonmentTicks>=0 else {
+                  nest.sitParent>=0,nest.sitTimer>=0,nest.abandonmentTicks>=0,
+                  (nest.feedingChick.map{$0>0} ?? true) else {
                 return false
             }
         }
