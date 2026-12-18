@@ -200,10 +200,19 @@ extension Renderer {
 extension Game {
     func selectedBranch(_ w:World)->Branch? {
         let entries=w.ecology.lineages
-        return entries.isEmpty ? nil:entries[guidePage%entries.count]
+        guard !entries.isEmpty else {return nil}
+        if selectedLineageArchiveID==archive.id,let id=selectedLineageID,let matched=entries.first(where:{$0.id==id}) {
+            return matched
+        }
+        return entries[((guidePage%entries.count)+entries.count)%entries.count]
     }
     func registerName() {
-        guard replay==nil,!testing,let b=selectedBranch(world) else {return}
+        if replay != nil || pendingMoment != nil {
+            say("過去再生中は系統に名前をつけられません",4)
+            refresh()
+            return
+        }
+        guard !testing,let b=selectedLineageBranch() ?? selectedBranch(world) else {return}
         let alert=NSAlert()
         alert.messageText="架空種 #\(b.id) に名前をつける"
         let field=NSTextField(string:b.name)
@@ -286,17 +295,11 @@ func branchFilm(_ r:Renderer)throws {
 #endif
 extension Mesh {
     func specimens(_ w:World,_ id:Int)->Bool {
-        guard let b=w.ecology.lineages.first(where:{$0.id==id}),b.kind != .fish else {return false}
-        func representative(_ branch:Int?)->Critter? {
-            let group=w.ecology.animals.filter{$0.species == .butterfly && $0.branch==branch && $0.size(w.wildTime)>0.99}
-            guard !group.isEmpty else {return nil}
-            let mean=group.reduce(V.zero){$0+Divergence.traits($1)}/Float(group.count)
-            return group.min{distance(Divergence.traits($0),mean)<distance(Divergence.traits($1),mean)}
-        }
-        guard var first=representative(b.ancestor),var second=representative(id) else {return false}
+        guard case .ready(_,var first,var second,_,_,_,_)=LineageComparison.evaluate(in:w,branchID:id) else {return false}
         first.state="比較";second.state="比較"
         pose()
-        box(V(0,0.96,0),V(1,0.015,1),rgb(0x898575),9)
+        // Neutral matte specimen mount (material 68: rough=0.95, no directional noise stripes).
+        box(V(0,0.96,0),V(1,0.015,1),rgb(0xc2c1bc),68)
         for (a,x) in [(first,Float(-0.053)),(second,Float(0.053))] {
             pose(V(x,1,0),Float.pi)
             fritillary(a,a.frameScale,-0.033,0.187)

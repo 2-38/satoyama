@@ -95,10 +95,19 @@ import Foundation
         if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();try viewpointTourTests();return}
         if CommandLine.arguments.contains("--journal") {try journalTests();return}
         if CommandLine.arguments.contains("--observe-integrate") {try observeIntegrationTests();return}
+        if CommandLine.arguments.contains("--lineage") {
+            let auditDir: URL? = {
+                guard let i = CommandLine.arguments.firstIndex(of: "--audit-dir"), i + 1 < CommandLine.arguments.count else { return nil }
+                return URL(fileURLWithPath: CommandLine.arguments[i + 1], isDirectory: true)
+            }()
+            try lineageTests(auditDir: auditDir)
+            return
+        }
         movieTimelineTests()
         try viewpointsTests()
         try viewpointTourTests()
         try journalTests()
+        try lineageTests()
         try sparrowTrials()
         try sparrowNestTrials()
         try observeIntegrationTests()

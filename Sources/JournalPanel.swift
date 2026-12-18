@@ -165,6 +165,8 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
     let statusBanner: NSView = FlippedDocView()
     let statusLabel = NSTextField(wrappingLabelWithString: "")
     let cancelJumpButton = NSButton()
+    let lineageActionButton = NSButton()
+    private var statusLineageBranchID: Int?
 
     let headlineBanner: NSView = FlippedDocView()
     let headlineTagLabel = NSTextField(labelWithString: "")
@@ -261,8 +263,16 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         cancelJumpButton.action = #selector(pressedCancelJump)
         cancelJumpButton.setAccessibilityLabel("過去への移動を中止")
         cancelJumpButton.toolTip = "進行中の移動を中止します"
+        lineageActionButton.title = "系統樹で比較"
+        lineageActionButton.bezelStyle = .rounded
+        lineageActionButton.controlSize = .small
+        lineageActionButton.target = self
+        lineageActionButton.action = #selector(pressedOpenLineageFromJournal)
+        lineageActionButton.setAccessibilityLabel("系統樹で分岐当時を確認")
+        lineageActionButton.toolTip = "この分岐に対応する系統を系統樹（Y）で開きます"
         statusBanner.addSubview(statusLabel)
         statusBanner.addSubview(cancelJumpButton)
+        statusBanner.addSubview(lineageActionButton)
         addSubview(statusBanner)
 
         // Return headline milestone highlight card
@@ -488,11 +498,14 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         let activeNumber = game.activeMoment?.origin.journalEventNumber ?? -1
         let activeLabel = game.activeMoment?.label ?? ""
         let pendingLabel = game.pendingMoment?.job.date ?? ""
+        let resolvedLineage = game.resolvedBranchForActiveJournalMoment()
+        let resolvedLineageID = resolvedLineage?.id ?? -1
         let renderKey = [
             catalogKey,
             "\(game.journalSelectedEvent ?? -1)",
             "\(activeNumber):\(activeLabel)",
             "\(pendingNumber):\(pendingLabel)",
+            "\(resolvedLineageID)",
             "\(inPast)",
             "\(game.journalCameraBookmarkID?.uuidString ?? "")",
             bookmarkKey,
@@ -550,10 +563,21 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         if inPast {
             let isLoading = game.pendingMoment != nil
             cancelJumpButton.isHidden = !isLoading
+            let linkedBranch = isLoading ? nil : resolvedLineage
+            statusLineageBranchID = linkedBranch?.id
+            lineageActionButton.isHidden = linkedBranch == nil
+            if let linked = linkedBranch {
+                let isFish = (linked.kind ?? .butterfly) == .fish
+                let ready = !isFish && LineageComparison.evaluate(in: game.world, branchID: linked.id).isReady
+                lineageActionButton.title = isFish ? "水中観察（Y）" : (ready ? "系統樹で比較（Y）" : "系統樹（Y）")
+                lineageActionButton.toolTip = isFish
+                    ? "小魚「\(linked.name)」を系統樹（Y）で開き、分岐日の水中を観察します"
+                    : "蝶「\(linked.name)」を系統樹（Y）で開きます"
+            }
             let text = computeStatusText(game, cat)
             statusLabel.stringValue = text
-            let cancelW: CGFloat = isLoading ? 56 : 0
-            let labelW = span - 20 - (isLoading ? cancelW + 8 : 0)
+            let actionW: CGFloat = isLoading ? 56 : (linkedBranch != nil ? 114 : 0)
+            let labelW = span - 20 - (actionW > 0 ? actionW + 8 : 0)
             let h = min(36, max(18, ceil(statusLabel.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: labelW, height: 48)).height) + 1))
             let bannerH = max(32, h + 14)
             statusBanner.frame = NSRect(x: inset, y: y, width: span, height: bannerH)
@@ -562,9 +586,13 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
             statusBanner.layer?.borderWidth = highContrast ? 1.2 : 0.8
             statusLabel.frame = NSRect(x: 10, y: (bannerH - h) * 0.5, width: labelW, height: h)
             if isLoading {
-                cancelJumpButton.frame = NSRect(x: span - 10 - cancelW, y: (bannerH - 22) * 0.5, width: cancelW, height: 22)
+                cancelJumpButton.frame = NSRect(x: span - 10 - actionW, y: (bannerH - 22) * 0.5, width: actionW, height: 22)
+            } else if linkedBranch != nil {
+                lineageActionButton.frame = NSRect(x: span - 10 - actionW, y: (bannerH - 22) * 0.5, width: actionW, height: 22)
             }
             y += bannerH + 8
+        } else {
+            statusLineageBranchID = nil
         }
 
         // 3. Return headline milestone highlight card
@@ -897,6 +925,12 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
     @objc private func pressedCancelJump() {
         guard let game else { return }
         game.cancelMomentJump()
+        game.window?.makeFirstResponder(game)
+    }
+
+    @objc private func pressedOpenLineageFromJournal() {
+        guard let game, let branchID = statusLineageBranchID else { return }
+        game.openLineageFromJournal(branchID: branchID, autoCompare: true)
         game.window?.makeFirstResponder(game)
     }
 

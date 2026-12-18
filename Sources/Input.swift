@@ -124,6 +124,7 @@ extension Game {
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
         if handleJournalKeyDown(event) {return}
+        if handleLineageKeyDown(event) {return}
         // Arrow keys: pan in garden mode, move forward/back in cave mode.
         if (123...126).contains(event.keyCode) {
             if renderer.underground.mode==2 {
@@ -455,6 +456,7 @@ extension Game {
         if showTalk && conversationPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if journal && !journalPanel.isHidden && journalPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if showWaterBudget && waterBudgetPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if guide && !lineagePanel.isHidden && lineagePanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}

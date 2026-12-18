@@ -56,6 +56,7 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "journal" { try journalStudy(renderer); return }
     if mode == "viewpoints-tour" { try viewpointTourStudy(renderer); return }
     if mode == "observe-integrate" { try observeIntegrationStudy(renderer); return }
+    if mode == "wings" { try lineageStudy(renderer); return }
     if mode == "integration" { try integrationStudy(renderer); return }
     if mode == "year" {try seasonStudy(renderer);return}
     if mode == "companions" { try companionStudy(renderer); return }

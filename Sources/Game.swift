@@ -146,12 +146,16 @@ final class Game:MTKView,MTKViewDelegate {
     let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
     let conversationPanel=ConversationPanel()
     let journalPanel=JournalPanel()
+    let lineagePanel=LineagePanel()
     var journalFilter=JournalFilter()
     var journalSelectedEvent:Int?
     var journalCameraBookmarkID:UUID?
     var journalHeadline:JournalHeadline?
     let waterBudgetPanel=WaterBudgetPanel()
     var showWaterBudget=false, waterworksViewIndex = -1
+    var selectedLineageID:Int?
+    var selectedLineageArchiveID:UUID?
+    var pendingLineagePostAction:PendingLineageAction?
     var returnThrough:Int?
     var conversationReturn:ConversationReturn?
     var momentReturn:MomentReturnState?
@@ -310,8 +314,12 @@ final class Game:MTKView,MTKViewDelegate {
             let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
             waterBudgetPanel.update(self,space,min(k,1.2))
         }
-        let detail = !journalPanel.isHidden ? journalPanel.frame : (!waterBudgetPanel.isHidden ? waterBudgetPanel.frame : (conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame))
-        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden && journalPanel.isHidden && waterBudgetPanel.isHidden
+        if !lineagePanel.isHidden {
+            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
+            lineagePanel.update(self,available:space,scale:min(k,1.15))
+        }
+        let detail = !journalPanel.isHidden ? journalPanel.frame : (!lineagePanel.isHidden ? lineagePanel.frame : (!waterBudgetPanel.isHidden ? waterBudgetPanel.frame : (conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame)))
+        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden && journalPanel.isHidden && lineagePanel.isHidden && waterBudgetPanel.isHidden
         buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
         for (view,plate) in plates {
             plate.isHidden=view.isHidden
@@ -367,6 +375,8 @@ final class Game:MTKView,MTKViewDelegate {
         waterBudgetPanel.prepare(self);panel(waterBudgetPanel);waterBudgetPanel.isHidden=true
         hud.scrollContainers.append(waterBudgetPanel.scroll)
         hud.interactiveContainers.append(waterBudgetPanel)
+        lineagePanel.prepare(self);panel(lineagePanel);lineagePanel.isHidden=true
+        hud.interactiveContainers.append(lineagePanel)
         panel(top);panel(controls)
         panel(globeBar);globeBar.isHidden=true
         func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
@@ -475,7 +485,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func back(){
         if creation != nil {finishCreation()}
-        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !waterBudgetPanel.isHidden {
+        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !lineagePanel.isHidden || !waterBudgetPanel.isHidden {
             if pendingMoment != nil {cancelMomentJump()}
             closeDetails()
         }
@@ -604,7 +614,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 13: sound.muted.toggle()
         case 14: if replay==nil { save(true) } else { say("過去再生中は保存しません") }
         case 21:toggleTalk()
-        case 22: watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false
+        case 22: watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;if guide {syncSelectedLineageOnOpen()}
         case 23: showTalk=false;guide=false;familyToggle()
         case 24:preferences.show()
         case 28:localAccess(0)
@@ -716,6 +726,7 @@ final class Game:MTKView,MTKViewDelegate {
     @objc func seek(){
         guard replay != nil else { return }
         pendingMoment?.job.cancel();pendingMoment=nil;activeMoment=nil
+        pendingLineagePostAction=nil;renderer.compareLineage=nil
         renderer.resetWeatherBlend()
         let target=Int(scrub.doubleValue)
         if archive.world.season != nil && !testing {
@@ -746,6 +757,7 @@ final class Game:MTKView,MTKViewDelegate {
             conversationPanel.isHidden=true
             journalPanel.isHidden=true
             waterBudgetPanel.isHidden=true
+            lineagePanel.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
             globeButtons[913]?.title=volcanic ? " 火山有":" 火山無"
@@ -823,7 +835,6 @@ final class Game:MTKView,MTKViewDelegate {
             }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
         }
         if let s=genealogy {nextLogHidden=s.group==0;nextLogText="\n"+s.text(w)}
-        if guide {nextLogHidden=false;nextLogText=fieldGuide(w)}
         if autoTalkEnd != nil,let window {
             let cursor=hud.convert(window.mouseLocationOutsideOfEventStream,from:nil)
             fadeConversation(at:CACurrentMediaTime(),hover:conversationPanel.frame.contains(cursor))
@@ -831,11 +842,13 @@ final class Game:MTKView,MTKViewDelegate {
         conversationPanel.isHidden = !showTalk
         journalPanel.isHidden = !journal
         waterBudgetPanel.isHidden = !showWaterBudget
+        lineagePanel.isHidden = !guide
+        validateActiveLineageComparison()
         if showTalk {
             nextLogHidden=true
             if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
         }
-        if showWaterBudget || journal {nextLogHidden=true}
+        if showWaterBudget || journal || guide {nextLogHidden=true}
         log.isHidden=nextLogHidden
         var logChanged=false
         if !nextLogHidden && log.stringValue != nextLogText {
@@ -893,8 +906,8 @@ final class Game:MTKView,MTKViewDelegate {
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}
-        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(showWaterBudget)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
-        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal || showWaterBudget {
+        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(guide)|\(showWaterBudget)|\(renderer.compareLineage ?? -1)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
+        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal || guide || showWaterBudget {
             lastLayoutKey=layoutKey
             alignGlass()
         }
