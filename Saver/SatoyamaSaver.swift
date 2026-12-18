@@ -66,13 +66,88 @@ final class SatoyamaSaver:SaverSurface {
     var currentShotSummary:(custom:Bool,order:Int?,fallback:Bool) {
         (isCustomViewpoint,activeCustomOrder,customShotUsedFallback)
     }
+    var activeTrackingTarget:(species:Int,index:Int,torso:V,head:V)? {
+        guard let w=state else {return nil}
+        if let old=subject {
+            let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
+            if w.people.indices.contains(j) {
+                return (w.people[j].species,j,focus(w,j),facePoint(w,j))
+            }
+        }
+        if let wild,let a=w.ecology.animals.first(where:{$0.id==wild}) {
+            let p=a.focus(w.seconds,in:w)
+            return (-1,wild,p,p+up*0.25)
+        }
+        return nil
+    }
+    func stepCameraOnly(_ r:Renderer,seconds:Double)->Camera {
+        guard let w=state else {return overview}
+        clock=seconds;lastDrawClock=seconds
+        r.picture=still
+        r.fraction=1+Float(clock-loadedAt)*10
+        tour(r,w)
+        return r.camera
+    }
     #endif
     private struct Obstacle {
         let center,half:V
         var margin:Float=0
     }
+    private struct BuildingVolume {
+        let origin,right,forward:V
+        let minL,maxL:V
+        let radiusXZ:Float
+        init(origin:V,angle:Float,minL:V,maxL:V) {
+            self.origin=origin
+            let f=dir(angle)
+            self.forward=f
+            self.right=cross(up,f)
+            self.minL=minL
+            self.maxL=maxL
+            self.radiusXZ=hypot(max(abs(minL.x),abs(maxL.x)),max(abs(minL.z),abs(maxL.z)))
+        }
+        @inline(__always)
+        func toLocal(_ p:V)->V {
+            let d=p-origin
+            return V(dot(right,d),d.y,dot(forward,d))
+        }
+        @inline(__always)
+        func containsPoint(_ p:V,marginXZ:Float=0,marginY:Float=0)->Bool {
+            if abs(p.x-origin.x)>radiusXZ+marginXZ || abs(p.z-origin.z)>radiusXZ+marginXZ {return false}
+            let q=toLocal(p)
+            return q.x>=minL.x-marginXZ && q.x<=maxL.x+marginXZ &&
+                   q.y>=minL.y-marginY && q.y<=maxL.y+marginY &&
+                   q.z>=minL.z-marginXZ && q.z<=maxL.z+marginXZ
+        }
+        @inline(__always)
+        func blocksSegment(_ a:V,_ b:V,pad:Float=0.02,nearPad:Float=0.08,nearCutoff:Float=0.94)->Bool {
+            let midX=(a.x+b.x)*0.5,midZ=(a.z+b.z)*0.5
+            let reach=hypot(b.x-a.x,b.z-a.z)*0.5+radiusXZ+max(pad,nearPad)
+            if abs(midX-origin.x)>reach || abs(midZ-origin.z)>reach {return false}
+            let la=toLocal(a),lb=toLocal(b),d=lb-la
+            func hits(_ lo:V,_ hi:V,_ maxT:Float)->Bool {
+                var t0:Float=0,t1=maxT
+                for axis in 0..<3 {
+                    let o=la[axis],v=d[axis],mn=lo[axis],mx=hi[axis]
+                    if abs(v)<1e-6 {
+                        if o<mn || o>mx {return false}
+                    } else {
+                        let inv=1/v
+                        let p0=(mn-o)*inv,p1=(mx-o)*inv
+                        t0=max(t0,min(p0,p1));t1=min(t1,max(p0,p1))
+                        if t0>t1 {return false}
+                    }
+                }
+                return true
+            }
+            if hits(minL-V(repeating:pad),maxL+V(repeating:pad),1) {return true}
+            if nearPad>pad && hits(minL-V(repeating:nearPad),maxL+V(repeating:nearPad),nearCutoff) {return true}
+            return false
+        }
+    }
     private var lanes=[Obstacle]()
     private var foreground=[Obstacle]()
+    private var buildings=[BuildingVolume]()
     private var fallback:CAGradientLayer?
     #if OFFSCREEN_TOUR
     private let probe:String?=nil
@@ -157,18 +232,121 @@ final class SatoyamaSaver:SaverSurface {
         for j in w.lots.indices where w.lots[j].use == .farm && w.lots[j].damage==0 {
             foreground.append(Obstacle(center:pos(w.site(j))+up*0.69,half:V(3.31,0.75,3.21)))
         }
+        buildings=buildBuildings(w)
         if state != nil && discontinuity {r.captureTransition=true;r.resetWeatherBlend();changedAt=clock;lastDrawClock=0;cameraStart=shot(max(0,lastShot),w,r)}
         else if state == nil {r.resetWeatherBlend();lastDrawClock=0}
         state=w;source=data;loadedAt=clock
         if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0,"views",picture?.viewpoints?.count ?? 0);fflush(stdout)}
     }
     private var terrain:Data?,loadedAt=0.0
-    private var subject:Int?,serial:UInt64?,lastCheck=0.0
+    private var subject:Int?,subjectSpecies:Int?,serial:UInt64?,lastCheck=0.0
     private var bird:Int?,wild:Int?
     private var previousActor=[Int:UInt64]()
     private var previousYaw=[Int:Float]()
     private var isRiver=false
     private let testTour=ProcessInfo.processInfo.environment["SATO_TEST_TOUR"]=="1"
+    private func buildBuildings(_ w:World)->[BuildingVolume] {
+        var result=[BuildingVolume]()
+        result.reserveCapacity(w.lots.count*2)
+        for j in w.lots.indices {
+            let lot=w.lots[j],p=w.site(j)
+            let origin=V(p.x,0.56,p.y)
+            let turn:Float=p.y>0 ? .pi:0
+            if lot.damage>0 {
+                result.append(BuildingVolume(origin:origin,angle:turn,minL:V(-3.55,-0.15,-2.95),maxL:V(3.55,1.35,2.95)))
+                continue
+            }
+            let target=lot.work>0 ? lot.plan:lot.use
+            if target == .vacant || target == .farm {continue}
+            if w.season != nil {
+                var rng=w.landRandom(216+j)
+                let first=w.season?.camp==j
+                let cottage=target == .home && (first || rng.r()<0.65)
+                if cottage || lot.work>0 {
+                    let progress=w.constructed(lot,j)
+                    let yaw=cottage ? rng.r(-0.121,0.121):0
+                    let angle=turn+yaw
+                    if target == .home || target == .shop {
+                        let x:Float=cottage ? rng.r(2.18,first ? 2.49:2.81):3
+                        let z:Float=cottage ? rng.r(1.81,2.03):2.25
+                        let plate:Float=cottage ? rng.r(2.29,2.59):2.83
+                        let pitch:Float=cottage ? rng.r(1.89,2.48):1.84
+                        let height=plate+pitch
+                        let halfWidth=x+(cottage ? 0.47:0.62)
+                        let halfDepth:Float=cottage ? 2.88:3.34
+                        let edge=plate-0.075
+                        if progress<0.13 {
+                            result.append(BuildingVolume(origin:origin,angle:angle,
+                                minL:V(-(x+0.25),-0.15,-(z+1.05)),
+                                maxL:V(x+0.95,1.05,z+0.35)))
+                        } else {
+                            let sideX=progress>=1 ? (x+0.48):(x+0.30)
+                            let backZ=progress<1 ? -(z+1.05):-(z+0.22)
+                            let frontZ=progress>=1 ? (z+0.90):max(z+0.95,3.0)
+                            result.append(BuildingVolume(origin:origin,angle:angle,
+                                minL:V(-sideX,-0.15,backZ),
+                                maxL:V(sideX,plate+0.15,frontZ)))
+                            if progress>0.39 {
+                                result.append(BuildingVolume(origin:origin,angle:angle,
+                                    minL:V(-(halfWidth+0.20),edge-0.30,-(halfDepth+0.30)),
+                                    maxL:V(halfWidth+0.20,height+0.75,halfDepth+0.30)))
+                            }
+                        }
+                    } else {
+                        var final=RNG(seed:UInt64(j+112))
+                        let floors=target == .tower ? Int(final.r(5,j<12 ? 8:13)):target == .flat ? 3:2
+                        let h=Float(floors)*2.85
+                        result.append(BuildingVolume(origin:origin,angle:angle,
+                            minL:V(-3.45,-0.15,-2.95),
+                            maxL:V(3.45,h+2.6,3.48)))
+                    }
+                    continue
+                }
+            }
+            if lot.work>0 {
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-3.35,-0.15,-2.85),maxL:V(3.35,3.25,2.85)))
+            } else if target == .home || target == .shop {
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-3.60,-0.15,-3.12),maxL:V(3.60,2.98,3.32)))
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-3.82,2.56,-3.46),maxL:V(3.82,5.15,3.46)))
+            } else {
+                var rng=RNG(seed:UInt64(j+112))
+                let floors=target == .tower ? Int(rng.r(5,j<12 ? 8:13)):target == .flat ? 3:2
+                let h=Float(floors)*2.85
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-3.60,-0.15,-3.16),maxL:V(3.60,2.88,3.16)))
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-3.68,2.72,-3.94),maxL:V(3.68,h+5.30,3.94)))
+            }
+        }
+        return result
+    }
+    private func eyeInsideBuildings(_ eye:V)->Bool {
+        for b in buildings where b.containsPoint(eye,marginXZ:0.32,marginY:0.20) {return true}
+        return false
+    }
+    private func blockedByBuildings(eye:V,torso:V,head:V)->Bool {
+        for b in buildings {
+            if b.containsPoint(eye,marginXZ:0.32,marginY:0.20) ||
+               b.blocksSegment(eye,torso) || b.blocksSegment(eye,head) {return true}
+        }
+        return false
+    }
+    private func pointInsideBuildings(_ p:V)->Bool {
+        for b in buildings where b.containsPoint(p,marginXZ:0.02,marginY:0.02) {return true}
+        return false
+    }
+    private func clearOfGround(eye:V,target:V)->Bool {
+        if eye.y<floorY(P(eye.x,eye.z))+0.20 {return false}
+        let d=target-eye
+        for t:Float in [0.20,0.45,0.70] {
+            let q=eye+d*t
+            if q.y<floorY(P(q.x,q.z))+0.14 {return false}
+        }
+        return true
+    }
     private func birdView(_ w:World,_ slot:Int,_ time:Float)->Camera {
         var c=Watch.view(w,time,slot)
         // Leave water, foliage and shoreline in view. Give the wing tips
@@ -191,6 +369,11 @@ final class SatoyamaSaver:SaverSurface {
         if a.species==0 {return pos(a.p)+up*(1.10*(w.resident(a)?.stature(w.familyTime) ?? 1))}
         let h=a.animalScale(w.petTime)*(a.species==2 ? 0.39:0.45)
         return pos(a.p)+up*h+dir(a.heading)*h*0.29
+    }
+    private func facePoint(_ w:World,_ j:Int)->V {
+        let a=w.people[j]
+        return pos(a.p)+(a.species==0 ? up*1.51*(w.resident(a)?.stature(w.familyTime) ?? 1):
+            (up*0.54+dir(a.heading)*0.42)*a.animalScale(w.petTime))
     }
     // Test centre and projected silhouette edges against neighbouring body
     // capsules. Prefer a side view. Passing through the edge of the frame
@@ -219,8 +402,7 @@ final class SatoyamaSaver:SaverSurface {
     private func framing(_ c:Camera,_ w:World,_ j:Int)->Float {
         let a=w.people[j],eye=c.eye,z=normalize(c.center-eye)
         let x=normalize(cross(z,up)),y=cross(x,z)
-        let face=pos(a.p)+(a.species==0 ? up*1.51*(w.resident(a)?.stature(w.familyTime) ?? 1):
-            (up*0.54+dir(a.heading)*0.42)*a.animalScale(w.petTime))
+        let face=facePoint(w,j)
         func clutter(_ p:V,_ radius:Float)->Float {
             let d=p-eye,depth=dot(d,z)
             if depth<0.03 || depth>c.radius+2.2 {return 0}
@@ -294,7 +476,8 @@ final class SatoyamaSaver:SaverSurface {
     // Keep a slow push-in, reducing the lateral arc along that pavement.
     private var walkPan:Float {lanes.isEmpty ? 1:0.18}
     private func clearView(_ w:World,_ j:Int,_ side:Float,_ pass:Int)->(camera:Camera,cost:Float)? {
-        let a=w.people[j],target=focus(w,j)
+        let a=w.people[j],target=focus(w,j),head=facePoint(w,j)
+        if pointInsideBuildings(target) || pointInsideBuildings(head) {return nil}
         let radius:Float=a.species==0 ? 3.88:a.species==1 ? 2.05:1.52
         let wanted:Float=side*(0.62+0.34*sin(Float(pass)*1.31))
         let old=previousYaw[a.species]
@@ -305,7 +488,11 @@ final class SatoyamaSaver:SaverSurface {
                 let along=direction*Float.pi/2-a.heading
                 bearings.append(contentsOf:[along,along-0.13,along+0.13])
             }
+        } else {
+            bearings.append(contentsOf:[0-a.heading,Float.pi-a.heading,Float.pi/2-a.heading,-Float.pi/2-a.heading])
         }
+        let amount:Float=slow ? 0.26:1
+        let pan=walkPan*amount
         for pitch:Float in [0.215,0.46,0.72] {
             for (n,angle) in bearings.enumerated() {
                 let yaw=a.heading+angle
@@ -317,17 +504,27 @@ final class SatoyamaSaver:SaverSurface {
                     cost+=1.85*(1-smooth(0.14,1.21,swing))
                 }
                 let frame=actorFrame(c)
-                if cost>=best || blocked(frame,by:lanes) || blocked(frame,by:foreground) || coverage(frame,w,j)<3 {continue}
+                if cost>=best || blocked(frame,by:lanes) || blocked(frame,by:foreground) ||
+                   blockedByBuildings(eye:frame.eye,torso:target,head:head) ||
+                   !clearOfGround(eye:frame.eye,target:target) || coverage(frame,w,j)<3 {continue}
                 cost+=framing(frame,w,j)
                 if cost>=best {continue}
+                let sideVec=V(cos(yaw),0,-sin(yaw))
                 var safe=true
-                for u:Float in [0,-1,1] {
-                    var sample=frame
-                    sample.center+=V(cos(yaw),0,-sin(yaw))*(u*sample.radius*0.10*walkPan)
-                    sample.yaw+=u*0.08*walkPan;sample.radius*=1-u*0.06
-                    if u != 0 && (blocked(sample,by:lanes) || blocked(sample,by:foreground)) {safe=false;break}
-                    let tested=sample.unobstructed(w)
-                    if distance(tested.eye,sample.eye)>0.1 || coverage(sample,w,j)<3 {safe=false;break}
+                for u:Float in [-0.5,-0.25,0,0.25,0.5] {
+                    let bobs:[Float]=(u == 0 || u == -0.5 || u == 0.5) ? [-1,0,1]:[0]
+                    for bob in bobs {
+                        var sample=frame
+                        sample.center+=sideVec*(u*sample.radius*0.19*pan)+up*(bob*sample.radius*0.036*amount)
+                        sample.yaw+=u*pan*0.16
+                        sample.radius*=1-0.12*u*amount
+                        let eye=sample.eye
+                        if blocked(sample,by:lanes) || blocked(sample,by:foreground) ||
+                           blockedByBuildings(eye:eye,torso:target,head:head) ||
+                           !clearOfGround(eye:eye,target:target) {safe=false;break}
+                        if (u == -0.5 || u == 0.5) && coverage(sample,w,j)<3 {safe=false;break}
+                    }
+                    if !safe {break}
                 }
                 if safe {best=cost;chosen=c}
             }
@@ -397,13 +594,32 @@ final class SatoyamaSaver:SaverSurface {
             default:face=p+(dir(a.heading)*0.167+up*0.304)*scale;span=0.15*scale
             }
             let cover=w.season==nil ? []:r.wildlifeCover(w,p,viewRadius*1.41+0.16)
+            if pointInsideBuildings(p) || pointInsideBuildings(face) {continue}
             let turns=w.season==nil ? candidates:candidates+[a.heading+0.93,a.heading-0.96,a.heading+0.43,a.heading-0.44]
+            let amount:Float=slow ? 0.26:1
             for yaw in turns {
                 // Follow the river's low horizon with a view into the grass.
                 let tilt:Float = w.season != nil && pet==0 ? 0.63:kind == .heron ? 0.26:feeding ? 0.48:0.33
                 let c=Camera(center:p,yaw:yaw,pitch:tilt,radius:viewRadius)
                 let framed=actorFrame(c)
-                if blocked(framed,by:lanes) || blocked(framed,by:foreground) || distance(framed.eye,framed.unobstructed(w).eye)>0.12 || framed.eye.z>35.87 {continue}
+                if blocked(framed,by:lanes) || blocked(framed,by:foreground) ||
+                   blockedByBuildings(eye:framed.eye,torso:p,head:face) ||
+                   !clearOfGround(eye:framed.eye,target:p) || framed.eye.z>35.87 {continue}
+                let sideVec=V(cos(yaw),0,-sin(yaw))
+                var sweepSafe=true
+                for u:Float in [-0.5,0.5] {
+                    for bob:Float in [-1,1] {
+                        var sample=framed
+                        sample.center+=sideVec*(u*sample.radius*0.19*amount)+up*(bob*sample.radius*0.036*amount)
+                        sample.yaw+=u*amount*0.16
+                        sample.radius*=1-0.12*u*amount
+                        if blocked(sample,by:lanes) || blocked(sample,by:foreground) ||
+                           blockedByBuildings(eye:sample.eye,torso:p,head:face) ||
+                           !clearOfGround(eye:sample.eye,target:p) {sweepSafe=false;break}
+                    }
+                    if !sweepSafe {break}
+                }
+                if !sweepSafe {continue}
                 let facing=abs(atan2(sin(yaw-a.heading),cos(yaw-a.heading)))
                 var cost=abs(facing-0.95)+0.028*Float((i+pass)%locals.count)
                 if kind == .heron {
@@ -526,8 +742,41 @@ final class SatoyamaSaver:SaverSurface {
         ),let hit=chosen else {return nil}
         return (hit.camera,resolved.adjusted,hit.isEave)
     }
+    private func pickActor(_ species:Int,pass:Int,excluding:Int?=nil,_ w:World,_ r:Renderer)->Camera? {
+        let side:Float=pass%2==0 ? 1:-1
+        let group=w.people.indices.filter{j in
+            if j==excluding {return false}
+            let a=w.people[j]
+            return a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
+        }
+        var best=Float.infinity,view:Camera?,bestIndex:Int?,bestKey:UInt64?
+        for k in group.indices {
+            let j=group[(k+pass)%group.count]
+            let key=motion.flatMap{j<$0.keys.count ? $0.keys[j]:nil}
+            let repeatCost:Float=key != nil && key==previousActor[species] ? 5.2:0
+            if repeatCost>=best {continue}
+            if let candidate=clearView(w,j,side,pass),candidate.cost+repeatCost<best {
+                best=candidate.cost+repeatCost;bestIndex=j;bestKey=key;view=candidate.camera
+            }
+        }
+        if let view,let bestIndex {
+            if best>5.85 && species != 0,let alternative=wildView(w,species,pass,r) {
+                subject=nil;subjectSpecies=nil;serial=nil
+                return alternative
+            }
+            subject=bestIndex;subjectSpecies=species;serial=bestKey
+            previousActor[species]=bestKey;previousYaw[species]=view.yaw
+            if probe != nil {print("focus",species,bestIndex,"cost",best)}
+            return view
+        }
+        if let alternative=wildView(w,species,pass,r) {
+            subject=nil;subjectSpecies=nil;serial=nil
+            return alternative
+        }
+        return nil
+    }
     private func standardShot(_ kind:Int,pass:Int,_ w:World,_ r:Renderer)->Camera {
-        subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=(kind==7);lastCheck=clock
+        subject=nil;subjectSpecies=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=(kind==7);lastCheck=clock
         let side:Float=pass%2==0 ? 1:-1
         let angle=Float(pass)*1.618
         func river()->Camera {
@@ -547,28 +796,7 @@ final class SatoyamaSaver:SaverSurface {
                           pitch:tilt,radius:side>0 ? 8.8:6.75)
         }
         func animal(_ species:Int)->Camera {
-            let group=w.people.indices.filter{j in
-                let a=w.people[j]
-                return a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
-            }
-            var best=Float.infinity,view:Camera?
-            for k in group.indices.prefix(lanes.isEmpty ? 9:14) {
-                let j=group[(k+pass)%group.count]
-                let key=motion.flatMap{j<$0.keys.count ? $0.keys[j]:nil}
-                let repeatCost:Float=key != nil && key==previousActor[species] ? 5.2:0
-                if let candidate=clearView(w,j,side,pass),candidate.cost+repeatCost<best {
-                    best=candidate.cost+repeatCost;subject=j;serial=key;view=candidate.camera
-                }
-            }
-            if best>5.85,let alternative=wildView(w,species,pass,r) {
-                subject=nil;serial=nil
-                return alternative
-            }
-            if let view {
-                previousActor[species]=serial;previousYaw[species]=view.yaw
-                if probe != nil {print("focus",kind,species,subject ?? -1,"cost",best)}
-                return view
-            }
+            if let view=pickActor(species,pass:pass,w,r) {return view}
             if w.isWilderness {
                 let edge=Float(species-1)*15
                 return Camera(center:V(6*side,0.8,edge),yaw:side*0.89+angle,pitch:0.83,radius:16)
@@ -608,8 +836,11 @@ final class SatoyamaSaver:SaverSurface {
                 if !farms.isEmpty {
                     let p=w.site(farms[(pass/2)%farms.count])
                     let z:Float=p.y>0 ? 1:-1
-                    return Camera(center:pos(p-P(0,z))+up*0.35,yaw:(z>0 ? Float.pi:0)-0.18,
-                                  pitch:bounds.height>bounds.width ? 0.72:0.48,radius:5.25).unobstructed(w)
+                    let farmCam=Camera(center:pos(p-P(0,z))+up*0.35,yaw:(z>0 ? Float.pi:0)-0.18,
+                                       pitch:bounds.height>bounds.width ? 0.72:0.48,radius:5.25).unobstructed(w)
+                    if !blockedByBuildings(eye:farmCam.eye,torso:farmCam.center,head:farmCam.center+up*0.4) {
+                        return farmCam
+                    }
                 }
             }
             return Camera(center:V(2,1,3),yaw:1.15+angle,pitch:0.76,radius:w.era>=3 ? 54:29)
@@ -635,7 +866,14 @@ final class SatoyamaSaver:SaverSurface {
                 }
             }
             let p=w.gifts.last?.p ?? w.effects.last?.p ?? P(0.1,1)
-            return Camera(center:pos(p),yaw:0.25,pitch:0.68,radius:6.1).unobstructed(w)
+            let center=pos(p)
+            for yaw:Float in [0.25,-0.25,1.45,-1.45,2.75,-2.75] {
+                let c=Camera(center:center,yaw:yaw,pitch:0.68,radius:6.1).unobstructed(w)
+                if !blockedByBuildings(eye:c.eye,torso:center,head:center+up*0.4) && !blocked(c,by:lanes) {
+                    return c
+                }
+            }
+            return river()
         case 8:return animal(1)
         default:
             if w.setting.volcano {return Camera(center:.zero,yaw:0.36+angle,pitch:0.82,radius:3060)}
@@ -659,7 +897,7 @@ final class SatoyamaSaver:SaverSurface {
             return standardShot(kind,pass:pass,w,r)
         case .custom(let pass,let order,let fallbackKind):
             if shared.indices.contains(order),let hit=customCamera(shared[order],w,r) {
-                subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=false
+                subject=nil;subjectSpecies=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=false
                 isCustomViewpoint=true;isEaveCustomViewpoint=hit.isEave;activeCustomOrder=order;customShotUsedFallback=false;lastCheck=clock
                 let tag=hit.adjusted ? "alt":"ok"
                 #if OFFSCREEN_TOUR
@@ -721,53 +959,68 @@ final class SatoyamaSaver:SaverSurface {
                 r.captureTransition=true;changedAt=clock;isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             }
         }
+        var activeSubjectIndex:Int?=nil
         if let old=subject {
             let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
             if !w.people.indices.contains(j) {
-                subject=nil;r.captureTransition=true;changedAt=clock
+                subject=nil;subjectSpecies=nil;r.captureTransition=true;changedAt=clock
                 isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             } else {
+                activeSubjectIndex=j
                 let p=focus(w,j)
                 cameraStart.center+=(p-cameraStart.center)*0.36
                 if clock-lastCheck>0.38 {
                     lastCheck=clock
-                    let frame=actorFrame(cameraStart),checked=frame.unobstructed(w)
-                    if coverage(frame,w,j)<2 || distance(checked.eye,frame.eye)>0.18 {
+                    let frame=actorFrame(cameraStart)
+                    if coverage(frame,w,j)<2 {
                         if clock-changedAt>2.6 {
                             r.captureTransition=true;changedAt=clock
-                            isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
+                            isCustomViewpoint=false
+                            let pass=max(0,lastShot)/9
+                            if let alt=pickActor(subjectSpecies ?? w.people[j].species,pass:pass,excluding:j,w,r) {
+                                cameraStart=alt
+                                activeSubjectIndex=subject
+                            } else {
+                                cameraStart=standardShot(1,pass:pass,w,r)
+                                activeSubjectIndex=nil
+                            }
                         }
                     }
                 }
             }
         }
-        var c=cameraStart
-        let wide=isWideShot
-        if wide && w.setting.volcano {c.radius*=max(1,1.4*Float(bounds.height/bounds.width))}
-        if subject != nil || wild != nil {c=actorFrame(c)}
-        let t=Float(clock),u=Float(clock-Double(index*12))/12-0.5
-        let amount:Float=slow ? 0.26:1
-        let pan=subject==nil ? amount:walkPan*amount
-        let side=V(cos(c.yaw),0,-sin(c.yaw))
-        if isCustomViewpoint {
-            if isEaveCustomViewpoint {
-                c.center+=side*(u*c.radius*0.045*amount)+up*(c.radius*0.010*sin(t*0.32)*amount)
-                c.yaw+=u*amount*0.055
-                c.radius*=1-0.04*u*amount
+        func applyMotion(_ base:Camera)->Camera {
+            var c=base
+            let wide=isWideShot
+            if wide && w.setting.volcano {c.radius*=max(1,1.4*Float(bounds.height/bounds.width))}
+            if subject != nil || wild != nil {c=actorFrame(c)}
+            let t=Float(clock),u=Float(clock-Double(index*12))/12-0.5
+            let amount:Float=slow ? 0.26:1
+            let pan=subject==nil ? amount:walkPan*amount
+            let side=V(cos(c.yaw),0,-sin(c.yaw))
+            if isCustomViewpoint {
+                if isEaveCustomViewpoint {
+                    c.center+=side*(u*c.radius*0.045*amount)+up*(c.radius*0.010*sin(t*0.32)*amount)
+                    c.yaw+=u*amount*0.055
+                    c.radius*=1-0.04*u*amount
+                } else {
+                    c.center+=side*(u*c.radius*0.11*amount)+up*(c.radius*0.028*sin(t*0.32)*amount)
+                    c.yaw+=u*amount*(c.radius<14 ? 0.10:0.18)
+                    c.radius*=1-0.08*u*amount
+                }
             } else {
-                c.center+=side*(u*c.radius*0.11*amount)+up*(c.radius*0.028*sin(t*0.32)*amount)
-                c.yaw+=u*amount*(c.radius<14 ? 0.10:0.18)
-                c.radius*=1-0.08*u*amount
+                c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
+                c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
+                if wide && !w.setting.volcano {
+                    c.radius=fit(c,w)*(1.035-0.065*u*amount)
+                } else {c.radius*=1-0.12*u*amount}
             }
-        } else {
-            c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
-            c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
-            if wide && !w.setting.volcano {
-                c.radius=fit(c,w)*(1.035-0.065*u*amount)
-            } else {c.radius*=1-0.12*u*amount}
+            return c
         }
+        var c=applyMotion(cameraStart)
+        let t=Float(clock)
         // A live world can move the subject, open a lane, or build into a custom view mid-shot.
-        // Dissolve to the river rather than pushing through a vehicle or building.
+        // Dissolve to another clear subject or the river rather than pushing through a vehicle or building.
         let tracking=subject != nil || wild != nil
         let customPose=TourPose(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius)
         let customBlocked=isCustomViewpoint && (
@@ -775,11 +1028,42 @@ final class SatoyamaSaver:SaverSurface {
             (isEaveCustomViewpoint && ViewpointOcclusion.eaveNestLot(for:customPose,in:w)==nil) ||
             (c.radius<14 && (blocked(c,by:lanes) || eyeInside(c,any:foreground)))
         )
-        if customBlocked || (c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground)))) {
+        let subjectBuildingBlocked:Bool = {
+            guard let j=activeSubjectIndex,w.people.indices.contains(j) else {return false}
+            return blockedByBuildings(eye:c.eye,torso:focus(w,j),head:facePoint(w,j))
+        }()
+        let wildBuildingBlocked:Bool = {
+            guard let wild,let animal=w.ecology.animals.first(where:{$0.id==wild}) else {return false}
+            let p=animal.focus(w.seconds,in:w)
+            return blockedByBuildings(eye:c.eye,torso:p,head:p+up*0.25)
+        }()
+        let lowStandardBlocked = !isCustomViewpoint && !isRiver && !tracking && c.radius<14 && eyeInsideBuildings(c.eye)
+        if customBlocked || subjectBuildingBlocked || wildBuildingBlocked || lowStandardBlocked ||
+           (c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground)))) {
             r.captureTransition=true;changedAt=clock
-            isCustomViewpoint=false;isEaveCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
-            cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
-            c=cameraStart
+            let pass=max(0,lastShot)/9
+            let blockedSpecies=subjectSpecies
+            let blockedIndex=activeSubjectIndex
+            isCustomViewpoint=false;isEaveCustomViewpoint=false;activeCustomOrder=nil
+            if customBlocked {customShotUsedFallback=true}
+            if let sp=blockedSpecies,let alt=pickActor(sp,pass:pass,excluding:blockedIndex,w,r) {
+                cameraStart=alt
+                c=applyMotion(cameraStart)
+                var altBlocked=blocked(c,by:lanes) || blocked(c,by:foreground)
+                if !altBlocked,let j=subject,w.people.indices.contains(j) {
+                    altBlocked=blockedByBuildings(eye:c.eye,torso:focus(w,j),head:facePoint(w,j))
+                } else if !altBlocked,let wid=wild,let animal=w.ecology.animals.first(where:{$0.id==wid}) {
+                    let wp=animal.focus(w.seconds,in:w)
+                    altBlocked=blockedByBuildings(eye:c.eye,torso:wp,head:wp+up*0.25)
+                }
+                if altBlocked {
+                    cameraStart=standardShot(1,pass:pass,w,r)
+                    c=applyMotion(cameraStart)
+                }
+            } else {
+                cameraStart=standardShot(1,pass:pass,w,r)
+                c=applyMotion(cameraStart)
+            }
         }
         r.camera=c
         let gain:Float=0.82-0.22*smooth(15,210,t)

@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import CoreImage
+import simd
 
 // Command line only. This build has no ScreenSaverView or application delegate.
 class SaverSurface: NSObject {
@@ -33,17 +34,248 @@ class SaverSurface: NSObject {
         Study.require(SceneryResolution.drawable(CGSize(width:CGFloat.infinity,height:2160))==nil)
     }
 
+    private struct BuildingMeshCollider {
+        struct LotMesh {
+            let lot: Int
+            let lo, hi: V
+            let verts: [V]
+            let mats: [Float]
+            let indices: [UInt32]
+        }
+        let lots: [LotMesh]
+
+        init(_ world: World) {
+            var built = [LotMesh]()
+            for j in world.lots.indices {
+                let lot = world.lots[j]
+                let target = lot.work > 0 ? lot.plan : lot.use
+                guard lot.key != 0, target != .vacant, target != .farm else { continue }
+                let mesh = Mesh(instanced: false)
+                if world.season != nil {
+                    mesh.build(j, world)
+                } else {
+                    mesh.plot(j, lot, world.site(j), Pergola.view(world, j))
+                }
+                guard !mesh.v.isEmpty, mesh.i.count >= 3 else { continue }
+                var lo = V(repeating: Float.greatestFiniteMagnitude)
+                var hi = V(repeating: -Float.greatestFiniteMagnitude)
+                var verts = [V](); verts.reserveCapacity(mesh.v.count)
+                var mats = [Float](); mats.reserveCapacity(mesh.v.count)
+                for vtx in mesh.v {
+                    let p = vtx.p.xyz
+                    lo = simd_min(lo, p); hi = simd_max(hi, p)
+                    verts.append(p)
+                    mats.append(vtx.n.w)
+                }
+                built.append(LotMesh(lot: j, lo: lo, hi: hi, verts: verts, mats: mats, indices: mesh.i))
+            }
+            self.lots = built
+        }
+
+        func firstHit(from eye: V, to target: V) -> (dist: Float, lot: Int, mat: Float)? {
+            let dir = target - eye
+            let segLen = length(dir)
+            guard segLen > 1e-4 else { return nil }
+            let d = dir / segLen
+            let maxDist = segLen - 1e-3
+            var bestDist = maxDist
+            var hitLot = -1
+            var hitMat: Float = 0
+            for lot in lots {
+                // Fast ray-AABB reject.
+                var t0: Float = 0, t1 = bestDist
+                var hitBox = true
+                for axis in 0..<3 {
+                    let o = eye[axis], v = d[axis], mn = lot.lo[axis], mx = lot.hi[axis]
+                    if abs(v) < 1e-7 {
+                        if o < mn || o > mx { hitBox = false; break }
+                    } else {
+                        let inv = 1 / v
+                        let a = (mn - o) * inv, b = (mx - o) * inv
+                        t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b))
+                        if t0 > t1 { hitBox = false; break }
+                    }
+                }
+                guard hitBox else { continue }
+                let idxs = lot.indices, vs = lot.verts, ms = lot.mats
+                var k = 0
+                while k + 2 < idxs.count {
+                    let i0 = Int(idxs[k]), i1 = Int(idxs[k + 1]), i2 = Int(idxs[k + 2])
+                    let v0 = vs[i0], e1 = vs[i1] - v0, e2 = vs[i2] - v0
+                    let pvec = cross(d, e2)
+                    let det = dot(e1, pvec)
+                    if abs(det) > 1e-7 {
+                        let invDet = 1 / det
+                        let tvec = eye - v0
+                        let u = dot(tvec, pvec) * invDet
+                        if u >= 0 && u <= 1 {
+                            let qvec = cross(tvec, e1)
+                            let v = dot(d, qvec) * invDet
+                            if v >= 0 && u + v <= 1 {
+                                let t = dot(e2, qvec) * invDet
+                                if t > 1e-4 && t < bestDist {
+                                    bestDist = t
+                                    hitLot = lot.lot
+                                    hitMat = ms[i0]
+                                }
+                            }
+                        }
+                    }
+                    k += 3
+                }
+            }
+            return hitLot >= 0 ? (bestDist, hitLot, hitMat) : nil
+        }
+    }
+
+    private static func runBuildingAudit(fullHz: Bool) throws {
+        let device = Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
+        let renderer = try Renderer(device)
+        renderer.showScale = false
+        let seeds: [UInt64] = [81, 13, 37, 2, 18, 43]
+        var totalCases = 0, totalTracking = 0, totalResidents = 0, totalPets = 0, totalWild = 0
+        var totalFocusHits = 0, totalHeadHits = 0, totalBothHits = 0, casesWithResident = 0
+        let stepSeconds = fullHz ? 0.05 : 1.0
+        let sampleCount = fullHz ? 216 * 20 : 216
+
+        for north in [false, true] {
+            let region = Region.japan(north)
+            for night in [false, true] {
+                for year in [false, true] {
+                    for seed in seeds {
+                        var setting = Setting()
+                        setting.coastline = true
+                        setting.terrain = north ? 2 : 1
+                        setting.latitude = region.lat
+                        setting.climate = region.climate
+                        if year {
+                            let date = Date(timeIntervalSince1970: 1_797_224_400 + (night ? 7 * 3600 : 0))
+                            setting.origin = CivilOrigin(date, TimeZone(secondsFromGMT: 32400)!)
+                        }
+                        var world = World(seed: seed, setting: setting)
+                        if year {
+                            world.season?.span = Season.pulse
+                            for _ in 0..<(382 * 80) { world.step() }
+                            world.season?.span = 1
+                        }
+                        let tick = night ? 1_180 : 488
+                        for _ in 0..<tick { world.step() }
+                        let scenery = Scenery(world, region)
+                        let data = Study.value(scenery.encoded(), "audit fixture")
+                        let preview = Study.value((try PropertyListDecoder().decode(Scenery.self, from: data)).scene())
+                        let collider = BuildingMeshCollider(preview)
+
+                        for portrait in [false, true] {
+                            totalCases += 1
+                            let scene = SatoyamaSaver(width: portrait ? 540 : 960, height: portrait ? 960 : 540)
+                            Study.require(scene.load(data, reduced: portrait, renderer: renderer), "audit load")
+                            var cTrack = 0, cRes = 0, cFocus = 0, cHead = 0, cBoth = 0
+                            for s in 0...sampleCount {
+                                let t = Double(s) * stepSeconds
+                                let cam = scene.stepCameraOnly(renderer, seconds: t)
+                                guard let target = scene.activeTrackingTarget, !scene.currentShotSummary.custom else { continue }
+                                cTrack += 1
+                                if target.species == 0 { cRes += 1; totalResidents += 1 }
+                                else if target.species > 0 { totalPets += 1 }
+                                else { totalWild += 1 }
+                                let fHit = collider.firstHit(from: cam.eye, to: target.torso)
+                                let hHit = collider.firstHit(from: cam.eye, to: target.head)
+                                if fHit != nil { cFocus += 1 }
+                                if hHit != nil { cHead += 1 }
+                                if fHit != nil && hHit != nil {
+                                    cBoth += 1
+                                    if cBoth <= 3 {
+                                        print("AUDIT_HIT", north ? "north" : "south", night ? "night" : "day",
+                                              year ? "d383" : "d1", portrait ? "portrait" : "land", "seed", seed,
+                                              "t", t, "sp", target.species, "idx", target.index,
+                                              "lot", fHit!.lot, "mat", fHit!.mat, "dist", fHit!.dist, hHit!.dist)
+                                    }
+                                }
+                            }
+                            totalTracking += cTrack
+                            totalFocusHits += cFocus
+                            totalHeadHits += cHead
+                            totalBothHits += cBoth
+                            if cRes > 0 { casesWithResident += 1 }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Synthetic regression: test both classic tiled house and natural rotated cottage.
+        // Put one resident strictly indoors inside a .home lot and one resident outside at
+        // the same house's entrance. Saver must reject the indoor resident and frame the
+        // outdoor front-of-house resident cleanly with 0 building triangle hits.
+        let synRegion = Region.japan(false)
+        for naturalSyn in [false, true] {
+            var synSetting = Setting()
+            synSetting.coastline = true; synSetting.terrain = 1
+            synSetting.latitude = synRegion.lat; synSetting.climate = synRegion.climate
+            if naturalSyn {
+                synSetting.origin = CivilOrigin(Date(timeIntervalSince1970: 1_797_224_400), TimeZone(secondsFromGMT: 32400)!)
+            }
+            var synWorld = World(seed: 81, setting: synSetting)
+            if naturalSyn {
+                synWorld.season?.span = Season.pulse
+                for _ in 0..<(70 * 80) { synWorld.step() }
+                synWorld.season?.span = 1
+            }
+            for _ in 0..<488 { synWorld.step() }
+            let homeLot = Study.value(synWorld.lots.indices.first { synWorld.lots[$0].use == .home && synWorld.lots[$0].damage == 0 && synWorld.lots[$0].work == 0 }, "home lot")
+            let lotSite = synWorld.site(homeLot)
+            let frontDoor = synWorld.entrance(homeLot)
+            let indoorPerson = Person(species: 0, p: lotSite, goal: lotSite, heading: 0)
+            let frontPerson = Person(species: 0, p: frontDoor, goal: frontDoor, heading: 0)
+            synWorld.people = [indoorPerson, frontPerson]
+            let synData = Study.value(Scenery(synWorld, synRegion).encoded(), "synthetic scenery")
+            let synPreview = Study.value((try PropertyListDecoder().decode(Scenery.self, from: synData)).scene())
+            let synCollider = BuildingMeshCollider(synPreview)
+            for portrait in [false, true] {
+                let synScene = SatoyamaSaver(width: portrait ? 540 : 960, height: portrait ? 960 : 540)
+                Study.require(synScene.load(synData, reduced: portrait, renderer: renderer), "syn load")
+                var pickedFront = 0
+                for s in 24...35 {
+                    let cam = synScene.stepCameraOnly(renderer, seconds: Double(s))
+                    let target = Study.value(synScene.activeTrackingTarget, "expected outdoor resident at t=\(s)")
+                    Study.require(target.species == 0 && target.index == 1, "must skip indoor resident 0 and pick front-of-house resident 1")
+                    Study.require(synCollider.firstHit(from: cam.eye, to: target.torso) == nil, "synthetic front resident focus hit")
+                    Study.require(synCollider.firstHit(from: cam.eye, to: target.head) == nil, "synthetic front resident head hit")
+                    pickedFront += 1
+                }
+                Study.require(pickedFront == 12, "expected 12 clear front-of-house frames")
+            }
+        }
+
+        print("building-audit cases", totalCases, "tracking", totalTracking,
+              "resident", totalResidents, "pet", totalPets, "wild", totalWild,
+              "casesWithResident", casesWithResident,
+              "focusHits", totalFocusHits, "headHits", totalHeadHits, "bothHits", totalBothHits,
+              "syntheticIndoorVsFront OK")
+        Study.require(totalFocusHits == 0 && totalHeadHits == 0 && totalBothHits == 0,
+                      "building-audit found occluded sightlines: focus=\(totalFocusHits) head=\(totalHeadHits) both=\(totalBothHits)")
+        Study.require(casesWithResident == totalCases,
+                      "expected resident selection in all populated audit cases: \(casesWithResident)/\(totalCases)")
+    }
+
     static func measure() throws {
         checkResolution()
         var args=Array(CommandLine.arguments.dropFirst())
+        if args.contains("--building-audit") {
+            let fullHz = args.contains("--full-hz")
+            try runBuildingAudit(fullHz: fullHz)
+            return
+        }
         var seed:UInt64=81
         if let i=args.firstIndex(of:"--seed") {
             Study.require(i+1<args.count,"missing --seed value")
             seed=Study.value(UInt64(args[i+1]),"unsigned seed")
             args.removeSubrange(i...i+1)
         }
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
+        let buildingCheck=args.contains("--building-check")
+        Study.require(!(buildingCheck && args.contains("--timing")),"do not mix --building-check with --timing")
         let storeStills=args.contains("--stills")
         if storeStills {
             Study.require(!FileManager.default.fileExists(atPath:"stills"), "start in a folder without stills")
@@ -138,7 +370,9 @@ class SaverSurface: NSObject {
         // bounds at render time and count clips along each near sightline.
         let road=Paving.Layout(preview).map(Paving.Plan.init)
         let active=(0..<14).filter{preview.era==4 && road?.permitsCar($0) != false}
+        let buildingCollider=buildingCheck ? BuildingMeshCollider(preview):nil
         var nearFrames=0,inside=0,blocked=0
+        var bTrack=0,bRes=0,bPet=0,bWild=0,bFocusHits=0,bHeadHits=0,bBothHits=0
         // Include the boundary at the end to measure the last hold exactly.
         for i in 0...frames {
             // Yield between submissions. Logical sample times are fixed, so the
@@ -166,6 +400,22 @@ class SaverSurface: NSObject {
                         }
                     }
                 }
+                if let buildingCollider,let target=scene.activeTrackingTarget,!scene.currentShotSummary.custom {
+                    bTrack+=1
+                    if target.species==0 {bRes+=1}
+                    else if target.species>0 {bPet+=1}
+                    else {bWild+=1}
+                    let fHit=buildingCollider.firstHit(from:c.eye,to:target.torso)
+                    let hHit=buildingCollider.firstHit(from:c.eye,to:target.head)
+                    if fHit != nil {bFocusHits+=1}
+                    if hHit != nil {bHeadHits+=1}
+                    if fHit != nil && hHit != nil {
+                        bBothHits+=1
+                        if bBothHits<=5 {
+                            print("BUILDING_HIT t",time,"sp",target.species,"idx",target.index,"lot",fHit!.lot,"mat",fHit!.mat,"dist",fHit!.dist,hHit!.dist)
+                        }
+                    }
+                }
                 if !views && !timing {pixels.encode(out,on:cmd,at:time)}
                 cmd.commit()
                 cmd.waitUntilCompleted()
@@ -187,6 +437,11 @@ class SaverSurface: NSObject {
         if !active.isEmpty {
             print("cars",active.count,"near frames",nearFrames,"lens inside",inside,"sightline hits",blocked)
             Study.require(inside==0 && blocked==0,"camera crossed a car")
+        }
+        if buildingCheck {
+            print("buildings tracking",bTrack,"resident",bRes,"pet",bPet,"wild",bWild,
+                  "focusHits",bFocusHits,"headHits",bHeadHits,"bothHits",bBothHits)
+            Study.require(bFocusHits==0 && bHeadHits==0 && bBothHits==0,"building occluded tracked subject")
         }
         if timing {
             for (label,samples) in [("gpu-ms",gpu),("encode+complete-ms",wall)] {
