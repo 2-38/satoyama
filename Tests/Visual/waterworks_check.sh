@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p .build
+ln -sfn "$PWD/Assets" .build/Assets
 SRCS=(Saver/SatoyamaSaver.swift Bridge/Channel.swift)
 for f in Sources/*.swift; do
   [[ "$f" == "Sources/main.swift" ]] && continue
