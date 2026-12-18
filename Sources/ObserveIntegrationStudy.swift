@@ -267,6 +267,48 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     r.resetWeatherBlend()
     _ = try save4K(saverWorld, slug: "03_saver_scenery_eave_feeding")
 
+    // Also verify the opposite oblique side (-1.15 rad, reached via Tab to the 2nd chick) through
+    // real Watch.view -> Scenery -> Saver 4K & sweep!
+    if let nid = observedBird.nestID,
+       let activeNestObj = g.world.ecology.nesting?.nest(for: nid),
+       activeNestObj.chicks.count >= 2,
+       let firstChickID = activeNestObj.chicks.first,
+       let secondChickID = activeNestObj.chicks.last,
+       let firstChick = g.world.ecology.animals.first(where: { $0.id == firstChickID }),
+       let secondChick = g.world.ecology.animals.first(where: { $0.id == secondChickID }) {
+        let camA = Watch.view(g.world, g.world.seconds, 4, firstChick, after: nil, elapsed: 0, reduced: false)
+        let camB = Watch.view(g.world, g.world.seconds, 4, secondChick, after: nil, elapsed: 0, reduced: false)
+        let yawDelta = abs(ViewpointOcclusion.normalizedYaw(camB.yaw - camA.yaw))
+        Study.require(yawDelta > 1.8, "Tab between 1st and 2nd chick must frame opposite oblique sides, delta=\(yawDelta)")
+        let oppCam = abs(ViewpointOcclusion.normalizedYaw(camB.yaw - eaveCam.yaw)) > 1.8 ? camB : camA
+        let oppPose = oppCam.viewpointPose.tourPose
+        Study.require(ViewpointOcclusion.eaveNestLot(for: oppPose, in: g.world) == activeNestObj.lot)
+        Study.require(ViewpointOcclusion.isClear(oppPose, in: g.world, minRadius: 0.45))
+        let oppScenery = Scenery(g.world, g.archive.region, viewpoints: [sharedNestPose, oppPose])
+        let oppData = Study.value(oppScenery.encoded(), "both-side eave Scenery encode failed")
+        let oppDecoded = try PropertyListDecoder().decode(Scenery.self, from: oppData)
+        Study.require(oppDecoded.viewpoints?.count == 2, "Scenery must keep both +1.15 and -1.15 eave sides")
+        let oppSaverWorld = Study.value(oppDecoded.scene())
+        let oppShared = Study.value(oppDecoded.viewpoints?[1])
+        let oppBase = Camera(center: oppShared.center, yaw: ViewpointOcclusion.normalizedYaw(oppShared.yaw),
+                             pitch: oppShared.pitch, radius: oppShared.radius)
+        let oppSide = V(cos(oppBase.yaw), 0, -sin(oppBase.yaw))
+        for u: Float in [-0.5, 0, 0.5] {
+            var s = oppBase
+            s.center += oppSide * (u * s.radius * 0.045)
+            s.yaw += u * 0.055
+            s.radius *= 1 - 0.04 * u
+            let sp = TourPose(center: s.center, yaw: s.yaw, pitch: s.pitch, radius: s.radius)
+            Study.require(ViewpointOcclusion.eaveNestLot(for: sp, in: oppSaverWorld) != nil &&
+                          ViewpointOcclusion.isClear(sp, in: oppSaverWorld, minRadius: 0.45),
+                          "Saver opposite-side eave sweep failed at u=\(u)")
+        }
+        r.camera = oppBase
+        r.resetWeatherBlend()
+        _ = try save4K(oppSaverWorld, slug: "03b_saver_scenery_eave_opposite")
+        print("both_side_eave_saver_ok", String(format: "yawDelta=%.2f", yawDelta))
+    }
+
     if let outDir {
         // Short 3-second (90 frames) Saver eave sweep video showing smooth motion without wall/roof clipping.
         let sweepPath = outDir.appendingPathComponent("saver_eave_sweep").path
