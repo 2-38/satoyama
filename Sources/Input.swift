@@ -19,10 +19,14 @@ final class SpeedButton:NSButton {
 final class Overlay:NSView {
     var passthroughViews=[NSView]()
     var scrollContainers=[NSScrollView]()
+    var interactiveContainers=[NSView]()
     override func hitTest(_ point:NSPoint)->NSView? {
         guard bounds.contains(point) else {return nil}
         let v=super.hitTest(point)
         if v is NSButton || v is NSSlider || v is FamilyChart || v is NSScroller {return v}
+        for container in interactiveContainers where !container.isHidden && container.frame.contains(point) {
+            return v ?? container
+        }
         for scroll in scrollContainers where !scroll.isHidden && scroll.frame.contains(point) {
             return v ?? scroll
         }
@@ -118,6 +122,7 @@ extension Game {
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        if handleJournalKeyDown(event) {return}
         // Arrow keys: pan in garden mode, move forward/back in cave mode.
         if (123...126).contains(event.keyCode) {
             if renderer.underground.mode==2 {
@@ -445,6 +450,7 @@ extension Game {
         }
         if dragged || renderer.underground.mode != 0 { return }
         if showTalk && conversationPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if journal && !journalPanel.isHidden && journalPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
