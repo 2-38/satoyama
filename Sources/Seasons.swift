@@ -404,7 +404,7 @@ extension World {
         let harvest=forage+farmHarvest
         food=min(180,max(0,food+(harvest-human*0.41-companions*0.105)/80))
         if hasWaterworks {
-            let pondDelivered=releasePondViaCanal(irrigationCost:irrigationCost)
+            let pondDelivered=releasePondViaCanal()
             let budget=pulseWaterBudget(irrigationUse:irrigationCost,pondRelease:pondDelivered)
             let stockBefore=water+budget.totalInflow
             let ovfBefore=waterLedger?.current.overflowClamped ?? 0

@@ -150,11 +150,11 @@ extension World {
         )
     }
 
-    // Release stored pond water through the sluice gate and canal during dry periods
-    // or active irrigation when village stock dips below target.
+    // Release stored pond water through the sluice gate and canal during dry spells
+    // once village stock dips below 30 (strictly below the 62 stream-fetch threshold).
     // Unused delivered water is held in reservoir.cistern until actually consumed,
     // evaporated, or spilled, preventing premature return/double-use in the basin.
-    mutating func releasePondViaCanal(irrigationCost: Float) -> Float {
+    mutating func releasePondViaCanal() -> Float {
         let spec = waterworksSpec
         guard spec.active, !isWilderness, !activeHazard else {
             atmosphere?.pondRelease = 0
