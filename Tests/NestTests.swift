@@ -136,7 +136,14 @@ func sparrowNestTrials(auditDir: URL? = nil) throws {
     // 7. Legacy v0/v1/v9 isolation + idempotent kind=17 mid-stream upgrade + no double mating.
     try testLegacyIsolationAndUpgrade(start: spring, zone: zone)
 
-    // 8. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
+    // 8. Visual-only SparrowNestView cue parity (exact active feeder/weaver timer & parentNear).
+    try testVisualNestViewCueParity()
+
+    // 9. Full 365-day natural year audit across Hiroshima Bay & Hakodate Bay (single-nest-per-lot,
+    //    no parent double-booking, active nests preserved in visualNests(), replay & save/load).
+    try testFullYearAudit(zone: zone)
+
+    // 10. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
     if let auditDir {
         try testAuditFixtures(auditDir)
     }
@@ -394,7 +401,9 @@ private func testParentDeathScenarios(start: Date, zone: TimeZone) throws {
     for _ in 0..<150 { noMom.forward() }
     let abandoned = noMom.world.ecology.nesting?.nest(for: incNest.id)
     Study.require(abandoned == nil || (abandoned?.stage == .fledged && (abandoned?.fledgedTotal ?? 0) == 0))
-    Study.require(SparrowNesting.summaryLine(noMom.world, incNest.father) == nil)
+    // Failed empty nest must NEVER be reported as "巣立ち済み" for either parent (even if surviving father later starts a new nest).
+    Study.require(SparrowNesting.summaryLine(noMom.world, incNest.mother) == nil)
+    Study.require(!(SparrowNesting.summaryLine(noMom.world, incNest.father)?.contains("巣立ち済み") ?? false))
     Study.require(!(SparrowNesting.menuSuffix(noMom.world)?.contains("巣立ち") ?? false))
     if let dad = noMom.world.ecology.animals.first(where: { $0.id == incNest.father }) {
         Study.require(dad.nestID == nil || abandoned?.stage == .fledged)
@@ -602,5 +611,153 @@ private func testAuditFixtures(_ root: URL) throws {
         print("audit fixture", name, "dynamics", a.dynamics ?? -1, "tick", saved.tick,
               "sparrowKin", sparrowKinBefore, "cmds", countBefore, "replay + opt-in kind=17 OK")
         fflush(stdout)
+    }
+}
+
+private func testVisualNestViewCueParity() throws {
+    var live = World(seed: 81)
+    var state = SparrowNesting(seed: 81)
+    var nest = SparrowNest(id: 1, lot: 1, mother: 10, father: 11, stage: .brooding,
+                           progress: 1, eggs: 0, chicks: [20, 21], fledgedChicks: [],
+                           startedAt: 0, stageAt: 0)
+    // Case 1: Mother actively feeding (timer 9) while father is foraging with a LARGER timer (25)!
+    nest.motherTask = .feedChick; nest.motherTimer = 9
+    nest.fatherTask = .forageFood; nest.fatherTimer = 25
+    nest.feedingChick = 20
+    state.nests = [nest]
+    live.ecology.nesting = state
+
+    func makeBird(_ id: Int, _ role: SparrowNestRole, _ st: String = "") -> Critter {
+        var c = Critter(id: id, species: .sparrow, female: id == 10, p: .zero, goal: .zero, born: 0)
+        c.nestID = 1; c.nestRole = role.rawValue; c.state = st
+        return c
+    }
+    let birds = [
+        makeBird(10, .feedChick, "給餌"),
+        makeBird(11, .none, "採食"),
+        makeBird(20, .nestling, "給餌待ち"),
+        makeBird(21, .nestling, "巣の中")
+    ]
+    live.ecology.animals = birds
+
+    let view1 = SparrowNestView(nest)
+    Study.require(view1.valid && view1.feedTimer == 9 && view1.parentNear == true)
+    var visual = live
+    var vState = SparrowNesting(seed: 81)
+    vState.nests = [view1.renderNest]
+    visual.ecology.nesting = vState
+    for b in birds {
+        let a = SparrowNesting.feedingCue(live, b)
+        let c = SparrowNesting.feedingCue(visual, b)
+        Study.require(abs(a.gape - c.gape) < 1e-4 && abs(a.lean - c.lean) < 1e-4 && abs(a.carryPhase - c.carryPhase) < 1e-4)
+    }
+
+    // Case 2: Father carrying food toward nest while feedingChick == nil -> chicks still show parentNear gape!
+    nest.motherTask = .forageFood; nest.motherTimer = 19
+    nest.fatherTask = .carryFood; nest.fatherTimer = 0
+    nest.feedingChick = nil
+    live.ecology.nesting?.nests = [nest]
+    let view2 = SparrowNestView(nest)
+    Study.require(view2.valid && view2.feedTimer == nil && view2.parentNear == true)
+    visual.ecology.nesting?.nests = [view2.renderNest]
+    for cid in [20, 21] {
+        let b = birds.first { $0.id == cid }!
+        let a = SparrowNesting.feedingCue(live, b)
+        let c = SparrowNesting.feedingCue(visual, b)
+        Study.require(abs(a.gape - 0.45) < 1e-4 && abs(a.gape - c.gape) < 1e-4)
+    }
+
+    // Case 3: Father weaving nest (timer 14) while mother is gathering straw (timer 22)!
+    nest.stage = .building; nest.progress = 0.6
+    nest.motherTask = .gatherStraw; nest.motherTimer = 22
+    nest.fatherTask = .weaveNest; nest.fatherTimer = 14
+    live.ecology.nesting?.nests = [nest]
+    let view3 = SparrowNestView(nest)
+    Study.require(view3.valid && view3.feedTimer == 14 && view3.parentNear == nil)
+    visual.ecology.nesting?.nests = [view3.renderNest]
+    let weaver = makeBird(11, .weaveNest, "巣作り")
+    let wLive = SparrowNesting.feedingCue(live, weaver)
+    let wVis = SparrowNesting.feedingCue(visual, weaver)
+    Study.require(abs(wLive.lean - wVis.lean) < 1e-4 && abs(wLive.carryPhase - wVis.carryPhase) < 1e-4)
+    print("SparrowNestView cue parity OK")
+}
+
+private func testFullYearAudit(zone: TimeZone) throws {
+    // Exact audit epoch: 2026-12-14 14:00 JST, daily advanceCalendar(Season.day, reset: false) for 365 days.
+    let winter14 = Date(timeIntervalSince1970: 1_797_242_400)
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+    for north in [false, true] {
+        let region = Region.japan(north)
+        var setting = Setting()
+        setting.coastline = true
+        setting.latitude = region.lat
+        setting.climate = region.climate
+        setting.terrain = north ? 2 : 1
+        var a = Archive.natural(seed: 81, setting: setting, region: region, at: winter14, zone: zone)
+
+        var overlapDays = 0
+        var droppedActiveDays = 0
+        var doubleBookedDays = 0
+        var maxSimultaneous = 0
+        var broodingDays = 0
+        var fledgedBroods = Set<Int>()
+
+        for _ in 0..<365 {
+            a.advanceCalendar(Season.day, reset: false)
+            guard let nesting = a.world.ecology.nesting else {
+                Study.fail("nesting unexpectedly nil during 365-day audit")
+            }
+            let nests = nesting.nests
+            maxSimultaneous = max(maxSimultaneous, nests.count)
+            Study.require(nests.count <= 4)
+
+            // 1. Strict single-nest-per-lot invariant.
+            if Set(nests.map(\.lot)).count != nests.count {
+                overlapDays += 1
+            }
+
+            // 2. Every nest must sit on a valid intact traditional eave.
+            for n in nests {
+                Study.require(SparrowEaveSite.locate(in: a.world, lot: n.lot) != nil)
+                if n.stage == .brooding && !n.chicks.isEmpty { broodingDays += 1 }
+                if (n.fledgedTotal ?? 0) > 0 { fledgedBroods.insert(n.id) }
+            }
+
+            // 3. No parent double-booked across active or fledgling-care nests.
+            var seenParents = Set<Int>()
+            for n in nests where n.stage != .fledged || !n.fledgedChicks.isEmpty {
+                for pid in [n.mother, n.father] {
+                    if !seenParents.insert(pid).inserted { doubleBookedDays += 1 }
+                }
+            }
+
+            // 4. Every active nest & fledgling-care nest must survive visualNests() export for Scenery.
+            let exportedIDs = Set(nesting.visualNests().map(\.id))
+            let requiredIDs = Set(nests.filter { $0.stage != .fledged || !$0.fledgedChicks.isEmpty }.map(\.id))
+            if !requiredIDs.isSubset(of: exportedIDs) {
+                droppedActiveDays += 1
+            }
+        }
+        let totalBuilt = a.world.ecology.nesting?.serial ?? 0
+        print("year-audit", north ? "hakodate" : "hiroshima",
+              "totalBuilt", totalBuilt, "maxSimultaneous", maxSimultaneous,
+              "overlapDays", overlapDays, "doubleBookedDays", doubleBookedDays,
+              "droppedActiveDays", droppedActiveDays,
+              "broodingDays", broodingDays, "fledgedBroods", fledgedBroods.count)
+        fflush(stdout)
+        Study.require(overlapDays == 0 && doubleBookedDays == 0 && droppedActiveDays == 0)
+        Study.require(totalBuilt >= 1 && totalBuilt <= 12)
+        Study.require(broodingDays > 0 && !fledgedBroods.isEmpty)
+
+        // Verify save/load & full from-zero replay of the 365-day world!
+        let saveURL = tmp.appendingPathComponent(north ? "year-hakodate.plist" : "year-hiroshima.plist")
+        try Store(url: saveURL).save(&a)
+        var loaded = try Store(url: saveURL).load()
+        try Test.same(loaded.world, a.world)
+        loaded.snapshots = []
+        try Test.same(loaded.past(a.world.tick).world, a.world)
     }
 }
