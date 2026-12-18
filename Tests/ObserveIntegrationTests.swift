@@ -176,7 +176,8 @@ func observeIntegrationTests() throws {
         } catch StoreError.version {
             // Expected non-destructive rejection.
         }
-        Study.require(try Data(contentsOf: healthyURL) == healthyDiskBytes, "healthy disk bytes modified on \(label)")
+        let afterHealthyBytes = try Data(contentsOf: healthyURL)
+        Study.require(afterHealthyBytes == healthyDiskBytes, "healthy disk bytes modified on \(label)")
     }
 
     // -------------------------------------------------------------------------

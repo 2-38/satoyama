@@ -358,8 +358,10 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     Study.require(g.replay == nil && !g.journal && !g.showWaterBudget && !g.viewpointTour.isRunning)
     Study.require(g.speed == 2 && !g.frozen && g.world.tick == loaded.world.tick)
     Study.require(g.sceneryFeed.previewRecord().data == sceneryBeforePast, "past replay must not mutate Scenery")
-    Study.require(try encoder.encode(g.archive) == archiveBytesBefore, "past replay must not mutate live Archive")
-    Study.require(try Data(contentsOf: plistURL) == plistBytesBefore, "past replay must not mutate saved plist")
+    let archiveBytesAfter = try encoder.encode(g.archive)
+    let plistBytesAfter = try Data(contentsOf: plistURL)
+    Study.require(archiveBytesAfter == archiveBytesBefore, "past replay must not mutate live Archive")
+    Study.require(plistBytesAfter == plistBytesBefore, "past replay must not mutate saved plist")
 
     // -------------------------------------------------------------------------
     // 6. Heavy state (< 512 KiB) & world switch / unshare isolation
