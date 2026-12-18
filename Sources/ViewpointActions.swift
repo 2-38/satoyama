@@ -22,29 +22,35 @@ extension Game {
     }
 
     var isEditingText: Bool {
-        (NSApp.keyWindow?.firstResponder is NSText) || (window?.firstResponder is NSText)
+        hasActiveTextInput
     }
 
     var canRegisterViewpoint: Bool {
-        !isEditingText && creation == nil && watchPanel == nil && renderer.underground.mode == 0 &&
+        !isEditingText && !isMainGameWindowBlocked && creation == nil && watchPanel == nil && replay == nil && renderer.underground.mode == 0 &&
         !readonly && !viewpoints.isFull && currentViewpointPose() != nil
     }
 
     func reloadViewpoints() {
         viewpoints.history.clear()
-        viewpoints.replaceBookmarks(viewpointStore.load(for: archive))
+        viewpointEdits.clear()
+        viewpointTour.reset()
+        viewpoints.applySnapshot(viewpointStore.loadState(for: archive))
         syncSavedViewpointsMenu()
+        syncSceneryViewpoints(flush: true)
     }
 
     @discardableResult
     func persistViewpoints() -> Bool {
         guard !readonly else { return false }
-        return viewpointStore.save(viewpoints.bookmarks, for: archive)
+        return viewpointStore.save(viewpoints.snapshot, for: archive)
     }
 
     func syncSavedViewpointsMenu() {
         if let menu = savedViewpointsMenu {
             populateSavedViewpointsMenu(menu, includeShortcuts: true)
+        }
+        if let tourMenu = viewpointTourMenu {
+            populateViewpointTourMenu(tourMenu)
         }
     }
 
@@ -89,7 +95,11 @@ extension Game {
     }
 
     func registerCurrentViewpoint(name: String? = nil) {
-        guard !isEditingText, creation == nil, watchPanel == nil else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil else { return }
+        guard replay == nil else {
+            say("過去再生中は視点を登録できません")
+            return
+        }
         guard renderer.underground.mode == 0 else {
             say("地上の視点だけ登録できます")
             return
@@ -103,12 +113,12 @@ extension Game {
             return
         }
         let hint: String? = watchingSite?.title ?? (watchFerry ? "渡し船のあたり" : nil)
-        switch viewpoints.register(pose, name: name, hint: hint, in: world) {
+        var candidate = viewpoints
+        switch candidate.register(pose, name: name, hint: hint, in: world) {
         case .added(let index, let bookmark):
-            let saved = persistViewpoints()
-            syncSavedViewpointsMenu()
+            let saved = commitViewpointSnapshot(candidate.snapshot, undoKind: .register, flushScenery: false)
             let key = index < 9 ? "（⌘\(index + 1)）" : ""
-            say(saved ? "視点を登録しました「\(bookmark.name)」\(key)" : "視点を登録しましたが保存できませんでした")
+            say(saved ? "視点を登録しました「\(bookmark.name)」\(key)" : "視点を保存できなかったため登録を取り消しました")
         case .duplicate(let index, let bookmark):
             let key = index < 9 ? "（⌘\(index + 1)）" : ""
             say("「\(bookmark.name)」\(key)はすでに登録済みです")
@@ -120,7 +130,7 @@ extension Game {
     }
 
     func recallViewpoint(at index: Int) {
-        guard !isEditingText, creation == nil, watchPanel == nil else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil else { return }
         guard let hit = viewpoints.recall(at: index, in: world) else { return }
         recordViewpointBeforeJump(to: Camera(hit.pose))
         applyRestoredViewpoint(hit.pose)
@@ -128,7 +138,7 @@ extension Game {
     }
 
     func overwriteViewpoint(at index: Int, confirmed: Bool = false) {
-        guard !isEditingText, creation == nil, watchPanel == nil, renderer.underground.mode == 0, !readonly else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil, replay == nil, renderer.underground.mode == 0, !readonly else { return }
         guard viewpoints.bookmarks.indices.contains(index), let pose = currentViewpointPose() else { return }
         let existing = viewpoints.bookmarks[index]
         if !confirmed && !testing {
@@ -141,14 +151,15 @@ extension Game {
             window?.makeFirstResponder(self)
             guard answer == .alertFirstButtonReturn else { return }
         }
-        guard let updated = viewpoints.update(at: index, pose: pose, in: world) else { return }
-        let saved = persistViewpoints()
-        syncSavedViewpointsMenu()
-        say(saved ? "「\(updated.name)」を今の視点で上書きしました" : "上書きした視点を保存できませんでした")
+        var candidate = viewpoints
+        guard let updated = candidate.update(at: index, pose: pose, in: world) else { return }
+        let affectsShared = viewpoints.shareTourWithSaver && viewpoints.tourIDs.contains(updated.id)
+        let saved = commitViewpointSnapshot(candidate.snapshot, undoKind: .overwrite, flushScenery: affectsShared)
+        say(saved ? "「\(updated.name)」を今の視点で上書きしました" : "上書きした視点を保存できなかったため元に戻しました")
     }
 
     func renameViewpoint(at index: Int, to explicitName: String? = nil) {
-        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil, replay == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
         let existing = viewpoints.bookmarks[index]
         let chosen: String
         if let explicitName {
@@ -170,17 +181,21 @@ extension Game {
         } else {
             return
         }
-        guard let renamed = viewpoints.rename(at: index, to: chosen) else {
+        var candidate = viewpoints
+        guard let renamed = candidate.rename(at: index, to: chosen) else {
             say("名前を入力してください")
             return
         }
-        let saved = persistViewpoints()
-        syncSavedViewpointsMenu()
-        say(saved ? "視点の名前を「\(renamed.name)」に変更しました" : "変更した名前を保存できませんでした")
+        if renamed.name == existing.name {
+            say("視点の名前は変わっていません")
+            return
+        }
+        let saved = commitViewpointSnapshot(candidate.snapshot, undoKind: .rename, flushScenery: false)
+        say(saved ? "視点の名前を「\(renamed.name)」に変更しました" : "変更した名前を保存できなかったため元に戻しました")
     }
 
     func removeViewpoint(at index: Int, confirmed: Bool = false) {
-        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil, replay == nil, !readonly, viewpoints.bookmarks.indices.contains(index) else { return }
         let existing = viewpoints.bookmarks[index]
         if !confirmed && !testing {
             let alert = NSAlert()
@@ -194,14 +209,15 @@ extension Game {
             window?.makeFirstResponder(self)
             guard answer == .alertFirstButtonReturn else { return }
         }
-        guard let removed = viewpoints.remove(at: index) else { return }
-        let saved = persistViewpoints()
-        syncSavedViewpointsMenu()
-        say(saved ? "視点「\(removed.name)」を削除しました" : "削除を保存できませんでした")
+        let wasShared = viewpoints.shareTourWithSaver && viewpoints.tourIDs.contains(existing.id)
+        var candidate = viewpoints
+        guard let removed = candidate.remove(at: index) else { return }
+        let saved = commitViewpointSnapshot(candidate.snapshot, undoKind: .remove, flushScenery: wasShared)
+        say(saved ? "視点「\(removed.name)」を削除しました" : "削除を保存できなかったため元に戻しました")
     }
 
     func removeAllViewpoints(confirmed: Bool = false) {
-        guard !isEditingText, creation == nil, watchPanel == nil, !readonly, !viewpoints.bookmarks.isEmpty else { return }
+        guard !isEditingText, !isMainGameWindowBlocked, creation == nil, watchPanel == nil, replay == nil, !readonly, !viewpoints.bookmarks.isEmpty else { return }
         let count = viewpoints.bookmarks.count
         if !confirmed && !testing {
             let alert = NSAlert()
@@ -215,10 +231,11 @@ extension Game {
             window?.makeFirstResponder(self)
             guard answer == .alertFirstButtonReturn else { return }
         }
-        viewpoints.removeAll()
-        let saved = persistViewpoints()
-        syncSavedViewpointsMenu()
-        say(saved ? "登録した視点をすべて削除しました" : "削除を保存できませんでした")
+        let wasShared = viewpoints.shareTourWithSaver
+        var candidate = viewpoints
+        candidate.removeAll()
+        let saved = commitViewpointSnapshot(candidate.snapshot, undoKind: .removeAll, flushScenery: wasShared)
+        say(saved ? "登録した視点をすべて削除しました" : "削除を保存できなかったため元に戻しました")
     }
 
     func populateSavedViewpointsMenu(_ menu: NSMenu, includeShortcuts: Bool) {

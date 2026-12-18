@@ -53,8 +53,11 @@ final class Game:MTKView,MTKViewDelegate {
     var jump:ReplayJump?
     var lastView: Camera?
     var viewpoints=ViewpointBook()
+    var viewpointEdits=ViewpointEditStack()
+    var viewpointTour=ViewpointTourSession()
     var viewpointStore=ViewpointStore(directory:nil)
     weak var savedViewpointsMenu:NSMenu?
+    weak var viewpointTourMenu:NSMenu?
     var activeMovie: MoviePanel?
     var moviePanel: MoviePanel {
         if let activeMovie { return activeMovie }
@@ -101,6 +104,7 @@ final class Game:MTKView,MTKViewDelegate {
         cameraTransition=CameraTransition(from:renderer.camera,to:target,start:CACurrentMediaTime(),duration:duration)
     }
     func detachCameraTracking(keepDetails:Bool=true) {
+        viewpointTour.stop(keepResume:true)
         cameraTransition=nil
         releaseFollow()
         wildlifeID=nil;inspectedLot=nil;watchFerry=false;watchBird=false;watchTalk=false
@@ -408,6 +412,9 @@ final class Game:MTKView,MTKViewDelegate {
         let savedSub=NSMenu(title:"登録した視点")
         savedSub.delegate=self
         menu.addItem(withTitle:savedSub.title,action:nil,keyEquivalent:"").submenu=savedSub
+        let tourSub=NSMenu(title:"登録視点の巡回")
+        tourSub.delegate=self
+        menu.addItem(withTitle:tourSub.title,action:nil,keyEquivalent:"").submenu=tourSub
         menu.addItem(.separator())
         addItem("全景　G",9)
         addItem(world.hasBridge ? "橋のそば　R":"川のそば　R",10)
@@ -437,6 +444,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func back(){
         if creation != nil {finishCreation()}
+        else if viewpointTour.isRunning {stopViewpointTour(keepResume:true)}
         else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden {closeDetails()}
         else if summaryOpen {summaryOpen=false}
         else if tool != 0 {command(0)}
@@ -462,6 +470,7 @@ final class Game:MTKView,MTKViewDelegate {
         refresh()
     }
     private func resetForTarget() {
+        viewpointTour.stop(keepResume:true)
         closeDetails();summaryOpen=false
         tool=0;renderer.preview = .zero;updateToolCursor()
         renderer.underground.mode=0;renderer.clearPortrait();renderer.resetWeatherBlend();portraitMode=false
@@ -531,6 +540,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 6: frozen.toggle()
         case 7: chooseSpeed(speed>=Self.watchRates.count-1 ? 0:speed+1)
         case 8:
+            viewpointTour.stop(keepResume:true)
             stopTalk()
             if replay==nil {
                 save()
@@ -547,10 +557,12 @@ final class Game:MTKView,MTKViewDelegate {
             }
             resize()
         case 9:
+            viewpointTour.stop(keepResume:true)
             let target=defaultCamera
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
         case 10:
+            viewpointTour.stop(keepResume:true)
             let target=Camera()
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             renderer.resetWeatherBlend();follow=nil;followSpringRadius=nil;transitionCamera(to:target)
@@ -618,6 +630,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 37,38:
             guard (!testing || sceneryFeed.isolated),replay==nil else {return}
             guard !readonly else {return}
+            if j==37 {syncSceneryViewpoints(flush:false)}
             if sceneryFeed.set(j==37,archive) {
                 say(j==37 ? "この世界の景色を自動反映します":"自動反映を止めて内蔵の景色に戻しました")
             } else {say("景色を共有できませんでした")}
@@ -628,6 +641,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 27:toggleMotion()
         case 16:slots(buttons[40]!)
         case 17,18:
+            viewpointTour.stop(keepResume:true)
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:nil,in:world)}
             cameraTransition=nil;tool=0;follow=nil;wildlifeID=nil;inspectedLot=nil;renderer.preview = .zero;updateToolCursor()
             renderer.underground.mode=j-16;renderer.camera=renderer.underground.camera
@@ -656,6 +670,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 250..<(250+ViewpointBook.maxBookmarks):renameViewpoint(at:j-250)
         case 270..<(270+ViewpointBook.maxBookmarks):removeViewpoint(at:j-270)
         case 290:removeAllViewpoints()
+        case 300...339:_=handleViewpointTourCommand(j)
         case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero;updateToolCursor()
         default: break
         }
@@ -803,6 +818,9 @@ final class Game:MTKView,MTKViewDelegate {
         if let id=wildlifeID,let a=w.ecology.animals.first(where:{$0.id==id}) {
             let parents=a.mother==0 ? "初代":"親 #\(a.mother)・#\(a.father)"
             msg="\(a.species.name) #\(id)　\(a.state)　生後 \((w.wildTime-a.born)/80)日　\(parents)　Esc 解除"
+        }
+        if let tourLine=viewpointTourStatusLine,msg.isEmpty {
+            msg=tourLine
         }
         if let look=closeLook,msg.isEmpty {
             msg="観察　\(look.kind.title)　Esc 解除"
@@ -990,6 +1008,7 @@ final class Game:MTKView,MTKViewDelegate {
             if heldCameraKeys.contains(125) {dy-=speed}
             if dx != 0 || dy != 0 {panCamera(dx:dx,dy:dy)}
         }
+        advanceViewpointTour(now:now)
         if let tr=cameraTransition {
             let u=sat(Float((now-tr.start)/max(0.001,tr.duration)))
             let k=1-pow(1-u,3)

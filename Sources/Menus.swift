@@ -22,6 +22,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             populateSavedViewpointsMenu(menu,includeShortcuts:menu===savedViewpointsMenu)
             return
         }
+        if menu.title=="登録視点の巡回" {
+            populateViewpointTourMenu(menu)
+            return
+        }
         if menu.title=="野生動物を選ぶ" {
             for kind in Species.allCases {
                 let group=world.ecology.animals.filter{$0.species==kind}
@@ -129,6 +133,9 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let savedViews=addObserveSub("登録した視点")
         savedViewpointsMenu=savedViews
         populateSavedViewpointsMenu(savedViews,includeShortcuts:true)
+        let tourViews=addObserveSub("登録視点の巡回")
+        viewpointTourMenu=tourViews
+        populateViewpointTourMenu(tourViews)
         observe.addItem(.separator())
         addObserve(9,"全景　G")
         addObserve(10,"橋のそば　R")
@@ -159,9 +166,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         NSApp.helpMenu=help
     }
     func validateMenuItem(_ item:NSMenuItem)->Bool {
+        if let handled=validateViewpointEditMenuItem(item) {return handled}
         let id=item.tag
         if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
-        let editingText=(NSApp.keyWindow?.firstResponder is NSText) || (window?.firstResponder is NSText)
+        let editingText=hasActiveTextInput
         if id==200 {
             item.state = .off
             return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && viewpoints.history.canGoBack
@@ -183,21 +191,21 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if (230..<(230+ViewpointBook.maxBookmarks)).contains(id) {
             let idx=id-230
             item.state = .off
-            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && renderer.underground.mode==0 && !readonly && viewpoints.bookmarks.indices.contains(idx) && currentViewpointPose() != nil
+            return !editingText && creation==nil && watchPanel==nil && replay==nil && !preferences.window.isKeyWindow && renderer.underground.mode==0 && !readonly && viewpoints.bookmarks.indices.contains(idx) && currentViewpointPose() != nil
         }
         if (250..<(250+ViewpointBook.maxBookmarks)).contains(id) {
             let idx=id-250
             item.state = .off
-            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
+            return !editingText && creation==nil && watchPanel==nil && replay==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
         }
         if (270..<(270+ViewpointBook.maxBookmarks)).contains(id) {
             let idx=id-270
             item.state = .off
-            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
+            return !editingText && creation==nil && watchPanel==nil && replay==nil && !preferences.window.isKeyWindow && !readonly && viewpoints.bookmarks.indices.contains(idx)
         }
         if id==290 {
             item.state = .off
-            return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && !readonly && !viewpoints.bookmarks.isEmpty
+            return !editingText && creation==nil && watchPanel==nil && replay==nil && !preferences.window.isKeyWindow && !readonly && !viewpoints.bookmarks.isEmpty
         }
         if id==46 {
             let ongoing = activeMovie?.job != nil

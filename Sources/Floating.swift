@@ -115,6 +115,7 @@ extension Game {
         panel.contentAspectRatio=NSSize(width:16,height:9)
         panel.isOpaque=false;panel.backgroundColor = .clear
         watchPanel=panel;tool=0;renderer.preview = .zero
+        viewpointTour.stop(keepResume:true)
         hud.isHidden=true;preferredFramesPerSecond=24
         main.orderOut(nil);main.contentView=nil
         panel.contentView=self

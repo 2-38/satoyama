@@ -50,6 +50,7 @@ extension Game {
         return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
     }
     func zoomGarden(_ factor:Float) {
+        viewpointTour.stop(keepResume:true)
         cameraTransition=nil
         let limit:Float=world.setting.volcano ? 6800:230
         let nextRadius=max(closestLens,min(limit,renderer.camera.radius*factor))
@@ -109,7 +110,7 @@ extension Game {
         heldCameraKeys.remove(event.keyCode)
     }
     override func keyDown(with event:NSEvent){
-        if window?.firstResponder is NSText || NSApp.keyWindow?.firstResponder is NSText {return}
+        if hasActiveTextInput {return}
         if event.modifierFlags.contains([.command,.shift]),event.charactersIgnoringModifiers?.lowercased()=="p" {command(35);return}
         // An unhandled shortcut such as ⌘C must never fall through to C and
         // start a model download, or to the other single-key game commands.
@@ -251,6 +252,7 @@ extension Game {
     }
     override func rotate(with event:NSEvent) {
         guard creation==nil,renderer.underground.mode==0 else {return}
+        viewpointTour.stop(keepResume:true)
         cameraTransition=nil
         if watchBird || watchTalk {watchBird=false;watchTalk=false}
         if follow != nil,renderer.portraitLens.isAutomatic {
@@ -283,6 +285,7 @@ extension Game {
         } else if hypot(d.x-cursor.x,d.y-cursor.y)>6 {
             dragged=true
         }
+        viewpointTour.stop(keepResume:true)
         cameraTransition=nil
         if renderer.underground.mode==1 {renderer.underground.cut=max(-30,min(33,renderer.underground.cut+Float(event.deltaX)*0.09));return}
         if renderer.underground.mode==2 {renderer.underground.yaw-=Float(event.deltaX)*0.006;renderer.underground.pitch+=Float(event.deltaY)*0.006;return}

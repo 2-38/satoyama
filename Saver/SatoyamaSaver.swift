@@ -57,6 +57,15 @@ final class SatoyamaSaver:SaverSurface {
     private var nextRead=0.0, changedAt=0.0
     private var lastShot = -1
     private var cameraStart=overview
+    private var isWideShot=false
+    private var isCustomViewpoint=false
+    private var activeCustomOrder:Int?
+    private var customShotUsedFallback=false
+    #if OFFSCREEN_TOUR
+    var currentShotSummary:(custom:Bool,order:Int?,fallback:Bool) {
+        (isCustomViewpoint,activeCustomOrder,customShotUsedFallback)
+    }
+    #endif
     private struct Obstacle {
         let center,half:V
         var margin:Float=0
@@ -117,7 +126,11 @@ final class SatoyamaSaver:SaverSurface {
             r.region(scene==nil ? nil:picture?.region,w.setting.seed)
             r.volcanicView=w.setting.volcano
         }
-        let discontinuity=switched || scene==nil || state?.era != w.era || abs((state?.tick ?? 0)-w.tick)>40
+        let oldViewpoints=still?.viewpoints ?? []
+        let newViewpoints=picture?.viewpoints ?? []
+        let viewpointsChanged=oldViewpoints != newViewpoints
+        let discontinuity=switched || scene==nil || state?.era != w.era || abs((state?.tick ?? 0)-w.tick)>40 ||
+            (viewpointsChanged && (isCustomViewpoint || newViewpoints.count != oldViewpoints.count))
         still=picture;r.picture=picture
         motion=picture.map{Scenery.Playback($0)}
         // A shot lasts 12 s, longer than a car's full round trip. Keep
@@ -146,7 +159,7 @@ final class SatoyamaSaver:SaverSurface {
         if state != nil && discontinuity {r.captureTransition=true;r.resetWeatherBlend();changedAt=clock;lastDrawClock=0;cameraStart=shot(max(0,lastShot),w,r)}
         else if state == nil {r.resetWeatherBlend();lastDrawClock=0}
         state=w;source=data;loadedAt=clock
-        if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0);fflush(stdout)}
+        if probe != nil {print("loaded",scene != nil,w.era,w.tick,w.people.count,"wild",w.ecology.animals.count,"gifts",w.gifts.count,"damage",w.lots.filter{$0.damage>0}.count,"at",clock,"bytes",data?.count ?? 0,"views",picture?.viewpoints?.count ?? 0);fflush(stdout)}
     }
     private var terrain:Data?,loadedAt=0.0
     private var subject:Int?,serial:UInt64?,lastCheck=0.0
@@ -432,9 +445,56 @@ final class SatoyamaSaver:SaverSurface {
         }
         return chosen
     }
-    private func shot(_ index:Int,_ w:World,_ r:Renderer)->Camera {
-        subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;lastCheck=clock
-        let pass=index/9
+    private func eyeInside(_ c:Camera,any boxes:[Obstacle])->Bool {
+        let eye=c.eye
+        for obstacle in boxes {
+            let delta=obstacle.center-eye,half=obstacle.half,margin=obstacle.margin+0.25
+            if abs(delta.x)<=half.x+margin && abs(delta.y)<=half.y+margin && abs(delta.z)<=half.z+margin {return true}
+        }
+        return false
+    }
+    private func customCamera(_ pose:TourPose,_ w:World,_ r:Renderer)->Camera? {
+        guard ViewpointOcclusion.isClear(pose,in:w,minRadius:0.45) else {return nil}
+        var base=Camera(center:pose.center,yaw:ViewpointOcclusion.normalizedYaw(pose.yaw),pitch:pose.pitch,radius:pose.radius)
+        if bounds.height>bounds.width && base.radius<24 {
+            let maxR:Float=w.setting.volcano ? 6800:230
+            let scale=min(1.32,max(1.0,Float(bounds.height/bounds.width)*0.68))
+            let adjusted=Camera(center:base.center,yaw:base.yaw,pitch:base.pitch,radius:min(maxR,base.radius*scale))
+            if ViewpointOcclusion.isClear(center:adjusted.center,yaw:adjusted.yaw,pitch:adjusted.pitch,radius:adjusted.radius,in:w,minRadius:0.45) {
+                base=adjusted
+            }
+        }
+        let drift:Float=slow ? 0.26:1
+        let side=V(cos(base.yaw),0,-sin(base.yaw))
+        let trunks=(w.season != nil && base.radius<18) ? r.groveRoots:[]
+        for u:Float in [-0.5,0,0.5] {
+            var sample=base
+            sample.center+=side*(u*sample.radius*0.11*drift)
+            sample.yaw+=u*drift*(sample.radius<14 ? 0.10:0.18)
+            sample.radius*=1-0.08*u*drift
+            if !ViewpointOcclusion.isClear(center:sample.center,yaw:sample.yaw,pitch:sample.pitch,radius:sample.radius,in:w,minRadius:0.45) {
+                return nil
+            }
+            if sample.radius<14 {
+                if blocked(sample,by:lanes) || eyeInside(sample,any:foreground) {return nil}
+                if distance(sample.unobstructed(w).eye,sample.eye)>0.12 {return nil}
+            }
+            if !trunks.isEmpty {
+                let eye=sample.eye
+                let eye2=P(eye.x,eye.z),target2=P(sample.center.x,sample.center.z)
+                let ray2=target2-eye2,rayLenSq=max(0.001,length_squared(ray2))
+                for root in trunks {
+                    if distance(eye2,root)<0.55 {return nil}
+                    let proj=sat(dot(root-eye2,ray2)/rayLenSq)
+                    let along=proj*sqrt(rayLenSq)
+                    if along<2.2 && distance(eye2+ray2*proj,root)<0.36 {return nil}
+                }
+            }
+        }
+        return base
+    }
+    private func standardShot(_ kind:Int,pass:Int,_ w:World,_ r:Renderer)->Camera {
+        subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=(kind==7);lastCheck=clock
         let side:Float=pass%2==0 ? 1:-1
         let angle=Float(pass)*1.618
         func river()->Camera {
@@ -473,7 +533,7 @@ final class SatoyamaSaver:SaverSurface {
             }
             if let view {
                 previousActor[species]=serial;previousYaw[species]=view.yaw
-                if probe != nil {print("focus",index,species,subject ?? -1,"cost",best)}
+                if probe != nil {print("focus",kind,species,subject ?? -1,"cost",best)}
                 return view
             }
             if w.isWilderness {
@@ -482,7 +542,7 @@ final class SatoyamaSaver:SaverSurface {
             }
             return river()
         }
-        switch index%9 {
+        switch kind {
         case 0:return Camera(center:V(-3*side,3,1),yaw:-0.58+angle,pitch:0.81,radius:w.era>=3 ? 61:48)
         case 1:return river()
         case 2:return animal(0)
@@ -529,7 +589,7 @@ final class SatoyamaSaver:SaverSurface {
                 if !available.isEmpty {
                     let pick=available[pass%available.count]
                     bird=pick
-                    if probe != nil {print("watch",index,pick,w.tick)}
+                    if probe != nil {print("watch",kind,pick,w.tick)}
                     return birdView(w,pick,w.seconds)
                 }
             }
@@ -556,6 +616,32 @@ final class SatoyamaSaver:SaverSurface {
                 }
             }
             return c
+        }
+    }
+    private func shot(_ index:Int,_ w:World,_ r:Renderer)->Camera {
+        let shared=Array((still?.viewpoints ?? []).prefix(SceneryTourSchedule.maxStops))
+        switch SceneryTourSchedule.slot(forShotIndex:index,customCount:shared.count) {
+        case .standard(let pass,let kind):
+            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=false
+            return standardShot(kind,pass:pass,w,r)
+        case .custom(let pass,let order,let fallbackKind):
+            if shared.indices.contains(order),let cam=customCamera(shared[order],w,r) {
+                subject=nil;serial=nil;bird=nil;wild=nil;isRiver=false;isWideShot=false
+                isCustomViewpoint=true;activeCustomOrder=order;customShotUsedFallback=false;lastCheck=clock
+                #if OFFSCREEN_TOUR
+                print("custom",index,order,"ok",cam.radius)
+                #else
+                if probe != nil {print("custom",index,order,"ok",cam.radius);fflush(stdout)}
+                #endif
+                return cam
+            }
+            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
+            #if OFFSCREEN_TOUR
+            print("custom",index,order,"fallback",fallbackKind)
+            #else
+            if probe != nil {print("custom",index,order,"fallback",fallbackKind);fflush(stdout)}
+            #endif
+            return standardShot(fallbackKind,pass:pass,w,r)
         }
     }
     // Fit all eight corners of the plinth and village at the current
@@ -590,7 +676,7 @@ final class SatoyamaSaver:SaverSurface {
             if Watch.slots(w).contains(slot) {
                 cameraStart=birdView(w,slot,w.seconds+(r.fraction-1)*0.1)
             } else {
-                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w,r)
+                r.captureTransition=true;changedAt=clock;isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             }
         }
         if let wild {
@@ -598,14 +684,14 @@ final class SatoyamaSaver:SaverSurface {
                distance(animal.focus(w.seconds,in:w),cameraStart.center)<1.7 {
                 cameraStart.center+=(animal.focus(w.seconds,in:w)-cameraStart.center)*0.39
             } else {
-                r.captureTransition=true;changedAt=clock;cameraStart=shot(1,w,r)
+                r.captureTransition=true;changedAt=clock;isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             }
         }
         if let old=subject {
             let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
             if !w.people.indices.contains(j) {
                 subject=nil;r.captureTransition=true;changedAt=clock
-                cameraStart=shot(1,w,r)
+                isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             } else {
                 let p=focus(w,j)
                 cameraStart.center+=(p-cameraStart.center)*0.36
@@ -615,31 +701,42 @@ final class SatoyamaSaver:SaverSurface {
                     if coverage(frame,w,j)<2 || distance(checked.eye,frame.eye)>0.18 {
                         if clock-changedAt>2.6 {
                             r.captureTransition=true;changedAt=clock
-                            cameraStart=shot(1,w,r)
+                            isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
                         }
                     }
                 }
             }
         }
         var c=cameraStart
-        let wide=index%9==7
+        let wide=isWideShot
         if wide && w.setting.volcano {c.radius*=max(1,1.4*Float(bounds.height/bounds.width))}
         if subject != nil || wild != nil {c=actorFrame(c)}
         let t=Float(clock),u=Float(clock-Double(index*12))/12-0.5
         let amount:Float=slow ? 0.26:1
         let pan=subject==nil ? amount:walkPan*amount
         let side=V(cos(c.yaw),0,-sin(c.yaw))
-        c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
-        c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
-        if wide && !w.setting.volcano {
-            c.radius=fit(c,w)*(1.035-0.065*u*amount)
-        } else {c.radius*=1-0.12*u*amount}
-        // A live world can move the subject or open a lane mid-shot.
-        // Dissolve to the river rather than pushing through a vehicle.
+        if isCustomViewpoint {
+            c.center+=side*(u*c.radius*0.11*amount)+up*(c.radius*0.028*sin(t*0.32)*amount)
+            c.yaw+=u*amount*(c.radius<14 ? 0.10:0.18)
+            c.radius*=1-0.08*u*amount
+        } else {
+            c.center+=side*(u*c.radius*(wide ? 0.12:0.19)*pan)+up*(c.radius*0.036*sin(t*0.32)*amount)
+            c.yaw+=u*pan*(isRiver || wide && bounds.height>bounds.width ? 0.11:c.radius<14 ? 0.16:0.42)
+            if wide && !w.setting.volcano {
+                c.radius=fit(c,w)*(1.035-0.065*u*amount)
+            } else {c.radius*=1-0.12*u*amount}
+        }
+        // A live world can move the subject, open a lane, or build into a custom view mid-shot.
+        // Dissolve to the river rather than pushing through a vehicle or building.
         let tracking=subject != nil || wild != nil
-        if c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground))) {
+        let customBlocked=isCustomViewpoint && (
+            !ViewpointOcclusion.isClear(center:c.center,yaw:c.yaw,pitch:c.pitch,radius:c.radius,in:w,minRadius:0.45) ||
+            (c.radius<14 && (blocked(c,by:lanes) || eyeInside(c,any:foreground)))
+        )
+        if customBlocked || (c.radius<14 && !isRiver && (blocked(c,by:lanes) || (tracking && blocked(c,by:foreground)))) {
             r.captureTransition=true;changedAt=clock
-            cameraStart=shot(1,w,r)
+            isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=true
+            cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             c=cameraStart
         }
         r.camera=c
@@ -689,7 +786,7 @@ final class SatoyamaSaver:SaverSurface {
         addSubview(surface);view=surface;renderer=r
         trace=probe==nil ? nil:FrameTrace();frameID=0
         r.showScale=false
-        last=0;clock=0;lastDrawClock=0;lastShot = -1;changedAt=0;previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
+        last=0;clock=0;lastDrawClock=0;lastShot = -1;changedAt=0;isWideShot=false;isCustomViewpoint=false;activeCustomOrder=nil;customShotUsedFallback=false;previousActor.removeAll();previousYaw.removeAll();lastWild.removeAll()
         updateSource(r)
         if probe != nil {print("reduced",slow)}
         animateOneFrame()

@@ -190,7 +190,10 @@ struct Scenery:Codable {
     var moment:Int?,plots:[Lot]?,figures:[Figure]?,wild:[Critter]?
     var districts:[District]?,hazards:[Hazard]?,ferry:Ferry?,weather:Atmosphere?
     var gifts:[Event]?,effects:[Event]?,heights:Data?,setting:Setting?
-    init(_ w:World,_ region:Region?=nil){
+    // Local numeric-only tour viewpoints explicitly opted in for this world (max 3).
+    // No names, UUIDs, geographic coordinates, person info, or history.
+    var viewpoints:[TourPose]?
+    init(_ w:World,_ region:Region?=nil,viewpoints:[TourPose]?=nil){
         seed=w.setting.seed;time=w.tick%2400;era=w.era;terrain=w.setting.terrain
         rain=w.rain;coast=w.setting.coastline;mountain=w.setting.volcano
         uses=w.lots.map{$0.use};residents=[]
@@ -215,6 +218,26 @@ struct Scenery:Codable {
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
+        if let viewpoints {
+            let valid = viewpoints.filter {
+                ViewpointOcclusion.isValidForWorld(
+                    center: $0.center,
+                    yaw: $0.yaw,
+                    pitch: $0.pitch,
+                    radius: $0.radius,
+                    in: w,
+                    minRadius: 0.45
+                )
+            }.prefix(SceneryTourSchedule.maxStops).map {
+                TourPose(
+                    center: $0.center,
+                    yaw: ViewpointOcclusion.normalizedYaw($0.yaw),
+                    pitch: $0.pitch,
+                    radius: $0.radius
+                )
+            }
+            self.viewpoints = valid.isEmpty ? nil : valid
+        }
     }
     var region:Region? {
         guard coast else {return nil}
@@ -316,17 +339,27 @@ struct Scenery:Codable {
         // samples for a large population no longer fit the preferences budget.
         var picture=self
         if let path=motion {picture.motion=Array(path.suffix(36))}
+        if let views=viewpoints {
+            let clean=Array(views.prefix(SceneryTourSchedule.maxStops))
+            picture.viewpoints=clean.isEmpty ? nil:clean
+        }
         let encoder=PropertyListEncoder()
         guard let data=try? encoder.encode(picture) else {return nil}
         if data.count<524288 {return data}
         picture.motion=nil
-        guard let smaller=try? encoder.encode(picture),smaller.count<524288 else {return nil}
-        return smaller
+        if let smaller=try? encoder.encode(picture),smaller.count<524288 {return smaller}
+        picture.viewpoints=nil
+        guard let minimal=try? encoder.encode(picture),minimal.count<524288 else {return nil}
+        return minimal
     }
     static func share(_ value:Scenery?,test:UUID?=nil)->Bool {
         guard let prefs=preferences(test) else {return false}
         if let value {
-            guard let data=value.encoded() else {return false}
+            guard let data=value.encoded() else {
+                prefs.removeObject(forKey:key)
+                _=prefs.synchronize()
+                return false
+            }
             prefs.set(data,forKey:key)
         } else {prefs.removeObject(forKey:key)}
         return prefs.synchronize()
@@ -342,7 +375,20 @@ final class SceneryFeed {
     private var worldID:UUID?
     private var motion=[Scenery.Motion]()
     private var seed:UInt64?
+    private var sharedViewpoints:(worldID:UUID,stops:[TourPose])?
+    private var publishedViewpoints=[TourPose]()
+    private let stateLock=NSLock()
+    private var writeGeneration:UInt64=0
     private let test:UUID?
+    private func bumpGeneration()->UInt64 {
+        stateLock.lock();defer{stateLock.unlock()}
+        writeGeneration &+= 1
+        return writeGeneration
+    }
+    private func isCurrentGeneration(_ token:UInt64)->Bool {
+        stateLock.lock();defer{stateLock.unlock()}
+        return writeGeneration==token
+    }
     var isolated:Bool {test != nil}
     private(set) var reduceTravel:Bool
     func setTravel(_ reduced:Bool){
@@ -369,10 +415,29 @@ final class SceneryFeed {
         guard let test else {return}
         UserDefaults.standard.removePersistentDomain(forName:Scenery.suite+".control."+test.uuidString)
     }
+    func setViewpoints(_ stops:[TourPose],for id:UUID){
+        let clean=Array(stops.filter(\.isFinite).prefix(SceneryTourSchedule.maxStops))
+        let next:(worldID:UUID,stops:[TourPose])?=clean.isEmpty ? nil:(id,clean)
+        if sharedViewpoints?.worldID != next?.worldID || sharedViewpoints?.stops != next?.stops {
+            _=bumpGeneration()
+        }
+        sharedViewpoints=next
+    }
+    func clearViewpoints(){
+        if sharedViewpoints != nil { _=bumpGeneration() }
+        sharedViewpoints=nil
+    }
+    func flushPendingWrites(){
+        queue.sync {}
+    }
     func publish(_ a:Archive,flush:Bool=false) {
         guard enabled else {return}
         let now=ProcessInfo.processInfo.systemUptime
-        if worldID != a.id {motion=[];worldID=a.id;last = -100;tick = -1}
+        let switchedWorld = worldID != a.id
+        if switchedWorld {
+            motion=[];worldID=a.id;last = -100;tick = -1
+            if sharedViewpoints?.worldID != a.id {sharedViewpoints=nil}
+        }
         if motion.last?.tick != a.world.tick {
             if let p=motion.last,now-p.time>0.45 || a.world.tick-p.tick>3 || a.world.tick<p.tick {motion=[]}
             if now-(motion.last?.time ?? -1)>=0.08 {
@@ -380,22 +445,36 @@ final class SceneryFeed {
                 if motion.count>36 {motion.removeFirst()}
             }
         }
-        let changed=events != a.commands.count || seed != a.origin
-        if !flush && now-last<(changed ? 0.6:1.8) {return}
-        if !flush && !changed && tick==a.world.tick {return}
-        last=now;events=a.commands.count;tick=a.world.tick;seed=a.origin
+        let stops=sharedViewpoints?.worldID == a.id ? sharedViewpoints!.stops:[]
+        let viewsChanged=stops != publishedViewpoints
+        let changed=switchedWorld || events != a.commands.count || seed != a.origin || viewsChanged
+        let urgent=flush || switchedWorld || viewsChanged
+        if !urgent && now-last<(changed ? 0.6:1.8) {return}
+        if !urgent && !changed && tick==a.world.tick {return}
+        last=now;events=a.commands.count;tick=a.world.tick;seed=a.origin;publishedViewpoints=stops
+        let token=bumpGeneration()
         let world=a.world,region=a.region,test=self.test
         let trail=motion
-        let write={
-            var scene=Scenery(world,region)
+        let write={ [weak self] in
+            guard let self,self.isCurrentGeneration(token) else {return}
+            var scene=Scenery(world,region,viewpoints:stops.isEmpty ? nil:stops)
             if trail.count>1 {scene.motion=trail}
+            guard self.isCurrentGeneration(token) else {return}
             _=Scenery.share(scene,test:test)
         }
         if flush {queue.sync(execute:write)} else {queue.async(execute:write)}
     }
     func set(_ on:Bool,_ a:Archive)->Bool {
         motion=[];enabled=on;prefs.set(!on,forKey:pref)
-        return queue.sync{Scenery.share(on ? Scenery(a.world,a.region):nil,test:test)}
+        if !on {sharedViewpoints=nil;publishedViewpoints=[]}
+        let stops=(on && sharedViewpoints?.worldID == a.id) ? sharedViewpoints!.stops:[]
+        publishedViewpoints=stops
+        worldID=on ? a.id:nil;tick=on ? a.world.tick:-1;seed=on ? a.origin:nil;events=on ? a.commands.count:-1
+        let token=bumpGeneration()
+        return queue.sync{
+            guard self.isCurrentGeneration(token) else {return true}
+            return Scenery.share(on ? Scenery(a.world,a.region,viewpoints:stops.isEmpty ? nil:stops):nil,test:test)
+        }
     }
 }
 #endif
