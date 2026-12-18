@@ -139,15 +139,19 @@ func sparrowNestTrials(auditDir: URL? = nil) throws {
     // 8. Visual-only SparrowNestView cue parity (exact active feeder/weaver timer & parentNear).
     try testVisualNestViewCueParity()
 
-    // 9. Strict perch/cup mutual exclusion, Hakodate seed 81 tick 2400 repro, 1x handoff,
+    // 9. Strict perch/cup mutual exclusion, Hakodate seed 81 daily repro, 1x handoff,
     //    exact single energy/feeding grant, chick rotation, and mixed-speed determinism.
     try testPerchExclusionAndHandoff(spring: spring, zone: zone)
 
-    // 10. Full 365-day every-pulse natural year audit across Hiroshima Bay & Hakodate Bay
+    // 10. Ground/flight parent separation (Hakodate Sep 21 seed 2 & seed 18) and
+    //     non-negative sitTimer + save/load integrity when mother vanishes during father relief.
+    try testApproachSeparationAndReliefTimer(zone: zone)
+
+    // 11. Full 365-day every-pulse natural year audit across Hiroshima Bay & Hakodate Bay
     //     (single-nest-per-lot, zero parent overlap, zero dual feed/weave, visualNests(), replay & save/load).
     try testFullYearAudit(zone: zone)
 
-    // 11. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
+    // 12. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
     if let auditDir {
         try testAuditFixtures(auditDir)
     }
@@ -1017,4 +1021,91 @@ private func testPerchExclusionAndHandoff(spring: Date, zone: TimeZone) throws {
         }
     }
     print("perch exclusion, incubation handover & mixed-speed determinism OK")
+}
+
+private func testApproachSeparationAndReliefTimer(zone: TimeZone) throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = zone
+    let sep21 = Study.value(cal.date(from: DateComponents(timeZone: zone, year: 2026, month: 9, day: 21, hour: 14)))
+    let hakodate = Region.japan(true)
+    var setting = Setting()
+    setting.coastline = hakodate.waterFraction > 0.025 && hakodate.waterFraction < 0.998
+    setting.volcano = false
+    setting.terrain = 2
+    setting.latitude = hakodate.lat
+    setting.climate = hakodate.climate
+    setting.altitude = Float(hakodate.heights.reduce(0) { $0 + max($1, 0) }) / Float(hakodate.heights.count)
+
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+    var checkedRelief = false
+    for seed: UInt64 in [2, 18] {
+        var a = Archive.natural(seed: seed, setting: setting, region: hakodate, at: sep21, zone: zone)
+        var minGroundSep: Float = .infinity
+        var minAloftSep: Float = .infinity
+        var closeGround = 0
+        var closeAloft = 0
+        var negativeSitTimers = 0
+        for _ in 1...120 {
+            var remaining = Season.day
+            while remaining > 0 {
+                let consumed = a.world.spanForActions(min(remaining, Season.pulse))
+                a.setInterval(consumed)
+                a.forward()
+                remaining -= consumed
+                guard let nests = a.world.ecology.nesting?.nests else { continue }
+                for (ni, n) in nests.enumerated() where n.stage != .fledged || !n.fledgedChicks.isEmpty {
+                    if n.sitTimer < 0 { negativeSitTimers += 1 }
+                    // Exercise exact mother-vanished during father relief (sitTimer == 1) & verify save/load!
+                    if !checkedRelief && seed == 2 && n.stage == .incubating && !a.world.rain && a.world.tick % 80 == 0 {
+                        var copy = a
+                        copy.world.ecology.nesting!.nests[ni].sitParent = n.father
+                        copy.world.ecology.nesting!.nests[ni].sitTimer = 1
+                        copy.world.ecology.animals.removeAll { $0.id == n.mother }
+                        copy.setInterval(1)
+                        var reachedAbandoned = false
+                        for step in 1...150 {
+                            copy.forward()
+                            let cur = copy.world.ecology.nesting?.nest(for: n.id)
+                            let st = cur?.sitTimer ?? 0
+                            if step == 1 { Study.require(st == 0) }
+                            Study.require(st >= 0)
+                            if cur?.stage == .fledged { reachedAbandoned = true }
+                            if [1, 2, 8, 119, 120, 150].contains(step) {
+                                let url = tmp.appendingPathComponent("relief-\(step).plist")
+                                try Store(url: url).save(&copy)
+                                let loaded = try Store(url: url).load()
+                                Study.require(loaded.world.tick == copy.world.tick)
+                                Study.require((loaded.world.ecology.nesting?.nest(for: n.id)?.sitTimer ?? 0) >= 0)
+                            }
+                        }
+                        Study.require(reachedAbandoned)
+                        checkedRelief = true
+                    }
+                    let animals = a.world.ecology.animals
+                    guard let m = animals.first(where: { $0.id == n.mother && $0.nestID == n.id }),
+                          let f = animals.first(where: { $0.id == n.father && $0.nestID == n.id }) else { continue }
+                    let mh = m.flight?.height ?? 0, fh = f.flight?.height ?? 0
+                    let locM = V(m.p.x, floorY(m.p) + mh, m.p.y)
+                    let locF = V(f.p.x, floorY(f.p) + fh, f.p.y)
+                    let gap = length(locM - locF)
+                    minGroundSep = min(minGroundSep, gap)
+                    if gap < 0.08 { closeGround += 1 }
+                    if mh > 1.8 && fh > 1.8 {
+                        minAloftSep = min(minAloftSep, gap)
+                        if gap < 0.08 { closeAloft += 1 }
+                    }
+                }
+            }
+        }
+        print("approach-audit hakodate sep21 seed", seed,
+              "minAnyM", minGroundSep, "closeAny", closeGround,
+              "minAloftM", minAloftSep, "closeAloft", closeAloft,
+              "negSitTimer", negativeSitTimers)
+        Study.require(closeGround == 0 && closeAloft == 0 && negativeSitTimers == 0)
+    }
+    Study.require(checkedRelief)
+    print("approach separation & non-negative relief timer OK")
 }

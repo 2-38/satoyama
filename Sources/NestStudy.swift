@@ -487,8 +487,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
     Study.require(!chickIDs.isEmpty)
     if let hatched = broodNest.hatchedAt {
         let fledgePulse = hatched + SparrowNest.nestlingDuration
-        if g.world.wildTime < fledgePulse - 2 {
-            g.archive.advanceCalendar((fledgePulse - 2 - g.world.wildTime) * Season.pulse)
+        if g.world.wildTime < fledgePulse - 1 {
+            g.archive.advanceCalendar((fledgePulse - 1 - g.world.wildTime) * Season.pulse)
         }
         if g.world.hour < 6.45 || g.world.hour > 16.5 {
             let targetHour: Float = 6.47
