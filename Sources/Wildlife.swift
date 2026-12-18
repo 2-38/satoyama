@@ -40,8 +40,12 @@ extension Mesh {
                 let accent = smooth(0.22, 0.92, sin(t*6.4 + Float(a.id)))
                 let lift = (0.64 + 0.29 * accent) * sin(phase) + 0.08
                 let growth=Float(w.wildTime-a.born)/Float(Species.sparrow.maturity)
+                let role=a.nestRole ?? 0
+                let cue=role != 0 ? SparrowNesting.feedingCue(w,a):(gape:Float(0),lean:Float(0),carryPhase:Float(0))
+                let nAge=role == SparrowNestRole.nestling.rawValue ? SparrowNesting.nestlingAge(w,a):1
                 treeSparrow(t,lift,flying,a.state=="採食" && !flying,a.flight,
-                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24,size:scale,pace:a.pace,groundHop:true)
+                            age:growth,phase:Float(a.id)*1.563,near:distance_squared(eye,o)<3.24,size:scale,pace:a.pace,groundHop:role==0 || role==SparrowNestRole.fledgling.rawValue,
+                            nestRole:role,nestlingAge:nAge,gape:cue.gape,feedLean:cue.lean,carryPhase:cue.carryPhase)
                 sparrowPose(startIndex,scale,a.flight)
             case .bat:
                 pipistrelle(a,scale,t,distance(eye,o))

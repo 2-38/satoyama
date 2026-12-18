@@ -26,7 +26,8 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             for kind in Species.allCases {
                 let group=world.ecology.animals.filter{$0.species==kind}
                 let count=group.filter(\.canObserve).count
-                let reason=count>0 ? "　"+String(count):group.isEmpty ? "　不在":"　休息中"
+                let nestTag=kind == .sparrow ? (SparrowNesting.menuSuffix(world) ?? ""):""
+                let reason=count>0 ? "　"+String(count)+nestTag:group.isEmpty ? "　不在":"　休息中"
                 let item=menu.addItem(withTitle:kind.name+reason,action:#selector(menuCommand(_:)),keyEquivalent:"")
                 item.target=self;item.tag=120+kind.rawValue
             }
@@ -64,7 +65,8 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let slots=Watch.slots(world)
         if slots.isEmpty {menu.addItem(withTitle:"現在観察できる地域の鳥はいません",action:nil,keyEquivalent:"")}
         for slot in slots {
-            let item=menu.addItem(withTitle:Watch.label(world.community.north,slot),action:#selector(menuCommand(_:)),keyEquivalent:"")
+            let suffix=slot==4 ? (SparrowNesting.menuSuffix(world) ?? ""):""
+            let item=menu.addItem(withTitle:Watch.label(world.community.north,slot)+suffix,action:#selector(menuCommand(_:)),keyEquivalent:"")
             item.target=self;item.tag=100+slot
         }
     }
