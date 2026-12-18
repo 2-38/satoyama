@@ -474,8 +474,11 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float3 scatterLit=scatter*mix(float3(1.),float3(1.12,.92,.82),vw.lowSun*(1.-vw.overcast*.7));
     scatterLit=mix(scatterLit,scatter*float3(.82,.88,.94),vw.overcast*.45);
     float3 tint=(1.-transmit)*scatterLit*(.31+.69*sunWater)*(.095+day);
-    float bands=sin(17.*flow.x+9.*flow.y+n1*5.-t)+sin(17.*flow.y+n2*5.+t*.75);
-    float caustic=pow(saturate(1.-abs(bands)*.62),6.);
+    float caustic=0.;
+    if(close>.0001 || (u.saver.w>0. && day<1.)) {
+        float bands=sin(17.*flow.x+9.*flow.y+n1*5.-t)+sin(17.*flow.y+n2*5.+t*.75);
+        caustic=pow(saturate(1.-abs(bands)*.62),6.);
+    }
     float3 bed=min(float3(bottom.rgb),float3(.86));
     float3 water=bed*transmit*(1.+.52*sunWater*caustic*close)+tint;
     float3 color=mix(water,glint,fresnel);
@@ -485,12 +488,15 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float moonGlint=pow(saturate(dot(n,normalize(view+moonDir))),64.)*(1.-day)*(1.-vw.overcast*.85);
         color+=float3(.045,.075,.125)*moonGlint*sea;
     }
-    float fleck=noise(flow*float2(48.,39.)+float2(n2,n1)*1.72);
-    float mist=noise(float2(q.x*88.,flow.y*66.)+slope*5.);
     float foam=(.81*lee.x*lee.x+.27*lee.y*lee.y);
-    float spray=foam*mix(.08,smoothstep(.54,.73,.31*n1+.44*fleck+.25*mist),.87)*close;
-    spray+=wash*(.21+.84*smoothstep(.336,.758,.29*n1+.39*fleck+.32*mist));
-    spray+=breaker*.59*smoothstep(.43,.792,.428*fleck+.354*n1+.218*mist);
+    float spray=0.;
+    if(foam*close>.0001 || wash>.0001 || breaker>.0001) {
+        float fleck=noise(flow*float2(48.,39.)+float2(n2,n1)*1.72);
+        float mist=noise(float2(q.x*88.,flow.y*66.)+slope*5.);
+        spray=foam*mix(.08,smoothstep(.54,.73,.31*n1+.44*fleck+.25*mist),.87)*close;
+        spray+=wash*(.21+.84*smoothstep(.336,.758,.29*n1+.39*fleck+.32*mist));
+        spray+=breaker*.59*smoothstep(.43,.792,.428*fleck+.354*n1+.218*mist);
+    }
     // Discontinuous foam follows the wet edge, including the small
     // capillary crests, instead of sliding in a line over dry sand.
     if(lip>0.) {
@@ -513,12 +519,17 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         }
         spray+=lip*(.047*lace+(.46+.235*lace)*veils)*(.49+1.29*air)*smoothstep(0.,.0036+.0044*(spots-.5),localDepth);
     }
-    float3 foamTint=mix(float3(.68,.79,.79),float3(.54,.60,.64),vw.overcast*.65);
-    foamTint*=mix(float3(1.),float3(1.12,.92,.78),vw.lowSun*(1.-vw.overcast*.7));
-    color=mix(color,foamTint*(.36+.64*sunWater)*(.06+day),saturate(spray));
-    float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,max(rain,vw.overcast*.5)));
-    float3 sunSpec=mix(float3(2.87,2.42,1.93),float3(3.15,1.52,.72),vw.lowSun);
-    color+=sunWater*day*highlight*sunSpec+splash*day;
+    if(spray>.0001) {
+        float3 foamTint=mix(float3(.68,.79,.79),float3(.54,.60,.64),vw.overcast*.65);
+        foamTint*=mix(float3(1.),float3(1.12,.92,.78),vw.lowSun*(1.-vw.overcast*.7));
+        color=mix(color,foamTint*(.36+.64*sunWater)*(.06+day),saturate(spray));
+    }
+    if(sunWater*day>.0001) {
+        float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,max(rain,vw.overcast*.5)));
+        float3 sunSpec=mix(float3(2.87,2.42,1.93),float3(3.15,1.52,.72),vw.lowSun);
+        color+=sunWater*day*highlight*sunSpec;
+    }
+    color+=splash*day;
     if(u.saver.w>0. && day<1.) {
         float gleam=pow(saturate(dot(n,normalize(view+float3(.2,.6,-.4)))),58.);
         color+=float3(.045,.097,.17)*(1.-day)*(.14+gleam+.085*caustic);

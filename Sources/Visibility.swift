@@ -5,12 +5,21 @@ import simd
 // Ranges are in the original index buffer. Preserve the order of every
 // triangle, including coplanar faces. A partition never crosses a dynamic
 // relief patch. Instance templates have their own placement bounds.
+enum SurfaceKind:UInt8 {
+    case general,soil,coast,mountain
+}
 struct DrawRange {
     let start,end:Int
     let low,high:V
     let masked:Bool
     let basin:Bool
-    let soil:Bool
+    let surface:SurfaceKind
+    var soil:Bool {surface == .soil}
+    init(start:Int,end:Int,low:V,high:V,masked:Bool,basin:Bool,soil:Bool,surface:SurfaceKind?=nil) {
+        self.start=start;self.end=end;self.low=low;self.high=high
+        self.masked=masked;self.basin=basin
+        self.surface=surface ?? (soil ? .soil:.general)
+    }
     func visible(_ view:ViewCone,_ plane:Float?,_ tide:Float)->Bool {
         var delta=(low+high)*0.5
         var extents=(high-low)*0.5
@@ -35,7 +44,7 @@ struct DrawRange {
         for k in stride(from:0,to:m.i.count,by:1536) {
             let end=min(m.i.count,k+1536)
             var low=V(repeating:.infinity),high = -low
-            var mask=false,ground=false,basin=false,soil=true
+            var mask=false,ground=false,basin=false,soil=true,coast=true,mountain=true
             for i in k..<end {
                 let a=m.v[Int(m.i[i])]
                 let motion=a.n.w>=29.5 ? 0:2*abs(a.p.w)
@@ -44,6 +53,8 @@ struct DrawRange {
                 high=max(high,a.p.xyz+pad)
                 let kind=Int(a.n.w+0.5)
                 if kind != 1 {soil=false}
+                if kind != 114 && kind != 116 && kind != 297 {coast=false}
+                if kind != 27 {mountain=false}
                 switch kind {
                 case 1:ground=true
                 case 14,17,18:mask=true
@@ -52,7 +63,8 @@ struct DrawRange {
                 }
             }
             if ground && high.x>29.72 && low.x<32.28 && high.z>5.72 && low.z<8.28 {mask=true}
-            result.append(DrawRange(start:k,end:end,low:low,high:high,masked:mask,basin:basin,soil:soil))
+            let surface:SurfaceKind = soil ? .soil:coast ? .coast:mountain ? .mountain:.general
+            result.append(DrawRange(start:k,end:end,low:low,high:high,masked:mask,basin:basin,soil:soil,surface:surface))
         }
         return result
     }
