@@ -30,7 +30,9 @@ struct SparrowEaveSite {
     let perchWorld: V        // top surface of timber beam ledge right in front of nest opening
     let guardWorld: V        // secondary perch on nearby beam/joist for partner
     let approachWorld: V     // clear air point outside the eave drip line for smooth entry/exit
+    let guardApproachWorld: V // dedicated far-side approach point so waiting partner never crosses nest front or camera
     let landingWorld: V      // safe open ground point in front of the house for fledging
+    let viewSide: Float      // +1 or -1 lateral side (opposite guardWorld) for unobstructed side-3/4 observation
     let roofClearance: Float // vertical gap between beam top and roof underboard/rafter
     let beamHalfWidth: Float // half-width of the supporting timber beam/joist
 
@@ -40,6 +42,7 @@ struct SparrowEaveSite {
     var perchP: P { P(perchWorld.x, perchWorld.z) }
     var guardP: P { P(guardWorld.x, guardWorld.z) }
     var approachP: P { P(approachWorld.x, approachWorld.z) }
+    var guardApproachP: P { P(guardApproachWorld.x, guardApproachWorld.z) }
     var landingP: P { P(landingWorld.x, landingWorld.z) }
 
     func toWorld(_ local: V) -> V {
@@ -77,7 +80,9 @@ struct SparrowEaveSite {
         let localPerch: V
         let localGuard: V
         let localApproach: V
+        let localGuardApproach: V
         let localLand: V
+        let viewSide: Float
         let roofClearance: Float
         let beamHalfWidth: Float
 
@@ -99,21 +104,23 @@ struct SparrowEaveSite {
                 // top surface at plate + 0.068, projecting to z + 0.275, width 0.112 m.
                 let station = doorSide * x * 0.5
                 let beamTop = plate + 0.068
-                let nestZ = z + 0.144
+                let nestZ = z + 0.140
                 let halfDepth: Float = 2.88
                 let edge = plate - 0.075
                 let height = plate + pitch
                 let rafterBottom = edge + (height - edge) * (1 - nestZ / halfDepth) - 0.086
                 roofClearance = max(0.14, rafterBottom - beamTop)
                 beamHalfWidth = 0.056
+                viewSide = doorSide // outer corner side of cottage: completely open air for side-3/4 viewing
                 localNest = V(station, beamTop, nestZ)
-                // Perch 10.4 cm forward of nest center (2.7 cm back from beam front tip z + 0.275)
-                // so adult bill tip meets nestling open gape cleanly with ~15 mm head-to-head clearance.
-                localPerch = V(station, beamTop, z + 0.248)
-                // Guard perch on the adjacent top wall plate beam (y = plate + 0.085, z).
-                localGuard = V(station - doorSide * 0.22, plate + 0.085, z + 0.03)
-                // Clear air outside the reed overhang (halfDepth 2.88 + fringe 0.18).
-                localApproach = V(station, plate - 0.14, 3.30)
+                // Perch 11.7 cm forward of nest center (1.8 cm back from beam tip z + 0.275)
+                // so adult larva meets nestling open gape within ~2-5 mm with ~10 mm head clearance.
+                localPerch = V(station, beamTop, z + 0.257)
+                // Guard perch on the opposite (inner/center) wall plate beam, away from camera & nest mouth.
+                localGuard = V(station - doorSide * 0.42, plate + 0.085, z + 0.03)
+                // Clear air outside the reed overhang, biased toward the far side (-viewSide) away from camera.
+                localApproach = V(station - viewSide * 0.24, plate - 0.12, 3.30)
+                localGuardApproach = V(station - viewSide * 0.72, plate - 0.10, 3.35)
                 localLand = V(station, 0, 3.85)
             } else {
                 // Standard tiled house (Architecture.swift).
@@ -121,28 +128,32 @@ struct SparrowEaveSite {
                 // Clear of noren (x <= 0.11), posts (x = 0, 3) and lanterns (x = ±2.56).
                 let joistX: Float = 5 * 0.278
                 let beamTop: Float = 2.775
-                let nestZ: Float = 2.710
+                let nestZ: Float = 2.706
                 let roofUnder = 2.83 + (3.34 - nestZ) * (1.84 / 3.34) - 0.160
                 roofClearance = max(0.14, roofUnder - beamTop)
                 beamHalfWidth = 0.0425
+                viewSide = -1 // clear central veranda side; guard & waiting partner stay on +x side
                 localNest = V(joistX, beamTop, nestZ)
-                localPerch = V(joistX, beamTop, 2.814)
-                localGuard = V(6 * 0.278, beamTop, 2.88)
-                localApproach = V(joistX, 2.58, 3.55)
+                localPerch = V(joistX, beamTop, 2.823)
+                localGuard = V(7 * 0.278, beamTop, 2.88)
+                localApproach = V(joistX - viewSide * 0.24, 2.58, 3.55)
+                localGuardApproach = V(7 * 0.278 + 0.28, 2.58, 3.55)
                 localLand = V(joistX, 0, 3.92)
             }
         } else {
             // Classic world traditional house (Architecture.swift).
             let joistX: Float = 5 * 0.278
             let beamTop: Float = 2.775
-            let nestZ: Float = 2.710
+            let nestZ: Float = 2.706
             let roofUnder = 2.83 + (3.34 - nestZ) * (1.84 / 3.34) - 0.160
             roofClearance = max(0.14, roofUnder - beamTop)
             beamHalfWidth = 0.0425
+            viewSide = -1
             localNest = V(joistX, beamTop, nestZ)
-            localPerch = V(joistX, beamTop, 2.814)
-            localGuard = V(6 * 0.278, beamTop, 2.88)
-            localApproach = V(joistX, 2.58, 3.55)
+            localPerch = V(joistX, beamTop, 2.820)
+            localGuard = V(7 * 0.278, beamTop, 2.88)
+            localApproach = V(joistX - viewSide * 0.24, 2.58, 3.55)
+            localGuardApproach = V(7 * 0.278 + 0.28, 2.58, 3.55)
             localLand = V(joistX, 0, 3.92)
         }
 
@@ -164,7 +175,9 @@ struct SparrowEaveSite {
             perchWorld: world(localPerch),
             guardWorld: world(localGuard),
             approachWorld: world(localApproach),
+            guardApproachWorld: world(localGuardApproach),
             landingWorld: safeLand,
+            viewSide: viewSide,
             roofClearance: roofClearance,
             beamHalfWidth: beamHalfWidth
         )
@@ -202,26 +215,27 @@ struct SparrowEaveSite {
     }
 
     /// Chick local cup seat (metres relative to nestWorld) for 1..3 nestlings.
+    /// Elevates chicks so their heads & yellow-flanged gapes peer cleanly over the woven front rim.
     func chickSeat(index: Int, count: Int, leaning: Float = 0) -> (world: V, yaw: Float) {
         let clampedCount = max(1, count)
         let lat: Float
         let fwdOff: Float
         let yawBias: Float
         if clampedCount == 1 {
-            lat = 0; fwdOff = 0.012; yawBias = 0
+            lat = 0; fwdOff = 0.020; yawBias = 0
         } else if clampedCount == 2 {
-            lat = index == 0 ? -0.0185 : 0.0185
-            fwdOff = index == 0 ? 0.014 : 0.011
-            yawBias = index == 0 ? 0.16 : -0.16
+            lat = index == 0 ? -0.0175 : 0.0175
+            fwdOff = index == 0 ? 0.022 : 0.017
+            yawBias = index == 0 ? 0.14 : -0.14
         } else {
-            let xs: [Float] = [-0.021, 0, 0.021]
-            let zs: [Float] = [0.014, 0.005, 0.014]
-            let ys: [Float] = [0.22, 0, -0.22]
+            let xs: [Float] = [-0.020, 0, 0.020]
+            let zs: [Float] = [0.021, 0.013, 0.021]
+            let ys: [Float] = [0.20, 0, -0.20]
             let k = min(2, max(0, index))
             lat = xs[k]; fwdOff = zs[k]; yawBias = ys[k]
         }
-        let lift: Float = 0.021
-        let reach: Float = fwdOff + leaning * 0.006
+        let lift: Float = 0.017 + leaning * 0.0020
+        let reach: Float = fwdOff + leaning * 0.0080
         let w = nestWorld + right * lat + up * lift + forward * reach
         let yaw = outwardYaw + yawBias * (1 - leaning * 0.85)
         return (w, yaw)
@@ -322,6 +336,7 @@ struct SparrowNestView: Codable, Equatable {
     var eggs: Int
     var feedingChick: Int?
     var feedTimer: Int?
+    var parentNear: Bool?
 
     var valid: Bool {
         id > 0 && (0..<36).contains(lot) && (0...3).contains(stage) &&
@@ -336,8 +351,17 @@ struct SparrowNestView: Codable, Equatable {
         progress = n.progress
         eggs = n.eggs
         feedingChick = n.feedingChick
-        let t = max(n.motherTimer, n.fatherTimer)
+        // Use the exact timer of the parent actively feeding or weaving (never max of idle/foraging partner).
+        let t: Int
+        if n.motherTask == .feedChick { t = n.motherTimer }
+        else if n.fatherTask == .feedChick { t = n.fatherTimer }
+        else if n.motherTask == .weaveNest { t = n.motherTimer }
+        else if n.fatherTask == .weaveNest { t = n.fatherTimer }
+        else { t = 0 }
         feedTimer = t > 0 ? min(60, t) : nil
+        let near = n.motherTask == .feedChick || n.motherTask == .carryFood ||
+                   n.fatherTask == .feedChick || n.fatherTask == .carryFood
+        parentNear = near ? true : nil
     }
 
     var renderNest: SparrowNest {
@@ -348,6 +372,7 @@ struct SparrowNestView: Codable, Equatable {
         )
         n.feedingChick = feedingChick
         n.motherTimer = feedTimer ?? 0
+        n.motherTask = parentNear == true ? .carryFood : .idle
         return n
     }
 }
@@ -372,6 +397,22 @@ struct SparrowNesting: Codable {
         nests.first { $0.stage != .fledged && ($0.mother == birdID || $0.father == birdID || $0.chicks.contains(birdID)) }
             ?? nests.first { ($0.fledgedTotal ?? 0) > 0 && $0.isMember(birdID) }
     }
+
+    /// Prioritizes active nests and fledgling-care nests ahead of weathered empty nests
+    /// so Scenery / screensaver exports (capped at 4) never drop an active nest.
+    func visualNests() -> [SparrowNestView] {
+        let sorted = nests.sorted { a, b in
+            let pa = a.stage != .fledged ? 0 : (!a.fledgedChicks.isEmpty ? 1 : 2)
+            let pb = b.stage != .fledged ? 0 : (!b.fledgedChicks.isEmpty ? 1 : 2)
+            if pa != pb { return pa < pb }
+            if pa == 2 {
+                let fa = a.fledgedAt ?? a.stageAt, fb = b.fledgedAt ?? b.stageAt
+                if fa != fb { return fa > fb }
+            }
+            return a.id < b.id
+        }
+        return Array(sorted.prefix(4)).map(SparrowNestView.init)
+    }
 }
 
 // MARK: - Simulation Step
@@ -392,9 +433,12 @@ extension Ecology {
         return role == SparrowNestRole.nestling.rawValue || role == SparrowNestRole.fledging.rawValue
     }
 
-    /// True if this bird is already engaged in an active nest or existing pregnancy/mating.
+    /// True if this bird is already engaged in an active nest or post-fledging care.
     func isNestBusy(_ id: Int) -> Bool {
-        if let nests = nesting?.nests, nests.contains(where: { $0.stage != .fledged && ($0.mother == id || $0.father == id || $0.chicks.contains(id)) }) {
+        if let nests = nesting?.nests, nests.contains(where: {
+            ($0.stage != .fledged || !$0.fledgedChicks.isEmpty) &&
+            ($0.mother == id || $0.father == id || $0.chicks.contains(id) || $0.fledgedChicks.contains(id))
+        }) {
             return true
         }
         return false
@@ -540,6 +584,7 @@ extension Ecology {
                     nest.abandonmentTicks = 0
                 } else if animals[mi].due == 0 && tick > nest.stageAt + 20 {
                     // Mother's due date passed without hatching (e.g. capacity full or low energy) -> clutch failed.
+                    animals[mi].ready = max(animals[mi].ready, tick + 24 * 80)
                     releaseBird(nest.mother, alert: false)
                     releaseBird(nest.father, alert: false)
                     nest.stage = .fledged
@@ -554,7 +599,10 @@ extension Ecology {
             case .building:
                 if !momAlive || !dadAlive {
                     // Pair broken during building -> abandon incomplete nest.
-                    if momAlive { releaseBird(nest.mother) }
+                    if momAlive, let mi = animalIndex[nest.mother] {
+                        animals[mi].ready = max(animals[mi].ready, tick + 14 * 80)
+                        releaseBird(nest.mother)
+                    }
                     if dadAlive { releaseBird(nest.father) }
                     removeNestIDs.insert(nest.id)
                     continue
@@ -600,6 +648,9 @@ extension Ecology {
                     nest.fledgedAt = nest.fledgedAt ?? tick
                     nest.feedingChick = nil
                     nest.sitParent = 0
+                    if momAlive, let mi = animalIndex[nest.mother] {
+                        animals[mi].ready = max(animals[mi].ready, tick + 24 * 80)
+                    }
                     if !nest.fledgedChicks.isEmpty {
                         nest.motherTask = .guideFledgling
                         nest.fatherTask = .guideFledgling
@@ -632,10 +683,12 @@ extension Ecology {
                     if dadAlive, animals[animalIndex[nest.father]!].nestID == nest.id {
                         releaseBird(nest.father)
                     }
-                    // Keep the empty weathered nest visible under the eave for ~35 days
-                    // (or allow reuse for a second brood in breeding season), then remove after off-season.
+                    // Expire failed empty nests after 5 days; keep genuinely fledged weathered nests
+                    // visible for ~21 days (14 days off-season) before weathering away.
                     let ageSinceFledge = tick - (nest.fledgedAt ?? tick)
-                    if !breedingSeason && ageSinceFledge > 35 * 80 {
+                    let failed = (nest.fledgedTotal ?? 0) == 0
+                    let maxEmptyAge = failed ? (5 * 80) : (breedingSeason ? (21 * 80) : (14 * 80))
+                    if ageSinceFledge >= maxEmptyAge {
                         removeNestIDs.insert(nest.id)
                         continue
                     }
@@ -668,9 +721,15 @@ extension Ecology {
             state.nests[idx] = nest
         }
 
-        // Remove invalidated/expired nests and perished hatchlings.
+        // Remove invalidated/expired nests and keep at most 2 weathered empty nests.
         if !removeNestIDs.isEmpty {
             state.nests.removeAll { removeNestIDs.contains($0.id) }
+        }
+        let emptyWeathered = state.nests.filter { $0.stage == .fledged && $0.fledgedChicks.isEmpty }
+        if emptyWeathered.count > 2 {
+            let dropIDs = Set(emptyWeathered.sorted { ($0.fledgedAt ?? $0.stageAt) < ($1.fledgedAt ?? $1.stageAt) }
+                .prefix(emptyWeathered.count - 2).map(\.id))
+            state.nests.removeAll { dropIDs.contains($0.id) }
         }
         if !deadChicks.isEmpty {
             animals.removeAll { deadChicks.contains($0.id) }
@@ -708,11 +767,27 @@ extension Ecology {
         tick: Int,
         animalIndex: [Int: Int]
     ) {
-        let occupiedLots = Set(state.nests.filter { $0.stage != .fledged }.map { $0.lot })
-        // Prefer intact traditional homes/shops in row 0 (closest to bridge/main lane), then outward.
+        // Check sparrow carrying-capacity headroom before starting a new eave nest so pairs
+        // do not repeatedly build unhatchable nests when the village is already at capacity.
+        let sparrowCount = animals.reduce(0) { $0 + ($1.species == .sparrow ? 1 : 0) }
+        let pendingNests = state.nests.filter { $0.stage == .building || $0.stage == .incubating }.count
+        let sparrowCap = max(Species.sparrow.capacity, 16)
+        guard sparrowCount + pendingNests * 2 < sparrowCap else { return }
+
+        // Strict single-nest-per-lot rule: a lot is unavailable while any nest on it is active,
+        // still tending fledglings, or still within post-brood cooldown (14d failed / 18d fledged).
+        let occupiedLots = Set(state.nests.compactMap { n -> Int? in
+            if n.stage != .fledged || !n.fledgedChicks.isEmpty { return n.lot }
+            let cooldown = (n.fledgedTotal ?? 0) > 0 ? (18 * 80) : (14 * 80)
+            return tick - (n.fledgedAt ?? n.stageAt) < cooldown ? n.lot : nil
+        })
+        let weatheredLots = Set(state.nests.map { $0.lot })
+        // Prefer intact traditional homes/shops in row 0 (closest to bridge/main lane), fresh lots before reuse.
         let eligibleLots = lots.indices
             .filter { !occupiedLots.contains($0) && SparrowEaveSite.locate(lot: $0, lots: lots, isNatural: isNatural, camp: camp, seed: seed) != nil }
             .sorted { a, b in
+                let wa = weatheredLots.contains(a) ? 1 : 0, wb = weatheredLots.contains(b) ? 1 : 0
+                if wa != wb { return wa < wb }
                 let pa = lotCenter(a), pb = lotCenter(b)
                 let ra = abs(pa.y) < 6 ? 0 : 1, rb = abs(pb.y) < 6 ? 0 : 1
                 if ra != rb { return ra < rb }
@@ -721,7 +796,8 @@ extension Ecology {
         guard let chosenLot = eligibleLots.first else { return }
 
         let activeMates = Set(animals.filter { $0.species == .sparrow && $0.due > 0 && $0.mate > 0 }.map { $0.mate })
-        let busyBirds = Set(state.nests.filter { $0.stage != .fledged }.flatMap { [$0.mother, $0.father] + $0.chicks })
+        let busyBirds = Set(state.nests.filter { $0.stage != .fledged || !$0.fledgedChicks.isEmpty }
+            .flatMap { [$0.mother, $0.father] + $0.chicks + $0.fledgedChicks })
         // Find a mature, ready female sparrow with no pending gestation (due == 0).
         guard let mom = animals.first(where: { a in
             a.species == .sparrow && a.female &&
@@ -731,7 +807,7 @@ extension Ecology {
             a.nestRole == nil
         }) else { return }
 
-        // Find a mature male partner not already committed to an active nest or pregnant mate.
+        // Find a mature male partner not already committed to an active nest, fledgling care, or pregnant mate.
         let males = animals.filter { a in
             a.species == .sparrow && !a.female &&
             tick - a.born >= Species.sparrow.maturity &&
@@ -744,10 +820,9 @@ extension Ecology {
             (mom.mother == 0 || m.mother != mom.mother)
         }) ?? males.first else { return }
 
-        // Reuse an older fledged nest on the same lot if present (Mikami & Higuchi 2013).
-        if let reuseIdx = state.nests.firstIndex(where: { $0.lot == chosenLot && $0.stage == .fledged && $0.fledgedChicks.isEmpty && tick - ($0.fledgedAt ?? 0) >= 6 * 80 }) {
-            state.nests.remove(at: reuseIdx)
-        }
+        // Always remove any weathered empty nest on chosenLot before creating the reused nest
+        // so at most ONE nest ever exists on the same eave.
+        state.nests.removeAll { $0.lot == chosenLot }
 
         state.serial += 1
         var nest = SparrowNest(
@@ -820,14 +895,18 @@ extension Ecology {
 
             if night {
                 // At night during building, shelter on the eave perch/guard beam (mother) or nearby.
-                let spot = pid == nest.mother ? site.perchWorld : site.guardWorld
-                settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "休息", coarse: coarse, frame: frame, site: site)
+                let isGuard = pid != nest.mother
+                let spot = isGuard ? site.guardWorld : site.perchWorld
+                settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "休息",
+                         coarse: coarse, frame: frame, site: site, approach: isGuard ? site.guardApproachWorld : nil)
                 continue
             }
             if stormy {
                 // Pause straw trips during rain/high wind; shelter under the eave!
-                let spot = pid == nest.mother ? site.perchWorld : site.guardWorld
-                settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "雨宿り", coarse: coarse, frame: frame, site: site)
+                let isGuard = pid != nest.mother
+                let spot = isGuard ? site.guardWorld : site.perchWorld
+                settleAt(index: i, world: spot, yaw: site.outwardYaw, role: .guardPerch, stateLabel: "雨宿り",
+                         coarse: coarse, frame: frame, site: site, approach: isGuard ? site.guardApproachWorld : nil)
                 continue
             }
 
@@ -851,7 +930,8 @@ extension Ecology {
                     animals[i].pace = 0
                     animals[i].flight?.height = 0
                     animals[i].flight?.spread = 0
-                    if timer >= 18 || coarse {
+                    let gatherTicks = pid == nest.mother ? 16 : 24
+                    if timer >= gatherTicks || coarse {
                         task = .carryStraw
                         timer = 0
                         animals[i].energy = min(1, animals[i].energy + 0.03)
@@ -860,14 +940,17 @@ extension Ecology {
             case .carryStraw:
                 animals[i].nestRole = SparrowNestRole.carryStraw.rawValue
                 animals[i].state = "巣材運び"
-                // Wait briefly at guard perch if mate is currently weaving on the perch beam.
+                // Wait on the far-side guard beam via dedicated guard lane if mate is weaving at the nest.
                 let otherID = pid == nest.mother ? nest.father : nest.mother
                 let mateWeaving = nest.task(for: otherID) == .weaveNest
                 let dest = mateWeaving ? site.guardWorld : site.perchWorld
-                let arrived = flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse)
+                let arrived = flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse,
+                                        approach: mateWeaving ? site.guardApproachWorld : nil)
                 if arrived {
                     if mateWeaving && !coarse {
-                        animals[i].heading = site.inwardYaw
+                        let toNest = P(site.nestWorld.x - site.guardWorld.x, site.nestWorld.z - site.guardWorld.z)
+                        let guardYaw = length_squared(toNest) > 1e-6 ? atan2(toNest.x, toNest.y) : site.outwardYaw
+                        placeOnBeam(index: i, world: site.guardWorld, yaw: guardYaw)
                     } else {
                         task = .weaveNest
                         timer = 0
@@ -965,7 +1048,7 @@ extension Ecology {
                 nest.setTask(.incubate, for: pid)
                 animals[i].nestRole = SparrowNestRole.incubate.rawValue
                 animals[i].state = "抱卵"
-                let cupWorld = site.nestWorld + up * 0.036 + site.forward * 0.012
+                let cupWorld = site.nestWorld + up * 0.018 + site.forward * 0.016
                 let arrived = flyToEave(index: i, eaveWorld: cupWorld, site: site, frame: frame, coarse: coarse)
                 if arrived {
                     placeOnBeam(index: i, world: cupWorld, yaw: site.outwardYaw)
@@ -973,7 +1056,8 @@ extension Ecology {
             } else if night || stormy {
                 nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
-                         stateLabel: stormy ? "雨宿り" : "休息", coarse: coarse, frame: frame, site: site)
+                         stateLabel: stormy ? "雨宿り" : "休息", coarse: coarse, frame: frame, site: site,
+                         approach: site.guardApproachWorld)
             } else {
                 // Off-duty partner alternates between foraging on ground and guarding the eave beam.
                 var task = nest.task(for: pid)
@@ -997,7 +1081,8 @@ extension Ecology {
                 } else {
                     animals[i].nestRole = SparrowNestRole.guardPerch.rawValue
                     animals[i].state = "見張り"
-                    if flyToEave(index: i, eaveWorld: site.guardWorld, site: site, frame: frame, coarse: coarse) {
+                    if flyToEave(index: i, eaveWorld: site.guardWorld, site: site, frame: frame, coarse: coarse,
+                                 approach: site.guardApproachWorld) {
                         placeOnBeam(index: i, world: site.guardWorld, yaw: site.outwardYaw)
                         timer += 1
                         if timer >= 45 || coarse {
@@ -1122,7 +1207,7 @@ extension Ecology {
 
             if pid == nest.sitParent {
                 nest.setTask(.incubate, for: pid)
-                let cupWorld = site.nestWorld + up * 0.044 + site.forward * 0.018
+                let cupWorld = site.nestWorld + up * 0.024 + site.forward * 0.018
                 settleAt(index: i, world: cupWorld, yaw: site.outwardYaw, role: .incubate,
                          stateLabel: night ? "抱雛" : "雨宿り", coarse: coarse, frame: frame, site: site)
                 continue
@@ -1130,13 +1215,13 @@ extension Ecology {
             if night {
                 nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
-                         stateLabel: "休息", coarse: coarse, frame: frame, site: site)
+                         stateLabel: "休息", coarse: coarse, frame: frame, site: site, approach: site.guardApproachWorld)
                 continue
             }
             if stormy && earlyBrood {
                 nest.setTask(.guardPerch, for: pid)
                 settleAt(index: i, world: site.guardWorld, yaw: site.outwardYaw, role: .guardPerch,
-                         stateLabel: "雨宿り", coarse: coarse, frame: frame, site: site)
+                         stateLabel: "雨宿り", coarse: coarse, frame: frame, site: site, approach: site.guardApproachWorld)
                 continue
             }
 
@@ -1158,8 +1243,8 @@ extension Ecology {
                     animals[i].pace = 0
                     animals[i].flight?.height = 0
                     animals[i].flight?.spread = 0
-                    // Slightly faster foraging when only one parent survives.
-                    let needTicks = activeParents.count == 1 ? 14 : 20
+                    // Stagger mother & father foraging turns naturally; faster when rearing solo.
+                    let needTicks = activeParents.count == 1 ? 14 : (pid == nest.mother ? 18 : 26)
                     if timer >= needTicks || coarse {
                         task = .carryFood
                         timer = 0
@@ -1171,9 +1256,12 @@ extension Ecology {
                 animals[i].state = "餌運び"
                 let mateFeeding = activeFeeder != nil && activeFeeder != pid
                 let dest = mateFeeding ? site.guardWorld : site.perchWorld
-                if flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse) {
+                if flyToEave(index: i, eaveWorld: dest, site: site, frame: frame, coarse: coarse,
+                             approach: mateFeeding ? site.guardApproachWorld : nil) {
                     if mateFeeding && !coarse {
-                        placeOnBeam(index: i, world: site.guardWorld, yaw: site.inwardYaw)
+                        let toNest = P(site.nestWorld.x - site.guardWorld.x, site.nestWorld.z - site.guardWorld.z)
+                        let guardYaw = length_squared(toNest) > 1e-6 ? atan2(toNest.x, toNest.y) : site.outwardYaw
+                        placeOnBeam(index: i, world: site.guardWorld, yaw: guardYaw)
                     } else {
                         task = .feedChick
                         timer = 0
@@ -1349,18 +1437,19 @@ extension Ecology {
         stateLabel: String,
         coarse: Bool,
         frame: Int,
-        site: SparrowEaveSite
+        site: SparrowEaveSite,
+        approach: V? = nil
     ) {
         animals[i].nestRole = role.rawValue
         animals[i].state = stateLabel
-        if flyToEave(index: i, eaveWorld: world, site: site, frame: frame, coarse: coarse) {
+        if flyToEave(index: i, eaveWorld: world, site: site, frame: frame, coarse: coarse, approach: approach) {
             placeOnBeam(index: i, world: world, yaw: yaw)
         }
     }
 
     /// Smoothly flies a parent from anywhere to an eave target (perch, guard, or nest cup)
-    /// via `site.approachWorld` outside the eave drip edge so it never clips through roof or walls.
-    private mutating func flyToEave(index i: Int, eaveWorld: V, site: SparrowEaveSite, frame: Int, coarse: Bool) -> Bool {
+    /// via `approach` (defaulting to `site.approachWorld`) outside the eave drip edge so it never clips through roof or walls.
+    private mutating func flyToEave(index i: Int, eaveWorld: V, site: SparrowEaveSite, frame: Int, coarse: Bool, approach: V? = nil) -> Bool {
         var a = animals[i]
         let eaveP = P(eaveWorld.x, eaveWorld.z)
         let eaveH = max(0, eaveWorld.y - floorY(eaveP))
@@ -1383,8 +1472,9 @@ extension Ecology {
         // Check if bird is already on the outward side and aligned with the approach corridor.
         let relFromTarget = a.p - eaveP
         let outDist = dot(relFromTarget, P(site.forward.x, site.forward.z))
-        let appP = site.approachP
-        let appH = max(0, site.approachWorld.y - floorY(appP))
+        let appW = approach ?? site.approachWorld
+        let appP = P(appW.x, appW.z)
+        let appH = max(0, appW.y - floorY(appP))
         let corridorLen = distance(appP, eaveP) + 0.35
         let inCorridor = outDist > -0.15 && distance(a.p, eaveP) < corridorLen && abs(f.height - appH) < 0.85
 
@@ -1559,6 +1649,24 @@ extension SparrowNesting {
         sat(Float(w.wildTime - a.born) / Float(SparrowNest.nestlingDuration))
     }
 
+    /// Biological visual body scale for eave-nesting chicks & fledglings (decoupled from the 140-day maturity).
+    /// Returns `a.size(w.wildTime)` unchanged for all non-nesting sparrows.
+    static func visualScale(_ w: World, _ a: Critter) -> Float {
+        let base = a.size(w.wildTime)
+        guard let role = a.nestRole, role != 0 else { return base }
+        if role == SparrowNestRole.nestling.rawValue {
+            let nAge = nestlingAge(w, a)
+            if nAge >= 0.70 {
+                return max(base, 0.76 + 0.12 * smooth(0.70, 1.0, nAge))
+            }
+            return base
+        }
+        if role == SparrowNestRole.fledging.rawValue || role == SparrowNestRole.fledgling.rawValue {
+            return max(base, 0.86)
+        }
+        return base
+    }
+
     /// Returns whether a nestling is currently begging/being fed, and the parent's feeding phase (0...1).
     static func feedingCue(_ w: World, _ a: Critter) -> (gape: Float, lean: Float, carryPhase: Float) {
         guard let nid = a.nestID, let nest = w.ecology.nesting?.nest(for: nid) else { return (0, 0, 0) }
@@ -1567,7 +1675,7 @@ extension SparrowNesting {
         if role == SparrowNestRole.nestling.rawValue {
             let isFed = nest.feedingChick == a.id
             let parentNear = visualOnly
-                ? (nest.feedingChick != nil)
+                ? (nest.feedingChick != nil || nest.motherTask == .carryFood)
                 : [nest.mother, nest.father].contains { pid in
                     let t = nest.task(for: pid)
                     return t == .feedChick || t == .carryFood

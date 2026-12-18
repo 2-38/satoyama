@@ -8,7 +8,8 @@ extension Mesh {
     func fauna(_ w:World,_ eye:V,_ t:Float,_ slice:Range<Int>?=nil){
         let animals=w.ecology.animals
         for a in animals[slice ?? animals.indices] {
-            let ageScale=a.size(w.wildTime), s=a.species
+            let s=a.species
+            let ageScale = (s == .sparrow && a.nestRole != nil) ? SparrowNesting.visualScale(w, a) : a.size(w.wildTime)
             let scale = ageScale * a.frameScale
             let phase=t*2+Float(a.id), active=a.state != "休息"
             let p=a.p

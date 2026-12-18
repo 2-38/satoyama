@@ -21,16 +21,16 @@ extension SparrowNesting {
               let nest = w.ecology.nesting?.nest(for: nid),
               let site = SparrowEaveSite.locate(in: w, lot: nest.lot) else { return nil }
 
-        let mid = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.048
+        let mid = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.056
         let targetCenter = role == SparrowNestRole.guardPerch.rawValue
-            ? (center * 0.6 + mid * 0.4)
-            : (mid * 0.72 + center * 0.28)
-        let sideSign: Float = site.isCottage ? 0.56 : -0.52
-        let desiredYaw = site.outwardYaw + sideSign
-        let desiredPitch: Float = -0.06
-        let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.36
-            : role == SparrowNestRole.nestling.rawValue ? 0.33
-            : 0.41
+            ? (center * 0.55 + mid * 0.45)
+            : (mid * 0.78 + center * 0.22)
+        // True side-3/4 profile on the guaranteed clear side opposite guardWorld & partner arrival lane.
+        let desiredYaw = site.outwardYaw + site.viewSide * 1.12
+        let desiredPitch: Float = 0.01
+        let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.34
+            : role == SparrowNestRole.nestling.rawValue ? 0.32
+            : 0.39
         var next = Camera(center: targetCenter, yaw: desiredYaw, pitch: desiredPitch, radius: desiredRadius)
         if let prior = previous, distance(prior.center, targetCenter) < 1.8 && prior.radius < 1.2 {
             let seconds = min(0.06, max(0, elapsed))
@@ -85,101 +85,114 @@ extension Mesh {
         guard p > 0.01 else { return }
         var rng = RNG(seed: seed ^ 0x4E455354)
         let pBase = smooth(0.0, 0.28, p)
-        let pCup = smooth(0.16, 0.62, p)
-        let pDome = smooth(0.46, 0.92, p)
-        let pLine = smooth(0.72, 1.0, p)
+        let pCup = smooth(0.14, 0.56, p)
+        let pDome = smooth(0.50, 0.94, p)
+        let pLine = smooth(0.74, 1.0, p)
 
         let wear: Float = weathered ? 0.84 : 1.0
-        let strawLight = rgb(0xd7be86) * wear
-        let strawGold = rgb(0xc29e5e) * wear
-        let strawTan = rgb(0x9a7848) * wear
-        let strawDark = rgb(0x6d5232) * wear
-        let strawOlive = rgb(0x8e8650) * wear
+        let strawLight = rgb(0xd8c18c) * wear
+        let strawGold = rgb(0xc09d60) * wear
+        let strawTan = rgb(0x98784a) * wear
+        let strawDark = rgb(0x6b5133) * wear
+        let strawOlive = rgb(0x8b8452) * wear
         let twigCol = rgb(0x5b422b) * wear
 
         func pickStraw(_ r: inout RNG) -> V {
             let u = r.r()
-            let base = u < 0.25 ? strawLight : u < 0.56 ? strawGold : u < 0.80 ? strawTan : u < 0.92 ? strawDark : strawOlive
-            return base * r.r(0.88, 1.12)
+            let base = u < 0.24 ? strawLight : u < 0.56 ? strawGold : u < 0.80 ? strawTan : u < 0.92 ? strawDark : strawOlive
+            return base * r.r(0.86, 1.14)
         }
 
-        // 1. Structural woven body shell (opaque core with recessed cup & forward entrance).
-        // Ensures zero light leaks at all LODs and clean distant silhouette.
-        let baseH: Float = 0.018 + 0.014 * pBase
-        let cupTop: Float = 0.030 + 0.044 * pCup
-        let domeMax: Float = min(roofClearance - 0.012, 0.128)
+        // 1. C1-continuous, bottom-to-top fibrous core cavity with a smooth elliptical arched doorway.
+        // Strictly bounded by the current built height so half-built nests are open woven cups (never floating
+        // or showing a premature dark helmet) and finished nests give 25+ mm headroom above an incubating bird.
+        let baseH: Float = 0.015 + 0.010 * pBase
+        let cupTop: Float = 0.025 + 0.026 * pCup
+        let domeMax: Float = min(roofClearance - 0.008, 0.138)
         let domeH: Float = cupTop + max(0.01, domeMax - cupTop) * pDome
-        let rx: Float = 0.056 + 0.016 * pCup
-        let rz: Float = 0.058 + 0.016 * pCup
+        let builtH: Float = pDome > 0.02 ? domeH : (0.012 + (cupTop - 0.012) * smooth(0.0, 0.55, p))
+        let rx: Float = 0.058 + 0.017 * pCup
+        let rz: Float = 0.060 + 0.017 * pCup
+        let coreRx: Float = rx * 0.78
+        let coreRz: Float = rz * 0.78
+        let coreH: Float = pDome > 0.06 ? (domeH * 0.90) : min(builtH * 0.56, 0.016)
 
-        let segU = lod == 2 ? 22 : lod == 1 ? 14 : 9
-        let segV = lod == 2 ? 12 : lod == 1 ? 7 : 5
-
-        // Build outer woven bowl + back/top dome leaving a rounded forward (+z) entrance opening.
+        let segU = lod == 2 ? 26 : lod == 1 ? 14 : 9
+        let segV = lod == 2 ? 14 : lod == 1 ? 8 : 5
         let stride = UInt32(segU + 1)
-        let shellStart = start
-        for iv in 0...segV {
-            let vFrac = Float(iv) / Float(segV) // 0 = bottom on beam, 1 = dome apex
-            let yRaw = vFrac * domeH
-            for iu in 0...segU {
-                let uFrac = Float(iu) / Float(segU)
-                let a = uFrac * tau // 0 = +z (front entrance), pi = -z (back wall)
-                let ca = cos(a), sa = sin(a)
-                // Carve forward side-entrance above the front lip (ca > 0.35 and vFrac > 0.34).
-                let frontMask = smooth(0.28, 0.82, ca) * smooth(0.32, 0.62, vFrac)
-                let radiusScale: Float
-                if vFrac < 0.18 {
-                    // Flat contact base seated flush on the timber beam.
-                    radiusScale = 0.72 + 0.28 * smooth(0, 0.18, vFrac)
-                } else {
-                    // Rounded globular swell, tapering into the dome crown.
-                    let domeCurve = sin(smooth(0.14, 1.0, vFrac) * Float.pi * 0.88)
-                    radiusScale = 0.20 + 0.82 * max(0, domeCurve)
-                }
-                let jitter = 1 + 0.065 * sin(a * 5 + vFrac * 9 + Float(seed % 17)) * (1 - smooth(0.85, 1.0, vFrac))
-                let x = sa * rx * radiusScale * jitter
-                var z = ca * rz * radiusScale * jitter
-                var y = max(0, yRaw)
-                // Tuck front entrance rim smoothly downward into the cup lip.
-                if frontMask > 0.001 && pDome > 0.05 {
-                    let lipY = 0.036 + 0.012 * pCup
-                    y = y + (lipY - y) * frontMask * 0.86
-                    z -= frontMask * 0.014
-                }
-                // Flatten bottom ring strictly to y = 0 so it sits flush on beam top.
-                if iv == 0 { y = 0 }
-                let norm = normalize(V(sa * 0.9, (vFrac - 0.32) * 1.15, ca * 0.9))
-                let ao: Float = 0.56 + 0.38 * smooth(0.05, 0.75, vFrac) * (1 - 0.35 * frontMask)
-                let col = strawTan * (0.78 + 0.24 * sin(a * 3 + vFrac * 6) * 0.5 + 0.12)
-                add(V(x, y, z), norm, col, 0, 0, ao)
-                if iv > 0 && iu > 0 {
-                    let cur = shellStart + UInt32(iv) * stride + UInt32(iu)
-                    face(cur - stride - 1, cur - stride, cur, cur - 1)
+
+        // Smooth C1 radius profile across all vFrac in [0, 1] (zero jump at v = 0.18!).
+        func bowlRadius(_ vFrac: Float) -> Float {
+            if pDome <= 0.06 {
+                return 0.78 + 0.22 * sin(vFrac * Float.pi * 0.55)
+            }
+            let baseFlat = 0.76 * (1 - smooth(0.0, 0.22, vFrac))
+            let bodyArch = sin(pow(vFrac, 0.74) * Float.pi * 0.92)
+            return max(0.18, baseFlat + (0.20 + 0.80 * bodyArch) * smooth(0.0, 0.22, vFrac))
+        }
+
+        // Smooth elliptical arched front doorway half-angle (0 at lip/crown, wide ±78° across face/head).
+        func doorHalfAngle(_ vFrac: Float) -> Float {
+            guard pDome > 0.06 else { return 0 }
+            let vLo: Float = 0.23, vHi: Float = 0.86
+            guard vFrac > vLo && vFrac < vHi else { return 0 }
+            let tArch = (vFrac - vLo) / (vHi - vLo) // 0..1
+            let oval = sqrt(max(0, 1 - pow(2 * tArch - 1, 2)))
+            return 1.36 * oval * smooth(0.06, 0.35, pDome)
+        }
+
+        // Outer & inner fibrous cavity backing with smooth arched doorway (zero stair-stepped edges!).
+        for inward in [false, true] {
+            let shellStart = start
+            let rMul: Float = inward ? 0.93 : 1.0
+            for iv in 0...segV {
+                let vFrac = Float(iv) / Float(segV)
+                let yRaw = vFrac * coreH
+                let rScale = bowlRadius(vFrac)
+                let openHalf = doorHalfAngle(vFrac)
+                for iu in 0...segU {
+                    let uFrac = Float(iu) / Float(segU)
+                    let a = openHalf + uFrac * (tau - 2 * openHalf)
+                    let ca = cos(a), sa = sin(a)
+                    let x = sa * coreRx * rMul * rScale
+                    let z = ca * coreRz * rMul * rScale
+                    let y: Float = iv == 0 ? 0 : max(0, yRaw * (inward ? 0.985 : 1.0))
+                    var norm = normalize(V(sa * 0.9, (vFrac - 0.36) * 1.10, ca * 0.9))
+                    if inward { norm = -norm }
+                    let ao: Float = inward ? (0.30 + 0.22 * vFrac) : (0.44 + 0.26 * smooth(0.05, 0.75, vFrac))
+                    let col = (inward ? strawDark * 0.62 : strawTan * 0.72) * (0.88 + 0.14 * sin(a * 7 + vFrac * 13))
+                    add(V(x, y, z), norm, col, 0, 0, ao)
+                    if iv > 0 && iu > 0 {
+                        let cur = shellStart + UInt32(iv) * stride + UInt32(iu)
+                        if inward {
+                            face(cur - stride - 1, cur - 1, cur, cur - stride)
+                        } else {
+                            face(cur - stride - 1, cur - stride, cur, cur - 1)
+                        }
+                    }
                 }
             }
         }
 
-        // Recessed inner cup bowl (dark warm interior with soft feather-lined floor).
+        // Subtle recessed dark-straw inner cup floor (strictly below the braided rim, never protruding!).
         if pCup > 0.05 {
-            let cupColor = pLine > 0.1
-                ? strawDark * (1 - 0.45 * pLine) + rgb(0xcabaa2) * (0.45 * pLine)
-                : strawDark * 0.88
-            let cupSeg = lod == 2 ? 18 : lod == 1 ? 10 : 6
-            let cupRings = lod == 2 ? 6 : 3
+            let cupColor = strawDark * 0.74
+            let cupSeg = lod == 2 ? 16 : lod == 1 ? 10 : 6
+            let cupRings = lod == 2 ? 4 : 3
             let cupStride = UInt32(cupSeg + 1)
             let cupStart = start
-            let cRx: Float = 0.039 * (0.75 + 0.25 * pCup)
-            let cRz: Float = 0.041 * (0.75 + 0.25 * pCup)
+            let cRx: Float = 0.036 * (0.75 + 0.25 * pCup)
+            let cRz: Float = 0.038 * (0.75 + 0.25 * pCup)
             for ir in 0...cupRings {
-                let f = Float(ir) / Float(cupRings) // 0 = cup floor center, 1 = cup rim
-                let y = 0.019 + f * f * (0.025 + 0.012 * pCup)
+                let f = Float(ir) / Float(cupRings)
+                let y = 0.015 + f * f * 0.008
                 for iu in 0...cupSeg {
                     let a = Float(iu) * tau / Float(cupSeg)
                     let x = sin(a) * cRx * f
-                    let z = cos(a) * cRz * f + 0.008
-                    let n = normalize(V(-sin(a) * f * 0.7, 1.0, -cos(a) * f * 0.7))
-                    let ao: Float = 0.38 + 0.44 * f
-                    add(V(x, y, z), n, cupColor * (0.85 + 0.18 * f), 0, 0, ao)
+                    let z = cos(a) * cRz * f + 0.004
+                    let n = normalize(V(-sin(a) * f * 0.5, 1.0, -cos(a) * f * 0.5))
+                    let ao: Float = 0.40 + 0.34 * f
+                    add(V(x, y, z), n, cupColor * (0.88 + 0.12 * f), 0, 0, ao)
                     if ir > 0 && iu > 0 {
                         let k = cupStart + UInt32(ir) * cupStride + UInt32(iu)
                         face(k - cupStride - 1, k - 1, k, k - cupStride)
@@ -188,110 +201,206 @@ extension Mesh {
             }
         }
 
-        // 2. Overlapping woven straw & twig strands (the defining 4K visual texture!).
-        let strandBudget = lod == 2 ? 156 : lod == 1 ? 38 : 10
-        let activeStrands = max(4, Int(Float(strandBudget) * (0.20 + 0.80 * p)))
+        // 2. Fine, organic, criss-crossed overlapping dry grass & straw blades forming the true 4K nest!
+        // Strictly grows bottom-to-top with `builtH` (ZERO floating twigs during building), tapers smoothly
+        // at both ends, curves with 8 segments at LOD 2, and leaves a wide clear arched doorway.
+        let baseStrands = lod == 2 ? 70 : lod == 1 ? 16 : 5
+        let cupStrands  = lod == 2 ? 96 : lod == 1 ? 22 : 5
+        let wallStrands = lod == 2 ? 128 : lod == 1 ? 24 : 4
+        let roofStrands = lod == 2 ? 116 : lod == 1 ? 20 : 4
+        let steps = lod == 2 ? 8 : lod == 1 ? 4 : 2
         let radialSides = lod == 2 ? 5 : 3
-        for idx in 0..<activeStrands {
-            let layerFrac = Float(idx) / Float(max(1, strandBudget - 1))
-            // Layer 0..0.28: foundation twigs & coarse stems on the beam.
-            // Layer 0.28..0.68: woven cup rim & side walls.
-            // Layer 0.68..1.0: arched back/side dome roof & tucked overhang straws.
-            let yMid: Float
-            let radius: Float
-            let arcSpan: Float
-            let thickness: Float
-            let col: V
-            if layerFrac < 0.26 {
-                yMid = rng.r(0.004, max(0.008, baseH + 0.010))
-                radius = rng.r(0.044, rx * 1.06)
-                arcSpan = rng.r(0.75, 1.65)
-                thickness = rng.r(0.0014, 0.0024)
-                col = rng.r() < 0.35 ? twigCol * rng.r(0.85, 1.15) : pickStraw(&rng)
-            } else if layerFrac < 0.68 {
-                let u = (layerFrac - 0.26) / 0.42
-                yMid = 0.016 + u * max(0.016, cupTop - 0.014) + rng.r(-0.005, 0.005)
-                radius = (0.046 + 0.022 * sin(u * 2.4)) * rng.r(0.92, 1.09)
-                arcSpan = rng.r(0.85, 1.95)
-                thickness = rng.r(0.0011, 0.0020)
-                col = pickStraw(&rng)
-            } else {
-                guard pDome > 0.08 else { continue }
-                let u = (layerFrac - 0.68) / 0.32
-                yMid = cupTop - 0.006 + u * max(0.01, domeH - cupTop + 0.006)
-                radius = rx * (1.02 - 0.56 * u * u) * rng.r(0.92, 1.08)
-                arcSpan = rng.r(0.9, 2.1)
-                thickness = rng.r(0.0010, 0.0018)
-                col = pickStraw(&rng)
-            }
-            var a0 = rng.r(0, tau)
-            // Keep the front entrance clear on upper layers so chicks/eggs remain unobstructed!
-            if yMid > 0.046 {
-                // Bias angle toward sides and back (0.55 ... tau - 0.55).
-                a0 = rng.r(0.65, tau - 0.65 - arcSpan * 0.4)
-            }
-            let pitchSlope = rng.r(-0.016, 0.018)
-            let steps = lod == 2 ? 4 : 2
+
+        // Layer A: Foundation twigs & stems anchored flush on the timber beam (grows first with pBase).
+        let nBase = max(4, Int(Float(baseStrands) * (0.30 + 0.70 * pBase)))
+        for idx in 0..<nBase {
+            let fLayer = Float(idx) / Float(max(1, baseStrands - 1))
+            let yMid = 0.0025 + fLayer * max(0.006, min(builtH * 0.55, baseH))
+            let radius = rng.r(0.042, rx * 1.04)
+            let arcSpan = rng.r(0.70, 1.55)
+            let a0 = rng.r(0, tau)
+            let diag: Float = (idx % 2 == 0 ? 1 : -1) * rng.r(0.003, 0.009)
+            let thickness = rng.r(0.00060, 0.00125)
+            let col = rng.r() < 0.38 ? twigCol * rng.r(0.84, 1.16) : pickStraw(&rng)
             var pts = [V]()
             pts.reserveCapacity(steps + 1)
             for s in 0...steps {
                 let f = Float(s) / Float(steps)
                 let ang = a0 + (f - 0.5) * arcSpan
-                let rLocal = radius * (1 + 0.06 * sin(f * Float.pi))
-                let yLocal = max(0.002, min(roofClearance - 0.006, yMid + (f - 0.5) * pitchSlope + 0.004 * sin(f * Float.pi)))
-                let px = sin(ang) * rLocal
-                let pz = cos(ang) * rLocal * (rz / max(0.01, rx))
-                // Gently arch dome strands over the back ceiling.
-                let domeLift: Float = (layerFrac >= 0.68 && cos(ang) < 0.15) ? 0.010 * sin(f * Float.pi) : 0
-                pts.append(V(px, yLocal + domeLift, pz))
+                let rLocal = radius * (1 + 0.05 * sin(f * Float.pi))
+                let yLocal = max(0.0018, min(builtH, yMid + (f - 0.5) * diag + 0.002 * sin(f * Float.pi)))
+                pts.append(V(sin(ang) * rLocal, yLocal, cos(ang) * rLocal * (rz / max(0.01, rx))))
             }
             strawTube(pts, radius: thickness, color: col, sides: radialSides, tipWind: 0)
         }
 
-        // 3. Loose protruding exterior wisps & dried grass ends (subtle wind sway on tips only).
-        let wispCount = lod == 2 ? 32 : lod == 1 ? 8 : 0
-        let activeWisps = Int(Float(wispCount) * (0.25 + 0.75 * p))
-        for _ in 0..<activeWisps {
-            let ang = rng.r(0.35, tau - 0.35)
-            let y0 = rng.r(0.014, max(0.022, domeH * 0.92))
-            let r0 = rx * rng.r(0.74, 0.96)
-            let root = V(sin(ang) * r0, y0, cos(ang) * r0)
-            let outDir = normalize(V(sin(ang) + rng.r(-0.4, 0.4), rng.r(-0.28, 0.52), cos(ang) + rng.r(-0.3, 0.3)))
-            let len = rng.r(0.020, 0.052)
-            let mid = root + outDir * (len * 0.52) + up * rng.r(-0.005, 0.007)
-            var tip = root + outDir * len + up * rng.r(-0.012, 0.006)
-            tip.y = max(0.003, min(roofClearance - 0.004, tip.y))
-            let wFlex = (0.006 + 0.010 * sat(wind)) * (y0 / max(0.03, domeH))
-            strawTube([root, mid, tip], radius: rng.r(0.00075, 0.00125), color: pickStraw(&rng), sides: lod == 2 ? 4 : 3, tipWind: wFlex)
+        // Layer B: Woven cup bowl & braided front lip (grows smoothly up to min(builtH, 0.032 m), full 360°).
+        let nCup = Int(Float(cupStrands) * pCup)
+        for idx in 0..<nCup {
+            let u = Float(idx) / Float(max(1, cupStrands - 1))
+            let cupCeiling = min(builtH, 0.031)
+            let yMid = 0.011 + u * max(0.005, cupCeiling - 0.011) + rng.r(-0.002, 0.002)
+            let radius = (0.043 + 0.023 * sin(u * 1.6 + 0.35)) * rng.r(0.88, 1.07)
+            let arcSpan = rng.r(0.85, 1.75)
+            let a0 = rng.r(0, tau)
+            let diag: Float = (idx % 2 == 0 ? 1 : -1) * rng.r(0.004, 0.012)
+            let thickness = rng.r(0.00045, 0.00100)
+            let col = pickStraw(&rng)
+            var pts = [V]()
+            pts.reserveCapacity(steps + 1)
+            for s in 0...steps {
+                let f = Float(s) / Float(steps)
+                let ang = a0 + (f - 0.5) * arcSpan
+                let rLocal = radius * (1 + 0.04 * sin(f * Float.pi))
+                let yLocal = max(0.004, min(cupCeiling + 0.002, yMid + (f - 0.5) * diag + 0.0025 * sin(f * Float.pi)))
+                pts.append(V(sin(ang) * rLocal, yLocal, cos(ang) * rLocal * (rz / max(0.01, rx))))
+            }
+            strawTube(pts, radius: thickness, color: col, sides: radialSides, tipWind: 0)
         }
 
-        // 4. Soft downy lining feathers inside the cup (Passer montanus nests are thickly feather-lined).
+        // Layer C: Criss-crossed side & back woven walls + interior grass lining + braided doorway cheek rim!
+        let nWall = Int(Float(wallStrands) * smooth(0.02, 0.90, pDome))
+        for idx in 0..<nWall {
+            let u = Float(idx) / Float(max(1, wallStrands - 1))
+            let wallCeiling = max(0.036, domeH * 0.86)
+            let yMid = 0.028 + u * (wallCeiling - 0.028) + rng.r(-0.004, 0.004)
+            let vApprox = sat(yMid / max(0.04, domeH))
+            let clearA = max(1.26, doorHalfAngle(vApprox) - 0.03)
+            let isInnerLining = (idx % 5 == 0)
+            let rFactor: Float = isInnerLining ? rng.r(0.75, 0.84) : rng.r(0.84, 1.05)
+            let maxArc = max(0.45, tau - clearA * 2 - 0.06)
+            let arcSpan = rng.r(min(0.65, maxArc), min(1.85, maxArc))
+            let aMin = clearA + arcSpan * 0.5
+            let aMax = tau - clearA - arcSpan * 0.5
+            let a0 = rng.r(aMin, max(aMin, aMax))
+            // Alternating diagonal weave angles (±12..24 mm vertical slope across the arc) for true woven texture!
+            let diag: Float = (idx % 2 == 0 ? 1 : -1) * rng.r(0.010, 0.024)
+            let thickness = isInnerLining ? rng.r(0.00038, 0.00070) : rng.r(0.00048, 0.00105)
+            let col = isInnerLining ? (strawLight * 0.82) : pickStraw(&rng)
+            var pts = [V]()
+            pts.reserveCapacity(steps + 1)
+            for s in 0...steps {
+                let f = Float(s) / Float(steps)
+                let ang = a0 + (f - 0.5) * arcSpan
+                let yLocal = max(0.025, min(domeH - 0.004, yMid + (f - 0.5) * diag + 0.004 * sin(f * Float.pi)))
+                let rLocal = rx * bowlRadius(sat(yLocal / max(0.04, domeH))) * rFactor * (1 + 0.04 * sin(f * Float.pi))
+                pts.append(V(sin(ang) * rLocal, yLocal, cos(ang) * rLocal * (rz / max(0.01, rx))))
+            }
+            strawTube(pts, radius: thickness, color: col, sides: radialSides, tipWind: 0)
+        }
+        // Braided cheek-rim grass stems hugging the smooth elliptical doorway border (left & right).
+        let rimStrands = lod == 2 ? 36 : lod == 1 ? 10 : 0
+        let nRim = Int(Float(rimStrands) * smooth(0.08, 0.92, pDome))
+        for idx in 0..<nRim {
+            let sideSign: Float = (idx % 2 == 0) ? 1 : -1
+            let v0 = rng.r(0.18, 0.62)
+            let v1 = min(0.90, v0 + rng.r(0.22, 0.44))
+            let aOff = rng.r(-0.02, 0.24)
+            let rFactor = rng.r(0.76, 0.90)
+            let thickness = rng.r(0.00042, 0.00088)
+            let col = pickStraw(&rng)
+            var pts = [V]()
+            pts.reserveCapacity(steps + 1)
+            for s in 0...steps {
+                let f = Float(s) / Float(steps)
+                let vf = v0 + (v1 - v0) * f
+                let ang = sideSign > 0 ? (doorHalfAngle(vf) + aOff) : (tau - doorHalfAngle(vf) - aOff)
+                let yLocal = max(0.020, min(domeH - 0.004, vf * coreH * 1.02))
+                let rLocal = rx * bowlRadius(vf) * rFactor
+                pts.append(V(sin(ang) * rLocal, yLocal, cos(ang) * rLocal * (rz / max(0.01, rx))))
+            }
+            strawTube(pts, radius: thickness, color: col, sides: radialSides, tipWind: 0)
+        }
+
+        // Layer D: Thick organic woven roof canopy & overhanging brow (passes cleanly at y >= 0.104 m,
+        // giving 20+ mm clearance above the incubating parent's crown while hiding the core completely).
+        let nRoof = Int(Float(roofStrands) * smooth(0.12, 1.0, pDome))
+        for idx in 0..<nRoof {
+            let u = Float(idx) / Float(max(1, roofStrands - 1))
+            let thickness = rng.r(0.00046, 0.00102)
+            let col = pickStraw(&rng)
+            var pts = [V]()
+            pts.reserveCapacity(steps + 1)
+            if idx % 3 == 0 {
+                let xSide = rng.r(-rx * 0.82, rx * 0.82)
+                let zBack = -rz * rng.r(0.68, 1.02)
+                let zFront = rz * rng.r(0.05, 0.60)
+                let yBack = rng.r(domeH * 0.52, domeH * 0.78)
+                let yCrown = min(roofClearance - 0.005, domeH * rng.r(0.92, 1.04))
+                let yBrow = max(0.104, min(yCrown - 0.004, domeH * rng.r(0.80, 0.90)))
+                for s in 0...steps {
+                    let f = Float(s) / Float(steps)
+                    let px = xSide * (1 - 0.24 * sin(f * Float.pi))
+                    let pz = zBack + (zFront - zBack) * f
+                    let yBase = yBack * (1 - f) + yBrow * f
+                    let yArch = (yCrown - yBase) * sin(f * Float.pi)
+                    pts.append(V(px, max(0.040, min(roofClearance - 0.004, yBase + yArch)), pz))
+                }
+            } else {
+                let zSlice = rng.r(-rz * 0.82, rz * 0.54)
+                let spanX = sqrt(max(0.0004, 1 - (zSlice / (rz * 1.12)) * (zSlice / (rz * 1.12)))) * rx * rng.r(0.86, 1.06)
+                let yFoot = zSlice > 0.004 ? max(0.094, domeH * 0.74) : rng.r(0.048, domeH * 0.76)
+                let yPeak = min(roofClearance - 0.004, domeH * (0.90 + 0.13 * u) * rng.r(0.94, 1.05))
+                let zTilt = rng.r(-0.015, 0.015)
+                for s in 0...steps {
+                    let f = Float(s) / Float(steps)
+                    let th = f * Float.pi
+                    let px = -cos(th) * spanX
+                    let py = yFoot + (yPeak - yFoot) * sin(th)
+                    let pz = zSlice + (f - 0.5) * zTilt
+                    pts.append(V(px, max(0.040, min(roofClearance - 0.004, py)), pz))
+                }
+            }
+            strawTube(pts, radius: thickness, color: col, sides: radialSides, tipWind: 0)
+        }
+
+        // 3. Delicate protruding dry grass wisps & fine stray fibers (strictly within builtH & outside doorway).
+        let wispCount = lod == 2 ? 48 : lod == 1 ? 10 : 0
+        let activeWisps = Int(Float(wispCount) * (0.25 + 0.75 * p))
+        for _ in 0..<activeWisps {
+            let ang = rng.r(1.36, tau - 1.36)
+            let y0 = rng.r(0.008, max(0.014, builtH * 0.92))
+            let vApprox = sat(y0 / max(0.04, domeH))
+            let r0 = rx * bowlRadius(vApprox) * rng.r(0.76, 0.98)
+            let root = V(sin(ang) * r0, y0, cos(ang) * r0)
+            let outDir = normalize(V(sin(ang) + rng.r(-0.38, 0.38), rng.r(-0.24, 0.48), cos(ang) + rng.r(-0.28, 0.28)))
+            let len = rng.r(0.014, 0.038)
+            let p1 = root + outDir * (len * 0.35) + up * rng.r(-0.003, 0.004)
+            let p2 = root + outDir * (len * 0.72) + up * rng.r(-0.006, 0.004)
+            var tip = root + outDir * len + up * rng.r(-0.010, 0.003)
+            tip.y = max(0.003, min(min(builtH + 0.008, roofClearance - 0.004), tip.y))
+            let wFlex = (0.006 + 0.010 * sat(wind)) * (y0 / max(0.03, domeH))
+            strawTube([root, p1, p2, tip], radius: rng.r(0.00030, 0.00062), color: pickStraw(&rng), sides: lod == 2 ? 4 : 3, tipWind: wFlex)
+        }
+
+        // 4. Soft curved downy lining feathers tucked snugly INSIDE the cup bowl (never poking out as white shards!).
         if lod == 2 && pLine > 0.05 {
-            let featherCount = max(4, Int(24 * pLine))
+            let featherCount = max(6, Int(22 * pLine))
             for k in 0..<featherCount {
                 let a = Float(k) * tau / Float(featherCount) + rng.r(-0.14, 0.14)
-                let rIn = rng.r(0.024, 0.039)
-                let root = V(sin(a) * rIn, 0.020 + rng.r(0, 0.010), cos(a) * rIn + 0.006)
-                let tangent = normalize(V(cos(a), rng.r(0.18, 0.55), -sin(a)))
-                let end = root + tangent * rng.r(0.014, 0.024)
-                let normal = normalize(V(-sin(a), 0.75, -cos(a)))
-                let side = normalize(cross(tangent, normal)) * rng.r(0.0032, 0.0050)
-                let tone = k % 3 == 0 ? rgb(0xebe1ce) : k % 3 == 1 ? rgb(0xd7c6ab) : rgb(0xbdb4a6)
-                vane(root, end, side, normal, normal * 0.0016, tone * wear, rgb(0xf4eee0) * wear, 0.25, false)
+                let rIn = rng.r(0.012, 0.025)
+                let p0 = V(sin(a) * rIn, 0.017 + rng.r(0, 0.005), cos(a) * rIn + 0.003)
+                let tan = normalize(V(cos(a), rng.r(0.08, 0.24), -sin(a)))
+                let len = rng.r(0.010, 0.017)
+                let p1 = p0 + tan * (len * 0.5) + up * 0.0018
+                let p2 = p0 + tan * len + up * 0.0008
+                let tone = k % 3 == 0 ? rgb(0xddd2be) : k % 3 == 1 ? rgb(0xcabaa0) : rgb(0xb7ab98)
+                strawTube([p0, p1, p2], radius: rng.r(0.0010, 0.0016), color: tone * wear, sides: 4, tipWind: 0)
             }
         }
 
-        // 5. Speckled Passer montanus eggs inside the nest cup during incubation.
+        // 5. Speckled Passer montanus eggs (19.4 mm x 14.0 mm) with >= 19.5 mm pairwise separation (ZERO overlap!).
         if eggs > 0 {
             let eggCount = min(4, eggs)
             let offsets: [V] = [
-                V(-0.011, 0.0275, 0.012),
-                V(0.011, 0.0275, 0.010),
-                V(0.000, 0.0272, -0.006),
-                V(-0.009, 0.0272, -0.005)
+                V(-0.0098, 0.0232,  0.0108),
+                V( 0.0098, 0.0232,  0.0102),
+                V(-0.0096, 0.0232, -0.0098),
+                V( 0.0098, 0.0232, -0.0098)
             ]
+            let yaws: [Float] = [0.35, -0.55, 2.60, -2.45]
             for e in 0..<eggCount {
-                drawSparrowEgg(at: offsets[e], yaw: Float(e) * 1.37 + 0.4, lod: lod)
+                drawSparrowEgg(at: offsets[e], yaw: yaws[e], lod: lod)
             }
         }
     }
@@ -306,15 +415,17 @@ extension Mesh {
             let ref = abs(tan.y) > 0.92 ? east : up
             let sx = normalize(cross(ref, tan))
             let sy = cross(tan, sx)
-            let r = radius * (1 - 0.35 * f)
+            // Natural dry grass blade taper: full in mid-stem, delicately tapered at both ends.
+            let taper = 0.24 + 0.76 * sin(f * Float.pi)
+            let r = radius * taper
             let w = tipWind * f * f
             let rowStart = start
             for j in 0..<sides {
                 let a = Float(j) * tau / Float(sides)
                 let n = sx * cos(a) + sy * sin(a)
-                // Slight natural oval cross-section like crushed grass stems.
-                let q = p + sx * (cos(a) * r * 1.25) + sy * (sin(a) * r * 0.78)
-                add(q, n, color * (0.90 + 0.14 * sin(a)), 0, w, 0.86)
+                // Flattened dry grass / rice straw blade cross-section (not a round pipe!).
+                let q = p + sx * (cos(a) * r * 1.52) + sy * (sin(a) * r * 0.56)
+                add(q, n, color * (0.88 + 0.16 * sin(a)), 0, w, 0.86)
                 if idx > 0 {
                     let next = rowStart + UInt32((j + 1) % sides)
                     let cur = rowStart + UInt32(j)
@@ -391,16 +502,16 @@ extension Mesh {
         func toLocal(_ wLocal: V) -> V { wLocal * invScale - up * bird.height }
         func rad(_ metres: Float) -> Float { metres * invScale }
 
-        // True world-space growth across days 0..10 (hatchling ~26 mm -> feathered nestling ~52 mm).
-        let scaleBody: Float = 0.62 + 0.48 * smooth(0.0, 0.70, a)
+        // True world-space growth across days 0..10 (hatchling ~28 mm -> feathered nestling ~54 mm).
+        let scaleBody: Float = 0.70 + 0.44 * smooth(0.0, 0.70, a)
 
         let skin = rgb(0xd99982)
         let skinDark = rgb(0xb87764)
         let downCol = rgb(0xd8ccb8)
         let pinBrown = rgb(0x7c5a40)
         let breastBuff = rgb(0xd6cab6)
-        let yellowFlange = rgb(0xf4ce36) // unmistakable bright yellow gape flange (黄色い口角)!
-        let throatRed = rgb(0xc94a43)
+        let yellowFlange = rgb(0xf6d32d) // unmistakable bright yellow gape flange (黄色い口角)!
+        let throatRed = rgb(0xd44d45)
         let billHorn = rgb(0x8a7459) + (rgb(0x4a3d34) - rgb(0x8a7459)) * feather
 
         let bodyCol = skin + (breastBuff - skin) * (feather * 0.85)
@@ -457,13 +568,13 @@ extension Mesh {
             }
         }
 
-        // Stretched altricial neck & large rounded head reaching toward the parent's bill (~52 mm above beamTop at g=1).
+        // Stretched altricial neck & large rounded head reaching cleanly over the nest rim toward the parent's bill.
         let neckBase = bodyCenter + V(0, ry * 0.55, rz * 0.42)
-        let headPos = bodyCenter + V(wobble, ry + 0.0075 * scaleBody + 0.0075 * g, rz * 0.42 + 0.0070 * g)
+        let headPos = bodyCenter + V(wobble, ry + 0.0062 * scaleBody + 0.0052 * g, rz * 0.45 + 0.0072 * g)
         rod(toLocal(neckBase), toLocal(headPos - V(0, 0.004, 0.0015)), rad(0.0056 * scaleBody), rad(0.0050 * scaleBody), bodyCol, 0, near ? 10 : 6)
 
         let headR = V(0.0098, 0.0090, 0.0106) * scaleBody
-        let headPitch: Float = -0.32 * g // tilt head gently upward so open gape meets parent larva cleanly!
+        let headPitch: Float = -0.24 * g // tilt head gently upward so open yellow gape meets parent larva cleanly!
         let headRot = simd_float3x3(simd_quatf(angle: headPitch, axis: east))
         func hPt(_ local: V) -> V { toLocal(headPos + headRot * local) }
 

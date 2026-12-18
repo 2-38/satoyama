@@ -95,15 +95,15 @@ func sparrowNestStudy(_ r: Renderer) throws {
     print("hiroshima81 nest lot", buildNest.lot, "cottage", site.isCottage,
           "day", g.world.day, "tick", g.world.tick, "parents", buildNest.mother, buildNest.father)
 
-    // Fixed comparison camera for this exact house eave across before/building/incubating/rain/demolish!
-    let eaveMid = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.045
-    let sideSign: Float = site.isCottage ? 0.56 : -0.52
-    let fixedEaveCam = Camera(center: eaveMid, yaw: site.outwardYaw + sideSign, pitch: -0.05, radius: 0.36)
-    let farLodCam = Camera(center: eaveMid - up * 0.35, yaw: site.outwardYaw + sideSign * 0.7, pitch: 0.14, radius: 11.5)
+    // Fixed comparison camera for this exact house eave (matches in-game SparrowNesting.eaveCamera side-3/4 profile!).
+    let eaveMid = (site.nestWorld + site.perchWorld) * 0.5 + up * 0.055
+    let fixedEaveCam = Camera(center: eaveMid, yaw: site.outwardYaw + site.viewSide * 1.12, pitch: 0.01, radius: 0.36)
+    let farLodCam = Camera(center: eaveMid - up * 0.35, yaw: site.outwardYaw + site.viewSide * 0.72, pitch: 0.14, radius: 11.5)
 
     // 01: Same house/camera/time BEFORE nest exists (clean eave reference, v1/empty nest comparison).
     var bareWorld = g.world
     bareWorld.ecology.nesting?.nests.removeAll()
+    bareWorld.ecology.animals.removeAll { $0.nestID == buildNest.id }
     r.fraction = 1; r.reportHUD = nil
     r.camera = fixedEaveCam
     try capture(r, bareWorld, "01-eave-before.png", 3840, 2160)
@@ -133,6 +133,21 @@ func sparrowNestStudy(_ r: Renderer) throws {
     _ = advanceToStage(&g.archive, .incubating)
     setDayClear(&g.archive)
     for _ in 0..<80 { g.archive.forward() }
+    // Verify incubating parent sits cleanly inside the arched doorway without crown clipping the nest ceiling.
+    if let incBird = g.world.ecology.animals.first(where: { $0.nestID == buildNest.id && $0.nestRole == SparrowNestRole.incubate.rawValue }) {
+        let m = Mesh()
+        let ageScale = SparrowNesting.visualScale(g.world, incBird)
+        let scale = ageScale * incBird.frameScale
+        m.pose(FieldBird.sparrowCenter(g.world, incBird, g.world.seconds, ageScale), incBird.heading)
+        let growth = Float(g.world.wildTime - incBird.born) / Float(Species.sparrow.maturity)
+        m.treeSparrow(g.world.seconds, 0, false, false, incBird.flight, age: growth, phase: Float(incBird.id) * 1.563,
+                      near: true, size: scale, pace: 0, groundHop: false, nestRole: SparrowNestRole.incubate.rawValue)
+        m.sparrowPose(0, scale, incBird.flight)
+        let crownAboveBeamMM = ((m.v.map { $0.p.y }.max() ?? 0) - site.nestWorld.y) * 1000
+        let bellyAboveBeamMM = ((m.v.map { $0.p.y }.min() ?? 0) - site.nestWorld.y) * 1000
+        print("incubating-fit bellyMM", bellyAboveBeamMM, "crownMM", crownAboveBeamMM)
+        Study.require(bellyAboveBeamMM >= 16 && bellyAboveBeamMM <= 32 && crownAboveBeamMM <= 96)
+    }
     r.fraction = 1; r.reportHUD = nil
     r.camera = fixedEaveCam
     try capture(r, g.world, "03-incubating.png", 3840, 2160)
@@ -162,7 +177,7 @@ func sparrowNestStudy(_ r: Renderer) throws {
             // Render REAL parent and chick meshes in world space to measure exact 3D vertex contact!
             func buildBirdMesh(_ a: Critter, _ w: World) -> Mesh {
                 let m = Mesh()
-                let ageScale = a.size(w.wildTime)
+                let ageScale = SparrowNesting.visualScale(w, a)
                 let scale = ageScale * a.frameScale
                 let o = FieldBird.sparrowCenter(w, a, w.seconds, ageScale)
                 m.pose(o, a.heading)
@@ -175,6 +190,16 @@ func sparrowNestStudy(_ r: Renderer) throws {
                               nestRole: role, nestlingAge: nAge, gape: cue.gape, feedLean: cue.lean, carryPhase: cue.carryPhase)
                 m.sparrowPose(0, scale, a.flight)
                 return m
+            }
+            // Also verify Scenery feedingCue parity on every consecutive feeding tick!
+            let sCheck = Study.value(Scenery(g.world, hiroshima).scene(), "invalid scenery during feeding")
+            for liveBird in g.world.ecology.animals where liveBird.nestID == broodNest.id {
+                let sBird = Study.value(sCheck.ecology.animals.first { $0.id == liveBird.id })
+                let cLive = SparrowNesting.feedingCue(g.world, liveBird)
+                let cScen = SparrowNesting.feedingCue(sCheck, sBird)
+                Study.require(abs(cLive.gape - cScen.gape) < 1e-4 &&
+                              abs(cLive.lean - cScen.lean) < 1e-4 &&
+                              abs(cLive.carryPhase - cScen.carryPhase) < 1e-4)
             }
             let pm = buildBirdMesh(feeder, g.world)
             let cm = buildBirdMesh(chick, g.world)
@@ -202,10 +227,12 @@ func sparrowNestStudy(_ r: Renderer) throws {
                 }
             }
             let tCur = n.timer(for: feeder.id)
+            let deltaLG = larvaCenter - gapeCenter
             print("feed-vertex-contact timer", tCur,
                   "footGapMM", footGapMM,
                   "minLarvaToGapeMM", minLarvaToGape * 1000,
                   "centroidLarvaToGapeMM", distance(larvaCenter, gapeCenter) * 1000,
+                  "dYmm", deltaLG.y * 1000, "dFwdmm", dot(deltaLG, site.forward) * 1000,
                   "minHeadBodyGapMM", minHeadGap * 1000,
                   "feeder", feeder.id, "chick", chick.id, "day", g.world.day, "tick", g.world.tick)
             fflush(stdout)
@@ -227,9 +254,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
     g.archive = feedArchiveSnapshot
     Study.require(foundFeed)
 
-    // Capture 4K feeding close-up!
+    // Capture 4K feeding close-up from the unobstructed side-3/4 profile!
     r.fraction = 1; r.reportHUD = nil
-    let closeFeedCam = Camera(center: eaveMid + up * 0.008, yaw: site.outwardYaw + sideSign * 0.85, pitch: -0.04, radius: 0.28)
+    let closeFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 1.16, pitch: 0.01, radius: 0.27)
     r.camera = closeFeedCam
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
 
@@ -256,7 +283,7 @@ func sparrowNestStudy(_ r: Renderer) throws {
     let initialObs = Study.value(g.observedSparrow)
     Study.require(g.watchBird && g.birdSlot == 4)
     Study.require(SparrowNesting.menuSuffix(g.world)?.contains("育雛") == true)
-    // Open K genealogy on a real hatched chick and jump to mother & father!
+    // Open K genealogy on a real hatched chick (using real in-game Watch.view / eaveCamera!) and jump to mother & father!
     if let liveChick = g.world.ecology.nesting?.nest(for: broodNest.id)?.chicks.first {
         g.observedSparrow = liveChick
         g.familyToggle()
@@ -264,6 +291,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
         let cardText = Study.value(g.genealogy?.text(g.world))
         Study.require(cardText.contains("営巣") && cardText.contains("母 #\(broodNest.mother)") && cardText.contains("父 #\(broodNest.father)"))
         r.fraction = 1
+        let chickCritter = Study.value(g.world.ecology.animals.first { $0.id == liveChick })
+        r.camera = Watch.view(g.world, g.world.seconds, 4, chickCritter)
         g.snapshotHUD()
         try capture(r, g.world, "05-feeding-family-hud.png", 3840, 2160)
         r.reportHUD = nil
@@ -316,12 +345,24 @@ func sparrowNestStudy(_ r: Renderer) throws {
     r.camera = fixedEaveCam
     try capture(r, demoArchive.world, "10-after-demolish.png", 3840, 2160)
 
-    // 06: Pre-fledging day 13-14 feathered nestlings in cup!
+    // 06: Pre-fledging day 12.5 feathered nestlings peering out of the nest cup (1.5 full days before fledging)!
     if let hatched = broodNest.hatchedAt {
-        let want = max(0, hatched + SparrowNest.nestlingDuration - 6 - g.world.wildTime)
+        let want = max(0, hatched + SparrowNest.nestlingDuration - 120 - g.world.wildTime)
         if want > 0 { g.archive.advanceCalendar(want * Season.pulse) }
     }
     setDayClear(&g.archive)
+    // Wait briefly until a parent approaches/feeds so late feathered nestlings gape clearly in 4K!
+    for _ in 0..<200 {
+        g.archive.forward()
+        if let n = g.world.ecology.nesting?.nest(for: broodNest.id), !n.chicks.isEmpty,
+           g.world.ecology.animals.contains(where: { $0.nestID == broodNest.id && $0.nestRole == SparrowNestRole.feedChick.rawValue }) {
+            break
+        }
+    }
+    let preChicks = g.world.ecology.nesting?.nest(for: broodNest.id)?.chicks ?? []
+    Study.require(!preChicks.isEmpty)
+    print("prefledge-day", g.world.day, "tick", g.world.tick, "chicks", preChicks,
+          "ageFrac", preChicks.first.flatMap { cid in g.world.ecology.animals.first(where: { $0.id == cid }).map { SparrowNesting.nestlingAge(g.world, $0) } } ?? 0)
     r.fraction = 1; r.reportHUD = nil
     r.camera = closeFeedCam
     try capture(r, g.world, "06-prefledge-nestling.png", 3840, 2160)
@@ -331,8 +372,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
     Study.require(!chickIDs.isEmpty)
     if let hatched = broodNest.hatchedAt {
         let fledgePulse = hatched + SparrowNest.nestlingDuration
-        if g.world.wildTime < fledgePulse - 1 {
-            g.archive.advanceCalendar((fledgePulse - 1 - g.world.wildTime) * Season.pulse)
+        if g.world.wildTime < fledgePulse - 2 {
+            g.archive.advanceCalendar((fledgePulse - 2 - g.world.wildTime) * Season.pulse)
         }
         if g.world.hour < 6.45 || g.world.hour > 16.5 {
             let targetHour: Float = 6.47
@@ -348,14 +389,15 @@ func sparrowNestStudy(_ r: Renderer) throws {
         }
         g.archive.setInterval(1)
         g.archive.world.rain = false; g.archive.world.atmosphere?.downpour = false; g.archive.world.atmosphere?.override = -48
-        for _ in 0..<80 {
+        for _ in 0..<240 {
             g.archive.forward()
             if g.world.ecology.animals.contains(where: { chickIDs.contains($0.id) && $0.nestRole == SparrowNestRole.fledging.rawValue }) {
                 break
             }
         }
     }
-    if let launching = g.world.ecology.animals.first(where: { chickIDs.contains($0.id) && $0.nestRole == SparrowNestRole.fledging.rawValue }) {
+    let launching = Study.value(g.world.ecology.animals.first(where: { chickIDs.contains($0.id) && $0.nestRole == SparrowNestRole.fledging.rawValue }), "fledging chick did not launch")
+    do {
         let fledgeID = launching.id
         var flArchive = g.archive
         var flPrev = flArchive.world
@@ -372,11 +414,18 @@ func sparrowNestStudy(_ r: Renderer) throws {
             flArchive.forward()
         }
         let landed = Study.value(flArchive.world.ecology.animals.first { $0.id == fledgeID })
-        let lCenter = FieldBird.sparrowCenter(flArchive.world, landed, flArchive.world.seconds, landed.size(flArchive.world.wildTime))
-        let lScale = landed.size(flArchive.world.wildTime) * landed.frameScale
+        let lAgeScale = SparrowNesting.visualScale(flArchive.world, landed)
+        let lCenter = FieldBird.sparrowCenter(flArchive.world, landed, flArchive.world.seconds, lAgeScale)
+        let lScale = lAgeScale * landed.frameScale
         let lFootGapMM = abs((lCenter.y - FieldBird.sparrow.height * lScale) - flArchive.world.footing(landed.p).y) * 1000
         print("fledge-landing chick", fledgeID, "footGapMM", lFootGapMM, "p", landed.p)
         Study.require(lFootGapMM < 0.5)
+        // Verify fledgling begging cue ("親にねだる") survives Scenery round-trip!
+        let fScen = Study.value(Scenery(flArchive.world, hiroshima).scene(), "invalid scenery after fledging")
+        let fScenBird = Study.value(fScen.ecology.animals.first { $0.id == fledgeID })
+        let fLiveCue = SparrowNesting.feedingCue(flArchive.world, landed)
+        let fScenCue = SparrowNesting.feedingCue(fScen, fScenBird)
+        Study.require(abs(fLiveCue.gape - fScenCue.gape) < 1e-4)
         r.fraction = 1; r.reportHUD = nil
         r.camera = Watch.view(flArchive.world, flArchive.world.seconds, 4, landed)
         try capture(r, flArchive.world, "07-fledging-landing.png", 3840, 2160)
@@ -401,10 +450,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
         }
     }
     let nSite = Study.value(SparrowEaveSite.locate(in: northArch.world, lot: northBrood.lot))
-    let nMid = (nSite.nestWorld + nSite.perchWorld) * 0.5 + up * 0.045
-    let nSide: Float = nSite.isCottage ? 0.56 : -0.52
+    let nMid = (nSite.nestWorld + nSite.perchWorld) * 0.5 + up * 0.055
     r.fraction = 1; r.reportHUD = nil
-    r.camera = Camera(center: nMid, yaw: nSite.outwardYaw + nSide, pitch: -0.05, radius: 0.34)
+    r.camera = Camera(center: nMid, yaw: nSite.outwardYaw + nSite.viewSide * 1.12, pitch: 0.01, radius: 0.30)
     try capture(r, northArch.world, "11-hakodate-nesting.png", 3840, 2160)
     print("hakodate81 nest lot", northBrood.lot, "cottage", nSite.isCottage,
           "day", northArch.world.day, "tick", northArch.world.tick, "chicks", northBrood.chicks)
