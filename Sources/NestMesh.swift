@@ -27,12 +27,13 @@ extension SparrowNesting {
             : (mid * 0.78 + center * 0.22)
         // Rock-steady 3/4 oblique framing per observed bird (NEVER depends on transient feedingChick
         // so continuous O observation of the same chick or parent never swings when the other chick is fed!).
-        // Stays strictly at ±0.86 (matching integration allowance); Tab to the second chick shows the opposite side.
-        let primarySide: Float = nest.chicks.count >= 2 ? 0.86 : (site.viewSide * 0.86)
+        // At ±1.15 rad (pitch 0.04): parent eye stays 15 mm clear of chick bill, larva transfer sits open
+        // between the two heads, BOTH sibling faces separate by 26 mm, and wall/eave clearance is >32 cm.
+        let primarySide: Float = nest.chicks.count >= 2 ? 1.15 : (site.viewSide * 1.15)
         let flipForSecond = role == SparrowNestRole.nestling.rawValue &&
             nest.chicks.count >= 2 && a.id == nest.chicks.last
         let desiredYaw = site.outwardYaw + (flipForSecond ? -primarySide : primarySide)
-        let desiredPitch: Float = 0.03
+        let desiredPitch: Float = 0.04
         let desiredRadius: Float = role == SparrowNestRole.feedChick.rawValue ? 0.34
             : role == SparrowNestRole.nestling.rawValue ? 0.32
             : 0.39

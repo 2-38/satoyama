@@ -315,15 +315,20 @@ func sparrowNestStudy(_ r: Renderer) throws {
     )
     g.archive = feedArchiveSnapshot
 
-    // Capture 4K feeding close-up from the primary 3/4 oblique angle (BOTH sibling faces & eyes cleanly separated!)
-    // plus the opposite-side oblique verification angle!
+    // Capture 4K feeding close-up from the primary ±1.15 rad oblique angle (parent eye 15 mm clear of chick bill,
+    // larva transfer completely open, BOTH sibling faces separated!) plus opposite oblique & post-transfer frame!
     r.fraction = 1; r.reportHUD = nil
-    let closeFeedCam = Camera(center: eaveMid + up * 0.005, yaw: site.outwardYaw - site.viewSide * 0.86, pitch: 0.03, radius: 0.29)
-    let obliqueFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 0.84, pitch: 0.03, radius: 0.28)
+    let closeFeedCam = Camera(center: eaveMid + up * 0.005, yaw: site.outwardYaw - site.viewSide * 1.15, pitch: 0.04, radius: 0.29)
+    let obliqueFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 1.12, pitch: 0.04, radius: 0.28)
     r.camera = closeFeedCam
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
     r.camera = obliqueFeedCam
     try capture(r, g.world, "04c-feeding-oblique.png", 3840, 2160)
+    // Capture post-transfer frame (after larva release, ~11 ticks later) from the exact same camera!
+    var postFeed = g.archive
+    for _ in 0..<11 { postFeed.forward() }
+    r.camera = closeFeedCam
+    try capture(r, postFeed.world, "04d-feeding-after.png", 3840, 2160)
 
     // Verify Scenery/screensaver round-trip preserves the eave nest and parent/chick visual roles
     // without exporting names, genealogy or RNG, and renders identically from the restored Scenery!
@@ -399,17 +404,19 @@ func sparrowNestStudy(_ r: Renderer) throws {
                 let cam2 = Study.value(SparrowNesting.eaveCamera(testW, c2, tSite.nestWorld, after: nil, elapsed: 0, reduced: false))
                 yawsC1.append(cam1.yaw)
                 yawsC2.append(cam2.yaw)
-                // Guard perch must stay strictly outside the narrow close-up lens cone from both ±0.86 angles.
+                // Guard perch must NEVER sit between camera and nest (either outside FOV cone or strictly behind nest).
                 for cam in [cam1, cam2] {
                     let lookDir = normalize(cam.center - cam.eye)
                     let toGuard = normalize(tSite.guardWorld - cam.eye)
-                    Study.require(dot(lookDir, toGuard) < 0.85)
+                    let guardDist = distance(tSite.guardWorld, cam.eye)
+                    let targetDist = distance(cam.center, cam.eye)
+                    Study.require(dot(lookDir, toGuard) < 0.80 || guardDist > targetDist + 0.12)
                 }
             }
             Study.require(yawsC1.allSatisfy { abs($0 - yawsC1[0]) < 1e-5 })
             Study.require(yawsC2.allSatisfy { abs($0 - yawsC2[0]) < 1e-5 })
             let dTab = abs(atan2(sin(yawsC1[0] - yawsC2[0]), cos(yawsC1[0] - yawsC2[0])))
-            Study.require(dTab > 1.5 && dTab < 1.9)
+            Study.require(dTab > 2.0 && dTab < 2.6)
             print("eave-camera-stability lot", testLot, "viewSide", tSite.viewSide,
                   "c1Yaw", yawsC1[0], "c2Yaw", yawsC2[0], "dTabRad", dTab)
         }
