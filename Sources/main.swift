@@ -123,7 +123,7 @@ case .fixture(let id, let action):
         if action=="views" {
             let sharedStops:[TourPose]=[
                 TourPose(center:V(0,1.2,-0.8),yaw:0.0,pitch:0.36,radius:8.8),
-                TourPose(center:V(8.0,1.2,5.0),yaw:-0.42,pitch:0.44,radius:11.5),
+                TourPose(center:V(8.0,1.35,4.0),yaw:2.96,pitch:0.48,radius:5.25),
                 TourPose(center:V(-11.04,1.658,-48.73),yaw:0.583,pitch:0.219,radius:9.53)
             ]
             feed.setViewpoints(sharedStops,for:a.id)

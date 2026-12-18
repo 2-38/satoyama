@@ -301,16 +301,24 @@ extension Game {
         }
     }
 
-    /// Resolve a registered bookmark stop for main-app touring, falling back safely
-    /// to standard framing if obstructed or invalid in the current world.
-    func resolveTourCamera(for stopID: UUID) -> (camera: Camera, label: String, usedFallback: Bool)? {
+    /// Resolve a registered bookmark stop for main-app touring:
+    /// uses exact pose if clear, shifts to a nearby clear angle around the same target
+    /// if foreground trees/buildings obstruct the lens (without altering stored pose),
+    /// and falls back safely to standard framing if no clear view exists.
+    func resolveTourCamera(for stopID: UUID) -> (camera: Camera, label: String, usedAlternative: Bool, usedFallback: Bool)? {
         guard let bm = viewpoints.bookmarks.first(where: { $0.id == stopID }) else { return nil }
-        if let clean = bm.pose.sanitized(for: world),
-           ViewpointOcclusion.isClear(clean.tourPose, in: world, minRadius: 0.24) {
-            return (Camera(clean), bm.name, false)
+        if let clean = bm.pose.sanitized(for: world) {
+            let roots = world.season != nil ? renderer.groveRoots : []
+            if let resolved = ViewpointOcclusion.resolveTourPose(
+                clean.tourPose,
+                in: world,
+                extraRoots: roots,
+                minRadius: 0.24
+            ) {
+                return (Camera(ViewpointPose(resolved.pose)), bm.name, resolved.adjusted, false)
+            }
         }
-        let fallback = defaultCamera
-        return (fallback, bm.name, true)
+        return (defaultCamera, bm.name, false, true)
     }
 
     func applyTourStopCamera(_ stopID: UUID, transitionDuration: Double) {
@@ -331,10 +339,12 @@ extension Game {
         genealogy = nil
         renderer.compareLineage = nil
         observedSparrow = nil
-        viewpointTour.markFallback(resolved.usedFallback)
+        viewpointTour.markResolution(alternative: resolved.usedAlternative, fallback: resolved.usedFallback)
         transitionCamera(to: resolved.camera, duration: transitionDuration)
         if resolved.usedFallback {
             say("「\(resolved.label)」は視界が遮られているため標準構図を表示しています", 4)
+        } else if resolved.usedAlternative {
+            say("「\(resolved.label)」は手前の遮蔽を避けて近くの角度から表示しています", 4)
         }
     }
 
@@ -362,7 +372,7 @@ extension Game {
             now: now
         ) else { return }
         applyTourStopCamera(stopID, transitionDuration: reduceMotion ? 0 : ViewpointTourSession.normalTransitionSeconds)
-        if !viewpointTour.lastUsedFallback {
+        if !viewpointTour.lastUsedFallback && !viewpointTour.lastUsedAlternative {
             let name = viewpoints.bookmarks.first(where: { $0.id == stopID })?.name ?? ""
             let n = viewpointTour.activeOrderIndex + 1
             let total = viewpoints.tourIDs.count
@@ -423,6 +433,9 @@ extension Game {
         let name = viewpoints.bookmarks.first(where: { $0.id == id })?.name ?? "視点"
         if viewpointTour.lastUsedFallback {
             return "巡回中（\(n)/\(total)）　\(name)（標準構図で表示）　Esc 停止"
+        }
+        if viewpointTour.lastUsedAlternative {
+            return "巡回中（\(n)/\(total)）　\(name)（視界調整）　Esc 停止"
         }
         return "巡回中（\(n)/\(total)）　\(name)　Esc 停止"
     }

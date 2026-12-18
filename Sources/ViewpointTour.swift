@@ -64,6 +64,103 @@ enum SceneryTourSchedule {
 /// Geometry-level validation and occlusion checks for custom viewpoints across
 /// normal, coastal, volcanic, and multi-era worlds (works at any camera radius).
 enum ViewpointOcclusion {
+    struct CanopyVolume {
+        let center: V
+        let rx: Float
+        let ry: Float
+    }
+
+    // Same bank maple sites as Mesh.riverMaples so main-app tour and saver agree.
+    static let riverMapleSites: [P] = [
+        P(-3.3, -4.5), P(3.4, 9.4), P(2.7, -12),
+        P(-2.9, 14), P(-3, -20), P(3.19, 18)
+    ]
+
+    static func canopyVolumes(in world: World, extraRoots: [P] = []) -> [CanopyVolume] {
+        guard !world.setting.volcano else { return [] }
+        var volumes = [CanopyVolume]()
+        volumes.reserveCapacity(riverMapleSites.count + 16)
+        for p in riverMapleSites {
+            volumes.append(CanopyVolume(center: V(p.x, floorY(p) + 4.7, p.y), rx: 3.1, ry: 2.5))
+        }
+        if world.season == nil {
+            // Exact vacant-lot trees from Architecture.plot (j < 16 maple, j >= 16 cedar).
+            for j in world.lots.indices {
+                let lot = world.lots[j]
+                guard lot.use == .vacant, lot.damage == 0, lot.work == 0 else { continue }
+                let site = world.site(j)
+                let sign: Float = site.y > 0 ? -1 : 1
+                if j < 16 {
+                    let root = P(site.x + sign * 2.1, site.y + sign * (-0.75))
+                    volumes.append(CanopyVolume(center: V(root.x, floorY(root) + 4.7, root.y), rx: 3.2, ry: 2.6))
+                } else {
+                    let root = P(site.x + sign * 1.0, site.y)
+                    volumes.append(CanopyVolume(center: V(root.x, floorY(root) + 4.4, root.y), rx: 2.2, ry: 3.0))
+                }
+            }
+        } else {
+            for p in extraRoots {
+                if riverMapleSites.contains(where: { distance($0, p) < 0.6 }) { continue }
+                volumes.append(CanopyVolume(center: V(p.x, floorY(p) + 4.5, p.y), rx: 2.7, ry: 2.5))
+            }
+        }
+        return volumes
+    }
+
+    static func isFoliageObstructed(
+        eye: V,
+        center: V,
+        radius: Float,
+        in world: World,
+        extraRoots: [P] = []
+    ) -> Bool {
+        // Never reject intentional branch/detail close-ups (< 3.5m) or high panoramas (>= 28m).
+        guard radius >= 3.5 && radius < 28 else { return false }
+        let canopies = canopyVolumes(in: world, extraRoots: extraRoots)
+        guard !canopies.isEmpty else { return false }
+        let ray = center - eye
+        for canopy in canopies {
+            for t: Float in [0.0, 0.14, 0.28] {
+                let q = eye + ray * t
+                let dx = (q.x - canopy.center.x) / canopy.rx
+                let dy = (q.y - canopy.center.y) / canopy.ry
+                let dz = (q.z - canopy.center.z) / canopy.rx
+                if dx * dx + dy * dy + dz * dz < 1.0 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    static func isCenterInsideBuilding(_ center: V, in world: World) -> Bool {
+        for j in world.lots.indices {
+            let use = world.lots[j].use
+            guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
+            let site = world.site(j)
+            let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
+            let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
+            let baseY = floorY(site)
+            let roofHeight: Float
+            switch use {
+            case .tower:
+                var rng = RNG(seed: UInt64(j + 112))
+                roofHeight = max(16.0, Float(Int(rng.r(5, j < 12 ? 8 : 13))) * 2.85 + 1.8)
+            case .flat:
+                roofHeight = 15.5
+            default:
+                roofHeight = 6.8
+            }
+            let maxY = max(roofHeight, baseY + roofHeight)
+            if abs(center.x - site.x) <= halfX + 0.3 &&
+               abs(center.z - site.y) <= halfZ + 0.3 &&
+               center.y >= baseY - 0.5 && center.y <= maxY {
+                return true
+            }
+        }
+        return false
+    }
+
     static func normalizedYaw(_ yaw: Float) -> Float {
         guard yaw.isFinite else { return 0 }
         if yaw > -Float.pi && yaw <= Float.pi { return yaw }
@@ -179,6 +276,7 @@ enum ViewpointOcclusion {
         pitch: Float,
         radius: Float,
         in world: World,
+        extraRoots: [P] = [],
         minRadius: Float = 0.24
     ) -> Bool {
         let pose = TourPose(center: center, yaw: normalizedYaw(yaw), pitch: pitch, radius: radius)
@@ -285,11 +383,85 @@ enum ViewpointOcclusion {
             }
         }
 
+        if isFoliageObstructed(eye: eye, center: center, radius: radius, in: world, extraRoots: extraRoots) {
+            return false
+        }
+
         return true
     }
 
-    static func isClear(_ pose: TourPose, in world: World, minRadius: Float = 0.24) -> Bool {
-        isClear(center: pose.center, yaw: pose.yaw, pitch: pose.pitch, radius: pose.radius, in: world, minRadius: minRadius)
+    static func isClear(_ pose: TourPose, in world: World, extraRoots: [P] = [], minRadius: Float = 0.24) -> Bool {
+        isClear(center: pose.center, yaw: pose.yaw, pitch: pose.pitch, radius: pose.radius, in: world, extraRoots: extraRoots, minRadius: minRadius)
+    }
+
+    /// Resolve a tour viewpoint without altering the stored pose:
+    /// 1) Return the exact pose if clear.
+    /// 2) If obstructed by foreground trees/buildings while the target itself is valid and open,
+    ///    search nearby clear angles aimed at the same target center.
+    /// 3) Return nil if invalid or no clear nearby angle exists (caller falls back to standard shot).
+    static func resolveTourPose(
+        _ original: TourPose,
+        in world: World,
+        extraRoots: [P] = [],
+        minRadius: Float = 0.24,
+        extraClear: ((TourPose) -> Bool)? = nil
+    ) -> (pose: TourPose, adjusted: Bool)? {
+        let clean = TourPose(
+            center: original.center,
+            yaw: normalizedYaw(original.yaw),
+            pitch: original.pitch,
+            radius: original.radius
+        )
+        let activeEave = minRadius <= 0.45 && eaveNestLot(for: clean, in: world) != nil
+        let effectiveMinRadius: Float = activeEave ? min(minRadius, 0.28) : minRadius
+        guard isValidForWorld(
+            center: clean.center,
+            yaw: clean.yaw,
+            pitch: clean.pitch,
+            radius: clean.radius,
+            in: world,
+            minRadius: effectiveMinRadius
+        ) else {
+            return nil
+        }
+        if isClear(clean, in: world, extraRoots: extraRoots, minRadius: minRadius) &&
+           (extraClear?(clean) ?? true) {
+            return (clean, false)
+        }
+        // Keep active eave-nest framing strictly inside its exact under-eave cone; never shift it arbitrarily.
+        if activeEave {
+            return nil
+        }
+        // If the target point itself is buried inside a building, fall back to a standard shot.
+        if isCenterInsideBuilding(clean.center, in: world) {
+            return nil
+        }
+        let maxR: Float = world.setting.volcano ? 6800 : 230
+        let yawOffsets: [Float] = [0, 0.58, -0.58, 1.18, -1.18, 2.05, -2.05, Float.pi]
+        let pitchCandidates: [Float] = [
+            max(0.32, min(1.18, clean.pitch)),
+            max(0.48, min(1.18, clean.pitch + 0.20))
+        ]
+        let radiusScales: [Float] = [1.0, 0.72, 0.50]
+        for rScale in radiusScales {
+            let r = max(max(minRadius, min(clean.radius, 4.2)), min(maxR, clean.radius * rScale))
+            for pitch in pitchCandidates {
+                for dYaw in yawOffsets {
+                    if rScale == 1.0 && abs(pitch - clean.pitch) < 1e-4 && dYaw == 0 { continue }
+                    let candidate = TourPose(
+                        center: clean.center,
+                        yaw: normalizedYaw(clean.yaw + dYaw),
+                        pitch: pitch,
+                        radius: r
+                    )
+                    if isClear(candidate, in: world, extraRoots: extraRoots, minRadius: minRadius) &&
+                       (extraClear?(candidate) ?? true) {
+                        return (candidate, true)
+                    }
+                }
+            }
+        }
+        return nil
     }
 }
 
@@ -306,6 +478,7 @@ struct ViewpointTourSession: Equatable {
     private(set) var pausedStopID: UUID?
     private(set) var stopStartedAt: Double = 0
     private(set) var lastUsedFallback = false
+    private(set) var lastUsedAlternative = false
     private(set) var preTourPose: TourPose?
 
     func resumeIndex(in tourIDs: [UUID]) -> Int? {
@@ -341,6 +514,7 @@ struct ViewpointTourSession: Equatable {
         pausedStopID = stopID
         stopStartedAt = now
         lastUsedFallback = false
+        lastUsedAlternative = false
         return stopID
     }
 
@@ -353,6 +527,7 @@ struct ViewpointTourSession: Equatable {
         isRunning = false
         activeStopID = nil
         lastUsedFallback = false
+        lastUsedAlternative = false
     }
 
     mutating func reset() {
@@ -362,6 +537,7 @@ struct ViewpointTourSession: Equatable {
         pausedStopID = nil
         stopStartedAt = 0
         lastUsedFallback = false
+        lastUsedAlternative = false
         preTourPose = nil
     }
 
@@ -409,7 +585,8 @@ struct ViewpointTourSession: Equatable {
         return nextID
     }
 
-    mutating func markFallback(_ used: Bool) {
-        lastUsedFallback = used
+    mutating func markResolution(alternative: Bool, fallback: Bool) {
+        lastUsedAlternative = alternative
+        lastUsedFallback = fallback
     }
 }

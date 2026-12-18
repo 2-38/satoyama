@@ -17,7 +17,7 @@ func viewpointTourTests() throws {
     let archiveBefore = try encoder.encode(bayArchive)
 
     let poseA = ViewpointPose(center: V(0, 1.2, -0.8), yaw: 0.0, pitch: 0.36, radius: 8.8)
-    let poseB = ViewpointPose(center: V(8.0, 1.2, 5.0), yaw: -0.42, pitch: 0.44, radius: 11.5)
+    let poseB = ViewpointPose(center: V(8.0, 1.35, 4.0), yaw: 2.96, pitch: 0.48, radius: 5.25)
     let poseC = ViewpointPose(center: V(-11.04, 1.658, -48.73), yaw: 0.583, pitch: 0.219, radius: 9.53)
     let poseD = ViewpointPose(center: V(-3.0, 3.0, 1.0), yaw: -0.58, pitch: 0.81, radius: 48.0)
 
@@ -226,10 +226,34 @@ func viewpointTourTests() throws {
         Study.require(SceneryTourSchedule.slot(forShotIndex: cycle + 3, customCount: k) == .custom(pass: 1, order: 0, fallbackKind: 0))
     }
 
-    // 5. ViewpointOcclusion: clear views, invalid values, buried views, and building-growth occlusion.
+    // 5. ViewpointOcclusion: clear views, foliage canopy detection + near-target alternative,
+    // close-up / panorama preservation, invalid values, buried views, and building-growth occlusion.
     Study.require(ViewpointOcclusion.isClear(poseA.tourPose, in: world), "bridge pose must be clear")
+    Study.require(ViewpointOcclusion.isClear(poseB.tourPose, in: world), "clear farm pose must be clear")
     Study.require(ViewpointOcclusion.isClear(poseC.tourPose, in: world), "harbour pose must be clear")
     Study.require(ViewpointOcclusion.isClear(poseD.tourPose, in: world), "overview pose must be clear")
+    // Intentional close-up (< 3.5m) near a river maple branch must NOT be falsely rejected by canopy check.
+    let mapleCloseUp = TourPose(center: V(3.4, 4.2, 9.4), yaw: 0.3, pitch: 0.15, radius: 1.8)
+    Study.require(ViewpointOcclusion.isClear(mapleCloseUp, in: world), "intentional branch close-up must remain clear")
+    // Problematic farm pose buried inside Lot 6 / river maple crown must be detected and shifted to a clear near-target view!
+    let foliageBuriedFarm = TourPose(center: V(8.0, 1.2, 5.0), yaw: -0.42, pitch: 0.44, radius: 11.5)
+    Study.require(!ViewpointOcclusion.isClear(foliageBuriedFarm, in: world), "maple-buried farm pose must be detected as obstructed")
+    let resolvedFarm = Study.value(ViewpointOcclusion.resolveTourPose(foliageBuriedFarm, in: world),
+                                   "maple-buried farm pose must resolve to a clear near-target angle")
+    Study.require(resolvedFarm.adjusted && distance(resolvedFarm.pose.center, foliageBuriedFarm.center) < 1e-4,
+                  "near-target alternative must keep the target center while avoiding foliage")
+    Study.require(ViewpointOcclusion.isClear(resolvedFarm.pose, in: world))
+    // Clear pose resolves with adjusted == false.
+    let exactFarm = Study.value(ViewpointOcclusion.resolveTourPose(poseB.tourPose, in: world))
+    Study.require(!exactFarm.adjusted && distance(exactFarm.pose.center, poseB.center) < 1e-4)
+    // Target buried directly inside a building resolves to nil (standard fallback).
+    var buriedTargetWorld = world
+    let targetLot = Study.value(buriedTargetWorld.lots.indices.first { buriedTargetWorld.lots[$0].use == .vacant })
+    let targetLotSite = buriedTargetWorld.site(targetLot)
+    buriedTargetWorld.lots[targetLot].use = .tower
+    let towerTargetPose = TourPose(center: V(targetLotSite.x, 3.0, targetLotSite.y), yaw: 0.0, pitch: 0.3, radius: 8.0)
+    Study.require(ViewpointOcclusion.resolveTourPose(towerTargetPose, in: buriedTargetWorld) == nil,
+                  "target buried inside a tower must fall back to standard composition")
     Study.require(!ViewpointOcclusion.isClear(TourPose(center: V(.nan, 1, 0), yaw: 0, pitch: 0.3, radius: 10), in: world))
     Study.require(!ViewpointOcclusion.isClear(TourPose(center: V(0, 1, 0), yaw: 0, pitch: 0.3, radius: -1), in: world))
     Study.require(!ViewpointOcclusion.isClear(TourPose(center: V(0, 1, 0), yaw: 0, pitch: 0.3, radius: 0.1), in: world, minRadius: 0.45))
