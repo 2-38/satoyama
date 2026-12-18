@@ -269,7 +269,9 @@ func integrationStudy(_ r: Renderer) throws {
     g.viewpointStore = ViewpointStore(directory: blocker)
     r.camera = Camera(center: V(-4, 1.3, -4), yaw: 0.2, pitch: 0.35, radius: 9)
     g.registerCurrentViewpoint(name: "書込失敗テスト")
-    Study.require(g.status.contains("保存できませんでした"), "write failure must report save failure status: \(g.status)")
+    Study.require((g.status.contains("保存できませんでした") || g.status.contains("保存できなかった")) &&
+                  g.viewpoints.bookmarks.count == 1,
+                  "write failure must report save failure status and roll back: \(g.status)")
     g.viewpointStore = savedStore
     g.removeAllViewpoints(confirmed: true)
     print("integration_boundaries_ok")
