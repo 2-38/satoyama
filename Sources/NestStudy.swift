@@ -567,10 +567,47 @@ func sparrowNestStudy(_ r: Renderer) throws {
     let nSite = Study.value(SparrowEaveSite.locate(in: northArch.world, lot: northBrood.lot))
     let nMid = (nSite.nestWorld + nSite.perchWorld) * 0.5 + up * 0.055
     r.fraction = 1; r.reportHUD = nil
-    r.camera = Camera(center: nMid, yaw: nSite.outwardYaw + nSite.viewSide * 1.12, pitch: 0.01, radius: 0.30)
+    r.camera = Camera(center: nMid, yaw: nSite.outwardYaw - nSite.viewSide * 1.15, pitch: 0.04, radius: 0.30)
     try capture(r, northArch.world, "11-hakodate-nesting.png", 3840, 2160)
     print("hakodate81 nest lot", northBrood.lot, "cottage", nSite.isCottage,
           "day", northArch.world.day, "tick", northArch.world.tick, "chicks", northBrood.chicks)
+
+    // 12: Exact SceneryRoundTripTest.produce repro (Hakodate seed 81, daily advanceCalendar(Season.day, reset:false)):
+    //     verify zero overlapping parents on site.perchWorld, exact Scenery parity, and capture 4K!
+    var reproArch = Archive.natural(seed: 81, setting: nSetting, region: hakodate, at: spring, zone: zone)
+    var reproNest: SparrowNest?
+    for _ in 1...40 {
+        reproArch.advanceCalendar(Season.day, reset: false)
+        if let n = reproArch.world.ecology.nesting?.nests.first(where: { $0.stage == .brooding && !$0.chicks.isEmpty }) {
+            reproNest = n
+            break
+        }
+    }
+    let rNest = Study.value(reproNest, "hakodate daily repro did not reach brooding")
+    let rMom = Study.value(reproArch.world.ecology.animals.first { $0.id == rNest.mother })
+    let rDad = Study.value(reproArch.world.ecology.animals.first { $0.id == rNest.father })
+    Study.require(!(rMom.nestRole == SparrowNestRole.feedChick.rawValue && rDad.nestRole == SparrowNestRole.feedChick.rawValue))
+    Study.require(distance(rMom.p, rDad.p) > 0.25)
+    let rChick = Study.value(reproArch.world.ecology.animals.first { $0.id == rNest.chicks[0] })
+    let rCenter = FieldBird.sparrowCenter(reproArch.world, rChick, reproArch.world.seconds, SparrowNesting.visualScale(reproArch.world, rChick))
+    let rCam = Study.value(SparrowNesting.eaveCamera(reproArch.world, rChick, rCenter, after: nil, elapsed: 0, reduced: true))
+    r.fraction = 1; r.reportHUD = nil
+    r.camera = rCam
+    try capture(r, reproArch.world, "12-hakodate-repro-fixed.png", 3840, 2160)
+    let rScenData = try PropertyListEncoder().encode(Scenery(reproArch.world, hakodate))
+    let rScenWorld = Study.value(try PropertyListDecoder().decode(Scenery.self, from: rScenData).scene())
+    for liveBird in reproArch.world.ecology.animals where liveBird.nestID == rNest.id {
+        let sBird = Study.value(rScenWorld.ecology.animals.first { $0.id == liveBird.id })
+        let c1 = SparrowNesting.feedingCue(reproArch.world, liveBird)
+        let c2 = SparrowNesting.feedingCue(rScenWorld, sBird)
+        Study.require(abs(c1.gape - c2.gape) < 1e-4 && abs(c1.lean - c2.lean) < 1e-4 && abs(c1.carryPhase - c2.carryPhase) < 1e-4)
+    }
+    r.camera = rCam
+    try capture(r, rScenWorld, "12b-hakodate-repro-scenery.png", 3840, 2160)
+    print("hakodate-daily-repro tick", reproArch.world.tick, "lot", rNest.lot,
+          "momRole", rMom.nestRole ?? -1, "dadRole", rDad.nestRole ?? -1,
+          "parentDistM", distance(rMom.p, rDad.p), "feedingChick", rNest.feedingChick ?? -1,
+          "sceneryBytes", rScenData.count)
     print("sparrowNestStudy complete")
     fflush(stdout)
 }

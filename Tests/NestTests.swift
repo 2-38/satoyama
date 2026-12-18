@@ -139,11 +139,15 @@ func sparrowNestTrials(auditDir: URL? = nil) throws {
     // 8. Visual-only SparrowNestView cue parity (exact active feeder/weaver timer & parentNear).
     try testVisualNestViewCueParity()
 
-    // 9. Full 365-day natural year audit across Hiroshima Bay & Hakodate Bay (single-nest-per-lot,
-    //    no parent double-booking, active nests preserved in visualNests(), replay & save/load).
+    // 9. Strict perch/cup mutual exclusion, Hakodate seed 81 tick 2400 repro, 1x handoff,
+    //    exact single energy/feeding grant, chick rotation, and mixed-speed determinism.
+    try testPerchExclusionAndHandoff(spring: spring, zone: zone)
+
+    // 10. Full 365-day every-pulse natural year audit across Hiroshima Bay & Hakodate Bay
+    //     (single-nest-per-lot, zero parent overlap, zero dual feed/weave, visualNests(), replay & save/load).
     try testFullYearAudit(zone: zone)
 
-    // 10. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
+    // 11. Optional audit fixtures (old730.plist, mixed.plist) read-only copy verification.
     if let auditDir {
         try testAuditFixtures(auditDir)
     }
@@ -723,9 +727,43 @@ private func testFullYearAudit(zone: TimeZone) throws {
         var maxSimultaneous = 0
         var broodingDays = 0
         var fledgedBroods = Set<Int>()
+        var samePoint = 0
+        var feedingRoles = 0
+        var feedingTasks = 0
+        var weavingRoles = 0
+        var weavingTasks = 0
+        var incubateBoth = 0
+        var roleTaskMismatch = 0
 
         for _ in 0..<365 {
-            a.advanceCalendar(Season.day, reset: false)
+            var remaining = Season.day
+            while remaining > 0 {
+                let consumed = a.world.spanForActions(min(remaining, Season.pulse))
+                a.setInterval(consumed)
+                a.forward()
+                remaining -= consumed
+                if let nests = a.world.ecology.nesting?.nests, !nests.isEmpty {
+                    let animals = a.world.ecology.animals
+                    for n in nests where n.stage != .fledged {
+                        if n.motherTask == .feedChick && n.fatherTask == .feedChick { feedingTasks += 1 }
+                        if n.motherTask == .weaveNest && n.fatherTask == .weaveNest { weavingTasks += 1 }
+                        guard let m = animals.first(where: { $0.id == n.mother && $0.nestID == n.id }),
+                              let f = animals.first(where: { $0.id == n.father && $0.nestID == n.id }) else { continue }
+                        if m.nestRole == SparrowNestRole.feedChick.rawValue && (n.motherTask != .feedChick || n.feedingChick == nil) { roleTaskMismatch += 1 }
+                        if f.nestRole == SparrowNestRole.feedChick.rawValue && (n.fatherTask != .feedChick || n.feedingChick == nil) { roleTaskMismatch += 1 }
+                        if m.nestRole == f.nestRole {
+                            if m.nestRole == SparrowNestRole.feedChick.rawValue { feedingRoles += 1 }
+                            if m.nestRole == SparrowNestRole.weaveNest.rawValue { weavingRoles += 1 }
+                            if m.nestRole == SparrowNestRole.incubate.rawValue { incubateBoth += 1 }
+                        }
+                        if let hm = m.flight?.height, let hf = f.flight?.height, hm > 1.8 && hf > 1.8 {
+                            if length_squared(m.p - f.p) < 0.00000025 && abs(hm - hf) < 0.0005 {
+                                samePoint += 1
+                            }
+                        }
+                    }
+                }
+            }
             guard let nesting = a.world.ecology.nesting else {
                 Study.fail("nesting unexpectedly nil during 365-day audit")
             }
@@ -765,9 +803,14 @@ private func testFullYearAudit(zone: TimeZone) throws {
               "totalBuilt", totalBuilt, "maxSimultaneous", maxSimultaneous,
               "overlapDays", overlapDays, "doubleBookedDays", doubleBookedDays,
               "droppedActiveDays", droppedActiveDays,
+              "samePoint", samePoint, "feedRoles", feedingRoles, "feedTasks", feedingTasks,
+              "weaveRoles", weavingRoles, "weaveTasks", weavingTasks,
+              "incBoth", incubateBoth, "roleMismatch", roleTaskMismatch,
               "broodingDays", broodingDays, "fledgedBroods", fledgedBroods.count)
         fflush(stdout)
         Study.require(overlapDays == 0 && doubleBookedDays == 0 && droppedActiveDays == 0)
+        Study.require(samePoint == 0 && feedingRoles == 0 && feedingTasks == 0 &&
+                      weavingRoles == 0 && weavingTasks == 0 && incubateBoth == 0 && roleTaskMismatch == 0)
         Study.require(totalBuilt >= 1 && totalBuilt <= 12)
         Study.require(broodingDays > 0 && !fledgedBroods.isEmpty)
 
@@ -779,4 +822,218 @@ private func testFullYearAudit(zone: TimeZone) throws {
         loaded.snapshots = []
         try Test.same(loaded.past(a.world.tick).world, a.world)
     }
+}
+
+private func testPerchExclusionAndHandoff(spring: Date, zone: TimeZone) throws {
+    // 1. Exact SceneryRoundTripTest.produce repro: Hakodate seed 81, 2026-04-05 09:00 JST,
+    //    daily advanceCalendar(Season.day, reset: false) to tick 2400 (lot 7, chicks 102/103, parents 31/34).
+    let hakodate = Region.japan(true)
+    var setting = Setting()
+    setting.coastline = true
+    setting.latitude = hakodate.lat
+    setting.climate = hakodate.climate
+    setting.terrain = 2
+    var a = Archive.natural(seed: 81, setting: setting, region: hakodate, at: spring, zone: zone)
+    var foundBrood = false
+    for _ in 1...40 {
+        a.advanceCalendar(Season.day, reset: false)
+        if let n = a.world.ecology.nesting?.nests.first(where: { $0.stage == .brooding && !$0.chicks.isEmpty }) {
+            foundBrood = true
+            let mom = Study.value(a.world.ecology.animals.first { $0.id == n.mother })
+            let dad = Study.value(a.world.ecology.animals.first { $0.id == n.father })
+            // Never both feedChick and never superimposed on the same coordinate!
+            Study.require(!(mom.nestRole == SparrowNestRole.feedChick.rawValue && dad.nestRole == SparrowNestRole.feedChick.rawValue))
+            Study.require(!(n.motherTask == .feedChick && n.fatherTask == .feedChick))
+            Study.require(distance(mom.p, dad.p) > 0.25)
+            // Verify SparrowNestView & feedingCue consistency right on the coarse snapshot tick!
+            let view = SparrowNestView(n)
+            Study.require(view.valid)
+            if mom.nestRole == SparrowNestRole.feedChick.rawValue || dad.nestRole == SparrowNestRole.feedChick.rawValue {
+                Study.require(n.feedingChick != nil && view.feedingChick == n.feedingChick && view.parentNear == true)
+            }
+            var vWorld = a.world
+            var vState = SparrowNesting(seed: 81)
+            vState.nests = [view.renderNest]
+            vWorld.ecology.nesting = vState
+            for bird in a.world.ecology.animals where bird.nestID == n.id {
+                let c1 = SparrowNesting.feedingCue(a.world, bird)
+                let c2 = SparrowNesting.feedingCue(vWorld, bird)
+                Study.require(abs(c1.gape - c2.gape) < 1e-4 && abs(c1.lean - c2.lean) < 1e-4 && abs(c1.carryPhase - c2.carryPhase) < 1e-4)
+            }
+            print("hakodate-coarse-brood tick", a.world.tick, "lot", n.lot,
+                  "momRole", mom.nestRole ?? -1, "dadRole", dad.nestRole ?? -1,
+                  "parentDistM", distance(mom.p, dad.p), "feedingChick", n.feedingChick ?? -1)
+            break
+        }
+    }
+    Study.require(foundBrood)
+
+    // 2. Resume 1x speed directly from the coarse brooding tick and verify smooth handoff,
+    //    exact 17/18/19 -> coarse and coarse -> 1x boundaries, single energy/feeding grant per feed,
+    //    larva release at timer 18->19, and chick rotation!
+    a.setInterval(1)
+    if a.world.rain { a.inject(5, .zero) }
+    let nestID = Study.value(a.world.ecology.nesting?.nests.first(where: { $0.stage == .brooding })?.id)
+    var fedChicks = [Int]()
+    var lastFeedingChick: Int? = a.world.ecology.nesting?.nest(for: nestID)?.feedingChick
+    if let fc = lastFeedingChick { fedChicks.append(fc) }
+    var sawCoarseToNormal = false
+    if let n0 = a.world.ecology.nesting?.nest(for: nestID),
+       let feederID = [n0.mother, n0.father].first(where: { n0.task(for: $0) == .feedChick }),
+       n0.timer(for: feederID) == 10 {
+        sawCoarseToNormal = true
+    }
+    var sawLarvaPresent = false
+    var sawLarvaReleased = false
+    var maxStepPlanar: Float = 0
+    var maxStepHeight: Float = 0
+    var prevFeedings = a.world.ecology.nesting?.nest(for: nestID)?.feedings ?? 0
+    var singleFeedIncrements = 0
+    var saw17ToCoarseGrant = false
+    var saw18ToCoarseNoDouble = false
+    var saw19ToCoarseNoDouble = false
+
+    for _ in 0..<220 {
+        let beforeMap = Dictionary(uniqueKeysWithValues: a.world.ecology.animals.filter { $0.nestID == nestID }.map { ($0.id, $0) })
+        let prevNest = Study.value(a.world.ecology.nesting?.nest(for: nestID))
+        a.forward()
+        let curNest = Study.value(a.world.ecology.nesting?.nest(for: nestID))
+        let mom = Study.value(a.world.ecology.animals.first { $0.id == curNest.mother })
+        let dad = Study.value(a.world.ecology.animals.first { $0.id == curNest.father })
+
+        // Never both feeding, never superimposed at eave height!
+        Study.require(!(mom.nestRole == SparrowNestRole.feedChick.rawValue && dad.nestRole == SparrowNestRole.feedChick.rawValue))
+        Study.require(!(curNest.motherTask == .feedChick && curNest.fatherTask == .feedChick))
+        if let hm = mom.flight?.height, let hf = dad.flight?.height, hm > 1.8 && hf > 1.8 {
+            let sep3D = length(V(mom.p.x - dad.p.x, hm - hf, mom.p.y - dad.p.y))
+            let nearPerch = hm > 2.1 || hf > 2.1 || mom.pace == 0 || dad.pace == 0
+            Study.require(sep3D > (nearPerch ? 0.18 : 0.08))
+        }
+        // Continuous 1x motion (no teleport when transitioning out of coarse or leaving perch!).
+        for b in [mom, dad] {
+            if let old = beforeMap[b.id] {
+                maxStepPlanar = max(maxStepPlanar, distance(old.p, b.p))
+                maxStepHeight = max(maxStepHeight, abs((old.flight?.height ?? 0) - (b.flight?.height ?? 0)))
+            }
+        }
+        // Check exact larva hide boundary (timer 18 carryPhase=0.60 < 0.62 -> timer 19 carryPhase=0.633 >= 0.62)
+        // AND exact 1x -> coarse boundary at timer 17 (must grant once), 18 (must not double-grant), and 19 (must not double-grant)!
+        for p in [mom, dad] where p.nestRole == SparrowNestRole.feedChick.rawValue {
+            let t = curNest.timer(for: p.id)
+            let cue = SparrowNesting.feedingCue(a.world, p)
+            if t == 17, !saw17ToCoarseGrant, let fc = curNest.feedingChick {
+                var mixed = a
+                if let ci = mixed.world.ecology.animals.firstIndex(where: { $0.id == fc }) {
+                    mixed.world.ecology.animals[ci].energy = 0.80
+                }
+                let fBefore = curNest.feedings
+                mixed.setInterval(900)
+                mixed.forward()
+                let fAfter = mixed.world.ecology.nesting?.nest(for: nestID)?.feedings ?? -1
+                let eAfter = mixed.world.ecology.animals.first { $0.id == fc }?.energy ?? 0
+                Study.require(fAfter == fBefore + 1 && eAfter >= 0.88)
+                saw17ToCoarseGrant = true
+            } else if t == 18 {
+                Study.require(cue.carryPhase < 0.62)
+                sawLarvaPresent = true
+                if !saw18ToCoarseNoDouble, let fc = curNest.feedingChick {
+                    var mixed = a
+                    if let ci = mixed.world.ecology.animals.firstIndex(where: { $0.id == fc }) {
+                        mixed.world.ecology.animals[ci].energy = 0.80
+                    }
+                    let fBefore = curNest.feedings
+                    mixed.setInterval(900)
+                    mixed.forward()
+                    let fAfter = mixed.world.ecology.nesting?.nest(for: nestID)?.feedings ?? -1
+                    let eAfter = mixed.world.ecology.animals.first { $0.id == fc }?.energy ?? 0
+                    Study.require(fAfter == fBefore && eAfter <= 0.81)
+                    saw18ToCoarseNoDouble = true
+                }
+            } else if t == 19 {
+                Study.require(cue.carryPhase >= 0.62)
+                sawLarvaReleased = true
+                if !saw19ToCoarseNoDouble, let fc = curNest.feedingChick {
+                    var mixed = a
+                    if let ci = mixed.world.ecology.animals.firstIndex(where: { $0.id == fc }) {
+                        mixed.world.ecology.animals[ci].energy = 0.80
+                    }
+                    let fBefore = curNest.feedings
+                    mixed.setInterval(900)
+                    mixed.forward()
+                    let fAfter = mixed.world.ecology.nesting?.nest(for: nestID)?.feedings ?? -1
+                    let eAfter = mixed.world.ecology.animals.first { $0.id == fc }?.energy ?? 0
+                    Study.require(fAfter == fBefore && eAfter <= 0.81)
+                    saw19ToCoarseNoDouble = true
+                }
+            }
+        }
+        // Track exact single increment per feeding (never +2 in a single tick at 1x!).
+        if curNest.feedings != prevFeedings {
+            Study.require(curNest.feedings == prevFeedings + 1)
+            // Verify the target chick gained energy ONCE at transfer, not again at timer 30.
+            if let fc = prevNest.feedingChick, let oldC = beforeMap[fc],
+               let newC = a.world.ecology.animals.first(where: { $0.id == fc }) {
+                Study.require(newC.energy >= oldC.energy)
+            }
+            singleFeedIncrements += 1
+            prevFeedings = curNest.feedings
+        }
+        if let fc = curNest.feedingChick, fc != lastFeedingChick {
+            fedChicks.append(fc)
+            lastFeedingChick = fc
+        }
+    }
+    print("hakodate-1x-handoff maxPlanar", maxStepPlanar, "maxHeight", maxStepHeight,
+          "increments", singleFeedIncrements, "fedOrder", fedChicks,
+          "coarseTo1x", sawCoarseToNormal, "larvaPresent", sawLarvaPresent, "larvaReleased", sawLarvaReleased,
+          "b17", saw17ToCoarseGrant, "b18", saw18ToCoarseNoDouble, "b19", saw19ToCoarseNoDouble)
+    Study.require(maxStepPlanar < 0.22 && maxStepHeight < 0.25)
+    Study.require(sawCoarseToNormal && sawLarvaPresent && sawLarvaReleased && saw17ToCoarseGrant && saw18ToCoarseNoDouble && saw19ToCoarseNoDouble)
+    Study.require(singleFeedIncrements >= 2 && Set(fedChicks).count >= 2)
+
+    // Verify deterministic save/load AND zero-snapshot replay across mixed coarse -> 1x -> coarse!
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let mixedURL = tmp.appendingPathComponent("hakodate-mixed.plist")
+    try Store(url: mixedURL).save(&a)
+    let loadedMixed = try Store(url: mixedURL).load()
+    try Test.same(loadedMixed.world, a.world)
+    a.advanceCalendar(Season.day, reset: false)
+    let afterMixedWorld = a.world
+    a.snapshots = []
+    try Test.same(a.past(afterMixedWorld.tick).world, afterMixedWorld)
+
+    // 3. Verify incubation cup-handover & building perch mutual exclusion at 1x speed (Hiroshima seed 81).
+    var h = makeSpringHiroshima(81, spring, zone)
+    let bNest = advanceUntilStage(&h, .building)
+    h.world.rain = false; h.world.atmosphere?.downpour = false; h.world.atmosphere?.override = -48
+    for _ in 0..<180 {
+        h.forward()
+        guard let n = h.world.ecology.nesting?.nest(for: bNest.id), n.stage == .building else { break }
+        Study.require(!(n.motherTask == .weaveNest && n.fatherTask == .weaveNest))
+        if let m = h.world.ecology.animals.first(where: { $0.id == n.mother }),
+           let f = h.world.ecology.animals.first(where: { $0.id == n.father }),
+           let hm = m.flight?.height, let hf = f.flight?.height, hm > 1.8 && hf > 1.8 {
+            let sep3D = length(V(m.p.x - f.p.x, hm - hf, m.p.y - f.p.y))
+            let nearPerch = hm > 2.1 || hf > 2.1 || m.pace == 0 || f.pace == 0
+            Study.require(sep3D > (nearPerch ? 0.18 : 0.08))
+        }
+    }
+    let incNest = advanceUntilStage(&h, .incubating)
+    h.world.rain = false; h.world.atmosphere?.downpour = false; h.world.atmosphere?.override = -48
+    for _ in 0..<240 {
+        h.forward()
+        guard let n = h.world.ecology.nesting?.nest(for: incNest.id), n.stage == .incubating else { break }
+        if let m = h.world.ecology.animals.first(where: { $0.id == n.mother }),
+           let f = h.world.ecology.animals.first(where: { $0.id == n.father }) {
+            Study.require(!(m.nestRole == SparrowNestRole.incubate.rawValue && f.nestRole == SparrowNestRole.incubate.rawValue))
+            if let hm = m.flight?.height, let hf = f.flight?.height, hm > 1.8 && hf > 1.8 {
+                let sep3D = length(V(m.p.x - f.p.x, hm - hf, m.p.y - f.p.y))
+                let nearPerch = hm > 2.1 || hf > 2.1 || m.pace == 0 || f.pace == 0
+                Study.require(sep3D > (nearPerch ? 0.18 : 0.08))
+            }
+        }
+    }
+    print("perch exclusion, incubation handover & mixed-speed determinism OK")
 }
