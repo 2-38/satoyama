@@ -168,10 +168,11 @@ extension World {
             return 0
         }
 
-        // Open sluice when village water falls below 48, or to assist irrigation when below 64.
-        let stockDeficit = max(0, 48.0 - water)
-        let irrAssist: Float = water < 64.0 ? irrigationCost * 0.85 : 0
-        let wantVillage = min(Float(spec.maxGateVillage), stockDeficit * 0.085 + irrAssist)
+        // Open sluice strictly as a dry-spell reserve once village water drops below 30
+        // (well below the 62 stream-fetch threshold so residents always draw naturally from
+        // the flowing river first and the pond does not empty prematurely before winter).
+        let stockDeficit = max(0, 30.0 - water)
+        let wantVillage = min(Float(spec.maxGateVillage), stockDeficit * 0.09)
         guard wantVillage > 1e-5 else {
             atmosphere?.pondRelease = 0
             atmosphere?.canalLoss = 0
