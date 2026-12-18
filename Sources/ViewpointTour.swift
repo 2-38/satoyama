@@ -61,6 +61,11 @@ enum SceneryTourSchedule {
     }
 }
 
+enum TourTransitionMode: Equatable {
+    case smoothFlight
+    case dissolve
+}
+
 /// Geometry-level validation and occlusion checks for custom viewpoints across
 /// normal, coastal, volcanic, and multi-era worlds (works at any camera radius).
 enum ViewpointOcclusion {
@@ -386,6 +391,84 @@ enum ViewpointOcclusion {
         }
         return nil
     }
+
+    static func isPointClearOfObstacles(_ point: V, in world: World, checkCanopy: Bool, extraRoots: [P] = []) -> Bool {
+        guard point.x.isFinite, point.y.isFinite, point.z.isFinite else { return false }
+        let eyeMargin: Float = world.setting.volcano ? 0.50 : 0.22
+        if point.y < groundHeight(at: P(point.x, point.z), in: world) + eyeMargin { return false }
+        for j in world.lots.indices {
+            let use = world.lots[j].use
+            guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
+            let site = world.site(j)
+            let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
+            let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
+            let baseY = floorY(site)
+            let roofHeight: Float
+            switch use {
+            case .tower:
+                var rng = RNG(seed: UInt64(j + 112))
+                roofHeight = max(16.0, Float(Int(rng.r(5, j < 12 ? 8 : 13))) * 2.85 + 1.8)
+            case .flat:
+                roofHeight = 15.5
+            default:
+                roofHeight = 6.8
+            }
+            let minY = baseY - 0.5
+            let maxY = max(roofHeight, baseY + roofHeight)
+            if abs(point.x - site.x) <= halfX + 0.45 &&
+               abs(point.z - site.y) <= halfZ + 0.45 &&
+               point.y >= minY && point.y <= maxY + 0.35 {
+                return false
+            }
+        }
+        if checkCanopy {
+            for canopy in canopyVolumes(in: world, extraRoots: extraRoots) {
+                let dx = (point.x - canopy.center.x) / canopy.rx
+                let dy = (point.y - canopy.center.y) / canopy.ry
+                let dz = (point.z - canopy.center.z) / canopy.rx
+                if dx * dx + dy * dy + dz * dz < 1.0 {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    /// Evaluate whether main-app tour transition from `from` to `to` can safely fly smoothly
+    /// without passing through roofs, walls, ground, eaves, or tree crowns.
+    /// Uses dissolve for long jumps, close-up/eave entry-exit, or any obstructed intermediate sample.
+    static func evaluateTourTransition(
+        from: TourPose,
+        to: TourPose,
+        in world: World,
+        extraRoots: [P] = []
+    ) -> TourTransitionMode {
+        guard from.isFinite && to.isFinite else { return .dissolve }
+        let centerDist = distance(from.center, to.center)
+        let eyeDist = distance(from.eye, to.eye)
+        let maxScale = max(from.radius, to.radius)
+        if centerDist > max(26.0, maxScale * 2.2) || eyeDist > max(32.0, maxScale * 2.6) {
+            return .dissolve
+        }
+        if min(from.radius, to.radius) < 3.5 && eyeDist > 6.0 {
+            return .dissolve
+        }
+        let samples = 24
+        var prevEye = from.eye
+        for step in 1..<samples {
+            let u = Float(step) / Float(samples)
+            let mid = ViewpointTourSession.interpolatedPose(from: from, to: to, progress: u)
+            if !isClear(mid, in: world, extraRoots: extraRoots, minRadius: 0.24) {
+                return .dissolve
+            }
+            let segMid = (prevEye + mid.eye) * 0.5
+            if !isPointClearOfObstacles(segMid, in: world, checkCanopy: mid.radius >= 3.5 && mid.radius < 28, extraRoots: extraRoots) {
+                return .dissolve
+            }
+            prevEye = mid.eye
+        }
+        return .smoothFlight
+    }
 }
 
 /// Deterministic state machine for main-app registered-viewpoint touring
@@ -394,6 +477,21 @@ struct ViewpointTourSession: Equatable {
     static let normalHoldSeconds: Double = 10.0
     static let reducedHoldSeconds: Double = 12.0
     static let normalTransitionSeconds: Double = 1.4
+    static let dissolveDurationNormal: Double = 0.95
+    static let dissolveDurationReduced: Double = 1.25
+
+    static func interpolatedPose(from: TourPose, to: TourPose, progress u: Float) -> TourPose {
+        let t = sat(u)
+        let k = 1 - pow(1 - t, 3)
+        let dYaw = atan2(sin(to.yaw - from.yaw), cos(to.yaw - from.yaw))
+        let r0 = max(0.01, from.radius), r1 = max(0.01, to.radius)
+        return TourPose(
+            center: from.center + (to.center - from.center) * k,
+            yaw: from.yaw + dYaw * k,
+            pitch: from.pitch + (to.pitch - from.pitch) * k,
+            radius: r0 * pow(r1 / r0, k)
+        )
+    }
 
     private(set) var isRunning = false
     private(set) var activeStopID: UUID?
@@ -402,6 +500,10 @@ struct ViewpointTourSession: Equatable {
     private(set) var stopStartedAt: Double = 0
     private(set) var lastUsedFallback = false
     private(set) var lastUsedAlternative = false
+    private(set) var lastTransitionMode: TourTransitionMode = .smoothFlight
+    private(set) var dissolveStartedAt: Double?
+    private(set) var dissolveDuration: Double = 0
+    private(set) var hasRenderedFrame = false
     private(set) var preTourPose: TourPose?
 
     func resumeIndex(in tourIDs: [UUID]) -> Int? {
@@ -438,6 +540,10 @@ struct ViewpointTourSession: Equatable {
         stopStartedAt = now
         lastUsedFallback = false
         lastUsedAlternative = false
+        lastTransitionMode = .smoothFlight
+        dissolveStartedAt = nil
+        dissolveDuration = 0
+        hasRenderedFrame = false
         return stopID
     }
 
@@ -451,6 +557,9 @@ struct ViewpointTourSession: Equatable {
         activeStopID = nil
         lastUsedFallback = false
         lastUsedAlternative = false
+        dissolveStartedAt = nil
+        dissolveDuration = 0
+        hasRenderedFrame = false
     }
 
     mutating func reset() {
@@ -461,6 +570,10 @@ struct ViewpointTourSession: Equatable {
         stopStartedAt = 0
         lastUsedFallback = false
         lastUsedAlternative = false
+        lastTransitionMode = .smoothFlight
+        dissolveStartedAt = nil
+        dissolveDuration = 0
+        hasRenderedFrame = false
         preTourPose = nil
     }
 
@@ -494,9 +607,9 @@ struct ViewpointTourSession: Equatable {
 
     /// Advance to the next stop in order when the hold interval elapses.
     /// Returns the newly entered stop UUID if an advance occurred.
-    mutating func step(now: Double, tourIDs: [UUID], reduceMotion: Bool) -> UUID? {
+    mutating func step(now: Double, tourIDs: [UUID], reduceMotion: Bool, holdOverride: Double? = nil) -> UUID? {
         guard isRunning, !tourIDs.isEmpty else { return nil }
-        let hold = reduceMotion ? Self.reducedHoldSeconds : Self.normalHoldSeconds
+        let hold = holdOverride ?? (reduceMotion ? Self.reducedHoldSeconds : Self.normalHoldSeconds)
         guard now - stopStartedAt >= hold else { return nil }
         let currentIndex = activeStopID.flatMap { tourIDs.firstIndex(of: $0) } ?? activeOrderIndex
         let nextIndex = (currentIndex + 1) % tourIDs.count
@@ -511,5 +624,28 @@ struct ViewpointTourSession: Equatable {
     mutating func markResolution(alternative: Bool, fallback: Bool) {
         lastUsedAlternative = alternative
         lastUsedFallback = fallback
+    }
+
+    mutating func markTransitionMode(_ mode: TourTransitionMode) {
+        lastTransitionMode = mode
+    }
+
+    mutating func markRenderedFrame() {
+        if isRunning { hasRenderedFrame = true }
+    }
+
+    mutating func beginDissolve(at now: Double, duration: Double) {
+        dissolveStartedAt = now
+        dissolveDuration = max(0.05, duration)
+    }
+
+    mutating func clearDissolve() {
+        dissolveStartedAt = nil
+        dissolveDuration = 0
+    }
+
+    func dissolveProgress(at now: Double) -> Float? {
+        guard let start = dissolveStartedAt, dissolveDuration > 0 else { return nil }
+        return smooth(0, Float(dissolveDuration), Float(max(0, now - start)))
     }
 }

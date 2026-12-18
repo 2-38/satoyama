@@ -308,11 +308,47 @@ extension Game {
         return (defaultCamera, bm.name, false, true)
     }
 
-    func applyTourStopCamera(_ stopID: UUID, transitionDuration: Double) {
+    func clearTourVisualTransition() {
+        viewpointTour.clearDissolve()
+        renderer.captureTransition = false
+        if renderer.saver.x < 0 {
+            renderer.saver = .zero
+            renderer.outgoing = nil
+        }
+    }
+
+    /// Synchronize main-app tour dissolve state with `Renderer` right before drawing.
+    /// Clears `renderer.saver` and `outgoing` immediately when tour stops or finishes
+    /// so no afterimage or dimming ever leaks into normal gameplay.
+    func syncTourDissolve(at now: Double) {
+        guard viewpointTour.isRunning, creation == nil, watchPanel == nil, replay == nil, renderer.underground.mode == 0 else {
+            if renderer.saver.x < 0 || renderer.captureTransition {
+                clearTourVisualTransition()
+            }
+            return
+        }
+        if let progress = viewpointTour.dissolveProgress(at: now) {
+            if progress >= 1.0 {
+                viewpointTour.clearDissolve()
+                renderer.saver = F(-1, 0, 1, 0)
+            } else {
+                renderer.saver = F(-1, 0, progress, 0)
+            }
+        } else {
+            renderer.saver = F(-1, 0, 1, 0)
+        }
+    }
+
+    func applyTourStopCamera(_ stopID: UUID, at now: Double, allowFlightInTesting: Bool = false) {
         guard let resolved = resolveTourCamera(for: stopID) else {
             stopViewpointTour(keepResume: false, silent: true)
             return
         }
+        let fromPose = activeSurfaceCamera.viewpointPose.tourPose
+        let toPose = resolved.camera.viewpointPose.tourPose
+        let roots = world.season != nil ? renderer.groveRoots : []
+        let pathMode = ViewpointOcclusion.evaluateTourTransition(from: fromPose, to: toPose, in: world, extraRoots: roots)
+
         cameraTransition = nil
         renderer.underground.mode = 0
         renderer.resetWeatherBlend()
@@ -327,7 +363,36 @@ extension Game {
         renderer.compareLineage = nil
         observedSparrow = nil
         viewpointTour.markResolution(alternative: resolved.usedAlternative, fallback: resolved.usedFallback)
-        transitionCamera(to: resolved.camera, duration: transitionDuration)
+
+        let wantDissolve = reduceMotion || pathMode == .dissolve
+        viewpointTour.markTransitionMode(wantDissolve ? .dissolve : .smoothFlight)
+
+        let animate = allowFlightInTesting || (!testing && !stillUI && watchPanel == nil)
+        if !animate {
+            viewpointTour.clearDissolve()
+            renderer.captureTransition = false
+            renderer.camera = resolved.camera
+        } else if wantDissolve {
+            renderer.camera = resolved.camera
+            if viewpointTour.hasRenderedFrame {
+                renderer.captureTransition = true
+                let dur = reduceMotion ? ViewpointTourSession.dissolveDurationReduced : ViewpointTourSession.dissolveDurationNormal
+                viewpointTour.beginDissolve(at: now, duration: dur)
+            } else {
+                viewpointTour.clearDissolve()
+                renderer.captureTransition = false
+            }
+        } else {
+            viewpointTour.clearDissolve()
+            renderer.captureTransition = false
+            cameraTransition = CameraTransition(
+                from: renderer.camera,
+                to: resolved.camera,
+                start: now,
+                duration: ViewpointTourSession.normalTransitionSeconds
+            )
+        }
+
         if resolved.usedFallback {
             say("「\(resolved.label)」は視界が遮られているため標準構図を表示しています", 4)
         } else if resolved.usedAlternative {
@@ -335,7 +400,7 @@ extension Game {
         }
     }
 
-    func startViewpointTour(resume: Bool, now: Double = CACurrentMediaTime()) {
+    func startViewpointTour(resume: Bool, now: Double = CACurrentMediaTime(), allowFlightInTesting: Bool = false) {
         guard canUseViewpointTour else {
             if renderer.underground.mode != 0 {
                 say("地上の画面で登録視点の巡回を行えます")
@@ -358,7 +423,7 @@ extension Game {
             preTourPose: currentPose?.tourPose,
             now: now
         ) else { return }
-        applyTourStopCamera(stopID, transitionDuration: reduceMotion ? 0 : ViewpointTourSession.normalTransitionSeconds)
+        applyTourStopCamera(stopID, at: now, allowFlightInTesting: allowFlightInTesting)
         if !viewpointTour.lastUsedFallback && !viewpointTour.lastUsedAlternative {
             let name = viewpoints.bookmarks.first(where: { $0.id == stopID })?.name ?? ""
             let n = viewpointTour.activeOrderIndex + 1
@@ -372,6 +437,7 @@ extension Game {
     func stopViewpointTour(keepResume: Bool = true, silent: Bool = false) {
         let wasRunning = viewpointTour.isRunning
         viewpointTour.stop(keepResume: keepResume)
+        clearTourVisualTransition()
         if wasRunning {
             cameraTransition = nil
             if !silent { say("登録視点の巡回を停止しました") }
@@ -384,6 +450,7 @@ extension Game {
         guard creation == nil, watchPanel == nil, replay == nil,
               let pose = viewpointTour.preTourPose else { return }
         viewpointTour.stop(keepResume: true)
+        clearTourVisualTransition()
         viewpointTour.clearPreTourPose()
         if let clean = ViewpointPose(pose).sanitized(for: world),
            ViewpointOcclusion.isClear(clean.tourPose, in: world, minRadius: 0.05) {
@@ -397,8 +464,13 @@ extension Game {
         refresh()
     }
 
-    func advanceViewpointTour(now: Double) {
-        guard viewpointTour.isRunning else { return }
+    func advanceViewpointTour(now: Double, holdOverride: Double? = nil, allowFlightInTesting: Bool = false) {
+        guard viewpointTour.isRunning else {
+            if renderer.saver.x < 0 || renderer.captureTransition {
+                clearTourVisualTransition()
+            }
+            return
+        }
         guard creation == nil, watchPanel == nil, replay == nil, renderer.underground.mode == 0 else {
             stopViewpointTour(keepResume: true, silent: true)
             return
@@ -407,10 +479,27 @@ extension Game {
             stopViewpointTour(keepResume: false, silent: true)
             return
         }
-        if let nextID = viewpointTour.step(now: now, tourIDs: viewpoints.tourIDs, reduceMotion: reduceMotion) {
-            applyTourStopCamera(nextID, transitionDuration: reduceMotion ? 0 : ViewpointTourSession.normalTransitionSeconds)
+        if let nextID = viewpointTour.step(now: now, tourIDs: viewpoints.tourIDs, reduceMotion: reduceMotion, holdOverride: holdOverride) {
+            applyTourStopCamera(nextID, at: now, allowFlightInTesting: allowFlightInTesting)
             refresh()
         }
+    }
+
+    /// Advance main-app tour stop clock, active camera flight interpolation, and dissolve blend
+    /// for a single frame timestamp. Shared by live `Game.draw(in:)` and headless studies.
+    func stepViewpointTourFrame(at now: Double, holdOverride: Double? = nil, allowFlightInTesting: Bool = false) {
+        advanceViewpointTour(now: now, holdOverride: holdOverride, allowFlightInTesting: allowFlightInTesting)
+        if let tr = cameraTransition {
+            let u = sat(Float((now - tr.start) / max(0.001, tr.duration)))
+            let pose = ViewpointTourSession.interpolatedPose(
+                from: tr.from.viewpointPose.tourPose,
+                to: tr.to.viewpointPose.tourPose,
+                progress: u
+            )
+            renderer.camera = Camera(center: pose.center, yaw: pose.yaw, pitch: pose.pitch, radius: pose.radius)
+            if u >= 1 { cameraTransition = nil }
+        }
+        syncTourDissolve(at: now)
     }
 
     var viewpointTourStatusLine: String? {

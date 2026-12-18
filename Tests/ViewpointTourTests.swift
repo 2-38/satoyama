@@ -300,11 +300,50 @@ func viewpointTourTests() throws {
     midBlockWorld.lots[0].use = .home
     Study.require(!ViewpointOcclusion.isClear(sightlinePose, in: midBlockWorld), "building between eye and center must be detected as obstructed")
 
-    // 6. ViewpointTourSession start / ordered step / stop / resume / reconcile / reset.
+    // 6. Tour path evaluation: clear short flight vs long/building/foliage/close-up dissolve.
+    let bridgeNearA = TourPose(center: V(0.0, 1.2, -0.8), yaw: 0.0, pitch: 0.36, radius: 8.8)
+    let bridgeNearB = TourPose(center: V(1.6, 1.2, 0.2), yaw: 0.22, pitch: 0.40, radius: 8.2)
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: bridgeNearA, to: bridgeNearB, in: world) == .smoothFlight,
+        "clear short unobstructed leg must use smooth flight"
+    )
+    for step in 1..<24 {
+        let mid = ViewpointTourSession.interpolatedPose(from: bridgeNearA, to: bridgeNearB, progress: Float(step) / 24.0)
+        Study.require(ViewpointOcclusion.isClear(mid, in: world), "every intermediate sample of smooth flight must be clear")
+    }
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: poseB.tourPose, to: poseC.tourPose, in: world) == .dissolve,
+        "long Farm->Harbour leg across houses must dissolve instead of flying through roofs"
+    )
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: poseC.tourPose, to: poseA.tourPose, in: world) == .dissolve,
+        "long Harbour->Bridge leg across river maples must dissolve instead of flying through leaves"
+    )
+    // Short leg whose straight path cuts right across a building on lot 0 (8, -5) must dissolve.
+    let houseSite = world.site(0)
+    let southOfHouse = TourPose(center: V(houseSite.x, 1.5, houseSite.y + 5.5), yaw: 0.0, pitch: 0.22, radius: 5.0)
+    let northOfHouse = TourPose(center: V(houseSite.x, 1.5, houseSite.y - 5.5), yaw: Float.pi, pitch: 0.22, radius: 5.0)
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: southOfHouse, to: northOfHouse, in: world) == .dissolve,
+        "short leg crossing a house roof/wall must use dissolve"
+    )
+    // Close-up/under-eaves exit (> 6m eye jump with radius < 3.5) must dissolve.
+    let closeEave = TourPose(center: V(0.0, 1.2, -0.8), yaw: 0.0, pitch: 0.25, radius: 2.0)
+    Study.require(
+        ViewpointOcclusion.evaluateTourTransition(from: closeEave, to: poseA.tourPose, in: world) == .dissolve,
+        "close-up to mid-range jump must use dissolve"
+    )
+
+    // 7. ViewpointTourSession start / ordered step / dissolve / stop / resume / reconcile / reset.
     var session = ViewpointTourSession()
     let ids = [wC.id, wA.id, wB.id]
     Study.require(session.begin(tourIDs: ids, resume: false, preTourPose: poseD.tourPose, now: 100.0) == wC.id)
     Study.require(session.isRunning && session.activeOrderIndex == 0 && session.preTourPose == poseD.tourPose)
+    session.beginDissolve(at: 100.0, duration: 1.0)
+    Study.require((session.dissolveProgress(at: 100.5) ?? -1) > 0.4 && (session.dissolveProgress(at: 100.5) ?? 2) < 0.6)
+    Study.require((session.dissolveProgress(at: 101.2) ?? 0) >= 1.0)
+    session.clearDissolve()
+    Study.require(session.dissolveProgress(at: 100.5) == nil)
     Study.require(session.step(now: 109.5, tourIDs: ids, reduceMotion: false) == nil)
     Study.require(session.step(now: 110.1, tourIDs: ids, reduceMotion: false) == wA.id)
     Study.require(session.activeOrderIndex == 1)
@@ -314,15 +353,15 @@ func viewpointTourTests() throws {
     Study.require(session.activeOrderIndex == 2)
     // Stop and resume from stop #3 (wB).
     session.stop(keepResume: true)
-    Study.require(!session.isRunning && session.canResume(in: ids) && session.resumeIndex(in: ids) == 2)
+    Study.require(!session.isRunning && session.canResume(in: ids) && session.resumeIndex(in: ids) == 2 && session.dissolveStartedAt == nil)
     Study.require(session.begin(tourIDs: ids, resume: true, preTourPose: nil, now: 200.0) == wB.id)
     Study.require(session.step(now: 210.1, tourIDs: ids, reduceMotion: false) == wC.id, "must wrap back to first stop")
     // Reconcile when active stop is removed stops tour cleanly.
     Study.require(session.reconcile(with: [wA.id, wB.id]) == true && !session.isRunning)
     session.reset()
-    Study.require(!session.isRunning && session.preTourPose == nil && !session.canResume(in: ids))
+    Study.require(!session.isRunning && session.preTourPose == nil && !session.canResume(in: ids) && session.dissolveStartedAt == nil)
 
-    // 7. World & Archive immutability.
+    // 8. World & Archive immutability.
     let worldAfter = try encoder.encode(world)
     let archiveAfter = try encoder.encode(bayArchive)
     Study.require(worldAfter == worldBefore && archiveAfter == archiveBefore)

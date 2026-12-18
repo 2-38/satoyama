@@ -554,41 +554,107 @@ func viewpointTourStudy(_ r: Renderer) throws {
     g.stopViewpointTour(keepResume: false, silent: true)
     print("obstruction_fallback_ok")
 
-    // 9. Optional short comparison video of smooth live main-app tour across Stop 1 -> Stop 2 -> Stop 3.
+    // 9. Mid-dissolve stop/cancel/reduceMotion/replay/world-switch cleanup checks (zero afterimage or share/return breakage)
+    // AND real main-app tour video + trajectory verification calling the EXACT same Game implementation!
+    g.install(bayArchive)
+    Study.require(g.viewpoints.bookmarks.count == 3 && g.viewpoints.tourIDs.count == 3 && g.viewpoints.shareTourWithSaver)
+    let shareBeforeTour = Study.value(g.sceneryFeed.previewRecord().data)
+
+    // 9a. Mid-dissolve Esc / pan / replay / reduceMotion / world-switch cleanup.
+    r.camera = camBridge
+    g.startViewpointTour(resume: false, now: 300.0, allowFlightInTesting: true)
+    g.viewpointTour.markRenderedFrame()
+    // Advance Stop 0 (Bridge) -> Stop 1 (Farm) -> Stop 2 (Harbour: triggers dissolve!).
+    g.stepViewpointTourFrame(at: 310.5, allowFlightInTesting: true)
+    g.viewpointTour.markRenderedFrame()
+    g.stepViewpointTourFrame(at: 321.0, allowFlightInTesting: true)
+    Study.require(g.viewpointTour.lastTransitionMode == .dissolve && g.viewpointTour.dissolveStartedAt != nil,
+                  "Farm->Harbour must trigger dissolve")
+    g.stepViewpointTourFrame(at: 321.4, allowFlightInTesting: true)
+    Study.require(r.saver.x == -1 && r.saver.z > 0 && r.saver.z < 1, "mid-dissolve must blend cleanly with saver.x == -1")
+    // Stop mid-dissolve via Esc -> zero afterimage, zero captureTransition, share untouched!
+    g.back()
+    Study.require(!g.viewpointTour.isRunning && g.viewpointTour.dissolveStartedAt == nil &&
+                  r.saver == .zero && !r.captureTransition && r.outgoing == nil,
+                  "stopping mid-dissolve must clear all dissolve state with zero afterimage")
+    Study.require(g.sceneryFeed.previewRecord().data == shareBeforeTour, "stopping tour must not disturb saver share")
+
+    // Resume with reduceMotion ON -> must dissolve with zero camera flight, and cancel cleanly on world switch!
+    g.reduceMotion = true
+    g.startViewpointTour(resume: true, now: 330.0, allowFlightInTesting: true)
+    g.viewpointTour.markRenderedFrame()
+    g.stepViewpointTourFrame(at: 342.5, allowFlightInTesting: true)
+    Study.require(g.cameraTransition == nil && g.viewpointTour.lastTransitionMode == .dissolve && g.viewpointTour.dissolveStartedAt != nil,
+                  "reduceMotion tour must dissolve without camera flight")
+    g.install(worldB)
+    Study.require(!g.viewpointTour.isRunning && r.saver == .zero && !r.captureTransition && r.outgoing == nil,
+                  "world switch mid-dissolve must clear dissolve state cleanly")
+    g.reduceMotion = false
+    g.install(bayArchive)
+    print("tour_dissolve_cleanup_and_reduce_motion_ok")
+
+    // 9b. Real main-app tour video (16s = 480 frames @ 30fps, 4.0s per stop) using the EXACT Game tour transition code!
+    // Verifies every single frame's camera pose is unobstructed and logs full trajectory CSV.
     if captureAssets {
-        var filmArchive = bayArchive
-        var prevW = filmArchive.world
-        let stops = [camBridge, camVillage, camHarbour]
+        g.install(bayArchive)
+        let holdSec = 4.0
+        var prevW = g.archive.world
         r.region(bay, 81)
-        try movie(r, "main-tour-cycle", 270) { frame in
-            if frame % 3 == 0 {
-                prevW = filmArchive.world
-                filmArchive.forward()
+        r.camera = preTourCam
+        g.startViewpointTour(resume: false, now: 0.0, allowFlightInTesting: true)
+        g.syncTourDissolve(at: 0.0)
+        var csv = "frame,time_s,stop_index,transition_mode,in_flight,dissolve_z,cx,cy,cz,eye_x,eye_y,eye_z,is_clear\n"
+        var sawDissolveFarmToHarbour = false
+        var sawDissolveHarbourToBridge = false
+        var smoothFlightFrames = 0
+        var dissolveFrames = 0
+        var lastStop = g.viewpointTour.activeOrderIndex
+
+        try movie(r, "main-tour-cycle", 480) { frame in
+            let simTime = Double(frame) / 30.0
+            if frame > 0 && frame % 3 == 0 {
+                prevW = g.archive.world
+                g.archive.forward()
             }
-            r.fraction = Float(frame % 3) / 3
-            let w = filmArchive.world.interpolated(from: prevW, r.fraction)
-            // 90 frames (3s) per stop: 54 frames steady hold + 36 frames smooth cubic transition to next stop.
-            let seg = frame / 90
-            let local = frame % 90
-            let fromCam = stops[seg % stops.count]
-            let toCam = stops[(seg + 1) % stops.count]
-            if local < 54 {
-                r.camera = fromCam
-            } else {
-                let u = sat(Float(local - 54) / 36.0)
-                let k = 1 - pow(1 - u, 3)
-                let dYaw = atan2(sin(toCam.yaw - fromCam.yaw), cos(toCam.yaw - fromCam.yaw))
-                let r0 = max(0.01, fromCam.radius), r1 = max(0.01, toCam.radius)
-                r.camera = Camera(
-                    center: fromCam.center + (toCam.center - fromCam.center) * k,
-                    yaw: fromCam.yaw + dYaw * k,
-                    pitch: fromCam.pitch + (toCam.pitch - fromCam.pitch) * k,
-                    radius: r0 * pow(r1 / r0, k)
-                )
+            let frac = Float(frame % 3) / 3.0
+            r.fraction = frac
+            let w = g.archive.world.interpolated(from: prevW, frac)
+
+            if frame > 0 {
+                g.viewpointTour.markRenderedFrame()
+                g.stepViewpointTourFrame(at: simTime, holdOverride: holdSec, allowFlightInTesting: true)
             }
+            let stopIdx = g.viewpointTour.activeOrderIndex
+            let mode = g.viewpointTour.lastTransitionMode
+            if stopIdx != lastStop {
+                if lastStop == 1 && stopIdx == 2 && mode == .dissolve { sawDissolveFarmToHarbour = true }
+                if lastStop == 2 && stopIdx == 0 && mode == .dissolve { sawDissolveHarbourToBridge = true }
+                lastStop = stopIdx
+            }
+            let inFlight = g.cameraTransition != nil
+            if inFlight { smoothFlightFrames += 1 }
+            let dz: Float = (r.saver.x < 0 && r.saver.z < 1) ? r.saver.z : 1.0
+            if dz < 1.0 { dissolveFrames += 1 }
+            let cam = r.camera
+            let clear = ViewpointOcclusion.isClear(cam.viewpointPose.tourPose, in: w, minRadius: 0.24)
+            Study.require(clear, "frame \(frame) t=\(simTime)s must never penetrate roofs, walls, ground, or tree crowns")
+            csv += String(format: "%d,%.3f,%d,%@,%@,%0.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%@\n",
+                          frame, simTime, stopIdx,
+                          mode == .dissolve ? "dissolve" : "smoothFlight",
+                          inFlight ? "true" : "false",
+                          dz,
+                          cam.center.x, cam.center.y, cam.center.z,
+                          cam.eye.x, cam.eye.y, cam.eye.z,
+                          clear ? "true" : "false")
             return w
         }
-        print("main_tour_video_ok")
+        try csv.write(toFile: "tour-trajectory.csv", atomically: true, encoding: .utf8)
+        g.stopViewpointTour(keepResume: false, silent: true)
+        Study.require(r.saver == .zero && !r.captureTransition && r.outgoing == nil)
+        Study.require(sawDissolveFarmToHarbour && sawDissolveHarbourToBridge,
+                      "long/obstructed legs Farm->Harbour and Harbour->Bridge must use dissolve")
+        Study.require(dissolveFrames >= 40, "dissolve frames must actually render across transitions: \(dissolveFrames)")
+        print("main_tour_video_ok frames=480 smooth_flight_frames=\(smoothFlightFrames) dissolve_frames=\(dissolveFrames)")
     }
 
     r.studySunHour = nil

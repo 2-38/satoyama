@@ -885,7 +885,7 @@ class Renderer {
             captureTransition=false
         }
         if outgoing==nil {u.saver.z=1}
-        if saver.x==0 && world.season != nil && !world.hasBridge {u.saver.w=1}
+        if saver.x<=0 && world.season != nil && !world.hasBridge {u.saver.w=1}
         var overlay=false
         func encoder(_ target:MTLTexture?,_ z:MTLTexture?,resume:Bool=false)->MTLRenderCommandEncoder {
             let p=MTLRenderPassDescriptor()
@@ -1268,7 +1268,7 @@ class Renderer {
                     Batch(a,device,template:true,reusedVerts:gvb,reusedIndices:gib).draw(e)
                 }
                 let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
-                if saver.x>0 && portraitPass != nil && globe==nil {
+                if saver.x != 0 && portraitPass != nil && globe==nil {
                     if silk?.storageMode != .private {silk=texture(w,h,.rgba16Float)}
                     resolvedSaver=true
                 } else if layers && silk?.storageMode != .memoryless &&
