@@ -312,31 +312,3 @@ extension WaterLedger {
         return true
     }
 }
-
-#if !SAVER
-extension Archive {
-    // Structural integrity check for v10 waterworks boundaries, ledger, and physical reservoirs.
-    // Rejects missing/duplicate Event.kind==16, missing waterLedger, or non-finite/negative pond/cistern.
-    var validWaterworksState: Bool {
-        let kind16 = commands.filter { $0.kind == 16 }
-        guard let time = world.season else {
-            return kind16.isEmpty && world.waterLedger == nil && world.reservoir.pond == nil && world.reservoir.cistern == nil
-        }
-        if dynamics == 10 {
-            guard time.waterworks == 1,
-                  kind16.count == 1,
-                  kind16[0].tick >= 0, kind16[0].tick <= world.tick,
-                  let pond = world.reservoir.pond, pond.isFinite, pond >= 0,
-                  let cistern = world.reservoir.cistern, cistern.isFinite, cistern >= 0,
-                  cistern <= Double(world.water) / Waterworks.villagePerBasin + 0.05,
-                  let ledger = world.waterLedger, ledger.isValid(worldDay: world.day) else {
-                return false
-            }
-            return true
-        }
-        // Pre-v10 (dynamics 7, 8, 9) must not carry v10 boundary events or v10 state.
-        return time.waterworks == nil && kind16.isEmpty && world.waterLedger == nil
-            && world.reservoir.pond == nil && world.reservoir.cistern == nil
-    }
-}
-#endif
