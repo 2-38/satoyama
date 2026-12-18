@@ -197,32 +197,52 @@ func sparrowNestStudy(_ r: Renderer) throws {
         site: SparrowEaveSite,
         region: Region,
         label: String,
-        maxLarvaGapMM: Float,
+        maxTransferGapMM: Float,
         minHeadGapMM: Float
-    ) -> Archive {
-        var snapshot = arch
-        var found = false
+    ) -> (transfer: Archive, vidStart: Archive) {
+        var transferSnapshot = arch
+        var vidStartSnapshot = arch
+        var foundTransfer = false
+        var foundVidStart = false
         var samples = 0
-        var bestLarvaGapMM: Float = .infinity
+        var visitsCompleted = 0
+        var fedChicks = Set<Int>()
+        var transferGapMMByChick = [Int: Float]()
         var worstHeadGapMM: Float = .infinity
         var worstFootGapMM: Float = 0
-        var sawPostTransferRelease = false
-        for _ in 0..<450 {
+        var releaseVerifiedVisits = 0
+        var lastCheckedTransferKey = -1
+
+        for _ in 0..<950 {
             arch.forward()
             guard let n = arch.world.ecology.nesting?.nest(for: nestID),
                   let feeder = arch.world.ecology.animals.first(where: { $0.nestID == nestID && $0.nestRole == SparrowNestRole.feedChick.rawValue }),
                   let fcid = n.feedingChick,
                   let chick = arch.world.ecology.animals.first(where: { $0.id == fcid }) else { continue }
             let tCur = n.timer(for: feeder.id)
-            if (20...28).contains(tCur) {
+            if tCur == 8 && !foundVidStart {
+                foundVidStart = true
+                vidStartSnapshot = arch
+            }
+            if tCur == 19 {
+                // Verify exact post-transfer larva disappearance on tick 19 (carryPhase = 19/30 >= 0.62)
+                // while parent's feet remain planted and head remains clear of chick!
                 let pmPost = buildBirdMesh(feeder, arch.world)
                 let postLarva = pmPost.v.filter { $0.c.y > $0.c.x * 1.15 && $0.c.y > $0.c.z * 1.35 }
-                if postLarva.isEmpty { sawPostTransferRelease = true }
-                if found && samples >= 6 && sawPostTransferRelease { break }
+                Study.require(postLarva.isEmpty, "\(label) larva still present at timer 19")
+                let toePostY = Study.value(pmPost.v.map { $0.p.y }.min(), "missing post-transfer parent mesh")
+                worstFootGapMM = max(worstFootGapMM, abs(toePostY - site.perchWorld.y) * 1000)
+                print("feed-post-release", label, "visit", visitsCompleted + 1, "timer", tCur,
+                      "larvaVerts", postLarva.count, "feeder", feeder.id, "chick", fcid,
+                      "day", arch.world.day, "tick", arch.world.tick)
+                fflush(stdout)
+                releaseVerifiedVisits += 1
+                visitsCompleted += 1
+                if foundTransfer && visitsCompleted >= 2 && fedChicks.count >= min(2, n.chicks.count) { break }
                 continue
             }
-            guard (8...17).contains(tCur) else { continue }
-            // Verify Scenery feedingCue parity on every consecutive feeding tick!
+            guard (8...18).contains(tCur) else { continue }
+            // Verify Scenery feedingCue parity on every consecutive feeding tick including exact transfer tick 18!
             let sCheck = Study.value(Scenery(arch.world, region).scene(), "invalid scenery during feeding")
             for liveBird in arch.world.ecology.animals where liveBird.nestID == nestID {
                 let sBird = Study.value(sCheck.ecology.animals.first { $0.id == liveBird.id })
@@ -275,48 +295,65 @@ func sparrowNestStudy(_ r: Renderer) throws {
                 Study.require(minSiblingGap * 1000 > 1.5)
             }
             let deltaLG = larvaCenter - gapeCenter
-            print("feed-vertex-contact", label, "timer", tCur,
-                  "footGapMM", footGapMM,
-                  "minLarvaToGapeMM", minLarvaToGape * 1000,
-                  "centroidLarvaToGapeMM", distance(larvaCenter, gapeCenter) * 1000,
-                  "dYmm", deltaLG.y * 1000, "dFwdmm", dot(deltaLG, site.forward) * 1000,
-                  "minHeadBodyGapMM", minHeadGap * 1000,
-                  "siblingHeadGapMM", minSiblingGap.isFinite ? minSiblingGap * 1000 : -1,
-                  "feeder", feeder.id, "chick", chick.id, "day", arch.world.day, "tick", arch.world.tick)
-            fflush(stdout)
+            if visitsCompleted == 0 || (15...18).contains(tCur) {
+                print("feed-vertex-contact", label, "visit", visitsCompleted + 1, "timer", tCur,
+                      "footGapMM", footGapMM,
+                      "minLarvaToGapeMM", minLarvaToGape * 1000,
+                      "centroidLarvaToGapeMM", distance(larvaCenter, gapeCenter) * 1000,
+                      "dYmm", deltaLG.y * 1000, "dFwdmm", dot(deltaLG, site.forward) * 1000,
+                      "minHeadBodyGapMM", minHeadGap * 1000,
+                      "siblingHeadGapMM", minSiblingGap.isFinite ? minSiblingGap * 1000 : -1,
+                      "feeder", feeder.id, "chick", chick.id, "day", arch.world.day, "tick", arch.world.tick)
+                fflush(stdout)
+            }
             worstFootGapMM = max(worstFootGapMM, footGapMM)
-            bestLarvaGapMM = min(bestLarvaGapMM, minLarvaToGape * 1000)
             worstHeadGapMM = min(worstHeadGapMM, minHeadGap * 1000)
             samples += 1
-            if tCur == 11 || (!found && samples >= 3) {
-                found = true
-                snapshot = arch
+            if tCur == 18 {
+                let key = visitsCompleted * 10000 + fcid
+                if key != lastCheckedTransferKey {
+                    lastCheckedTransferKey = key
+                    fedChicks.insert(fcid)
+                    transferGapMMByChick[fcid] = minLarvaToGape * 1000
+                    let gapeMinY = gapeVerts.map(\.y).min() ?? gapeCenter.y
+                    let dYmm = deltaLG.y * 1000
+                    Study.require(minLarvaToGape * 1000 < maxTransferGapMM,
+                                  "\(label) timer=18 larva gap \(minLarvaToGape * 1000)mm >= \(maxTransferGapMM)mm for chick \(fcid)")
+                    Study.require(dYmm > -2.5 && dYmm < 3.0 && larvaCenter.y >= gapeMinY - 0.0005,
+                                  "\(label) timer=18 larva vertical misalignment dYmm=\(dYmm) below lower jaw for chick \(fcid)")
+                    if !foundTransfer {
+                        foundTransfer = true
+                        transferSnapshot = arch
+                    }
+                }
             }
         }
-        print("feed-contact-summary", label, "samples", samples, "worstFootGapMM", worstFootGapMM,
-              "bestLarvaGapMM", bestLarvaGapMM, "minHeadClearanceMM", worstHeadGapMM,
-              "postTransferRelease", sawPostTransferRelease)
+        let worstTransferGapMM = transferGapMMByChick.values.max() ?? .infinity
+        print("feed-contact-summary", label, "samples", samples, "visits", visitsCompleted,
+              "chicksFed", Array(fedChicks).sorted(), "worstFootGapMM", worstFootGapMM,
+              "worstTransfer18GapMM", worstTransferGapMM, "minHeadClearanceMM", worstHeadGapMM,
+              "releaseVerified", releaseVerifiedVisits)
         fflush(stdout)
-        Study.require(found && samples >= 4 && sawPostTransferRelease)
-        Study.require(worstFootGapMM < 1.5 && bestLarvaGapMM < maxLarvaGapMM && worstHeadGapMM > minHeadGapMM)
-        return snapshot
+        Study.require(foundTransfer && samples >= 12 && visitsCompleted >= 2 && fedChicks.count >= 2 && releaseVerifiedVisits >= 2)
+        Study.require(worstFootGapMM < 1.5 && worstTransferGapMM < maxTransferGapMM && worstHeadGapMM > minHeadGapMM)
+        return (transferSnapshot, foundVidStart ? vidStartSnapshot : transferSnapshot)
     }
 
-    // 04: Brooding & bill-to-bill feeding (day 6 mid-age nestling: young/mid lofted mesh + larva contact!).
+    // 04: Brooding & bill-to-bill feeding (day 6 mid-age nestling: young/mid lofted mesh + exact timer=18 transfer!).
     let broodNest = advanceToStage(&g.archive, .brooding)
     if let hatched = broodNest.hatchedAt {
         let want = max(0, hatched + 6 * 80 - g.world.wildTime)
         if want > 0 { g.archive.advanceCalendar(want * Season.pulse) }
     }
     setDayClear(&g.archive)
-    let feedArchiveSnapshot = auditFeedingContact(
+    let feedAudit = auditFeedingContact(
         &g.archive, nestID: broodNest.id, site: site, region: hiroshima,
-        label: "day6-nestling", maxLarvaGapMM: 6.0, minHeadGapMM: 4.0
+        label: "day6-nestling", maxTransferGapMM: 2.5, minHeadGapMM: 4.0
     )
-    g.archive = feedArchiveSnapshot
+    g.archive = feedAudit.transfer
 
-    // Capture 4K feeding close-up from the primary ±1.15 rad oblique angle (parent eye 15 mm clear of chick bill,
-    // larva transfer completely open, BOTH sibling faces separated!) plus opposite oblique & post-transfer frame!
+    // Capture 4K exact transfer moment (timer == 18) from BOTH ±1.15 rad oblique sides,
+    // plus immediate post-transfer tick (timer == 19, larva vanished cleanly inside gape)!
     r.fraction = 1; r.reportHUD = nil
     let closeFeedCam = Camera(center: eaveMid + up * 0.005, yaw: site.outwardYaw - site.viewSide * 1.15, pitch: 0.04, radius: 0.29)
     let obliqueFeedCam = Camera(center: eaveMid + up * 0.004, yaw: site.outwardYaw + site.viewSide * 1.12, pitch: 0.04, radius: 0.28)
@@ -324,9 +361,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
     try capture(r, g.world, "04-feeding-closeup.png", 3840, 2160)
     r.camera = obliqueFeedCam
     try capture(r, g.world, "04c-feeding-oblique.png", 3840, 2160)
-    // Capture post-transfer frame (after larva release, ~11 ticks later) from the exact same camera!
+    // Capture immediate post-transfer frame (timer == 19, 1 tick after transfer) from the exact same camera!
     var postFeed = g.archive
-    for _ in 0..<11 { postFeed.forward() }
+    postFeed.forward()
     r.camera = closeFeedCam
     try capture(r, postFeed.world, "04d-feeding-after.png", 3840, 2160)
 
@@ -426,8 +463,8 @@ func sparrowNestStudy(_ r: Renderer) throws {
     Study.require(frozenAfter == frozenBefore)
     print("UI O/Tab/K/frozen OK initialObs", initialObs)
 
-    // Render 6s bill-to-bill feeding video (feeding-chick.mp4) starting ~15 ticks before feed arrival!
-    var feedVid = feedArchiveSnapshot
+    // Render 6s bill-to-bill feeding video (feeding-chick.mp4) starting at timer == 8 through transfer (18), release (19), and departure!
+    var feedVid = feedAudit.vidStart
     var fPrev = feedVid.world
     try movie(r, "feeding-chick", 180) { frame in
         if frame % 3 == 0 { fPrev = feedVid.world; feedVid.forward() }
@@ -467,11 +504,11 @@ func sparrowNestStudy(_ r: Renderer) throws {
         if want > 0 { g.archive.advanceCalendar(want * Season.pulse) }
     }
     setDayClear(&g.archive)
-    let preFeedSnapshot = auditFeedingContact(
+    let preFeedAudit = auditFeedingContact(
         &g.archive, nestID: broodNest.id, site: site, region: hiroshima,
-        label: "day13-prefledge", maxLarvaGapMM: 8.0, minHeadGapMM: 4.0
+        label: "day13-prefledge", maxTransferGapMM: 2.5, minHeadGapMM: 4.0
     )
-    g.archive = preFeedSnapshot
+    g.archive = preFeedAudit.transfer
     let preChicks = g.world.ecology.nesting?.nest(for: broodNest.id)?.chicks ?? []
     Study.require(!preChicks.isEmpty)
     print("prefledge-day", g.world.day, "tick", g.world.tick, "chicks", preChicks,
@@ -481,6 +518,11 @@ func sparrowNestStudy(_ r: Renderer) throws {
     try capture(r, g.world, "06-prefledge-nestling.png", 3840, 2160)
     r.camera = obliqueFeedCam
     try capture(r, g.world, "06b-prefledge-oblique.png", 3840, 2160)
+    // Capture immediate post-transfer frame (timer == 19, larva vanished cleanly inside gape) on day 13!
+    var prePostFeed = g.archive
+    prePostFeed.forward()
+    r.camera = closeFeedCam
+    try capture(r, prePostFeed.world, "06c-prefledge-after.png", 3840, 2160)
 
     // 07 & fledging-glide.mp4: Advance to exact fledging launch & ground landing at 1x speed!
     let chickIDs = g.world.ecology.nesting?.nest(for: broodNest.id)?.chicks ?? []

@@ -139,10 +139,16 @@ extension Mesh {
         let hopLegTuck = gk.legTuck
         let landingReach = gk.landingReach
         let hopping = smooth(0.001, 0.008, hopLift + hopLegTuck * 0.02 + totalCrouch * 0.01)
+        let isFeedingParent = nestRole == SparrowNestRole.feedChick.rawValue
+        let deliver: Float = isFeedingParent
+            ? smooth(0.34, 0.56, carryPhase) * (1 - smooth(0.62, 0.84, carryPhase))
+            : 0
+        let feedAimLock: Float = max(sat(feedLean) * 0.85, max(deliver * 0.96, cupNestling ? sat(gape) * 0.92 : 0))
+        let bobDamp: Float = 1 - max(deliver * 0.88, cupNestling ? sat(gape) * 0.78 : 0)
         let dip:Float=peck ? pow(max(0,sin(11.4*t+phase)),4)*(1-open)*(1-hopping):0
         let look=sin(2.7*t+phase)+0.48*sin(4.8*t+phase*0.38)
-        let turn=tanh(look*1.62)*(1-open)*(1-dip)*(1-sat(feedLean)*0.85)*(roost ? 0.46:0.31)
-        let nod=sin(4.2*t+phase)*0.055*(1-open)+open*0.082+feedLean*0.01-(cupNestling ? gape*0.26:0)
+        let turn=tanh(look*1.62)*(1-open)*(1-dip)*(1-feedAimLock)*(roost ? 0.46:0.31)
+        let nod=sin(4.2*t+phase)*0.055*(1-open)*bobDamp+open*0.082+feedLean*0.01-(cupNestling ? gape*0.24:0)
         let pitch=simd_quatf(angle:nod,axis:east)
         let swivel=simd_quatf(angle:turn,axis:up)
         let neck=simd_float3x3(swivel*pitch)
@@ -229,7 +235,10 @@ extension Mesh {
             (nestRole == SparrowNestRole.carryStraw.rawValue || (nestRole == SparrowNestRole.weaveNest.rawValue && carryPhase < 0.72)) ? .straw :
             (nestRole == SparrowNestRole.carryFood.rawValue || (nestRole == SparrowNestRole.feedChick.rawValue && carryPhase < 0.62)) ? .larva : .none
         if carry != .none {
-            sparrowBillCarry(kind: carry, pinch: V(0, 0.0196, point - 0.0034), tip: tip, neck: neck, t: t, phase: phase, near: near)
+            let carryPinch = carry == .larva
+                ? V(0, 0.0196 + 0.0004 * deliver, point - 0.0034 + 0.0025 * deliver)
+                : V(0, 0.0196, point - 0.0034)
+            sparrowBillCarry(kind: carry, pinch: carryPinch, tip: tip, neck: neck, t: t, phase: phase, near: near)
         }
 
         for sign:Float in [-1,1] {
@@ -260,9 +269,11 @@ extension Mesh {
 
         // Feeding, ground-hop launch/arc, and landing cushion hinge & translate the trunk
         // while keeping planted toes locked on the ground via analytical 2-bone leg IK.
+        let feedReach: Float = (0.0012 + max(0, 1.03 - size) * 0.042) * deliver
+        let feedLift: Float = (0.0004 + max(0, 1.02 - size) * 0.032) * deliver
         let bodyAngle:Float=0.971*dip+hopPitch+0.02*feedLean-(incubating ? 0.08:0)-(cupNestling ? 0.04:0)
-        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.0045*feedLean - (incubating ? 0.015:0) - (cupNestling ? 0.017:0)
-        let shiftBody = V(0, bodyY, hopForward + 0.006*feedLean + (cupNestling ? (-0.029 + 0.004*gape):0))
+        let bodyY:Float = -0.0066*dip - 0.0068*totalCrouch + hopLift + 0.0045*feedLean + feedLift - (incubating ? 0.015:0) - (cupNestling ? 0.017:0)
+        let shiftBody = V(0, bodyY, hopForward + 0.006*feedLean + feedReach + (cupNestling ? (-0.029 + 0.0065*gape):0))
         let pivot=simd_float3x3(simd_quatf(angle:bodyAngle,axis:east))
         if abs(bodyAngle)>1e-4 || length_squared(shiftBody)>1e-10 {
             for j in from..<v.count {
