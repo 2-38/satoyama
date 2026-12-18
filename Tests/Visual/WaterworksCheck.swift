@@ -16,7 +16,7 @@ import Metal
 import simd
 
 // Lightweight stand-in for Sources/main.swift's Application when compiling the headless test target.
-final class Application: NSObject {
+final class Application: NSObject, NSApplicationDelegate {
     var window: NSWindow?
 }
 
