@@ -796,10 +796,14 @@ final class SatoyamaSaver:SaverSurface {
             let target=V(0,side>0 ? 0.78:1.16,-0.82*side)
             // Keep the horizon or a lit shop window out of consecutive
             // shots. The upstream view sits closer to the bridge. The
-            // downstream view only needs a steeper pitch on tall screens.
+            // lower streetscape after renewal also opens up a strip of
+            // sky behind the bridge. Frame the water below it instead.
             let tilt:Float
             if w.era>=3 {
-                tilt=side>0 ? (bounds.height>bounds.width ? 0.51:0.36):0.54
+                let lowRoofs=w.lots.contains { lot in
+                    lot.use == .home && (lot.homeStyle == .modern || lot.homeStyle == .twoStorey)
+                }
+                tilt=side>0 ? (bounds.height>bounds.width || lowRoofs ? 0.51:0.36):0.54
             } else {
                 tilt=side>0 ? 0.36:0.137
             }
