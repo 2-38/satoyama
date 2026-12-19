@@ -35,6 +35,11 @@ def run_mcp(exe, lines):
     return [json.loads(row) for row in proc.stdout.splitlines()]
 
 
+def has_expected_tools(entries):
+    names = [entry["name"] for entry in entries]
+    return len(names) == len(EXPECTED_TOOLS) and set(names) == EXPECTED_TOOLS
+
+
 def check_help(exe):
     checks = 0
     for args in [(), ("--help",), ("-h",), ("--study", "--help")]:
@@ -44,8 +49,8 @@ def check_help(exe):
         lines = proc.stdout.splitlines()
         if len(lines) != 2 or not lines[0].startswith("satoyama observe | satoyama mcp"):
             raise SystemExit(f"help {args}: unexpected output {proc.stdout!r}")
-        tools = {entry["name"] for entry in json.loads(lines[1])}
-        if tools != EXPECTED_TOOLS:
+        tools = json.loads(lines[1])
+        if not has_expected_tools(tools):
             raise SystemExit(f"help {args}: unexpected tools {tools}")
         checks += 1
     return checks
@@ -140,7 +145,7 @@ def check_mcp_protocol(exe):
     checks += 1
 
     listing = replies[7]["result"]
-    if ({t["name"] for t in listing["tools"]} != EXPECTED_TOOLS
+    if (not has_expected_tools(listing["tools"])
             or listing.get("cacheScope") != "private"
             or listing.get("ttlMs") != 0):
         raise SystemExit(f"unexpected modern tools/list result: {listing}")
@@ -165,7 +170,7 @@ def check_mcp_protocol(exe):
         raise SystemExit(f"expected -32602 for list params in legacy session, got {legacy[1]}")
     if "result" not in legacy[2]:
         raise SystemExit(f"expected ok ping with null params, got {legacy[2]}")
-    if {t["name"] for t in legacy[3]["result"]["tools"]} != EXPECTED_TOOLS:
+    if not has_expected_tools(legacy[3]["result"]["tools"]):
         raise SystemExit(f"unexpected legacy tools/list: {legacy[3]}")
     checks += 4
     return checks
