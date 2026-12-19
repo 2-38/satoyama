@@ -205,7 +205,8 @@ private func buildingVisits(_ r:Renderer,_ archive:inout Archive,_ start:Date) t
     for day in [295,395] { scout.resume(at:then+day*Season.day) }
     let clock=Study.value(scout.world.season)
     let cabin=Study.value(clock.camp)
-    let tower=Study.value(scout.world.lots.firstIndex(where:{$0.use == .tower}))
+    let block=Study.value(scout.world.lots.firstIndex(where:{$0.use == .flat || $0.use == .tower}))
+    let type=scout.world.lots[block].use
     let first=Study.value(clock.highRise)
     let d0=clock.arrival
     var lastFloors:Float=0
@@ -213,11 +214,11 @@ private func buildingVisits(_ r:Renderer,_ archive:inout Archive,_ start:Date) t
     for day in samples {
         archive.resume(at:then+day*Season.day)
         let w=archive.world
-        let site=day<30 ? cabin:day<160 ? field:tower
+        let site=day<30 ? cabin:day<160 ? field:block
         let parcel=w.site(site),lot=w.lots[site],tilt:Float=parcel.y>0 ? 2.58:-0.52
         let under=lot.work>0, tall=day>=354
         var rng=RNG(seed:UInt64(site+112))
-        let full=Float(Mesh().storeys(.tower,site,&rng))*2.85
+        let full=Float(Mesh().storeys(type,site,&rng))*2.85
         r.camera=Camera(center:pos(parcel)+up*(tall ? full*0.5+1.75:1.24),yaw:tall ? tilt+0.97:tilt,
                         pitch:tall ? 0.42:day<30 ? 0.49:0.71,radius:tall ? full*1.57+6:13)
         let building=Mesh()
@@ -231,10 +232,10 @@ private func buildingVisits(_ r:Renderer,_ archive:inout Archive,_ start:Date) t
                 Study.require(height>=lastFloors-0.01 && height<full+4.3)
                 lastFloors=height
             }
-            if day<first {Study.require(lot.use != .tower)}
-            if day==first {Study.require(lot.use == .tower && height>full)}
+            if day<first {Study.require(lot.use != type)}
+            if day==first {Study.require(lot.use == type && height>full)}
         }
-        let label=day<30 ? "cabin":tall ? "tower":"field"
+        let label=day<30 ? "cabin":tall ? (type == .flat ? "apartment":"tower"):"field"
         print("project",day,label,"site",site,"days left",lot.work,lot.plan,lot.use,"height",height,"triangles",building.i.count/3)
         fflush(stdout)
         if day==d0+5 || day==firstRow+1 || day==first-4 {

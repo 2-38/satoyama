@@ -69,7 +69,11 @@ struct SparrowEaveSite {
     static func locate(lot j: Int, lots: [Lot], isNatural: Bool, camp: Int?, seed: UInt64) -> SparrowEaveSite? {
         guard lots.indices.contains(j) else { return nil }
         let lot = lots[j]
-        guard lot.damage == 0, lot.work == 0, lot.use == .home || lot.use == .shop else { return nil }
+        // Retrofitting keeps the house occupied, but removes its nesting site.
+        // Only the original timber and tiled frames have a verified support beam.
+        guard lot.damage == 0, lot.work == 0, lot.renewal == nil,
+              lot.use == .home || lot.use == .shop,
+              lot.homeStyle != .modern, lot.homeStyle != .twoStorey else { return nil }
         let p = parcelOrigin(j, isNatural: isNatural, seed: seed)
         let turn: Float = p.y > 0 ? .pi : 0
         var isCottage = false
@@ -89,7 +93,7 @@ struct SparrowEaveSite {
         if isNatural {
             var rng = landRandom(seed: seed, 216 + j)
             let first = camp == j
-            isCottage = lot.use == .home && (first || rng.r() < 0.65)
+            isCottage = lot.use == .home && lot.resolvedHomeStyle(first: first, rng: &rng) == .thatch
             if isCottage {
                 let yaw = rng.r(-0.121, 0.121)
                 totalYaw = turn + yaw

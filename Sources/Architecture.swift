@@ -228,7 +228,7 @@ extension Mesh {
         pose()
     }
     func storeys(_ use:Use,_ j:Int,_ rng:inout RNG)->Int {
-        use == .tower ? Int(rng.r(5,j<12 ? 8:13)):use == .flat ? 3:2
+        use.floors(at:j,using:&rng)
     }
     func urban(_ use:Use,_ j:Int,_ rng:inout RNG,_ vine:Pergola = .absent){
         let floors=storeys(use,j,&rng)

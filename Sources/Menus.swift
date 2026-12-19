@@ -159,6 +159,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         addObserve(44,"水の経路　W")
         addObserve(340,"水収支（7日）")
         addObserve(341,"ため池・水路を見る")
+        addObserve(342,"住まいを見る")
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -249,6 +250,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
         if id==15 {item.title=hudHidden ? "操作を表示　H":"操作を隠す　H"}
+        if id==342 {
+            item.state = .off
+            return canObserveHomes
+        }
         if id==341 {
             item.state = .off
             return creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && world.waterworksSpec.active

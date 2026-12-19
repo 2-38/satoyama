@@ -260,10 +260,10 @@ enum JournalHeadline: Equatable {
         }
 
         if let day = current.highRise, day > previous {
-            if let match = archive.history.last(where: { $0.title == "初めてのビルが完成しました" }) {
+            if let match = archive.firstBuildingNews {
                 return makeRecorded(match)
             }
-            return .evicted(title: "初めてのビルが完成しました", day: day + 1, gapLabel: gap)
+            return .evicted(title: Archive.firstBuilding, day: day + 1, gapLabel: gap)
         }
         if let day = current.settled, day > previous {
             if let match = archive.history.last(where: { $0.title == "最初の家が建ちました" }) {

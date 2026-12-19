@@ -302,6 +302,9 @@ struct Scenery:Codable {
                 state.nests=sparrowNests.map(\.renderNest)
                 w.ecology.nesting=state
             }
+            // Check the persisted construction phase before a mesh or a camera
+            // reads it. Snapshots without the housing version retain their layout.
+            guard w.validHousingState else {return nil}
             w.ecology.animals=wild;w.people=[]
             var line=Lineage()
             for f in figures {
@@ -324,6 +327,8 @@ struct Scenery:Codable {
             w.lineage=line;w.population=line.members.count
             return w
         }
+        // The original uses-only format cannot represent a construction phase.
+        if plots?.contains(where:{$0.homeStyle != nil || $0.renewal != nil || $0.homeSince != nil}) == true {return nil}
         for j in uses.indices {w.lots[j].use=uses[j]}
         for (j,p) in residents.enumerated(){
             if j>=4 {w.spawn(0)}

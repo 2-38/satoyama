@@ -198,6 +198,8 @@ class Renderer {
     }
     var tiles=[Int:(Int,Batch)]()
     private var parcelRoots=[Int:[P]]()
+    private var perimeter=[P](),coastalPerimeter=[P]()
+    var homeViewRoots:[P] {groveRoots + (coast==nil ? perimeter:coastalPerimeter)}
     var groveRoots:[P] {
         Mesh.riverMaples.map{$0.0} + (0..<36).flatMap{parcelRoots[$0] ?? []}
     }
@@ -347,7 +349,12 @@ class Renderer {
         coast=nil;tile=nil;seafloor=nil
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
-        if coastalGround==nil {let m=Mesh(instanced:true);m.terrain(true);m.nature(true);coastalGround=Batch(m,device)}
+        if coastalGround==nil {
+            let m=Mesh(instanced:true)
+            m.terrain(true)
+            m.nature(true){self.coastalPerimeter.append($0)}
+            coastalGround=Batch(m,device)
+        }
         let relief=BayRelief(r)
         baySpan=relief.span;bayCenter=relief.centerZ
         let land=Mesh(instanced:true)
@@ -506,7 +513,9 @@ class Renderer {
         }
         maps.append(try load.newTexture(URL:url.appendingPathComponent("asphalt_02_disp_2k.jpg"),
                                              options:[.SRGB:false,.generateMipmaps:true]))
-        let m=Mesh(instanced:true); m.terrain(); m.nature()
+        var border=[P]()
+        let m=Mesh(instanced:true); m.terrain(); m.nature{border.append($0)}
+        perimeter=border
         worldBatch=Batch(m,d)
         water=try WaterSheet(d,m.riffles,lib,currents)
         shade=texture(4096,4096,.depth32Float)
@@ -594,7 +603,12 @@ class Renderer {
                 key=tent ? -1:world.season != nil ? -2:0
             } else {
                 let days=world.season == nil ? 0:max(0,min(63,lot.work))
-                key=(lot.key*64+days)*6+vine.rawValue
+                let parcel=(lot.key*64+days)*6+vine.rawValue
+                // Roof choice survives era changes. Keep the scaffolding and
+                // intermediate exterior in sync on a reverse seek as well.
+                let project=lot.renewal
+                let stage=((project?.target.rawValue ?? 0)*16+(project?.days ?? 0))*16+(project?.remaining ?? 0)
+                key=(parcel*5+(lot.homeStyle?.rawValue ?? 0))*1280+stage
             }
             if tiles[j]?.0 != key {
                 let mesh=Mesh(instanced:true)
@@ -1442,9 +1456,18 @@ extension Camera {
         let ray=(eye-center)/max(0.0001,radius)
         var best=radius
         // Check building footprints using exact ray-AABB slab intersection.
-        for j in w.lots.indices where [.home,.shop,.mill,.flat,.tower].contains(w.lots[j].use) {
+        for j in w.lots.indices {
+            let lot=w.lots[j]
+            let house=HomeEnvelope(w,j)
+            guard house != nil || [.home,.shop,.mill,.flat,.tower].contains(lot.use) else {continue}
             let q=w.site(j)
             if length(P(center.x,center.z)-q)>best+6 {continue}
+            if let house {
+                if let hit=house.firstHit(from:center,to:center+ray*best),hit>0.18 {
+                    best=min(best,max(0.24,hit-0.16))
+                }
+                continue
+            }
             let halfX:Float=w.lots[j].use == .tower || w.lots[j].use == .flat ? 4.02:3.83
             let halfZ:Float=w.lots[j].use == .tower || w.lots[j].use == .flat ? 3.92:3.72
             var lo:Float=0, hi=best

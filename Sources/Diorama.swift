@@ -2,7 +2,7 @@ import simd
 import Foundation
 let overview=Camera(center:V(0,-4,0),yaw:-0.51,pitch:0.78,radius:124)
 extension Mesh {
-    func diorama(_ coastal:Bool=false,_ basin:Bool=false){
+    func diorama(_ coastal:Bool=false,_ basin:Bool=false,recordCedar:((P)->Void)?=nil){
         var rng=RNG(seed:311)
         let walnut=rgb(0xae7849), brass=rgb(0xd4aa68)
         if !basin {
@@ -40,6 +40,7 @@ extension Mesh {
             let z=rng.r(-34,34), s:Float=rng.r()<0.5 ? -1:1
             let p=P(rng.r(31.7,33.55)*s,z)
             if coastal && p.y < -29 {continue}
+            recordCedar?(p)
             cedar(pos(p),rng.r(4.2,9.3),&rng,false)
         }
         for _ in 0..<42 {
@@ -47,6 +48,7 @@ extension Mesh {
             if abs(x)<4.2 {continue}
             let p=P(x,rng.r(32.4,33.47)*s)
             if coastal && p.y < -29 {continue}
+            recordCedar?(p)
             cedar(pos(p),rng.r(4,8.5),&rng,false)
         }
         for _ in 0..<1950 {

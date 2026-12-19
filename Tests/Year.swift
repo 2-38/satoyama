@@ -102,7 +102,7 @@ func yearTest(_ many: Bool) throws {
             Study.require(first.people.isEmpty && first.lots.allSatisfy{$0.key==0})
         }
     }
-    print("first parcels",Set(setups.values).sorted(),"towers",completed.count,"range",completed.min() ?? -1,completed.max() ?? -1)
+    print("first parcels",Set(setups.values).sorted(),"apartments",completed.count,"range",completed.min() ?? -1,completed.max() ?? -1)
     Study.require(Set(setups.values).count>=2)
     Study.require(completed.count*10>=seeds.count*8)
     print("calendar, natural opening, development windows and replay OK")
@@ -359,7 +359,7 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         Study.require(w.ecology.animals.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
         let pets=w.people.compactMap{$0.pet}
         Study.require(pets.count==w.people.count-w.population && Set(pets.map{$0.id}).count==pets.count)
-        Study.require(pets.count<=16 && a.dynamics==10)
+        Study.require(pets.count<=16 && a.dynamics==11 && a.world.season?.housingVersion==1)
         if let book=w.kennel {
             let families=Study.value(book.stock).family
             Study.require(families.count==4+book.births+(book.adoptions ?? 0))
@@ -417,9 +417,9 @@ func formerCalendar(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==11 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
-        Study.require(a.commands.dropFirst(count).filter{(14...17).contains($0.kind)}.map(\.kind)==[14,15,16,17])
+        Study.require(a.commands.dropFirst(count).filter{(14...18).contains($0.kind)}.map(\.kind)==[14,15,16,17,18])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -460,9 +460,9 @@ func formerHydrology(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==11 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
-        Study.require(a.commands.dropFirst(count).filter{(15...17).contains($0.kind)}.map(\.kind)==[15,16,17])
+        Study.require(a.commands.dropFirst(count).filter{(15...18).contains($0.kind)}.map(\.kind)==[15,16,17,18])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let other=Store(url:dir.appendingPathComponent(file.lastPathComponent))
         try FileManager.default.copyItem(at:file,to:other.url)
@@ -490,7 +490,7 @@ func formerHydrology(_ root:URL)throws {
 }
 
 // Verify real v9 saves (including mixed-speed/intervention and 730-day saves)
-// migrate cleanly to v10 (dynamics=10, Event.kind=16), preserve byte-for-byte
+// migrate cleanly to v11 (water, nests, housing), preserve byte-for-byte
 // backups in Versions/, replay verbatim across the boundary from tick 0, and
 // maintain exact partial-first-day -> next-day ledger continuity.
 func formerWaterworks(_ root:URL)throws {
@@ -516,13 +516,13 @@ func formerWaterworks(_ root:URL)throws {
 
         // Advance 3 days to verify migration partial first day + complete next day continuity.
         let delta=Season.day*3
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==10)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==11 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
-        Study.require(a.commands.dropFirst(count).filter{(16...17).contains($0.kind)}.map(\.kind)==[16,17])
+        Study.require(a.commands.dropFirst(count).filter{(16...18).contains($0.kind)}.map(\.kind)==[16,17,18])
         if let balOld,let balNow=a.world.atmosphere?.balance(a.world.reservoir) {
-            Study.require(abs(balNow-balOld)<1e-8,"mass balance jumped on v9->v10 migration: \(balNow-balOld)")
+            Study.require(abs(balNow-balOld)<1e-8,"mass balance jumped on v9->v11 migration: \(balNow-balOld)")
         }
-        let ledger=Study.value(a.world.waterLedger,"upgraded v10 archive must have waterLedger")
+        let ledger=Study.value(a.world.waterLedger,"upgraded v11 archive must have waterLedger")
         Study.require(ledger.days.count>=2,"expected migration day + next full day")
         let firstDay=ledger.days[0], secondDay=ledger.days[1]
         Study.require(firstDay.partial,"migration first day must be flagged partial")

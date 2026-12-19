@@ -38,7 +38,7 @@ func journalTests() throws {
 
     // 2. Full history, recent 12 vs all vs milestones, return headline resolution.
     let headline = Study.value(JournalHeadline.resolve(in: loaded, elapsed: elapsed730), "missing 730d return headline")
-    Study.require(headline.title == "初めてのビルが完成しました")
+    Study.require(headline.title == Archive.firstApartment)
     let full = JournalCatalog.build(archive: loaded, horizonTick: loaded.world.tick, filter: JournalFilter(), headline: headline)
     Study.require(full.totalVisibleCount == loaded.history.count && full.totalVisibleCount > 12)
     Study.require(full.entries.count == loaded.history.count && full.evictedCount == 0 && !full.hasEarlierEvicted)
@@ -46,7 +46,7 @@ func journalTests() throws {
 
     let evHome = Study.value(full.entries.first(where: { $0.title == "最初の家が建ちました" }), "missing first home")
     let evShuku = Study.value(full.entries.first(where: { $0.title == "「宿場町」の時代へ" }), "missing shukubamachi")
-    let evBldg = Study.value(full.entries.first(where: { $0.title == "初めてのビルが完成しました" }), "missing first building")
+    let evBldg = Study.value(full.entries.first(where: { $0.title == Archive.firstApartment }), "missing first apartment")
     Study.require(evHome.tick > 0 && evHome.tick < evShuku.tick && evShuku.tick < evBldg.tick && evBldg.tick < loaded.world.tick)
     Study.require(evHome.day >= 2 && evShuku.day > evHome.day && evBldg.day > evShuku.day)
     Study.require(evHome.replayability == .exact && evShuku.replayability == .exact && evBldg.replayability == .exact)

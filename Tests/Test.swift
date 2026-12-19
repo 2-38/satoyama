@@ -1,9 +1,9 @@
 import Foundation
 @main struct Test {
-    static func same(_ a:World,_ b:World) throws {
+    static func same(_ a:World,_ b:World,file:StaticString=#fileID,line:UInt=#line) throws {
         let encoder=JSONEncoder(); encoder.outputFormatting = .sortedKeys
         let left=try encoder.encode(a), right=try encoder.encode(b)
-        Study.require(left==right)
+        Study.require(left==right,"world mismatch at ticks \(a.tick) and \(b.tick)",file:file,line:line)
     }
     static func main() {
         Study.run { try runTests() }
@@ -63,6 +63,12 @@ import Foundation
             try lifetimes(seed,years)
             return
         }
+        if CommandLine.arguments.contains("--housing") {
+            try testHousingMigration()
+            renewalSafetyTests()
+            try housingTests()
+            return
+        }
         if CommandLine.arguments.contains("--year") {try yearTest(CommandLine.arguments.contains("--many"));return}
         if CommandLine.arguments.contains("--speech") {try speechCases(CommandLine.arguments.last!);return}
         if CommandLine.arguments.contains("--visitor-replay") {try visitorReplay();return}
@@ -104,6 +110,9 @@ import Foundation
             return
         }
         movieTimelineTests()
+        try testHousingMigration()
+        renewalSafetyTests()
+        try housingTests()
         try viewpointsTests()
         try viewpointTourTests()
         try journalTests()

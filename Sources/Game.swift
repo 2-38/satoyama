@@ -476,6 +476,7 @@ final class Game:MTKView,MTKViewDelegate {
         addItem("生態系　B",19,true,census)
         addItem("水収支（7日）",340,true,showWaterBudget)
         addItem("ため池・水路を見る",341,world.waterworksSpec.active,false)
+        addItem("住まいを見る",342,canObserveHomes,false)
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
         window?.makeFirstResponder(self)
     }
@@ -724,6 +725,7 @@ final class Game:MTKView,MTKViewDelegate {
         case 300...339:_=handleViewpointTourCommand(j)
         case 340:showWaterBudget.toggle()
         case 341:observeWaterworks()
+        case 342:observeNextHome()
         case 15: hudHidden.toggle();hud.isHidden=hudHidden;renderer.showScale = !hudHidden;tool=0;renderer.preview = .zero;updateToolCursor()
         default: break
         }
@@ -883,7 +885,9 @@ final class Game:MTKView,MTKViewDelegate {
             msg="観察　\(look.kind.title)　Esc 解除"
         }
         if let lot=inspectedLot,msg.isEmpty {
-            if let label=w.farmStatusLabel(lot) {msg=label} else {inspectedLot=nil}
+            if let label=w.farmStatusLabel(lot) {msg=label}
+            else if let label=w.housingLabel(lot) {msg=label+"　Esc 解除"}
+            else {inspectedLot=nil}
         }
         if let s=genealogy,s.group==0,follow==nil {msg="家系記録 #\(s.id+1)　追跡なし"}
         if renderer.underground.mode != 0 {msg=renderer.underground.label+"　W 浸透"}

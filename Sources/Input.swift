@@ -351,15 +351,24 @@ extension Game {
     }
     private func lotHeight(_ j:Int,_ p:P)->Float? {
         let c=world.site(j), a=abs(p-c)
+        if a.x>4 || a.y>4 {return nil}
+        if let house=HomeEnvelope(world,j) {
+            guard a.x<=house.halfX,a.y<=house.halfZ else {return nil}
+            let local=c.y>0 ? c-p:p-c
+            return world.detachedRoofHeight(at:j,local:local).map{$0+0.56}
+        }
         if a.x>3.37 || a.y>3.08 { return nil }
         let lot=world.lots[j]
+        if lot.work>0 && (lot.plan == .flat || lot.plan == .tower) {
+            let floors=lot.plan.floors(at:j)
+            let built=min(floors,Int(world.constructed(lot,j)*Float(floors+1)))
+            return 0.56+Float(built)*2.85+1.05
+        }
         switch lot.use {
         case .home,.shop:return 5.2-a.y*0.55
         case .mill:return 6.3
         case .flat:return 9.2
-        case .tower:
-            var rng=RNG(seed:UInt64(j+112))
-            return Float(Int(rng.r(5,j<12 ? 8:13)))*2.85+0.56
+        case .tower:return Float(lot.use.floors(at:j))*2.85+0.56
         case .farm:return 1.1
         case .vacant:return lot.work>0 ? 3.5:0.56
         }
@@ -524,7 +533,8 @@ extension Game {
         } else {
             // Focus-restoring first click on an inactive window must not drop tracking.
             if !wasWindowKeyOnMouseDown {return}
-            if let groundP=pick(event,allowBuildings:true),
+            let surface=pick(event,allowBuildings:true)
+            if let groundP=surface,
                let farmIdx=world.lots.indices.first(where:{world.lots[$0].use == .farm && world.lots[$0].damage==0 && world.lots[$0].work==0 && lotHeight($0,groundP) != nil}) {
                 var target=activeSurfaceCamera
                 target.center=pos(world.site(farmIdx))+up*0.65
@@ -536,6 +546,10 @@ extension Game {
                 inspectedLot=farmIdx
                 transitionCamera(to:target)
                 refresh()
+                return
+            }
+            if let surface,let j=world.housingSites.first(where:{lotHeight($0,surface) != nil}) {
+                observeHome(j)
                 return
             }
             if event.clickCount>=2,let groundP=pick(event,allowBuildings:false) {

@@ -89,7 +89,7 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     }
 
     // -------------------------------------------------------------------------
-    // 1. Build Hiroshima Bay seed 81 spring v10 world advanced to active chick feeding + active waterworks
+    // 1. Build Hiroshima Bay seed 81 spring v11 world advanced to active chick feeding + active waterworks
     // -------------------------------------------------------------------------
     let zone = TimeZone(secondsFromGMT: 9 * 3600)!
     let spring = Date(timeIntervalSince1970: 1_806_883_200) // 2027-04-05 09:00 JST
@@ -102,8 +102,8 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     hSetting.altitude = Float(hiroshima.heights.reduce(0) { $0 + max($1, 0) }) / Float(hiroshima.heights.count)
 
     var archive = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: spring, zone: zone)
-    Study.require(archive.dynamics == 10 && archive.validClock)
-    Study.require(archive.commands.filter { $0.tick == 0 }.map(\.kind) == [14, 15, 16, 17])
+    Study.require(archive.dynamics == 11 && archive.validClock)
+    Study.require(archive.commands.filter { $0.tick == 0 }.map(\.kind) == [14, 15, 16, 17, 18])
 
     var broodingReached = false
     for _ in 0..<90 {
@@ -116,7 +116,7 @@ func observeIntegrationStudy(_ r: Renderer) throws {
         }
     }
     archive.setInterval(1)
-    Study.require(broodingReached, "expected active brooding nest + active waterworks in Hiroshima spring v10")
+    Study.require(broodingReached, "expected active brooding nest + active waterworks in Hiroshima spring v11")
 
     // Step at 1x until a parent is perched feeding (or at least active brooding at eave) in clear daylight.
     for _ in 0..<2400 {
@@ -442,8 +442,8 @@ func observeIntegrationStudy(_ r: Renderer) throws {
     //    external conflict blocked, Scenery sharing OFF preserved, past never written.
     // -------------------------------------------------------------------------
     do {
-        // 7a. Natural v10 world: unsaved normal ticks + fast-forward days -> J in-flight & settled
-        let termURL = tempDir.appendingPathComponent("term_v10_j_t.plist")
+        // 7a. Natural v11 world: unsaved normal ticks + fast-forward days -> J in-flight & settled
+        let termURL = tempDir.appendingPathComponent("term_v11_j_t.plist")
         let termStore = Store(url: termURL)
         var termArch = loaded
         try termStore.save(&termArch)

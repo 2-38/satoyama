@@ -33,7 +33,7 @@ func integrationStudy(_ r: Renderer) throws {
     hSetting.coastline = true; hSetting.terrain = 1
     hSetting.latitude = hiroshima.lat; hSetting.climate = hiroshima.climate
 
-    // Build an established v9 Hiroshima Bay world (day 185) with multiple completed farms and residents.
+    // Build an established Hiroshima Bay world (day 185) with multiple completed farms and residents.
     var live = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: start, zone: zone)
     _ = live.resume(at: t0 + 185 * Season.day)
     let farms = live.world.lots.indices
@@ -395,7 +395,7 @@ func integrationStudy(_ r: Renderer) throws {
     g.install(other)
     Study.require(g.inspectedLot == nil, "switching world must clear inspectedLot")
 
-    // Advance live v9 world using recorded weather toggle (Event kind 5) + natural weather
+    // Advance the live world using the recorded weather toggle (Event kind 5) + natural weather
     // through rain -> clear return + 畑仕事, then verify byte-identical replay from tick 0!
     var sim = live
     if !sim.world.rain { sim.inject(5, .zero) } // recorded rain toggle (48 pulses)
@@ -444,5 +444,120 @@ func integrationStudy(_ r: Renderer) throws {
     Study.require(simFileAfterReplay == simFileBeforeReplay,
                   "replay enter/exit must not alter world file on disk")
 
+    // Select a real house during construction, use both entry points, and
+    // verify that the same address is inspectable after the work finishes.
+    var village=live
+    for d in 186...430 {
+        village.resume(at:t0+d*Season.day)
+        if village.world.lots.contains(where:{$0.renewal?.target == .twoStorey}) {break}
+    }
+    let address=Study.value(village.world.lots.firstIndex{$0.renewal?.target == .twoStorey})
+    let liveBefore=try encoder.encode(village.world)
+    g.install(village)
+    r.camera=Camera(center:pos(g.world.site(address))+up*2.5,yaw:0.28,pitch:0.86,radius:23)
+    let back=r.camera
+    _=renderFrame()
+    Study.require(g.validateMenuItem(makeMenuItem(342)))
+    g.command(342)
+    Study.require(g.inspectedLot==address && g.note.stringValue.contains("建て替え"))
+    let view=r.camera
+    Study.require(ViewpointOcclusion.isClear(view.viewpointPose.tourPose,in:g.world,extraRoots:r.groveRoots))
+    g.command(200)
+    Study.require(g.inspectedLot==nil && approxCam(r.camera,back))
+    _=renderFrame()
+    let roof=Study.value(project(pos(g.world.site(address))+up*4.2))
+    g.mouseDown(with:makeMouse(.leftMouseDown,roof))
+    g.mouseUp(with:makeMouse(.leftMouseUp,roof))
+    Study.require(g.inspectedLot==address && approxCam(r.camera,view),"clicking roof must inspect the same plot")
+    let liveAfter=try encoder.encode(g.world)
+    Study.require(liveBefore==liveAfter)
+    g.command(0)
+    Study.require(g.inspectedLot==nil)
+    let started=village.world.tick
+    while village.world.lots[address].renewal != nil && village.world.tick-started<40*80 {
+        village.advanceCalendar(Season.pulse,reset:false)
+    }
+    let record=Study.value(village.history.last{$0.title.contains("建て替え")})
+    Study.require(record.tick==village.world.tick && village.world.lots[address].homeStyle == .twoStorey)
+    g.install(village)
+    g.command(342)
+    Study.require(g.inspectedLot==address && g.note.stringValue.contains("二階建て住宅"))
+    Study.require(!g.note.stringValue.contains("建て替え"))
+    print("housing menu, roof click, back, completion and identity OK",address+1,record.tick)
+    village.advanceCalendar(60*Season.day)
+    g.install(village)
+    let block=Study.value(g.world.lots.firstIndex{$0.use == .flat})
+    _=renderFrame()
+    g.observeHome(block)
+    Study.require(g.inspectedLot==block && g.note.stringValue.contains("三階建て"))
+    let roots=r.homeViewRoots
+    let obstacles=ViewpointOcclusion.frontageObstacles(g.world,except:block,trees:roots)
+    let center=g.world.site(block)
+    let front=pos(center)+V(0,0,center.y>0 ? -2.55:2.55)
+    for y:Float in [1.35,5,8.3] {
+        Study.require(!obstacles(r.camera.eye,front+up*y),"the workshop or trees obscure the apartment")
+    }
+    print("apartment entrance and upper floors visible",block+1)
+    // A maple on the river bank used to cover the door of house 12
+    // even when the ray to its roof and the camera itself were clear.
+    let byRiver=11
+    Study.require(g.world.lots[byRiver].use == .home)
+    let maple=pos(P(-2.9,14))+up*4.7
+    let doorway=pos(g.world.site(byRiver))+V(0,1.35,-2.55)
+    for panel:Float in [0,0.35] {
+        let lens=g.world.homeCamera(byRiver,trees:roots,panelFraction:panel)
+        for sample in 0...12 {
+            let point=lens.eye+(doorway-lens.eye)*Float(sample)/12
+            Study.require(distance(point,maple)>4.2,"maple leaves in front of the riverside entrance")
+        }
+    }
+    print("river maple clear of entrance, with and without journal")
+    // A journal jump keeps the chosen camera. A subsequent explicit
+    // inspection must leave the house clear of the open journal.
+    let beforeJournal=try encoder.encode(g.archive.world)
+    g.command(11)
+    g.journalFilter.category=1
+    g.journalFilter.query="#\(address+1) "
+    g.refresh()
+    let events=Study.value(g.journalPanel.catalog).entries.filter {
+        $0.title.contains("二階建て") && $0.title.contains("建て替え")
+    }.sorted{$0.tick<$1.tick}
+    Study.require(events.count==2)
+    for event in events {
+        g.journalSelectedEvent=event.number
+        Study.require(g.activateSelectedJournalEntry())
+        Study.require(!g.validateMenuItem(makeMenuItem(342)))
+        Study.require(g.pollMomentReplay(wait:true) && g.world.tick==event.tick)
+        _=renderFrame()
+        g.command(342)
+        _=renderFrame()
+        Study.require(g.inspectedLot==address && !g.journalPanel.isHidden)
+        let center=pos(g.world.site(address))
+        for x:Float in [-2.8,0,2.8] {
+            let screen=Study.value(project(center+V(x,3.9,0)))
+            Study.require(screen.x<g.journalPanel.frame.minX && screen.y>g.note.frame.maxY)
+        }
+    }
+    let wideFrame=g.frame
+    g.frame=NSRect(x:0,y:0,width:900,height:560)
+    g.resize()
+    g.refresh()
+    g.observeHome(address)
+    let lens=r.camera
+    let projection=lens.vp(Float(g.bounds.width/g.bounds.height))*look(lens.eye,lens.center)
+    let lotCenter=pos(g.world.site(address))
+    for x:Float in [-2.8,2.8] {
+        for z:Float in [-1.9,1.9] {
+            let q=projection*F(lotCenter+V(x,4.4,z),1)
+            let u=CGFloat(0.5+0.5*q.x/q.w)*g.bounds.width
+            Study.require(q.w>0 && u>0 && u<g.journalPanel.frame.minX,"compact journal covers the house")
+        }
+    }
+    g.frame=wideFrame
+    g.resize()
+    g.command(8)
+    let afterJournal=try encoder.encode(g.world)
+    Study.require(g.replay==nil && beforeJournal==afterJournal)
+    print("housing journal: both work events, clear of the open panel, exact return")
     print("INTEGRATION_STUDY_ALL_OK")
 }

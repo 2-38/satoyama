@@ -41,7 +41,7 @@ enum VisitTest {
         Study.require(next.archive.validClock && next.archive.resume(at:cursor)==0)
         if old.elapsed==0 {
             Study.require(active.highRise != nil && active.days>=375)
-            Study.require(next.archive.returnMessage(next.elapsed).contains("最初のビル"))
+            Study.require(next.archive.returnMessage(next.elapsed).contains(Archive.firstApartment))
         } else {
             Study.require(old.span==Season.pulse && active.span==1)
             Study.require(next.elapsed>0 && next.elapsed<Season.hour)

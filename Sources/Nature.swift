@@ -178,9 +178,9 @@ extension Mesh {
         }
     }
     static let riverMaples=[(P(-3.3,-4.5),0x829d42),(P(3.4,9.4),0x798b36),(P(2.7,-12),0x72983e),(P(-2.9,14),0x9b5d2d),(P(-3,-20),0x669832),(P(3.19,18),0x93a533)]
-    func nature(_ coastal:Bool=false,_ basin:Bool=false,unbuilt:Bool=false){
+    func nature(_ coastal:Bool=false,_ basin:Bool=false,unbuilt:Bool=false,recordCedar:((P)->Void)?=nil){
         var rng=RNG()
-        diorama(coastal,basin)
+        diorama(coastal,basin,recordCedar:recordCedar)
         if coastal && instanced {
             BankDaisy.turf(self,BankDaisy.site,0.623)
             BankDaisy.turf(self,BankDaisy.clump,0.631)

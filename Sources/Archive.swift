@@ -78,18 +78,60 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:17,p:.zero)
         commands.append(e);world.act(e)
     }
+    mutating func startHousing(){
+        guard world.season != nil,world.season?.housingVersion==nil else {return}
+        let e=Event(tick:world.tick,kind:18,p:.zero)
+        commands.append(e);world.act(e);dynamics=11
+    }
+    static let firstApartment="初めての集合住宅（三階建て）が完成しました"
+    static let firstBuilding="初めてのビルが完成しました"
+    var firstBuildingNews:News? {
+        history.last{$0.category==1 && ($0.title==Self.firstApartment || $0.title==Self.firstBuilding)}
+    }
+
+    private mutating func recordHousingChanges(since before:[Lot]){
+        for j in before.indices {
+            let old=before[j],now=world.lots[j]
+            if old.use == .home && now.use == .home {
+                if old.renewal==nil,let job=now.renewal {
+                    record(1,"区画 #\(j+1) で\(job.target.label)への建て替えが始まりました")
+                } else if let job=old.renewal,now.renewal==nil,now.homeStyle==job.target {
+                    // A legacy house can still have a seed-derived roof at completion.
+                    var previous=world
+                    previous.lots=before
+                    let from=previous.homeStyle(at:j)
+                    record(1,"区画 #\(j+1) で\(from.label)を\(job.target.label)に建て替えました")
+                }
+            }
+            if old.key==0,now.work>0,now.plan == .flat || now.plan == .tower {
+                let type=now.plan == .flat ? "三階建ての集合住宅":"\(now.plan.floors(at:j))階建ての集合住宅"
+                record(1,"区画 #\(j+1) で\(type)に着工（人口\(world.population)人・定員\(world.housing)人）")
+            }
+            if old.work>0,old.plan == .tower || old.plan == .flat,now.use==old.plan,
+               world.season?.highRise != world.season?.days {
+                record(1,"区画 #\(j+1) に\(now.use.floors(at:j))階建ての集合住宅が完成しました")
+            }
+        }
+    }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
         let former=world.season
+        // Construction is scheduled only when advancing to a new day.
+        // A legacy world's first live step still belongs to its old rules.
+        let formerLots:[Lot]?=former.flatMap { clock in
+            guard clock.housingVersion==1,(clock.elapsed+clock.span)/Season.day != clock.days else {return nil}
+            return world.lots
+        }
         let adopted=world.kennel?.adoptions ?? 0
         let litters=world.kennel?.births ?? 0
         world.step()
-        // The adoption and hydrology rules start on recorded boundaries. Earlier
-        // v7/v8 worlds, including absences before this tick, still replay verbatim.
+        // Upgrades are recorded after the first live step. Playback runs only
+        // the recorded events, so the old timeline stays intact.
         if let s=world.season,s.households==nil {startHouseholds()}
         if let s=world.season,s.hydrology==nil {startHydrology()}
         if let s=world.season,s.waterworks==nil {startWaterworks()}
         if world.season != nil,(world.setting.sparrowVersion ?? 0)<2 {startSparrowNesting()}
+        if let s=world.season,s.housingVersion==nil {startHousing()}
         if world.season?.households != nil {
             if (world.kennel?.adoptions ?? 0)>adopted {
                 let kind=world.kennel?.lastKind==1 ? "犬":"猫"
@@ -112,7 +154,10 @@ struct Archive:Codable {
         if let current=world.season,let before=former {
             if before.camp==nil,current.camp != nil {record(0,"初めて人が訪れ、野営を始めました")}
             if before.settled==nil,current.settled != nil {record(1,"最初の家が建ちました")}
-            if before.highRise==nil,current.highRise != nil {record(1,"初めてのビルが完成しました")}
+            if before.highRise==nil,current.highRise != nil {
+                let flat=before.housingVersion==1 && world.lots.contains{$0.use == .flat}
+                record(1,flat ? Self.firstApartment:Self.firstBuilding)
+            }
             if current.companionWave>before.companionWave {record(0,current.companionWave==1 ? "集落に猫が来ました":"集落に犬が来ました")}
             if current.family/50 != before.family/50 || pop != world.population {
                 for event in world.lineage?.news ?? [] {record(event.kind,event.title)}
@@ -123,6 +168,7 @@ struct Archive:Codable {
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }
         if !dry && world.water<5 { record(3,"深刻な水不足です") }
         if world.effects.contains(where:{$0.kind==4 && $0.tick+19==world.tick}) { record(2,"隕石が落下しました") }
+        if let formerLots {recordHousingChanges(since:formerLots)}
         detect()
         if world.tick%600==0 {
             snapshots.append(Snapshot(world:world,count:commands.count))
@@ -233,7 +279,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=10, a.validClock else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=11, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
@@ -272,7 +318,18 @@ struct Store {
         if fm.fileExists(atPath:url.path) {
             let prior=try load()
             guard prior.id==a.id && prior.generation==a.generation && prior.revision==a.revision else { throw StoreError.conflict }
-            if (prior.dynamics==7 || prior.dynamics==8 || prior.dynamics==9) && (a.dynamics ?? 0)>(prior.dynamics ?? 0) {try preserve(prior)}
+            // A valid in-memory archive can still belong to the wrong side
+            // of the saved boundary. Never backdate the upgrade or rewind it.
+            if prior.dynamics==11 {
+                guard a.dynamics==11,let i=prior.commands.firstIndex(where:{$0.kind==18}),
+                      a.commands.indices.contains(i),a.commands[i].kind==18,
+                      a.commands[i].tick==prior.commands[i].tick else {throw StoreError.version}
+            } else if a.dynamics==11 {
+                guard prior.world.season != nil,
+                      let start=a.commands.dropFirst(prior.commands.count).first(where:{$0.kind==18}),
+                      start.tick-1==prior.world.tick else {throw StoreError.version}
+            }
+            if let version=prior.dynamics,(7...10).contains(version),(a.dynamics ?? 0)>version {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -318,6 +375,7 @@ extension Archive {
         archive.startHydrology()
         archive.startWaterworks()
         archive.startSparrowNesting()
+        archive.startHousing()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
@@ -328,7 +386,7 @@ extension Archive {
         guard let time=world.season else {
             return kind16.isEmpty && world.waterLedger==nil && world.reservoir.pond==nil && world.reservoir.cistern==nil
         }
-        if dynamics==10 {
+        if dynamics==10 || dynamics==11 {
             guard time.waterworks==1,
                   kind16.count==1,
                   kind16[0].tick>=0,kind16[0].tick<=world.tick,
@@ -347,7 +405,7 @@ extension Archive {
     var validSparrowNestingState:Bool {
         guard world.season != nil else {return true}
         let kind17=commands.enumerated().filter{$0.element.kind==17}
-        if dynamics != 10 {
+        if dynamics != 10 && dynamics != 11 {
             return kind17.isEmpty && (world.setting.sparrowVersion ?? 0)<2 && world.ecology.nesting==nil
         }
         let kind16=commands.enumerated().filter{$0.element.kind==16}
@@ -394,13 +452,50 @@ extension Archive {
         }
         return true
     }
+    // Event 18 can share the nesting tick (a new world or a v7–v9 upgrade)
+    // or occur much later (a v10 save). Checkpoints on either side must
+    // agree with the command prefix they represent.
+    private var validHousingHistory:Bool {
+        guard world.validHousingState else {return false}
+        let boundary=commands.firstIndex{$0.kind==18}
+        guard dynamics==11 else {
+            func legacy(_ w:World)->Bool {w.season?.housingVersion==nil && w.validHousingState}
+            return boundary==nil && world.season?.housingVersion==nil
+                && snapshots.allSatisfy{legacy($0.world)}
+                && (migration.map{legacy($0.world)} ?? true)
+        }
+        guard world.season?.housingVersion==1,let boundary,migration==nil else {return false}
+        let start=commands[boundary]
+        guard start.p == .zero,start.name==nil,start.agreement==nil,start.branchID==nil,
+              start.recipient==nil,start.rim==nil,start.cupReturn==nil,start.span==nil else {return false}
+        var next=14, tick=0
+        for event in commands {
+            guard event.tick>=tick,event.tick<=world.tick else {return false}
+            tick=event.tick
+            if (14...18).contains(event.kind) {
+                guard event.kind==next else {return false}
+                next+=1
+            }
+        }
+        return snapshots.allSatisfy { point in
+            guard (0...commands.count).contains(point.count),
+                  point.count==0 || commands[point.count-1].tick<=point.world.tick,
+                  point.count==commands.count || commands[point.count].tick>=point.world.tick else {return false}
+            let active=point.world.tick>=start.tick
+            return point.world.season != nil && point.world.validHousingState
+                && point.world.tick>=0 && point.world.tick<=world.tick
+                && (point.count>boundary)==active
+                && point.world.season?.housingVersion==(active ? 1:nil)
+        }
+    }
     var validClock:Bool {
+        guard validHousingHistory else {return false}
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
         let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil && time.waterworks==nil)
             || (dynamics==8 && time.households==1 && time.hydrology==nil && time.waterworks==nil)
             || (dynamics==9 && time.households==1 && time.hydrology==1 && time.waterworks==nil)
-            || (dynamics==10 && time.households==1 && time.hydrology==1 && time.waterworks==1)
+            || ((dynamics==10 || dynamics==11) && time.households==1 && time.hydrology==1 && time.waterworks==1)
         return compatible && validWaterworksState && validSparrowNestingState && (0...99_999_999_999).contains(anchor) &&
             (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
             && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)
@@ -476,7 +571,9 @@ extension Archive {
             // The journal is intentionally bounded. Its last news item
             // can be a birth even on a visit that saw the first tower.
             let headline:String
-            if let day=current.highRise,day>previous {headline="最初のビルが完成しました"}
+            if let day=current.highRise,day>previous {
+                headline=firstBuildingNews?.title==Self.firstApartment ? Self.firstApartment:"最初のビルが完成しました"
+            }
             else if let day=current.settled,day>previous {headline="最初の家が建ちました"}
             else if current.camp != nil && current.arrival>previous {headline="人が訪れ、野営を始めました"}
             else {

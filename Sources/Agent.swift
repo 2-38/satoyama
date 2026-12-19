@@ -40,6 +40,21 @@ extension Game {
                     entry["moisture"]=m
                     entry["yieldFactor"]=w.farmYieldFactor(m,i)
                 }
+                if w.season?.housingVersion==1 && (b.use.beds>0 || b.plan.beds>0) {
+                    entry["capacity"]=b.use.beds
+                    entry["occupants"]=w.people.filter{w.resident($0)?.home==i}.count
+                    if b.use == .home || b.plan == .home {
+                        entry["homeStyle"]=String(describing:w.homeStyle(at:i))
+                    }
+                    if let day=b.homeSince {entry["completedDay"]=day+1}
+                    if let project=b.renewal {
+                        entry["renewal"]=String(describing:project.target)
+                        entry["progress"]=project.progress
+                    } else if b.work>0 {
+                        entry["plan"]=String(describing:b.plan)
+                        entry["progress"]=w.constructed(b,i)
+                    }
+                }
                 return entry
             }
         }

@@ -9,8 +9,14 @@ extension Mesh {
         let target=lot.work>0 ? lot.plan:lot.use
         var rng=world.landRandom(216+j)
         let first=world.season?.camp==j
-        let cottage=target == .home && (first || rng.r()<0.65)
-        guard lot.damage==0 && (cottage || lot.work>0) else {
+        // Resolving the original style advances the cottage's geometry
+        // stream by its historical lottery draw, except at the first home.
+        var style=target == .home ? lot.resolvedHomeStyle(first:first,rng:&rng):nil
+        let renewal=style == nil ? nil:lot.renewal?.progress
+        if renewal != nil {style=world.visibleHomeStyle(at:j)}
+        let cottage=style == .thatch
+        let detached=style == .modern || style == .twoStorey
+        guard lot.damage==0 && (cottage || detached || renewal != nil || lot.work>0) else {
             plot(j,lot,p,Pergola.view(world,j))
             return
         }
@@ -23,6 +29,19 @@ extension Mesh {
             seedbed(progress,&rng)
         } else if target == .tower || target == .flat || target == .mill {
             raiseBlock(target,j,progress,&rng)
+        } else if detached {
+            detachedHome(j,style == .twoStorey,progress,renewal,rng)
+        } else if let renewal {
+            let traditional=lot.renewal?.target == .tile
+            if cottage {
+                timberHome(1,true,first,&rng,renewal:renewal)
+            } else {
+                // The tile house uses the same garden and roof seed as plot.
+                var garden=RNG(seed:UInt64(j+112))
+                house(false,&garden)
+                tileRepair(renewal)
+            }
+            homeScaffold(renewal,rear:true,cottage:cottage,wood:traditional)
         } else {
             timberHome(progress,cottage,first,&rng)
         }
@@ -144,7 +163,7 @@ extension Mesh {
         }
     }
 
-    private func timberHome(_ t:Float,_ cottage:Bool,_ first:Bool,_ rng:inout RNG) {
+    private func timberHome(_ t:Float,_ cottage:Bool,_ first:Bool,_ rng:inout RNG,renewal:Float?=nil) {
         let x:Float=cottage ? rng.r(2.18,first ? 2.49:2.81):3
         let z:Float=cottage ? rng.r(1.81,2.03):2.25
         let plate:Float=cottage ? rng.r(2.29,2.59):2.83
@@ -224,7 +243,18 @@ extension Mesh {
         box(up*height,V(halfWidth*2,0.135,0.15),slat,2)
         if t>=0.54 {
             if cottage {
-                reedRoof(halfWidth,halfDepth,edge,height,thatch,t>=0.7,&rng)
+                let strip=(renewal ?? 0)>=0.23
+                reedRoof(halfWidth,halfDepth,edge,height,thatch,t>=0.7 && !strip,&rng)
+                if let renewal,strip {
+                    // The lower courses remain in place. Batten the felt
+                    // onto the exposed boards, tucked under the last row.
+                    let eave=V(0,edge,halfDepth)
+                    let rafter=up*height-eave
+                    let slope=normalize(rafter)
+                    let normal=cross(east,slope)
+                    let origin=eave+rafter*0.748+normal*0.078
+                    roofSheet(origin,slope,normal,halfWidth*(0.21+renewal),length(rafter)*0.246,rgb(0xb09365))
+                }
             } else {roof(plate,halfWidth,halfDepth,pitch,&rng)}
         }
         guard t>=0.69 else {return}

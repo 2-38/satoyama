@@ -64,6 +64,9 @@ struct Season: Codable {
     var households:Int?
     var hydrology:Int?
     var waterworks:Int?
+    var housingVersion:Int?
+    var nextRenewal:Int?
+    var crowdedDays:Int?
     var dryTicks:Int?
     var lastArrival = 0
     var pulses: Int { elapsed / Self.pulse }
@@ -296,6 +299,18 @@ extension World {
                 if use == .tower || use == .flat {
                     value += near.contains{lots[$0].use == .shop} ? 1.4:0
                     value -= Float(near.filter{lots[$0].use == .tower || lots[$0].use == .flat}.count)*1.55
+                    if season?.housingVersion==1 {
+                        // Infill near jobs and services, away from the first cottage.
+                        let access=fields.filter{lots[$0].use == .shop || lots[$0].use == .mill}
+                        let walk=access.map{distance(site($0),p)}.min() ?? 35
+                        // Grow by a few floors at a time. Do not place an
+                        // isolated high-rise next to a traditional cottage.
+                        if use == .tower {
+                            let besideCottage=near.contains{lots[$0].use == .home && homeStyle(at:$0) == .thatch}
+                            if besideCottage || use.floors(at:j)>6 || walk>26 {continue}
+                        }
+                        value+=3*(1-smooth(9,25,walk))-2*(1-smooth(10,19,reach))
+                    }
                 } else if !orchard && near.contains(where:{lots[$0].use == .farm}) {
                     value += 0.32
                 }
@@ -503,44 +518,74 @@ extension World {
                 welcomePet(homes,d)
             }
         }
-        guard !activeHazard,!repairs else {return}
+        let renewal=s.housingVersion==1
+        guard !activeHazard,!repairs else {
+            if renewal {s.crowdedDays=0}
+            return
+        }
+        if renewal && ample && !lots.contains(where:{$0.work>0}) {advanceRenewal(&s)}
         for j in lots.indices where lots[j].work>0 {
             // A depleted stockpile must not prevent residents reopening
             // the very fields that can replenish it after a disaster.
             guard ample || (s.households != nil && lots[j].plan == .farm && population>0) else {continue}
             lots[j].work-=1
             if lots[j].work==0 {
+                if renewal {finishConstruction(at:j)}
                 lots[j].use=lots[j].plan;lots[j].plan = .vacant
                 if lots[j].use == .farm && s.hydrology != nil {lots[j].moisture=initialFarmMoisture(j)}
-                if lots[j].use == .home && s.settled==nil {s.settled=d}
+                if renewal && lots[j].use.beds>0 {lots[j].homeSince=d}
+                if lots[j].use == .home && s.settled==nil {
+                    s.settled=d
+                    // The first house replaces the camp on its own parcel.
+                    // Give the founding families their address immediately.
+                    if renewal, var line=lineage {
+                        for i in line.members.indices where line.members[i].alive {line.members[i].home=j}
+                        lineage=line
+                    }
+                }
                 if [.tower,.flat].contains(lots[j].use) && s.highRise==nil {s.highRise=d}
             }
         }
+        let residential=renewal ? residentialProject(&s,ample:ample):nil
+        if renewal && lots.contains(where:{$0.renewal != nil}) {return}
         let needFirstFarm=s.hydrology != nil && farms==0 && !homes.isEmpty && d>=s.arrival+24 && water>4
         guard (ample || needFirstFarm),d>=s.nextProject, !lots.contains(where:{$0.work>0}) else {return}
-        let target: Use
+        var target: Use
         if homes.isEmpty || (housing<min(30, population+4) && d<s.arrival+49) {target = .home}
-        else if era==4 && d>=355 && s.highRise==nil {target = .tower}
-        else if d>=335 && s.highRise==nil {return}
+        else if let residential {target=residential}
+        else if !renewal && era==4 && d>=355 && s.highRise==nil {target = .tower}
+        else if !renewal && d>=335 && s.highRise==nil {return}
         else if farms<1 && d>=s.arrival+24 || farms<2 && era>=1 || farms<3 && era>=2 {target = .farm}
         else if s.households != nil && farms<4 && s.highRise != nil &&
                     Float(population)*0.41+Float(people.count-population)*0.105>13.6 {target = .farm}
-        else if housing<min(34,population+5) {target = .home}
+        else if housing<(renewal ? min(28,population+3):min(34,population+5)) {target = .home}
         else if era>=2 && !lots.contains(where:{$0.use == .shop}) {target = .shop}
         else if era>=3 && !lots.contains(where:{$0.use == .mill}) {target = .mill}
         else if let first=s.highRise, d-first>=48 && d-s.started>=48 {
             let tall=lots.filter{[Use.flat,.tower].contains($0.use)}.count
             let shops=lots.filter{$0.use == .shop}.count
             if shops<min(4,tall+1) {target = .shop}
-            else if tall<6 {target = tall%3==0 ? .tower:.flat}
-            else {return}
-        } else {return}
-        guard let parcel = homes.isEmpty && lots[camp].key==0 ? camp:chooseLand(target,around:camp) else {return}
+            else if !renewal && tall<6 {target = tall%3==0 ? .tower:.flat}
+            else {
+                if renewal {beginRenewal(&s)}
+                return
+            }
+        } else {
+            if renewal {beginRenewal(&s)}
+            return
+        }
+        var selected=homes.isEmpty && lots[camp].key==0 ? camp:chooseLand(target,around:camp)
+        if renewal && target == .tower && selected==nil {
+            target = .flat
+            selected=chooseLand(.flat,around:camp)
+        }
+        guard let parcel=selected else {return}
         // Larger foundations away from the settlement take longer.
-        // The first residential block needs at least ten full work days.
+        // A three-storey block needs at least nine full work days.
         let winter=target == .tower || target == .flat ? Int(max(0,6-temperature)/5):0
         let duration=workDays(target,parcel,camp)+winter
         lots[parcel]=Lot(plan:target,work:duration)
+        if renewal && target == .home {lots[parcel].homeStyle=newHomeStyle(at:parcel)}
         s.started=d;s.nextProject=d+(target == .tower || target == .flat ? 48:14)
         food-=1;spendWater(1,kind:.settlement,floor:0)
     }

@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Permanent pure-Swift cross-feature integration regression suite covering:
-/// 1. v10 migration ordering (14 -> 15 -> 16 -> 17), setting templates, kind=12->17, kind=13, classic isolation
+/// 1. v11 migration ordering (14 -> 15 -> 16 -> 17 -> 18), setting templates, kind=12->17, kind=13, classic isolation
 /// 2. v10 sparrow nesting partial-corruption rejection (non-destructive on Store.load / Store.save)
 /// 3. Strict eave-nest viewpoint occlusion allow-list vs normal strict bounds/obstruction & nest removal fallback
 func observeIntegrationTests() throws {
@@ -21,7 +21,7 @@ func observeIntegrationTests() throws {
     hSetting.terrain = 1
 
     // -------------------------------------------------------------------------
-    // 1. Setting templates, tick-0 ordering (14,15,16,17), kind=12->17, kind=13, classic isolation
+    // 1. Setting templates, tick-0 ordering (14,15,16,17,18), kind=12->17, kind=13, classic isolation
     // -------------------------------------------------------------------------
     var v10Template = hSetting
     v10Template.sparrowVersion = 2
@@ -32,8 +32,8 @@ func observeIntegrationTests() throws {
 
     for (label, template) in [("default", hSetting), ("v10Template", v10Template), ("legacyTemplate", legacyTemplate)] {
         var fresh = Archive.natural(seed: 81, setting: template, region: hiroshima, at: spring, zone: zone)
-        Study.require(fresh.dynamics == 10 && fresh.validClock, "\(label): expected valid v10")
-        Study.require(fresh.commands.filter { $0.tick == 0 }.map(\.kind) == [14, 15, 16, 17], "\(label): expected 14,15,16,17 at tick 0")
+        Study.require(fresh.dynamics == 11 && fresh.validClock, "\(label): expected valid v11")
+        Study.require(fresh.commands.filter { $0.tick == 0 }.map(\.kind) == [14, 15, 16, 17, 18], "\(label): expected 14,15,16,17,18 at tick 0")
         Study.require(fresh.world.setting.sparrowVersion == 2 && fresh.world.ecology.nesting != nil)
         Study.require(fresh.world.season?.waterworks == 1 && fresh.world.waterLedger != nil)
         // Advance with mixed time-speed (kind=13) and verify snapshotless tick-0 replay.
@@ -64,7 +64,7 @@ func observeIntegrationTests() throws {
     Study.require(pureClassic.world.season == nil && (pureClassic.dynamics ?? 1) <= 4)
     for _ in 0..<60 { pureClassic.forward() }
     Study.require(pureClassic.world.season == nil)
-    Study.require(pureClassic.commands.filter { (14...17).contains($0.kind) }.isEmpty)
+    Study.require(pureClassic.commands.filter { (14...18).contains($0.kind) }.isEmpty)
     Study.require(pureClassic.world.ecology.nesting == nil && pureClassic.world.waterLedger == nil)
     Study.require(pureClassic.validClock)
 
@@ -73,12 +73,12 @@ func observeIntegrationTests() throws {
     // -------------------------------------------------------------------------
     var healthy = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: spring, zone: zone)
     healthy.advanceCalendar(45 * Season.day)
-    let healthyURL = tempDir.appendingPathComponent("v10_sparrow_healthy.plist")
+    let healthyURL = tempDir.appendingPathComponent("v11_sparrow_healthy.plist")
     let healthyStore = Store(url: healthyURL)
     try healthyStore.save(&healthy)
     let healthyDiskBytes = try Data(contentsOf: healthyURL)
     let healthyLoaded = try healthyStore.load()
-    Study.require(healthyLoaded.dynamics == 10 && healthyLoaded.validClock)
+    Study.require(healthyLoaded.dynamics == 11 && healthyLoaded.validClock)
 
     let sparrowCorruptions: [(String, (inout Archive) -> Void)] = [
         ("missing_kind17", { $0.commands.removeAll { $0.kind == 17 } }),
@@ -209,7 +209,7 @@ func observeIntegrationTests() throws {
 
     // Verify real Store.openWorld migration path on natural v9:
     // (a) opening at the exact saved wall timestamp (0 absence) keeps v9 untouched & creates no Versions backup;
-    // (b) opening with positive elapsed absence advances via reopen -> v10 (16->17), and first save backs up exact original v9 bytes in Versions/.
+    // (b) opening with positive elapsed absence advances via reopen -> v11 (16->17->18), and first save backs up exact original v9 bytes in Versions/.
     var v9OpenSetting = hSetting
     v9OpenSetting.origin = CivilOrigin(spring, zone)
     v9OpenSetting.sparrowVersion = 1
@@ -232,13 +232,13 @@ func observeIntegrationTests() throws {
     let v9AfterZero = try Data(contentsOf: v9URL)
     Study.require(v9AfterZero == v9OrigBytes)
 
-    // (b) Positive absence elapsed (1 hour) -> reopen transitions to v10 (16 -> 17), first save writes exact original bytes to Versions/
+    // (b) Positive absence elapsed (1 hour) -> reopen transitions to v11 (16 -> 17 -> 18), first save writes exact original bytes to Versions/
     var awayOpen = try v9Store.openWorld(seed: 81, offerNature: false, at: spring.addingTimeInterval(3600))
-    Study.require(awayOpen.elapsed == Season.hour && awayOpen.archive.dynamics == 10 && awayOpen.archive.validClock)
-    Study.require(awayOpen.archive.commands.filter { $0.kind == 16 || $0.kind == 17 }.map(\.kind) == [16, 17])
+    Study.require(awayOpen.elapsed == Season.hour && awayOpen.archive.dynamics == 11 && awayOpen.archive.validClock)
+    Study.require(awayOpen.archive.commands.filter { (16...18).contains($0.kind) }.map(\.kind) == [16, 17, 18])
     Study.require(!FileManager.default.fileExists(atPath: v9BackupURL.path), "Versions backup happens on first save, not before")
     try v9Store.save(&awayOpen.archive)
-    Study.require(FileManager.default.fileExists(atPath: v9BackupURL.path), "first save after v9->v10 openWorld must preserve original bytes in Versions/")
+    Study.require(FileManager.default.fileExists(atPath: v9BackupURL.path), "first save after v9->v11 openWorld must preserve original bytes in Versions/")
     let backupBytes = try Data(contentsOf: v9BackupURL)
     Study.require(backupBytes == v9OrigBytes, "Versions backup bytes must match original v9 plist byte-for-byte")
 
@@ -294,7 +294,7 @@ func observeIntegrationTests() throws {
         }
     }
     nestArchive.setInterval(1)
-    let activeNest = Study.value(foundNest, "expected active brooding nest in Hiroshima spring v10")
+    let activeNest = Study.value(foundNest, "expected active brooding nest in Hiroshima spring v11")
     let eaveSite = Study.value(foundSite, "expected valid eave site for active nest")
     let wNest = nestArchive.world
 
@@ -371,5 +371,5 @@ func observeIntegrationTests() throws {
     Study.require(ViewpointOcclusion.eaveNestLot(for: validEavePose, in: flatRebuiltWorld) == nil)
     Study.require(!ViewpointOcclusion.isClear(validEavePose, in: flatRebuiltWorld, minRadius: 0.45))
 
-    print("observe integration unit tests OK (v10 templates/14-17, sparrow corruption x\(sparrowCorruptions.count), eave occlusion + fallback)")
+    print("observe integration unit tests OK (v11 templates/14-18, sparrow corruption x\(sparrowCorruptions.count), eave occlusion + fallback)")
 }

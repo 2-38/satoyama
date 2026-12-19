@@ -63,12 +63,17 @@ struct ConversationLens {
             let h1=w.resident(a)?.stature(w.familyTime) ?? 1,h2=w.resident(b)?.stature(w.familyTime) ?? 1
             target=(x+y)*0.5+up*((h1+h2)*0.762)
         }
+        let houses=w.lots.indices.compactMap{HomeEnvelope(w,$0)}
         func blocked(_ p:V)->Bool {
             if abs(p.x)>3.85 && abs(p.z)>1.15 && abs(p.x)<31 {
                 let key=P(p.x,p.z)
                 for j in w.lots.indices {
                     let q=abs(key-w.site(j))
                     if q.x>4.16 || q.y>3.87 {continue}
+                    if let house=HomeEnvelope(w,j) {
+                        if q.x<house.halfX+0.2 && q.y<house.halfZ+0.2 && p.y<house.top+0.2 {return true}
+                        continue
+                    }
                     switch w.lots[j].use {
                     case .tower: return p.y<39
                     case .flat: return p.y<16
@@ -87,6 +92,7 @@ struct ConversationLens {
             return false
         }
         func clear(_ v:V,_ dest:V)->Bool {
+            if houses.contains(where:{$0.firstHit(from:v,to:dest) != nil}) {return false}
             for k in 1...12 where blocked(v+(dest-v)*(Float(k)/12)) {return false}
             return true
         }

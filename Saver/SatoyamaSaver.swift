@@ -259,9 +259,18 @@ final class SatoyamaSaver:SaverSurface {
             let target=lot.work>0 ? lot.plan:lot.use
             if target == .vacant || target == .farm {continue}
             if w.season != nil {
+                if let house=HomeEnvelope(w,j) {
+                    result.append(BuildingVolume(origin:origin,angle:turn,
+                        minL:V(-house.halfX,-0.15,-house.halfZ),
+                        maxL:V(house.halfX,house.localTop,house.halfZ)))
+                    continue
+                }
                 var rng=w.landRandom(216+j)
                 let first=w.season?.camp==j
-                let cottage=target == .home && (first || rng.r()<0.65)
+                // Replay the cottage's original draws before calculating yaw.
+                var style=target == .home ? lot.resolvedHomeStyle(first:first,rng:&rng):nil
+                if lot.renewal != nil {style=w.visibleHomeStyle(at:j)}
+                let cottage=style == .thatch
                 if cottage || lot.work>0 {
                     let progress=w.constructed(lot,j)
                     let yaw=cottage ? rng.r(-0.121,0.121):0
@@ -286,6 +295,10 @@ final class SatoyamaSaver:SaverSurface {
                             result.append(BuildingVolume(origin:origin,angle:angle,
                                 minL:V(-sideX,-0.15,backZ),
                                 maxL:V(sideX,plate+0.15,frontZ)))
+                            if lot.renewal != nil {
+                                result.append(BuildingVolume(origin:origin,angle:angle,
+                                    minL:V(-2.20,-0.15,-3.03),maxL:V(2.20,2.60,0)))
+                            }
                             if progress>0.39 {
                                 result.append(BuildingVolume(origin:origin,angle:angle,
                                     minL:V(-(halfWidth+0.20),edge-0.30,-(halfDepth+0.30)),
@@ -293,8 +306,7 @@ final class SatoyamaSaver:SaverSurface {
                             }
                         }
                     } else {
-                        var final=RNG(seed:UInt64(j+112))
-                        let floors=target == .tower ? Int(final.r(5,j<12 ? 8:13)):target == .flat ? 3:2
+                        let floors=target.floors(at:j)
                         let h=Float(floors)*2.85
                         result.append(BuildingVolume(origin:origin,angle:angle,
                             minL:V(-3.45,-0.15,-2.95),
@@ -312,8 +324,7 @@ final class SatoyamaSaver:SaverSurface {
                 result.append(BuildingVolume(origin:origin,angle:turn,
                     minL:V(-3.82,2.56,-3.46),maxL:V(3.82,5.15,3.46)))
             } else {
-                var rng=RNG(seed:UInt64(j+112))
-                let floors=target == .tower ? Int(rng.r(5,j<12 ? 8:13)):target == .flat ? 3:2
+                let floors=target.floors(at:j)
                 let h=Float(floors)*2.85
                 result.append(BuildingVolume(origin:origin,angle:turn,
                     minL:V(-3.60,-0.15,-3.16),maxL:V(3.60,2.88,3.16)))

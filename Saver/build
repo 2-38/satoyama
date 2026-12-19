@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-files=(Sources/{Scaffold,Meadow,KelpBed,BayFish,EagleRay,BayFloor,HoneyCap,Bellis,Tepal,Nectar,Swallowtail,Gastropod,Decapod,StripedSnake,Lacertid,Terrapin,Odonate,Anura,FieldGlass,Sika,Rhinarium,Strand,FacialGrowth,Lapping,Balcony,Veranda,Frontage,Raceme,Wisteria,RoofPlant,RoofPark,Roof,Apartment,RiverMeadow,Shimizu,Grading,RoadLantern,RoadBed,Wiper,Flatbed,Cabin,Fascia,Coachwork,RoadWheel,PanelShop,Incisors,CloseLook,Branchwork,Roadside,Trefoil,RainPool,Topsoil,PawPads,Pant,Visibility,Notions,Footwear,Cooper,Pottery,PortraitLens,Headland,Shelf,Boathouse,Fishery,Pier,Launch,Rigging,Shipwright,Crossing,Gull,Bough,RiverPlume,Rookery,Pinions,Riverside,FieldMarks,Coverts,Lepidoptera,Nocturne,Pipistrelle,Kasa,TimberBridge,Granite,Blossom,Sward,Bark,Evergreen,Canopy,Facades,Engawa,Kawara,Egret,Orbit,Groom,Details,RiverLife,Current,Paving,Construction,Footpaths,Woodland,Seasons,WaterLedger,Waterworks,WaterworksMesh,Ambience,Anatomy,Architecture,Atlas,AvianSkeleton,Basin,Birds,Butterflies,Coast,Community,CompanionCoat,CompanionFace,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,NestMesh,Passer,Plumage,Policy,Relief,Render,ViewpointTour,Scenery,Skeleton,Sparrow,SparrowNest,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
+files=(Sources/{Scaffold,Meadow,KelpBed,BayFish,EagleRay,BayFloor,HoneyCap,Bellis,Tepal,Nectar,Swallowtail,Gastropod,Decapod,StripedSnake,Lacertid,Terrapin,Odonate,Anura,FieldGlass,Sika,Rhinarium,Strand,FacialGrowth,Lapping,Balcony,Veranda,Frontage,Raceme,Wisteria,RoofPlant,RoofPark,Roof,Apartment,RiverMeadow,Shimizu,Grading,RoadLantern,RoadBed,Wiper,Flatbed,Cabin,Fascia,Coachwork,RoadWheel,PanelShop,Incisors,CloseLook,Branchwork,Roadside,Trefoil,RainPool,Topsoil,PawPads,Pant,Visibility,Notions,Footwear,Cooper,Pottery,PortraitLens,Headland,Shelf,Boathouse,Fishery,Pier,Launch,Rigging,Shipwright,Crossing,Gull,Bough,RiverPlume,Rookery,Pinions,Riverside,FieldMarks,Coverts,Lepidoptera,Nocturne,Pipistrelle,Kasa,TimberBridge,Granite,Blossom,Sward,Bark,Evergreen,Canopy,Facades,Engawa,Kawara,Egret,Orbit,Groom,Details,RiverLife,Current,Paving,Construction,RenewedHomes,Footpaths,Woodland,Seasons,Housing,WaterLedger,Waterworks,WaterworksMesh,Ambience,Anatomy,Architecture,Atlas,AvianSkeleton,Basin,Birds,Butterflies,Coast,Community,CompanionCoat,CompanionFace,Cloth,Tableware,ConversationPose,Council,Diorama,Disasters,Divergence,Drinking,Ecology,Effects,Environment,Expression,Garden,Generations,Geography,Geometry,Kin,Leaves,Life,Math,Nature,Neckline,NestMesh,Passer,Plumage,Policy,Relief,Render,ViewpointTour,Scenery,Skeleton,Sparrow,SparrowNest,Species,Streets,Stroll,Town,Traits,Underground,Walkway,Wildlife,World}.swift Saver/SatoyamaSaver.swift)
 if [[ ${1:-} == check ]]; then xcrun swiftc -D SAVER -typecheck "${files[@]}";exit;fi
 mkdir -p .build
 if [[ ${1:-} == display ]]; then
@@ -54,7 +54,7 @@ validate_woodland_bundle() {
     done < <(find "$b/Contents/Resources" -maxdepth 1 -mindepth 1)
     test -d "$b/Contents/Resources/Assets" && test ! -L "$b/Contents/Resources/Assets" || exit 1
     test -s "$b/Contents/Resources/Assets/Scene.msl" || exit 1
-    if [[ "$n" == "11" ]]; then
+    if [[ "$n" == "12" ]]; then
         diff -qr Assets "$b/Contents/Resources/Assets"
     fi
 }
@@ -76,15 +76,15 @@ if [[ ${1:-} == compatible ]]; then
     case "$prev_ver" in
         ""|*[!0-9]*) echo "invalid previous CFBundleVersion: $prev_ver" >&2; exit 1 ;;
     esac
-    if [[ "$prev_ver" -lt 1 || "$prev_ver" -gt 11 ]]; then
+    if [[ "$prev_ver" -lt 1 || "$prev_ver" -gt 12 ]]; then
         echo "unsupported previous CFBundleVersion: $prev_ver" >&2
         exit 1
     fi
     old="$previous/Contents/Resources/Assets"
     validate_resource_tree "$old"
     test -s "$old/Scene.msl"
-    # Verify and retain prior resource-only Woodland bundles (6/7/9/10) unchanged,
-    # accept Woodland11 only if identical to current Assets, and reject unknown/newer generations.
+    # Verify and retain prior resource-only Woodland bundles (6/7/9/10/11) unchanged,
+    # accept Woodland12 only if identical to current Assets, and reject unknown/newer generations.
     shopt -s nullglob
     prior_woodlands=()
     for candidate in "$previous/Contents/Resources"/Woodland*; do
@@ -94,11 +94,18 @@ if [[ ${1:-} == compatible ]]; then
             Woodland7.bundle) validate_woodland_bundle "$candidate" 7; prior_woodlands+=("$candidate") ;;
             Woodland9.bundle) validate_woodland_bundle "$candidate" 9; prior_woodlands+=("$candidate") ;;
             Woodland10.bundle) validate_woodland_bundle "$candidate" 10; prior_woodlands+=("$candidate") ;;
-            Woodland11.bundle) validate_woodland_bundle "$candidate" 11 ;;
+            Woodland11.bundle) validate_woodland_bundle "$candidate" 11; prior_woodlands+=("$candidate") ;;
+            Woodland12.bundle) validate_woodland_bundle "$candidate" 12 ;;
             *) echo "refusing unknown or newer woodland bundle: $base" >&2; exit 1 ;;
         esac
     done
     shopt -u nullglob
+fi
+if [[ ${1:-} == terrain ]]; then
+    xcrun swiftc -O -whole-module-optimization -num-threads 4 -D SAVER -parse-as-library \
+        "${files[@]}" Sources/StudyCheck.swift Tests/Terrain/Check.swift -o .build/terrain-check
+    .build/terrain-check
+    exit
 fi
 if [[ ${1:-} == detail ]]; then
     dir=.build/detail
@@ -134,15 +141,15 @@ xcrun swiftc -D SAVER -O -target arm64-apple-macosx27.0 -module-name SatoyamaSce
 xcrun swiftc -target arm64-apple-macosx27.0 -Xlinker -bundle .build/Scenery.o -o "$d/MacOS/SatoyamaScenery"
 if [[ ${1:-} == compatible ]]; then
     # Only resources go here. There is no loadable code in this bundle.
-    art="$d/Resources/Woodland11.bundle/Contents"
+    art="$d/Resources/Woodland12.bundle/Contents"
     mkdir -p "$art/Resources"
     cat > "$art/Info.plist" <<'BUNDLE'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland11</string>
+<key>CFBundleIdentifier</key><string>run.kan.satoyama.woodland12</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleName</key><string>Woodland</string>
-<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleVersion</key><string>12</string>
 </dict></plist>
 BUNDLE
     ditto Assets "$art/Resources/Assets"

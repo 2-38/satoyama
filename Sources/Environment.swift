@@ -204,7 +204,7 @@ extension World {
                 }
                 let limit:Float=lots[j].use == .tower ? 1.24:lots[j].use == .farm ? 0.72:0.96
                 if severity>limit*earthRNG.r(0.83,1.22) {
-                    lots[j]=Lot(plan:lots[j].use,damage:320+Int(earthRNG.r(0,110)))
+                    lots[j]=Lot(plan:lots[j].use,damage:320+Int(earthRNG.r(0,110)),homeStyle:lots[j].homeStyle)
                     count+=1
                 }
             }

@@ -66,6 +66,59 @@ enum TourTransitionMode: Equatable {
     case dissolve
 }
 
+// Slab test shared by the free camera and saved viewpoints. Use the segment
+// in all three axes so a descending boom can land on the roof as well as a wall.
+private func buildingEntry(from eye: V, to target: V, lo: V, hi: V) -> Float? {
+    let ray = target - eye
+    var near: Float = 0, far: Float = 1
+    for axis in 0..<3 {
+        if abs(ray[axis]) < 1e-6 {
+            if eye[axis] < lo[axis] || eye[axis] > hi[axis] { return nil }
+        } else {
+            let a = (lo[axis] - eye[axis]) / ray[axis]
+            let b = (hi[axis] - eye[axis]) / ray[axis]
+            near = max(near, min(a, b))
+            far = min(far, max(a, b))
+            if near > far { return nil }
+        }
+    }
+    return far > 0 && near < 1 ? near : nil
+}
+
+/// The modern houses in Construction.swift turn by exactly 0 or π. Include
+/// their porches, projecting eaves and temporary scaffold, but leave the
+/// pedestrian entrance at 3.65 m open. Older buildings keep their old bounds.
+struct HomeEnvelope {
+    let site: P
+    let halfX: Float = 3.56, halfZ: Float = 3.03
+    let localTop: Float
+    var bottom: Float { 0.56 - 0.15 }
+    var top: Float { 0.56 + localTop }
+
+    init?(_ w: World, _ j: Int) {
+        let lot = w.lots[j]
+        guard lot.damage == 0, (lot.work > 0 ? lot.plan : lot.use) == .home,
+              lot.homeStyle != nil || lot.renewal != nil else { return nil }
+        let style = w.visibleHomeStyle(at: j)
+        guard style == .modern || style == .twoStorey else { return nil }
+        site = w.site(j)
+        // An occupied renewal always has a roof. Only an empty parcel
+        // progresses through the foundation and bare-frame stages.
+        let t = w.constructed(lot, j)
+        if t < 0.12 { localTop = 0.62 }
+        else if t < 0.23 { localTop = 0.90 }
+        else if t < 0.39 { localTop = 2.85 }
+        else if t < 0.50 { localTop = style == .twoStorey ? 5.65 : 2.85 }
+        else { localTop = style == .twoStorey ? 6.85 : 4.24 }
+    }
+
+    func firstHit(from a: V, to b: V) -> Float? {
+        let lo = V(site.x - halfX, bottom, site.y - halfZ)
+        let hi = V(site.x + halfX, top, site.y + halfZ)
+        return buildingEntry(from: a, to: b, lo: lo, hi: hi).map { $0 * distance(a, b) }
+    }
+}
+
 /// Geometry-level validation and occlusion checks for custom viewpoints across
 /// normal, coastal, volcanic, and multi-era worlds (works at any camera radius).
 enum ViewpointOcclusion {
@@ -138,28 +191,60 @@ enum ViewpointOcclusion {
         return false
     }
 
+    static func building(_ j: Int, in world: World)
+        -> (site: P, halfX: Float, halfZ: Float, minY: Float, maxY: Float)? {
+        if let house = HomeEnvelope(world, j) {
+            return (house.site, house.halfX, house.halfZ, house.bottom, house.top)
+        }
+        let use = world.lots[j].use
+        guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { return nil }
+        let site = world.site(j)
+        let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
+        let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
+        let baseY = floorY(site)
+        let roofHeight: Float
+        switch use {
+        case .tower:
+            roofHeight = max(16.0, Float(use.floors(at:j)) * 2.85 + 1.8)
+        case .flat:
+            roofHeight = 15.5
+        default:
+            roofHeight = 6.8
+        }
+        return (site, halfX, halfZ, baseY - 0.5, max(roofHeight, baseY + roofHeight))
+    }
+
+    /// Check the whole segment to the facade, not just the part nearest
+    /// the camera. A clear view of the roof alone can hide an entire floor.
+    static func frontageObstacles(_ world:World,except site:Int,trees:[P])->(V,V)->Bool {
+        let structures=world.lots.indices.compactMap { j -> (V,V)? in
+            guard j != site,let b=building(j,in:world) else {return nil}
+            let top=world.lots[j].use == .mill ? max(11,b.maxY):b.maxY
+            return (V(b.site.x-b.halfX,b.minY,b.site.y-b.halfZ),V(b.site.x+b.halfX,top,b.site.y+b.halfZ))
+        }
+        let crowns=canopyVolumes(in:world,extraRoots:trees).map{ tree -> CanopyVolume in
+            if max(abs(tree.center.x),abs(tree.center.z))<31 {return tree}
+            // The cedars on the edge of the diorama can be over nine metres tall.
+            return CanopyVolume(center:tree.center+up*0.7,rx:2.1,ry:4.4)
+        }
+        return { eye,front in
+            for (lo,hi) in structures where buildingEntry(from:eye,to:front,lo:lo,hi:hi) != nil {return true}
+            for crown in crowns {
+                let scales=V(crown.rx,crown.ry,crown.rx)
+                let start=(eye-crown.center)/scales,dir=(front-eye)/scales
+                let t=sat(-dot(start,dir)/max(0.0001,dot(dir,dir)))
+                if length_squared(start+dir*t)<1 {return true}
+            }
+            return false
+        }
+    }
+
     static func isCenterInsideBuilding(_ center: V, in world: World) -> Bool {
         for j in world.lots.indices {
-            let use = world.lots[j].use
-            guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
-            let site = world.site(j)
-            let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
-            let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
-            let baseY = floorY(site)
-            let roofHeight: Float
-            switch use {
-            case .tower:
-                var rng = RNG(seed: UInt64(j + 112))
-                roofHeight = max(16.0, Float(Int(rng.r(5, j < 12 ? 8 : 13))) * 2.85 + 1.8)
-            case .flat:
-                roofHeight = 15.5
-            default:
-                roofHeight = 6.8
-            }
-            let maxY = max(roofHeight, baseY + roofHeight)
+            guard let (site, halfX, halfZ, minY, maxY) = building(j, in: world) else { continue }
             if abs(center.x - site.x) <= halfX + 0.3 &&
                abs(center.z - site.y) <= halfZ + 0.3 &&
-               center.y >= baseY - 0.5 && center.y <= maxY {
+               center.y >= minY && center.y <= maxY {
                 return true
             }
         }
@@ -314,24 +399,7 @@ enum ViewpointOcclusion {
         // 3. Building footprints (home, shop, mill, flat, tower) at any radius.
         for j in world.lots.indices {
             if j == activeEaveLot { continue }
-            let use = world.lots[j].use
-            guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
-            let site = world.site(j)
-            let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
-            let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
-            let baseY = floorY(site)
-            let roofHeight: Float
-            switch use {
-            case .tower:
-                var rng = RNG(seed: UInt64(j + 112))
-                roofHeight = max(16.0, Float(Int(rng.r(5, j < 12 ? 8 : 13))) * 2.85 + 1.8)
-            case .flat:
-                roofHeight = 15.5
-            default:
-                roofHeight = 6.8
-            }
-            let minY = baseY - 0.5
-            let maxY = max(roofHeight, baseY + roofHeight)
+            guard let (site, halfX, halfZ, minY, maxY) = building(j, in: world) else { continue }
 
             // 3a. Eye inside or pressed right against a building volume.
             if abs(eye.x - site.x) <= halfX + 0.45 &&
@@ -347,32 +415,9 @@ enum ViewpointOcclusion {
             if abs(midX - site.x) > span || abs(midZ - site.y) > span { continue }
 
             // 3b. Exact 3D ray-AABB intersection from eye (t=0) to center (t=1).
-            var tNear: Float = 0
-            var tFar: Float = 1
-            let bounds: [(o: Float, d: Float, lo: Float, hi: Float)] = [
-                (eye.x, ray.x, site.x - halfX, site.x + halfX),
-                (eye.y, ray.y, minY, maxY),
-                (eye.z, ray.z, site.y - halfZ, site.y + halfZ)
-            ]
-            var hit = true
-            for axis in bounds {
-                if abs(axis.d) < 1e-6 {
-                    if axis.o < axis.lo || axis.o > axis.hi {
-                        hit = false
-                        break
-                    }
-                } else {
-                    let a = (axis.lo - axis.o) / axis.d
-                    let b = (axis.hi - axis.o) / axis.d
-                    tNear = max(tNear, min(a, b))
-                    tFar = min(tFar, max(a, b))
-                    if tNear > tFar {
-                        hit = false
-                        break
-                    }
-                }
-            }
-            guard hit && tFar > 0 && tNear < 1 else { continue }
+            let lo = V(site.x - halfX, minY, site.y - halfZ)
+            let hi = V(site.x + halfX, maxY, site.y + halfZ)
+            guard let tNear = buildingEntry(from: eye, to: center, lo: lo, hi: hi) else { continue }
 
             let targetInsideLot =
                 abs(center.x - site.x) <= halfX + 0.6 &&
@@ -477,24 +522,7 @@ enum ViewpointOcclusion {
         let eyeMargin: Float = world.setting.volcano ? 0.50 : 0.22
         if point.y < groundHeight(at: P(point.x, point.z), in: world) + eyeMargin { return false }
         for j in world.lots.indices {
-            let use = world.lots[j].use
-            guard use == .home || use == .shop || use == .mill || use == .flat || use == .tower else { continue }
-            let site = world.site(j)
-            let halfX: Float = (use == .tower || use == .flat) ? 4.02 : 3.83
-            let halfZ: Float = (use == .tower || use == .flat) ? 3.92 : 3.72
-            let baseY = floorY(site)
-            let roofHeight: Float
-            switch use {
-            case .tower:
-                var rng = RNG(seed: UInt64(j + 112))
-                roofHeight = max(16.0, Float(Int(rng.r(5, j < 12 ? 8 : 13))) * 2.85 + 1.8)
-            case .flat:
-                roofHeight = 15.5
-            default:
-                roofHeight = 6.8
-            }
-            let minY = baseY - 0.5
-            let maxY = max(roofHeight, baseY + roofHeight)
+            guard let (site, halfX, halfZ, minY, maxY) = building(j, in: world) else { continue }
             if abs(point.x - site.x) <= halfX + 0.45 &&
                abs(point.z - site.y) <= halfZ + 0.45 &&
                point.y >= minY && point.y <= maxY + 0.35 {

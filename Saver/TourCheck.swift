@@ -128,10 +128,143 @@ class SaverSurface: NSObject {
         }
     }
 
-    private static func runBuildingAudit(fullHz: Bool) throws {
+    // Mirror Archive.natural's recorded setup without linking the save store
+    // into this offline executable. The original year fixtures remain available.
+    private static func enableHousing(_ w: inout World) {
+        Study.require(w.season != nil, "--housing requires a calendar fixture")
+        for kind in 14...18 { w.act(Event(tick: 0, kind: kind, p: .zero)) }
+    }
+
+    // The triangle collider uses non-instanced geometry. Also verify the actual
+    // fitted parts at each LOD, including netting, roof tiles and the balcony.
+    private static func checkConstructionBounds(_ source: World) {
+        var w = source
+        var pieces = [Piece: [V]](), stages = 0, instances = 0
+        for j in [24, 25, 26, 27] {
+            let days = w.workDays(.home, j, 0)
+            for style in [HomeStyle.modern, .twoStorey] {
+                for work in 0...days {
+                    w.lots[j] = work == 0 ? Lot(use: .home, homeStyle: style)
+                        : Lot(plan: .home, work: work, homeStyle: style)
+                    let box = Study.value(HomeEnvelope(w, j))
+                    let mesh = Mesh(instanced: true)
+                    mesh.build(j, w)
+                    func check(_ p: V, _ shape: Piece? = nil) {
+                        Study.require(abs(p.x - box.site.x) <= box.halfX && abs(p.z - box.site.y) <= box.halfZ &&
+                                      p.y >= box.bottom && p.y <= box.top,
+                                      "construction bound \(style) lot \(j) work \(work) \(String(describing: shape)) \(p) at \(box)")
+                    }
+                    for v in mesh.v { check(v.p.xyz) }
+                    for part in mesh.parts {
+                        if pieces[part.shape] == nil {
+                            pieces[part.shape] = (0...3).flatMap { part.shape.shape($0).v.map { $0.p.xyz } }
+                        }
+                        let t = part.transform
+                        for q in Study.value(pieces[part.shape]) {
+                            let p = t.anchor.xyz + t.x.xyz * q.x + t.y.xyz * q.y + t.z.xyz * q.z
+                            check(p, part.shape)
+                        }
+                        instances += 1
+                    }
+                    stages += 1
+                }
+            }
+        }
+        print("detached bounds", stages, "stages", instances, "fittings", pieces.count, "types, four LODs OK")
+    }
+
+    private static func checkRenewalPhases(_ renderer: Renderer, fullHz: Bool) throws {
+        var setting = Setting()
+        setting.origin = CivilOrigin(Date(timeIntervalSince1970: 1_797_224_400), TimeZone(secondsFromGMT: 32400)!)
+        var w = World(seed: 81, setting: setting)
+        enableHousing(&w)
+        w.season?.camp = 0
+        w.season?.settled = 7
+        w.lots[0] = Lot(use: .home)
+        w.ecology.animals = []
+        checkConstructionBounds(w)
+        var phases = 0, frames = 0, beams = 0
+        let hz = fullHz ? 20 : 1
+        let styles: [HomeStyle] = [.thatch, .tile, .modern, .twoStorey]
+        for j in [24, 26] {
+            let p = w.site(j), door = w.entrance(j)
+            w.people = [Person(species: 0, p: p, goal: p), Person(species: 0, p: door, goal: door)]
+            let high = TourPose(center: V(p.x, 6.0, p.y), yaw: 0, pitch: 0, radius: 1.25)
+            // Keep one live view through the instant a second floor appears.
+            let live = SatoyamaSaver(width: 960, height: 540)
+            for (index, style) in styles.enumerated() {
+                for remaining in index == 0 ? [0] : [8, 5, 4, 1, 0] {
+                    w.lots[j] = Lot(use: .home, homeStyle: remaining == 0 ? style : styles[index - 1])
+                    if remaining > 0 {
+                        w.lots[j].renewal = HomeRenewal(target: style, days: 8, remaining: remaining)
+                    }
+                    let picture = Scenery(w, viewpoints: [high])
+                    let data = Study.value(picture.encoded())
+                    let record = try PropertyListDecoder().decode(Scenery.self, from: data)
+                    let preview = Study.value(record.scene(), "renewal scenery")
+                    let expected = remaining > 4 ? styles[index - 1] : style
+                    Study.require(preview.visibleHomeStyle(at: j) == expected)
+                    Study.require(preview.lots[j].homeStyle == w.lots[j].homeStyle &&
+                                  preview.lots[j].renewal == w.lots[j].renewal)
+                    let collider = BuildingMeshCollider(preview)
+                    let house = Study.value(collider.lots.first { $0.lot == j })
+                    if let box = HomeEnvelope(preview, j) {
+                        Study.require(house.hi.y <= box.top && house.lo.y >= box.bottom &&
+                                      house.hi.x <= p.x + box.halfX && house.lo.x >= p.x - box.halfX &&
+                                      house.hi.z <= p.y + box.halfZ && house.lo.z >= p.y - box.halfZ,
+                                      "mesh outside camera bounds: \(expected) \(remaining), \(house.lo) ... \(house.hi), site \(p)")
+                    }
+                    let eave = SparrowEaveSite.locate(in: preview, lot: j)
+                    if remaining == 0 && (style == .tile || style == .thatch) {
+                        let support = Study.value(eave)
+                        for point in [support.nestWorld, support.perchWorld] {
+                            let hit = Study.value(collider.firstHit(from: point + up * 0.01, to: point - up * 0.01))
+                            Study.require(hit.lot == j && abs(hit.dist - 0.01) < 0.001, "unsupported eave nest")
+                            beams += 1
+                        }
+                    } else { Study.require(eave == nil) }
+                    if remaining > 0 {
+                        var bad = record
+                        bad.plots?[j].renewal?.days = 0
+                        Study.require(bad.scene() == nil, "accepted zero-length renewal")
+                        bad = record
+                        bad.season?.housingVersion = nil
+                        Study.require(bad.scene() == nil, "accepted unversioned renewal")
+                    }
+                    if style == .twoStorey && (remaining == 5 || remaining == 4) {
+                        Study.require(live.load(data, reduced: false, renderer: renderer))
+                        let time: Double = remaining == 5 ? 37 : 38
+                        _ = live.stepCameraOnly(renderer, seconds: time)
+                        Study.require(live.currentShotSummary.custom == (remaining == 5),
+                                      "mid-shot occlusion after second-storey construction")
+                    }
+                    for portrait in [false, true] {
+                        let scene = SatoyamaSaver(width: portrait ? 540 : 960, height: portrait ? 960 : 540)
+                        Study.require(scene.load(data, reduced: portrait, renderer: renderer))
+                        for s in 0..<(12 * hz) {
+                            let cam = scene.stepCameraOnly(renderer, seconds: 24 + Double(s) / Double(hz))
+                            let target = Study.value(scene.activeTrackingTarget, "no entrance shot")
+                            Study.require(target.species == 0 && target.index == 1, "indoor resident selected")
+                            for point in [target.torso, target.head] {
+                                Study.require(collider.firstHit(from: cam.eye, to: point) == nil, "renewal sightline blocked")
+                            }
+                            frames += 1
+                        }
+                    }
+                    phases += 1
+                }
+            }
+            w.lots[j] = Lot()
+        }
+        print("renewal-audit phases", phases, "frontFrames", frames, "beamContacts", beams,
+              "focusHits 0 headHits 0 invalidSnapshotsRejected midShotFallback OK")
+    }
+
+    private static func runBuildingAudit(fullHz: Bool, housing: Bool) throws {
         let device = Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
         let renderer = try Renderer(device)
         renderer.showScale = false
+        if housing { try checkRenewalPhases(renderer, fullHz: fullHz) }
         let seeds: [UInt64] = [81, 13, 37, 2, 18, 43]
         var totalCases = 0, totalTracking = 0, totalResidents = 0, totalPets = 0, totalWild = 0
         var totalFocusHits = 0, totalHeadHits = 0, totalBothHits = 0, casesWithResident = 0
@@ -141,7 +274,7 @@ class SaverSurface: NSObject {
         for north in [false, true] {
             let region = Region.japan(north)
             for night in [false, true] {
-                for year in [false, true] {
+                for year in [false, true] where year || !housing {
                     for seed in seeds {
                         var setting = Setting()
                         setting.coastline = true
@@ -153,6 +286,7 @@ class SaverSurface: NSObject {
                             setting.origin = CivilOrigin(date, TimeZone(secondsFromGMT: 32400)!)
                         }
                         var world = World(seed: seed, setting: setting)
+                        if housing { enableHousing(&world) }
                         if year {
                             world.season?.span = Season.pulse
                             for _ in 0..<(382 * 80) { world.step() }
@@ -261,9 +395,9 @@ class SaverSurface: NSObject {
     static func measure() throws {
         checkResolution()
         var args=Array(CommandLine.arguments.dropFirst())
-        if args.contains("--building-audit") {
+        if args.contains("--building-audit") || args.contains("--renewal-audit") {
             let fullHz = args.contains("--full-hz")
-            try runBuildingAudit(fullHz: fullHz)
+            try runBuildingAudit(fullHz: fullHz, housing: args.contains("--renewal-audit"))
             return
         }
         var seed:UInt64=81
@@ -272,7 +406,7 @@ class SaverSurface: NSObject {
             seed=Study.value(UInt64(args[i+1]),"unsigned seed")
             args.removeSubrange(i...i+1)
         }
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--housing","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let buildingCheck=args.contains("--building-check")
         Study.require(!(buildingCheck && args.contains("--timing")),"do not mix --building-check with --timing")
@@ -319,6 +453,7 @@ class SaverSurface: NSObject {
             setting.origin=CivilOrigin(date,TimeZone(secondsFromGMT:32400)!)
         }
         var world=World(seed:seed,setting:setting)
+        if args.contains("--housing") {enableHousing(&world)}
         if args.contains("--year") || args.contains("--settled") {
             world.season?.span=Season.pulse
             for _ in 0..<((args.contains("--year") ? 382:70)*80) {world.step()}
@@ -354,6 +489,9 @@ class SaverSurface: NSObject {
         Study.require(preview.hasBridge==world.hasBridge && preview.isWilderness==world.isWilderness)
         Study.require(preview.season?.camp==world.season?.camp && preview.population==world.population)
         Study.require(preview.lots.map{$0.key}==world.lots.map{$0.key})
+        Study.require(preview.season?.housingVersion==world.season?.housingVersion)
+        Study.require(preview.lots.map(\.homeStyle)==world.lots.map(\.homeStyle))
+        Study.require(preview.lots.map(\.renewal)==world.lots.map(\.renewal))
         if calendar {Study.require(record.setting?.origin?.midnight==0)}
         if args.contains("--natural") {Study.require(world.isWilderness && world.people.isEmpty)}
         print("calendar",world.clockLabel,world.day,world.settlement,world.population,world.lots.map{$0.key})

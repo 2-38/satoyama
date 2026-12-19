@@ -21,12 +21,39 @@ func lotCenter(_ j:Int)->P {
     return P((j%2==0 ? 1 : -1)*Float(8+9*(j/12)),Float(5+10*(k/4))*(k%4<2 ? -1:1))
 }
 enum Use:Int,Codable { case vacant,home,farm,shop,mill,flat,tower }
+enum HomeStyle:Int,Codable,CaseIterable {
+    case thatch=1, tile, modern, twoStorey
+    var label:String {
+        switch self {
+        case .thatch: return "茅葺きの家"
+        case .tile: return "瓦屋根の家"
+        case .modern: return "平屋住宅"
+        case .twoStorey: return "二階建て住宅"
+        }
+    }
+}
+// Residents keep their address and their beds while one part of a house
+// is rebuilt. This is separate from construction on an empty parcel.
+struct HomeRenewal:Codable,Equatable {
+    var target:HomeStyle
+    var days:Int
+    var remaining:Int
+    var progress:Float {sat(1-Float(remaining)/Float(max(1,days)))}
+}
 struct Lot:Codable {
     var use:Use = .vacant
     var plan:Use = .vacant
     var damage=0
     var work=0
     var moisture:Float?
+    var homeStyle:HomeStyle?
+    var renewal:HomeRenewal?
+    var homeSince:Int? // elapsed day of completion, unknown for inherited stock
+    func resolvedHomeStyle(first:Bool,rng:inout RNG)->HomeStyle {
+        // Keep the original draw even when a plan now names the roof.
+        let cottage=first || rng.r()<0.65
+        return homeStyle ?? (cottage ? .thatch:.tile)
+    }
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
 struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool?; var span:Int? }
@@ -86,7 +113,7 @@ struct World:Codable {
     }
     var day:Int { if let season {return season.days+1};return (tick+800)/2400+1 }
     var seconds:Float { Float(tick)*0.1 }
-    var housing:Int { lots.reduce(0){ $0+($1.use == .home ? 4:($1.use == .flat ? 10:($1.use == .tower ? 14:0))) } }
+    var housing:Int { lots.reduce(0){$0+$1.use.beds} }
     init(seed:UInt64=81,setting:Setting=Setting()){
         ecology=Ecology(seed:seed);community=Community(setting.terrain);self.setting=setting;self.setting.seed=seed;earthRNG.seed=seed ^ 1031
         rng.seed=seed
@@ -110,6 +137,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==18 {startHousing();return}
         if e.kind==17 {
             setting.sparrowVersion=2
             if ecology.animals.contains(where:{$0.species == .sparrow && $0.flight == nil}) {
@@ -150,6 +178,8 @@ struct World:Codable {
             let q=simd_max(abs(site(j)-e.p)-P(3.45,3.1),P.zero)
             if length(q) <= (meteor ? 5.2:1.3) && (lots[j].use != .vacant || lots[j].work>0) {
                 if lots[j].use != .vacant { lots[j].plan=lots[j].use }
+                lots[j].renewal=nil
+                lots[j].homeSince=nil
                 lots[j].use = .vacant; lots[j].work=0; lots[j].damage=meteor ? 360:180
                 lost+=1
             }
@@ -224,11 +254,16 @@ struct World:Codable {
         let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
         let human=resident(a)
         let assigned=a.pet?.home.flatMap{houses.contains($0) ? $0:nil}
-        let home=human?.home ?? assigned ?? (houses.isEmpty ? 0:houses[j%houses.count])
+        var home=human?.home ?? assigned ?? (houses.isEmpty ? 0:houses[j%houses.count])
+        // A house under repair after a disaster cannot shelter its family.
+        // Use the same open address for the whole household until resettlement.
+        if season?.housingVersion==1,!houses.contains(home),let human {
+            home=houses.isEmpty ? -1:houses[human.household%houses.count]
+        }
         let refuge=entrance(home)+P(rng.r(-2,2),0)
         a.next=tick+Int(rng.r(90,230))
         let gift=gifts.last(where:{$0.rim != true && distance($0.p,a.p)<15})
-        let building=lots.firstIndex(where:{$0.work>0 || $0.damage>0})
+        let building=lots.firstIndex(where:{$0.work>0 || $0.damage>0 || $0.renewal != nil})
         let x:[Float]=[1,a.hunger,a.thirst,building==nil ? 0:1,a.experience,a.trait,a.species==0 ? 0:1,rain ? 1:0,gift?.kind==1 ? 1:0,gift?.kind==2 ? 1:0,a.flee>tick ? 1:0,(hour<5 || hour>21) ? 1:0]
         let policy=Policy.shared
         let nature=human?.personality ?? a.pet?.genes.map{simd_clamp($0.temperament+V(a.experience*0.1,0,0),.zero,V(repeating:1))}
@@ -271,8 +306,12 @@ struct World:Codable {
                   let target=lots.indices.filter({lots[$0].use == .farm && farmMoisture($0)>0.82}).max(by:{farmMoisture($0)<farmMoisture($1)}),
                   (choice==2 || rng.r()<0.14) {
             a.intent="畑仕事"; a.goal=entrance(target)+P(rng.r(-2.2,2.2),0)
-        } else if a.species==0, let j=building, choice==2 {
-            a.intent="普請"; a.goal=entrance(j)
+        } else if a.species==0, let site=building, choice==2 {
+            if let spot=constructionPost(at:site,for:j) {
+                a.intent="普請"; a.goal=spot
+            } else {
+                a.intent="休息"; a.goal=refuge
+            }
         } else if a.species != 0 && choice==4 {
             a.intent="ついて行く"
             if let keeper=a.pet?.keeper,let owner=people.first(where:{$0.identity==keeper}),
@@ -367,6 +406,19 @@ struct World:Codable {
             }
             if commute(&a,j) {people[j]=a;continue}
             clearPromenade(&a)
+            if let clock=season, clock.hydrology != nil,
+               !rain, !activeHazard, a.intent=="雨宿り",
+               a.flee<=tick, a.trip==nil, a.atCup==nil, a.assignment==nil,
+               a.crossing==nil || clock.housingVersion==1,
+               !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
+                let grace=clock.span>=600 ? (2+j%3):(40+(j*7)%46)
+                if (clock.dryTicks ?? 0)>=grace {
+                    // A new address may put the trip home across the river.
+                    // Finish crossing in the same lane before choosing a new goal.
+                    if a.crossing != nil {a.intent="散歩"}
+                    if a.next>tick {a.next=tick}
+                }
+            }
             if let sign=a.crossing {
                 let line=0.51*sign
                 let available=people.indices.reduce(Float(5)){ gap,k in
@@ -381,14 +433,6 @@ struct World:Codable {
                 if a.p.x*sign>4.72 {a.crossing=nil}
                 people[j]=a
                 continue
-            }
-            if let clock=season, clock.hydrology != nil,
-               !rain, !activeHazard, a.intent=="雨宿り",
-               a.flee<=tick, a.trip==nil, a.crossing==nil, a.atCup==nil, a.assignment==nil,
-               !(council.map{!$0.complete && (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
-                let dry=clock.dryTicks ?? 0
-                let grace=clock.span>=600 ? (2+j%3):(40+(j*7)%46)
-                if dry>=grace && a.next>tick {a.next=tick}
             }
             if (tick>=a.next || a.flee==tick) && a.trip==nil {decide(&a,j)}
             let lane:Float=a.p.x>0 ? Walkway.bankX:-Walkway.bankX
