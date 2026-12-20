@@ -322,6 +322,7 @@ class Renderer {
     }
     var outposts=[Int:(Int,Batch)]()
     private var port:Batch?,woodlandFloor:Batch?,waterworksBatch:(Int,Batch)?
+    private var station:(Int,Batch)?
     private var bareCoast=false,trailState=0
     // Metal copies these two arrays into the command's own buffers. Keep
     // only their capacity for the next pose, never the world or its mesh.
@@ -631,6 +632,15 @@ class Renderer {
             if let roadside {batches.append(roadside.batch)}
         } else {roadside=nil}
         updatePaving(world)
+        let line=Mesh.railwayStaticKey(world)
+        if line>0 && compareLineage==nil && underground.mode==0 && globe==nil {
+            if station?.0 != line {
+                let rail=Mesh(instanced:true)
+                rail.railwayStatic(world)
+                station=(line,Batch(rail,device))
+            }
+            if let station {batches.append(station.1)}
+        } else if line==0 {station=nil}
         let lights=picture?.windowLight ?? world.windowLight
         #if !SAVER
         let interior=picture==nil && compareLineage==nil && underground.mode==0 && globe==nil ?
@@ -786,11 +796,12 @@ class Renderer {
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if world.waterworksSpec.active {dynamic.waterworksWater(world)}
+        let sweptStart=dynamic.gauze?.i.count ?? 0
         if compareLineage==nil && underground.mode==0 && globe==nil {
             Airliners.draw(dynamic,world,camera,fraction)
+            dynamic.railway(world,fraction)
+            dynamic.streetEquipment(world,camera.eye,fraction)
         }
-        let sweptStart=dynamic.gauze?.i.count ?? 0
-        if compareLineage==nil && underground.mode==0 && globe==nil {dynamic.streetEquipment(world,camera.eye,fraction)}
         let sweptEnd=dynamic.gauze?.i.count ?? 0
         #if DETAIL_STUDY
         stageClock?.actor("marine")
@@ -1473,9 +1484,9 @@ class Renderer {
                     let (gvb,gib)=uploadMesh(a,&gauzeVerts,&gauzeIndices)
                     let translucent=Batch(a,device,template:true,reusedVerts:gvb,reusedIndices:gib)
                     if dynamic === actorsMesh && sweptEnd>sweptStart {
-                        // A swept rotor occupies the disc only for a fraction
-                        // of the exposure. Don't move the distant background
-                        // to rotor depth or create four sharp rings in bokeh.
+                        // Only test depth for vapour, glazing and the moving
+                        // rotor disc. Neither the wake nor a plume of smoke
+                        // should replace the depth of the scene behind it.
                         translucent.draw(e,0..<sweptStart)
                         e.setDepthStencilState(readDepth)
                         translucent.draw(e,sweptStart..<sweptEnd)

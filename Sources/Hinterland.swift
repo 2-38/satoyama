@@ -12,13 +12,12 @@ struct Hinterland:Equatable {
     init(_ w:World,coastal:Bool) {
         seed=w.setting.seed
         self.coastal=coastal
-        rail=false
+        rail=w.horizons.rail != .none
     }
 
     private var phase:Float {
         Float((seed & 65535) % 101)*0.072+(coastal ? 0.71:0)
     }
-    private func railHeight(_ p:P)->Float {ground(p)}
     // The clipped side of each adjoining patch is sampled along exactly
     // the same grid as the existing rim, before the first tree or field.
     func baseLevel(_ p:P)->(Float,Float) {
@@ -27,7 +26,14 @@ struct Hinterland:Equatable {
         if rail {
             let b=P(min(72,max(-72,p.x)),min(58,max(36,p.y)))
             let margin=distance(p,b)
-            if margin<d {return (railHeight(b),margin)}
+            if d>0 {
+                // On the diagonal between the two edges a nearest-edge
+                // choice would leave a step. Match each edge exactly.
+                let village=coastal ? beach(a):ground(a)
+                let weight=smooth(0,1,d/(d+margin))
+                let base=village+(Railway.elevation(b)-village)*weight
+                return (base,min(d,margin))
+            }
         }
         let rim=coastal ? beach(a):ground(a)
         return (rim,d)

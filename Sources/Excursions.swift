@@ -147,6 +147,9 @@ extension Game {
                 let frame=sightseeing(w,index,view)
                 view.lens=frame.camera
                 view.trip=frame
+            } else if lens == .railway && index==0,
+                      let camera=Railway.view(w,fraction,after:view.lens,elapsed:Float(dt),reduced:reduceMotion) {
+                view.lens=camera
             } else if let c=townCamera(lens,index,w,fraction,view) {view.lens=c}
             else {finishExcursion();say("この時点で見られる場所に戻りました");return nil}
         case .home(let place):
@@ -276,7 +279,7 @@ extension Game {
         case .street:return Lookout.stations(world).count
         case .drone:return 3
         case .aircraft:return 2
-        case .railway:return 1
+        case .railway:return 4
         case .spacecraft:return 3
         }
     }
@@ -317,7 +320,9 @@ extension Game {
             case nil:return ""
             }
             return aircraft+(index==0 ? "　並走":"　遠景")+page
-        case .railway:return mode.title+"　Esc 戻る"
+        case .railway:
+            let status=Railway.status(w) ?? mode.title
+            return ["追跡","ホーム","鉄橋","全景"][index]+"　"+status+page
         case .spacecraft:
             let title=["船外","船窓","並走"][index]
             let t=excursion?.age ?? 0
@@ -345,7 +350,14 @@ extension Game {
         case .aircraft:
             guard index==0 || index==1 else {return nil}
             return Airliners.camera(in:w,close:index==0,fraction:f)
-        case .railway:return nil
+        case .railway:
+            switch index {
+            case 0:return Railway.view(w,f,reduced:reduceMotion)
+            case 1:return Camera(center:V(-23.3,6.903,47.001),yaw:-0.37,pitch:0.31,radius:5.72)
+            case 2:return Camera(center:V(7,5.82,Railway.track),yaw:-0.947,pitch:-0.046,radius:11.84)
+            case 3:return Camera(center:V(-6.06,4.08,45.5),yaw:0.32,pitch:0.585,radius:65.34)
+            default:return nil
+            }
         }
     }
 }
