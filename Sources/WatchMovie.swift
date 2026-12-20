@@ -13,6 +13,7 @@ func watchMovie(_ game:Game,to url:URL,width:Int=3840,height:Int=2160,frames:Int
                                                         height: height, mipmapped: false)
     desc.usage = [.renderTarget, .shaderRead]
     let texture = Study.value(r.device.makeTexture(descriptor: desc))
+    let track = CommandLine.arguments.contains("--sound") ? try JourneyTrack(in:url.deletingLastPathComponent()):nil
     let encoder = Process(), pipe = Pipe()
     encoder.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
     encoder.arguments = ["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
@@ -55,11 +56,13 @@ func watchMovie(_ game:Game,to url:URL,width:Int=3840,height:Int=2160,frames:Int
                                bounds: bounds, format: .BGRA8, colorSpace: space)
             }
             try input.write(contentsOf: pixels)
+            try track?.record(game,w,fraction)
         }
     }
     try input.close()
     encoder.waitUntilExit()
     Study.require(encoder.terminationStatus==0)
+    try track?.mux(url)
 }
 
 extension Study {

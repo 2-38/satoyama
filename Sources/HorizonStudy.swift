@@ -65,6 +65,19 @@ func horizonStudy(_ r:Renderer)throws {
     Study.require(g.frozen && g.targetEra==nil && g.effectiveRate==1)
     g.advance(0.25)
     Study.require(g.world.horizons.days<265)
+    for key in ["escape","z","j"] {
+        if !g.showHorizons {Study.press(g,"z")}
+        choose(.orbit)
+        panel.primary.performClick(nil)
+        Study.require(g.targetEra == .orbit && !g.frozen)
+        let prior=g.world.tick
+        if key=="escape" {Study.press(g,"\u{1b}",code:53)}
+        else {Study.press(g,key)}
+        g.advance(0.4)
+        Study.require(g.world.tick==prior && !g.showHorizons && g.frozen && g.targetEra==nil &&
+                      g.lastUseSearch==nil && g.effectiveRate==1,"closing calendar: "+key)
+        if g.journal {g.back()}
+    }
     g.install(a)
     Study.require(!g.showHorizons && g.targetEra==nil)
     a.advanceCalendar(107*Season.day+7238)

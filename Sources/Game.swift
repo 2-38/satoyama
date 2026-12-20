@@ -521,6 +521,9 @@ final class Game:MTKView,MTKViewDelegate {
         window?.makeFirstResponder(self)
     }
     func closeDetails(cancelLifeJump:Bool=true){
+        // A calendar request can run for years. Closing its controls
+        // (including Esc and switching panels) is always a stop as well.
+        if showHorizons && targetEra != nil {stopCalendar(arrived:false)}
         if showLife {
             showLife=false
             lifePanel.dismiss(cancelJump:cancelLifeJump)
@@ -990,7 +993,7 @@ final class Game:MTKView,MTKViewDelegate {
         if let view=outingCaption(w),until<=CACurrentMediaTime() {msg=view}
         if let target=targetEra,replay==nil {
             let purpose=lastUseSearch != nil ? "家で使う時に停止":"\(target.rawValue+1)日目で停止"
-            msg="早送り中　"+purpose+"　空白キーで中止"
+            msg="早送り中　"+purpose+"　空白キーか Esc で中止"
         }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
@@ -1231,15 +1234,16 @@ final class Game:MTKView,MTKViewDelegate {
         }
         centerTrackedActor(w,dt)
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
-        if !testing && now-soundAt>0.05 {
+        if !testing && now-soundAt>(excursion?.town != nil ? 0.020:0.05) {
             soundAt=now
             let fade:Float=creation==nil ? 1:smooth(0.23,0.89,renderer.transition)
-            sound.update(w,camera:renderer.camera,time:w.seconds+(t-1)*0.1,
+            let perspective=JourneySound(w,excursion,fraction:t,paused:frozen,rate:effectiveRate)
+            sound.update(w,camera:excursion?.lens ?? renderer.camera,time:w.seconds+(t-1)*0.1,
                          fade:fade,paused:frozen || (creation != nil && creatingAt == nil),
                          steadyDaylight:renderer.steadyDaylight,
                          underground:renderer.underground.mode != 0,
                          trackedSparrow:watchBird && birdSlot==4 ? observedSparrow:wildlifeID,
-                         trackedSlot:watchBird ? birdSlot:nil)
+                         trackedSlot:watchBird ? birdSlot:nil,travel:perspective)
         }
         // Never block AppKit's main thread when 3 GPU frames are already in flight during interactive play.
         if !testing && measurements==nil {

@@ -217,6 +217,7 @@ final class Soundscape {
     private var levels = SIMD4<Float>(0.2, 0, 1, 0)
     private var coast: Float = 0
     private var scene = BirdSceneState()
+    private var ride = JourneySound()
     private var updateScratch = Array(repeating: BirdEmitter(), count: BirdSceneState.maxEmitters)
     private var lastFade: Float = 1
     private var lastTrackedKey: Int = -1
@@ -230,6 +231,7 @@ final class Soundscape {
                 levels = .zero
                 coast = 0
                 scene.birdGain = 0
+                ride = JourneySound()
             } else {
                 scene.birdGain = lastFade
             }
@@ -402,7 +404,8 @@ final class Soundscape {
 
     func update(_ world: World, camera: Camera, time: Float, fade: Float = 1,
                 paused: Bool = false, steadyDaylight: Bool = false, underground: Bool = false,
-                trackedSparrow: Int? = nil, trackedSlot: Int? = nil) {
+                trackedSparrow: Int? = nil, trackedSlot: Int? = nil,
+                travel: JourneySound = JourneySound()) {
         let parameters = Self.mix(world, camera.center)
         let zoomScale: Float = 1.0 / (1.0 + max(0, camera.radius - 16.0) * 0.0028)
         var adjustedLevels = parameters.0
@@ -433,9 +436,11 @@ final class Soundscape {
         let sceneKey = (world.setting.seed &* 31) ^ UInt64(max(0, world.setting.terrain) * 4 + (world.setting.coastline ? 1 : 0) + (world.community.north ? 2 : 0))
 
         lock.lock()
-        lastFade = fade
-        levels = muted ? .zero : adjustedLevels * fade
-        coast = muted ? 0 : parameters.1 * fade
+        lastFade = fade * travel.outside
+        ride = travel
+        ride.placement *= muted ? 0 : fade
+        levels = muted ? .zero : adjustedLevels * lastFade
+        coast = muted ? 0 : parameters.1 * lastFade
         scene.listenerPos = listenerPos
         scene.listenerRight = right
         scene.hour = world.hour
@@ -443,7 +448,7 @@ final class Soundscape {
         scene.paused = paused
         scene.steadyDaylight = steadyDaylight
         scene.underground = underground
-        scene.birdGain = muted ? 0 : fade
+        scene.birdGain = muted ? 0 : lastFade
         scene.trackedSpecies = trackedSpecies
         if trackedKey != lastTrackedKey {
             lastTrackedKey = trackedKey
@@ -474,6 +479,7 @@ final class Soundscape {
         var level = SIMD4<Float>.zero
 
         var localScene = BirdSceneState()
+        var transit = JourneyMixer(), vehicle = JourneySound()
         var voices = Array(repeating: BirdVoice(), count: 3)
         var rng = RNG(seed: 0x5A70_B1AD)
         var nextCall = BirdCallSpecies.allCases.map { rng.r($0.initialDelayRange.lowerBound, $0.initialDelayRange.upperBound) }
@@ -493,6 +499,7 @@ final class Soundscape {
             guard let self else { return noErr }
             if self.lock.try() {
                 level = self.levels
+                vehicle = self.ride
                 ocean = self.coast
                 localScene.listenerPos = self.scene.listenerPos
                 localScene.listenerRight = self.scene.listenerRight
@@ -704,8 +711,9 @@ final class Soundscape {
                 for j in 0..<frameCount {
                     let rawL = synthL.sample(level, ocean, !hasRealBirds)
                     let rawR = synthR.sample(level, ocean, !hasRealBirds)
-                    var mixL = rawL * 0.84 + rawR * 0.16
-                    var mixR = rawR * 0.84 + rawL * 0.16
+                    let travel = transit.sample(vehicle)
+                    var mixL = rawL * 0.84 + rawR * 0.16 + travel.x
+                    var mixR = rawR * 0.84 + rawL * 0.16 + travel.y
 
                     smoothMasterBird += (targetMasterBird - smoothMasterBird) * masterSlew
 

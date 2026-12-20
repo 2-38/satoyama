@@ -1,0 +1,168 @@
+import Foundation
+import simd
+
+// Values only. Construct on the game thread, never retain a village, a lens,
+// a recording, a bird or a pointer to AVAudioEngine in the audio callback.
+struct JourneySound {
+    var outside:Float=1
+    var placement=P.zero
+    var bass:Float=0,rolling:Float=0,air:Float=0,narrow:Float=0
+    var hz:Float=85,tone:Float=0,second:Float=0,drift:Float=0
+    var hasSource:Bool {placement.x>0 || placement.y>0}
+
+    init() {}
+
+    mutating func place(_ source:V,_ camera:Camera,_ reach:Float) {
+        let delta=source-camera.eye
+        let d=length(delta)
+        let lateral=dot(delta,Soundscape.cameraRight(camera))/max(0.8,d)
+        let pan=min(0.84,max(-0.84,lateral*0.87))
+        let level=1/sqrt(1+(d/reach)*(d/reach))
+        placement=P(sqrt(1-pan),sqrt(1+pan))*level
+    }
+
+    // The train's crank, the steam leaving the funnel and this pulse
+    // all read the same distance. Only the steam engine has exhaust beats.
+    init(train:Railway.Run,lens:Camera) {
+        outside=0.68
+        guard train.active else {return}
+        let line=train.line
+        let moving=smooth(0,2.1,train.speed)
+        let fast=sat(train.speed/16.4)
+        let engine=train.world(V(line.steam ? Railway.Tank.center:0,1.12,0))
+        let source=V(min(50,max(-50,engine.x)),engine.y,engine.z)
+        place(source,lens,line.express ? 17:13)
+        placement*=1-smooth(48,54,abs(engine.x))
+        // A passing train is heard across its length at close range.
+        // Separate the short bogie spacing from the spacing of the joints.
+        let phase=train.distance/11.6
+        let step=phase-floor(phase)
+        let hit=exp(-38*step)+exp(-38*(step<0.161 ? 0.839+step:step-0.161))
+        let span=1-smooth(10,14,abs(engine.x-7))
+        rolling=moving*(0.014+0.034*fast+0.062*hit)
+        bass=moving*(0.069+0.052*span+0.066*fast)
+        air=moving*(0.004+0.018*fast)
+        if train.stopped {
+            let closing=train.dwell-line.dwell
+            let doors=smooth(0.45,0.62,train.dwell)*(1-smooth(1.21,1.54,train.dwell)) +
+                       smooth(-1.89,-1.67,closing)*(1-smooth(-1.07,-0.81,closing))
+            air+=0.028*doors
+            rolling+=0.007*doors
+        }
+        if line.steam {
+            let exhaust=0.5+0.5*cos(4*train.distance/Railway.Tank.radius)
+            let stroke=moving*exhaust*exhaust
+            air+=0.007+0.041*stroke
+            bass+=0.149*stroke
+            rolling+=0.047*stroke
+        } else {
+            hz=72+10.4*train.speed
+            tone=0.0026+0.006*moving+0.004*fast
+            second=0.003*moving
+            drift=2.03
+        }
+    }
+
+    init(drone:SurveyFlight,lens:Camera) {
+        outside=0.25
+        place(drone.position,lens,3.84)
+        // Two blades per rotor at 9.375 revolutions per 100 ms. Two
+        // slightly detuned pairs, a harmonic and a little broadband wash.
+        hz=187.5+2.1*drone.velocity.y
+        tone=0.008;second=0.006;drift=1.012
+        narrow=0.003;air=0.012;rolling=0.024
+    }
+
+    init(plane:Airliners.Flight,lens:Camera) {
+        outside=0.13
+        place(plane.center,lens,3*plane.design.length)
+        let load=0.88+0.12*plane.flap/0.146
+        switch plane.design {
+        case .propeller:
+            hz=86+2*plane.bank;tone=0.014;second=0.006;drift=1.027
+            narrow=0.003;air=0.016;rolling=0.044;bass=0.147
+        case .fourJet,.twinJet:
+            hz=(plane.design == .fourJet ? 348:245)*load
+            tone=0.004;second=0.0016;drift=1.012
+            air=0.036*load;rolling=0.044;bass=0.185*load
+        case .blended:
+            hz=128.4*load;tone=0.003;second=0.001;drift=2.018
+            air=0.017*load;rolling=0.024;bass=0.087
+        }
+    }
+
+    init(voyage:SpaceVoyage) {
+        outside=0
+        if voyage.cabin {
+            // Inside the pressure vessel even in orbit there is a fan.
+            // The motor and staging are transmitted through the structure.
+            placement=P(repeating:1)
+            hz=108;tone=0.002;second=0.001;drift=1.989
+            air=0.002;rolling=0.011
+            let thump=exp(-13*abs(voyage.time-22))
+            bass=0.052+0.145*voyage.motor+0.21*thump
+        } else {
+            let atmosphere=1-smooth(2100,39000,voyage.altitude)
+            let amount=voyage.motor*atmosphere
+            placement=P(repeating:amount)
+            bass=0.392;rolling=0.086;air=0.033
+        }
+    }
+
+    init(_ w:World,_ view:Excursion?,fraction:Float,paused:Bool,rate:Int) {
+        self.init()
+        guard let v=view else {return}
+        if v.home != nil {outside=0.37;return}
+        if v.town == .spacecraft {
+            outside=0
+            if !v.holdingTrip,let trip=v.trip {self=Self(voyage:trip)}
+            return
+        }
+        if v.town == .aircraft || v.town == .drone {outside=0.21}
+        guard !paused,rate<=4 else {return}
+        switch v.town {
+        case .railway:
+            if let train=Railway.run(w,fraction) {self=Self(train:train,lens:v.lens)}
+        case .aircraft:
+            if let plane=Airliners.flight(w,fraction) {self=Self(plane:plane,lens:v.lens)}
+        case .drone:
+            if w.horizons.drone {self=Self(drone:SurveyFlight(w,fraction),lens:v.lens)}
+        default:break
+        }
+    }
+}
+
+// 48 kHz. Two noise streams share a low frequency source and diverge in
+// the air band. Slew the envelopes with no allocations or blocking calls.
+// The local RNG cannot change any simulated event, even in a long replay.
+struct JourneyMixer {
+    private var rng=RNG(seed:0x59776749)
+    private var phase:Float=0,other:Float=0
+    private var noise=P.zero,mid=P.zero,low=P.zero,dc=P.zero
+    private var levels=F.zero,pitch=F.zero,pan=P.zero,hz:Float=85
+    private var tail=0
+    mutating func sample(_ s:JourneySound)->P {
+        if s.hasSource {
+            if tail==0 {hz=s.hz;pitch.z=s.drift}
+            tail=18000
+        } else if tail>0 {
+            tail-=1
+        } else {return .zero}
+        pan+=(s.placement-pan)*0.00125
+        levels+=(F(s.bass,s.rolling,s.air,s.narrow)-levels)*0.00112
+        pitch+=(F(s.tone,s.second,s.drift,0)-pitch)*0.00074
+        hz+=(s.hz-hz)*0.00065
+        phase+=hz*(tau/48000);other+=hz*pitch.z*(tau/48000)
+        if phase>=tau {phase-=tau}
+        if other>=tau {other-=tau}
+        let mixed=sin(phase)*pitch.x+sin(other)*pitch.y+sin(phase*2)*levels.w
+        let center=rng.r(-1,1)
+        let hiss=0.75*P(repeating:center)+0.25*P(rng.r(-1,1),rng.r(-1,1))
+        noise+=(hiss-noise)*0.49
+        mid+=(noise-mid)*0.176
+        low+=(mid-low)*0.035
+        dc+=(low-dc)*0.005
+        let body=(low-dc)*levels.x+(mid-low)*levels.y
+        return (body+(noise-mid)*levels.z+P(repeating:mixed))*pan
+    }
+}
