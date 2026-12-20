@@ -214,6 +214,12 @@ class Renderer {
     var visiting:HouseVisit?
     var voyage:SpaceVoyage?
     private let orbital:OrbitalRenderer
+    private let monitorPipe:MTLRenderPipelineState
+    var monitorChannel:Lookout?
+    private var outdoor:Renderer?
+    private var received:(post:Lookout,tick:Int)?
+    private(set) var monitorTexture:MTLTexture?
+    private(set) var monitorFrames=0
     private var openRoom:(RoomCut,Batch)?
     private var distantFields:(Hinterland,Batch)?
     #endif
@@ -366,6 +372,9 @@ class Renderer {
     var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,volcano:Batch?
     func region(_ r:Region?,_ seed:UInt64) {
+        #if !SAVER
+        endMonitor()
+        #endif
         resetWeatherBlend()
         animalWorld=nil
         coast=nil;tile=nil;seafloor=nil
@@ -413,7 +422,7 @@ class Renderer {
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
         var modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
         #if !SAVER
-        modules.append("Voyage.msl")
+        modules+=["Voyage.msl","Monitor.msl"]
         #endif
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
@@ -463,6 +472,9 @@ class Renderer {
                 throw error
             }
         }
+        #if !SAVER
+        monitorPipe=try pipeline("monitorVS","monitorFS")
+        #endif
         topsoil=try Topsoil(d,lib,url)
         #if DETAIL_STUDY
         groom=meshShading ? try Groom(d,lib):nil
@@ -553,6 +565,80 @@ class Renderer {
         water=try WaterSheet(d,m.riffles,lib,currents)
         shade=texture(4096,4096,.depth32Float)
     }
+    #if !SAVER
+    // A second optical centre needs its own depth, pose interpolation, mesh
+    // rings, and camera caches. Share the library, uploaded landscape and
+    // immutable pipelines. Both passes are encoded serially on one queue.
+    private init(monitoring r:Renderer) {
+        device=r.device;queue=r.queue
+        leaves=r.leaves;needles=r.needles;airVolume=r.airVolume;flatVolume=r.flatVolume
+        dermis=r.dermis;undertone=r.undertone;ocular=r.ocular
+        soil=r.soil;soilClip=r.soilClip;coastPipe=r.coastPipe;coastClip=r.coastClip
+        mountainPipe=r.mountainPipe;mountainClip=r.mountainClip
+        scene=r.scene;figures=r.figures;opaque=r.opaque;actors=r.actors;shadow=r.shadow
+        sky=r.sky;skyReflect=r.skyReflect;post=r.post;planet=r.planet;section=r.section
+        separate=r.separate;aperture=r.aperture;portraitPass=r.portraitPass
+        less=r.less;readDepth=r.readDepth;backgroundDepth=r.backgroundDepth
+        particles=r.particles;spray=r.spray
+        worldBatch=r.worldBatch;fittings=r.fittings;groom=r.groom;topsoil=r.topsoil
+        meadow=r.meadow;patches=r.patches;water=r.water;currents=r.currents;gauze=r.gauze
+        awns=r.awns;dewdrop=r.dewdrop;fin=r.fin;windshield=r.windshield
+        pool=r.pool;film=r.film;splash=r.splash;orbital=r.orbital;monitorPipe=r.monitorPipe
+        coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter
+        coastalPerimeter=r.coastalPerimeter;seafloor=r.seafloor;tile=r.tile
+        baySpan=r.baySpan;bayCenter=r.bayCenter;maps=r.maps
+        woodlandFloor=r.woodlandFloor;port=r.port;station=r.station;waterworksBatch=r.waterworksBatch
+        tiles=r.tiles;parcelRoots=r.parcelRoots;forests=r.forests
+        shade=texture(2048,2048,.depth32Float)
+        depthOfField=false
+    }
+    func endMonitor() {
+        monitorChannel=nil;received=nil;monitorTexture=nil;outdoor=nil;monitorFrames=0
+    }
+
+    // At most one image per simulated tick (10 Hz at 1x). A paused image
+    // can be inspected from any desk angle without another outdoor draw.
+    private func receive(_ world:World,_ room:RoomPlan?)->DeskScreen? {
+        guard let post=monitorChannel,let room,let desk=room.computer,desk.model == .notebook,
+              Lookout.stations(world).contains(post) else {return nil}
+        let screen=DeskScreen(desk,room.shell)
+        guard dot(camera.eye-screen.center,screen.normal)>0.007 else {return nil}
+        if outdoor==nil {
+            outdoor=Renderer(monitoring:self)
+            monitorTexture=texture(960,540,.bgra8Unorm)
+        }
+        guard let r=outdoor,let frame=monitorTexture else {return nil}
+        if received?.post != post || received?.tick != world.tick {
+            r.camera=post.camera
+            r.fraction=fraction
+            r.studySunHour=studySunHour
+            r.steadyDaylight=steadyDaylight
+            // Only the closed, exterior world enters this pass. No HUD,
+            // inspection state, secondary feed or saved recording.
+            let command=r.draw(world,frame)
+            command.label="Street view"
+            command.commit()
+            received=(post,world.tick)
+            monitorFrames+=1
+        }
+        return screen
+    }
+
+    private func display(_ panel:DeskScreen,_ e:MTLRenderCommandEncoder,_ world:World) {
+        guard let frame=monitorTexture,let post=monitorChannel else {return}
+        let p=panel.center,x=panel.x,y=panel.y
+        var corners=M(matrix*F(p-x-y,1),matrix*F(p+x-y,1),matrix*F(p-x+y,1),matrix*F(p+x+y,1))
+        let facing=max(0,min(1,dot(normalize(camera.eye-p),panel.normal)))
+        var light=F(Float(post.rawValue),Float(Lookout.stations(world).count),facing,0)
+        e.setDepthStencilState(less)
+        e.setRenderPipelineState(monitorPipe)
+        e.setVertexBytes(&corners,length:MemoryLayout<M>.stride,index:0)
+        e.setFragmentTexture(frame,index:0)
+        e.setFragmentBytes(&light,length:MemoryLayout<F>.stride,index:0)
+        e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
+    }
+    #endif
+
     func texture(_ w:Int,_ h:Int,_ format:MTLPixelFormat)->MTLTexture {
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:format,width:w,height:h,mipmapped:false)
         desc.storageMode = .private; desc.usage=[.renderTarget,.shaderRead]
@@ -646,6 +732,7 @@ class Renderer {
         #if !SAVER
         let interior=picture==nil && compareLineage==nil && underground.mode==0 && globe==nil ?
             visiting.flatMap{RoomPlan(world,$0)}:nil
+        let screen=receive(world,interior)
         if interior==nil {openRoom=nil}
         if airborne && !world.setting.volcano && underground.mode==0 {
             let key=Hinterland(world,coastal:coast != nil)
@@ -1496,6 +1583,9 @@ class Renderer {
                         translucent.draw(e,sweptEnd..<translucent.count)
                     } else {translucent.draw(e)}
                 }
+                #if !SAVER
+                if let screen {display(screen,e,world)}
+                #endif
                 let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
                 if saver.x != 0 && portraitPass != nil && globe==nil {
                     if silk?.storageMode != .private {silk=texture(w,h,.rgba16Float)}

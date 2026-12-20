@@ -302,6 +302,8 @@ struct IndoorDevice {
 
     // A parked device shares just the case and display with the portable
     // version. A key cannot descend on its own, nor can a document advance.
+    private static var deskBase:Panel {Panel(up*0.005,east,south,0.302,0.211,0.010)}
+    static var deskDisplay:Panel {lid(deskBase,1,1)}
     fileprivate init?(_ kind:DomesticActivity,_ lid:Float,_ power:Bool,_ id:Int,_ seconds:Double) {
         guard kind == .notebook || kind == .smartphone else {return nil}
         let opening:Float=kind == .notebook ? sat(lid):1
@@ -311,7 +313,7 @@ struct IndoorDevice {
         motion=Motion(id,0,false)
         leftLeaf=nil;rightLeaf=nil
         if kind == .notebook {
-            let deck=Panel(up*0.005,east,south,0.302,0.211,0.010)
+            let deck=Self.deskBase
             base=deck;canvas=Self.lid(deck,1,opening)
         } else {
             // Rest on the lower rim and the slight raised camera bezel.

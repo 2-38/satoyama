@@ -12,6 +12,7 @@ struct HomeDesk:Equatable {
     let heading:Float
     let code:Int
     static let surface:Float=0.726
+    static let terminalOffset=P(-0.053,0.081)
     static let extent=P(0.81,1.397)
 
     init?(_ w:World,_ shell:RoomShell,_ layout:HouseLayout,_ side:Float) {
@@ -313,7 +314,7 @@ extension Joinery {
         let base=m.base,x=m.right,z=m.forward
         // Device +Z points away from the typist, towards the lid hinge.
         let angle=desk.heading+Float.pi
-        let computer=base-x*0.053+z*0.081
+        let computer=base+x*HomeDesk.terminalOffset.x+z*HomeDesk.terminalOffset.y
         m.householdTerminal(.notebook,at:computer,facing:angle,open:1,powered:desk.on,id:desk.code,detail:true)
         guard desk.phone else {return}
         let at=V(0.334,0,0.113),caseAngle:Float=0.155

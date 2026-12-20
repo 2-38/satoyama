@@ -15,6 +15,7 @@ struct Excursion {
     var age:Float=0
     var manual=false
     var trip:SpaceVoyage?
+    var monitor:MonitorVisit?
     var holdingTrip=false
     var angle:Float=0,tilt:Float=0,magnification:Float=1
     var river:RiverView? {
@@ -51,6 +52,7 @@ extension Game {
 
     func finishExcursion() {
         guard excursion != nil else {return}
+        renderer.endMonitor()
         excursion=nil
         lastView=nil
         heldCameraKeys.removeAll()
@@ -124,13 +126,15 @@ extension Game {
         case let .town(lens,index):
             return townCaption(lens,index,w)
         case .home(let place):
+            if let feed=view.monitor {return monitorCaption(feed,w)}
             guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
             let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
             let people=here.filter{w.people[$0].species==0}.count
             let pets=here.count-people
             let state=room.lobby ? "":here.isEmpty ? "　留守":"　在宅 \(people)人"+(pets>0 ? "・\(pets)匹":"")
             let tip=room.levels>1 ? "　⇧E 階":""
-            let controls=bounds.width<980 ? "":"　Tab 隣家"
+            let station=w.horizons.streetCamera && RoomPlan(w,place)?.computer?.model == .notebook
+            let controls=station ? (bounds.width<1040 ? "　↵ 街頭カメラ":"　↵ 街頭カメラ　Tab 隣家"):(bounds.width<980 ? "":"　Tab 隣家")
             return "区画 \(place.lot+1)　"+room.title(w)+state+tip+controls+"　E 外へ"
         }
     }
@@ -156,6 +160,14 @@ extension Game {
             guard RoomShell(w,place) != nil else {
                 finishExcursion();say("この住まいに入れなくなったため外に戻りました");return nil
             }
+            if let feed=view.monitor {
+                if !Lookout.stations(w).contains(feed.channel) || RoomPlan(w,place)?.computer?.model != .notebook {
+                    renderer.endMonitor()
+                    view.monitor=nil
+                    view.lens=feed.returnLens
+                    say("この時点の家ではカメラを見られません")
+                }
+            }
         }
         if !view.holdingTrip {view.age+=Float(max(0,min(0.1,dt)))}
         excursion=view
@@ -167,6 +179,7 @@ extension Game {
     @discardableResult
     func moveExcursion(yaw:Float=0,pitch:Float=0,zoom:Float=1,pan:P = .zero)->Bool {
         guard var view=excursion else {return false}
+        if view.monitor?.enlarged==true {return true}
         var c=view.lens
         switch view.destination {
         case let .town(kind,index):
@@ -214,7 +227,19 @@ extension Game {
 
     func roomClick(_ e:NSEvent) {
         guard var view=excursion,let at=view.home,let room=RoomPlan(world,at) else {return}
+        if view.monitor?.enlarged==true {
+            if e.clickCount==1 {toggleMonitor()}
+            return
+        }
         let (o,d)=ray(e)
+        if let desk=room.computer,desk.model == .notebook,DeskScreen(desk,room.shell).hit(o,d) {
+            if e.clickCount==1 {toggleMonitor()}
+            return
+        }
+        if view.monitor != nil {
+            if e.clickCount==1 {monitorBack()}
+            return
+        }
         var score=Float.infinity
         var focus:V?
         var target:RoomMat?
@@ -267,7 +292,8 @@ extension Game {
         guard let trip=excursion else {return}
         let step=backwards ? -1:1
         switch trip.destination {
-        case .home:nextRoom(backwards:backwards)
+        case .home:
+            if trip.monitor != nil {nextChannel(step)} else {nextRoom(backwards:backwards)}
         case .river:openRiver(step)
         case .town(let mode,let index):
             let n=townScenes(mode)

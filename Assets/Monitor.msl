@@ -1,0 +1,43 @@
+// Pixels on the open laptop. The blue-black lower bezel and its selector
+// stay attached to the physical display when the player orbits the desk.
+struct MonitorVarying {
+    float4 position [[position]];
+    float2 uv;
+};
+vertex MonitorVarying monitorVS(uint k [[vertex_id]],constant float4 *corners [[buffer(0)]]) {
+    float2 st=float2(k&1,k>>1);
+    return {corners[k],float2(st.x,1.-st.y)};
+}
+
+fragment half4 monitorFS(MonitorVarying p [[stage_in]],texture2d<float> frame [[texture(0)]],
+                         constant float4 &indicator [[buffer(0)]]) {
+    constexpr sampler monitorSampler(filter::linear,address::clamp_to_edge);
+    // The active matrix has a 1.65:1 aspect. Fit the 16:9 street view
+    // without squeezing it. The unused strip is the channel selector.
+    float2 st=p.uv;
+    float2 coord=float2(st.x,(st.y-.013)/.925);
+    float3 c=frame.sample(monitorSampler,coord).rgb;
+    // Resolve the incoming display curve back to scene radiance before
+    // the main lens. Limit white to a small luminous indoor display.
+    float3 t=pow(min(c,float3(.965)),float3(2.2));
+    float3 a=2.51-2.43*t, b=.03-.59*t;
+    float3 rgb=(sqrt(b*b+.56*a*t)-b)/(2.*a);
+    float3 glass=float3(.003,.0048,.006);
+    float facing=indicator.z;
+    rgb=glass+rgb*(.64+.26*facing);
+    if(coord.y<0. || coord.y>1.) {
+        rgb=glass;
+        for(int j=0;j<3;j++) {
+            float x=.5+.04*(float(j)-.5*(indicator.y-1.));
+            float d=length(float2((st.x-x)*1.65,st.y-.968));
+            float edge=max(.0008,fwidth(d)*.58);
+            if(j<int(indicator.y)) {
+                float lit=1.-smoothstep(.009-edge,.009+edge,d);
+                rgb+=lit*(j==int(indicator.x) ? float3(.054,.57,.41):float3(.045,.072,.079));
+            }
+        }
+    }
+    float sheen=pow(1.-facing,4.);
+    rgb=mix(rgb,float3(.079,.091,.106)*(.52+.48*st.x),.012+.55*sheen);
+    return half4(half3(rgb),0.h);
+}

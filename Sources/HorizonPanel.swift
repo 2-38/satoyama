@@ -276,7 +276,6 @@ final class HorizonPanel:NSView {
             b.setAccessibilityLabel(mode.action)
         }
         usage.action=#selector(watchUse(_:))
-        usage.toolTip="今の村を最長1日進めて、家で使っている人が見つかったら一時停止します"
         primary.action=#selector(activate(_:));secondary.action=#selector(rewind(_:))
         back.action=#selector(toLive(_:));back.title="現在へ"
     }
@@ -306,7 +305,8 @@ final class HorizonPanel:NSView {
         }
     }
     @objc func watchUse(_ sender:NSButton) {
-        if let era=last {game?.seekUse(era)}
+        if last == .street {game?.findMonitor()}
+        else if let era=last {game?.seekUse(era)}
     }
     @objc func activate(_ sender:NSButton) {
         guard let g=game,let selected=last else {return}
@@ -405,11 +405,14 @@ final class HorizonPanel:NSView {
             message="\(focus.rawValue+1)日目の村を再生　実際の普及時期は村ごとに異なります"
         }
         label(note,y+82,11.5,.medium,message)
-        usage.isHidden = !(ready && live && !g.readonly && g.targetEra==nil &&
-            focus.handheld(now) != nil && g.canVisitRoom)
+        let monitor=focus == .street && now.streetCamera
+        let find=live && !g.readonly && focus.handheld(now) != nil
+        usage.isHidden = !(ready && g.targetEra==nil && g.canVisitRoom && (monitor || find))
         note.isHidden = !usage.isHidden
         if !usage.isHidden {
-            usage.title="使う人を探して早送り（最長1日）"
+            usage.title=monitor ? "家のパソコンで見る":"使う人を探して早送り（最長1日）"
+            usage.toolTip=monitor ? "村の机に移り、Tab で街頭カメラを切り替えます":
+                "今の村を最長1日進めて、家で使っている人が見つかったら一時停止します"
             usage.font = .systemFont(ofSize:12.5*k,weight:.medium)
             usage.frame=NSRect(x:pad-3*k,y:footer+74*k,width:bw+6*k,height:31*k)
         }

@@ -126,6 +126,10 @@ extension Game {
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        if excursion?.home != nil && (event.keyCode==36 || event.keyCode==76) {
+            if !event.isARepeat {toggleMonitor()}
+            return
+        }
         if excursion?.town == .spacecraft && (key=="p" || event.keyCode==36 || event.keyCode==76) {
             if !event.isARepeat {
                 if key=="p" {excursion?.holdingTrip.toggle()}
@@ -353,6 +357,7 @@ extension Game {
         panCamera(dx:Float(event.deltaX),dy:Float(event.deltaY))
     }
     override func rightMouseUp(with event:NSEvent) {
+        if !rightDragMoved && excursion?.monitor != nil {monitorBack();return}
         if !rightDragMoved && excursion != nil {finishExcursion();refresh();return}
         if !rightDragMoved && tool != 0 && creation==nil {
             command(0)
