@@ -101,7 +101,11 @@ extension World {
               !gifts.contains(where:{$0.rim != true && distance($0.p,a.p)<15}),
               a.thirst<0.94,a.hunger<0.94,
               let (schedule,minute)=night(m) else {return false}
-        let lead=(season?.span ?? 1)>=Season.pulse ? 90:18
+        // The long lead gives walkers enough strides at coarse speeds.
+        // A household that came in early can finish its evening indoors
+        // even when the player switches back to real time. Keep emergency
+        // exits, thirst, hunger and wake times independent of this choice.
+        let lead=(season?.span ?? 1)>=Season.pulse || a.passage != nil ? 90:18
         if let pet=a.pet {
             guard lots.indices.contains(m.home),lots[m.home].use.beds>0 else {return false}
             var clock=RNG(seed:setting.seed &+ UInt64(truncatingIfNeeded:pet.id) &* 80713)

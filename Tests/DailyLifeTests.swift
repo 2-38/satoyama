@@ -347,6 +347,23 @@ private func entryStates(_ live:World)throws {
     bad=w;bad.people[0].passage?.lot=Int.max;Study.require(!bad.validSocialPositions)
     bad=w;bad.people[0].nearSince=w.tick;Study.require(!bad.validSocialPositions)
     bad=w;bad.people[0].intent="交流";Study.require(!bad.validSocialPositions)
+    // An early arrival from a fast calendar must not leave and enter
+    // again just because observation resumes at a finer time step.
+    var quiet=w
+    quiet.season?.elapsed+=18*Season.hour
+    let evening=Study.value(quiet.night(m))
+    quiet.season?.elapsed+=(evening.schedule.bed-54-evening.minute)*600
+    var home=p
+    home.passage?.arrived=Study.value(quiet.season).elapsed-Doorway.frames
+    quiet.season?.span=Season.pulse
+    Study.require(quiet.windingDown(home,m))
+    quiet.season?.span=1
+    Study.require(quiet.windingDown(home,m) && quiet.atHome(&home) && home.passage?.inside==true)
+    var late=home
+    late.passage=nil
+    Study.require(!quiet.windingDown(late,m))
+    home.thirst=0.96
+    Study.require(!quiet.windingDown(home,m))
     let frozen=p
     // The wake-up gate and the hazard gate both need an empty landing.
     w.season?.elapsed+=11*Season.hour

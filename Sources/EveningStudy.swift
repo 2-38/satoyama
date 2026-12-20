@@ -99,6 +99,35 @@ func eveningStudy(_ r:Renderer)throws {
         try Study.frame(g)
         let current=Study.value(g.lastView)
         Study.require(current.viewpointPose==who.lens.viewpointPose)
+        // Project the screen centre into the game view, then take exactly
+        // the same mouse-up path as a user who wants to read that screen.
+        let clip=r.matrix*F(detail.lens.center,1)
+        Study.require(clip.w>0 && max(abs(clip.x),abs(clip.y))<clip.w,"outside the first shot")
+        let local=NSPoint(x:g.bounds.midX*CGFloat(1+clip.x/clip.w),
+                          y:g.bounds.midY*CGFloat(1+clip.y/clip.w))
+        let event=Study.value(NSEvent.mouseEvent(with:.leftMouseUp,location:g.convert(local,to:nil),
+            modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:1,clickCount:1,pressure:1))
+        g.mouseUp(with:event)
+        try Study.frame(g)
+        Study.require(g.lastView?.viewpointPose==detail.lens.viewpointPose,"click the device")
+        // Looking up a user starts in coarse time. On returning to natural
+        // speed the resident must not leave just because the clock changed.
+        var resumed=g.archive
+        let identity=Study.value(g.world.people[seat.index].identity)
+        resumed.setInterval(1)
+        for tick in 0...240 {
+            let frame=resumed.world
+            let index=Study.value(frame.people.firstIndex{$0.identity==identity})
+            let guest=frame.people[index]
+            Study.require(guest.passage?.inside==true,"left a room on switching clock at step \(tick)")
+            if tick%10==0 {
+                let currentRoom=Study.value(RoomPlan(frame,place))
+                let bed=Study.value(currentRoom.mats.first{$0.index==index})
+                Study.require(currentRoom.observing(frame,bed,close:true)?.object==object,"lost active object")
+            }
+            resumed.forward()
+        }
+        print("TECH_FOLLOW",north,name,identity,"24 seconds, device click ok")
         try shot(name,place,current)
         try shot(name+"-close",place,detail.lens)
         try shot(name+"-room",place,plan.shell.view(aspect:16/9,angle:0.24))
