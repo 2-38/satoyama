@@ -851,8 +851,13 @@ inline float3 aerialOcean(float3 d,VistaWeather w,constant U& u) {
     haze*=mix(.39+.32*w.rain,1.,smoothstep(76.,306.,lengthM));
     float3 air=horizonAirFast(d,w,u);
     if(haze>.995)return air;
-    float2 wave=float2(noise(q*.87+.31*u.time.x),noise(q.yx*.67-.41*u.time.x))-.5;
-    float2 slope=wave*(.13+.055*w.rain)/(1.+.020*lengthM);
+    // Project two capillary bands across the wind. Decouple the glint
+    // from the square lattice of the terrain and roll it off in the distance.
+    float2 wind=float2(dot(q,float2(.93,.37)),dot(q,float2(-.37,.93)));
+    float2 ripple=wind*float2(2.5,6.7)+float2(.28,-1.68)*u.time.x;
+    ripple.y+=sin(1.38*wind.x+1.58*u.time.x)*1.13;
+    float2 wave=float2(noise(ripple),noise(ripple.yx*.62+wind-.89*u.time.x))-.5;
+    float2 slope=wave*(.235+.061*w.rain)/(1.+.018*lengthM);
     float3 n=normalize(float3(slope.x,1.,slope.y));
     float c=saturate(dot(n,-d));
     float3 deep=float3(.026,.090,.102)*(.31+.69*w.directClear)*(.095+w.day);
@@ -2396,6 +2401,15 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base=mix(base,hedge,cover*beds*.83);
         base=mix(base,float3(.172,.154,.081),cover*lane*.52);
         base*=details;
+        // Carry the grass along the playable rim into the adjoining fields.
+        float edge=max(abs(p.x),abs(p.z))-36.;
+        if(edge<8.) {
+            float2 sod=forestUV(p.xz)*.84+float2(.061*noise(p.xz*1.29),.067*noise(p.xz*.73));
+            float scale=.33*grainPitch*float(maps[9].get_width());
+            float3 grass=maps[9].sample(repeatS,sod,level(log2(max(1.,scale)))).rgb;
+            float shade=.88+.12*sin(p.x*1.8+p.z)*cos(p.z);
+            base=mix(grass*float3(.83,1.,.74)*shade,base,smoothstep(.07,8.,edge));
+        }
         rough=.91;
     }
     if(m==109) {rough=.216;ao=.94;}
@@ -5619,7 +5633,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         ao=mix(.91,.79,in.c.z)+.061*n.y;
     }
     float washFilm=0.;
-    if((m==1 || m==252) && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {
+    if((m==1 || m==252 || m==332) && (u.stage.w>0. || u.stage.y>0.) && p.z< -29.68) {
         float2 q=p.xz;
         // Turn the grain field down the sandy burrow wall.
         if(m==252)q+=p.y*float2(.746,.517)*(1.-smoothstep(.16,.61,n.y));
@@ -5628,6 +5642,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float sand=smoothstep(30.22,31.14,-q.y+feather+.111*sin(q.x*2.47));
         float channel=abs(q.x-1.2*sin(q.y*.26)-.32*sin(q.y*.55))+.42*(q.y+29.);
         sand*=smoothstep(.3,2.67,channel);
+        if(m==332)sand*=1.-smoothstep(.67,1.58,p.y)*smoothstep(36.,44.,abs(p.x));
         if(sand>0.) {
             float tide=meanLevel(q.y,u);
             float2 d=tidalSlope(q);
