@@ -643,7 +643,9 @@ class Renderer {
         let p=panel.center,x=panel.x,y=panel.y
         var corners=M(matrix*F(p-x-y,1),matrix*F(p+x-y,1),matrix*F(p-x+y,1),matrix*F(p+x+y,1))
         let facing=max(0,min(1,dot(normalize(camera.eye-p),panel.normal)))
-        var light=F(Float(post.rawValue),Float(Lookout.stations(world).count),facing,0)
+        let posts=Lookout.stations(world)
+        guard let active=posts.firstIndex(of:post) else {return}
+        var light=F(Float(active),Float(posts.count),facing,0)
         e.setDepthStencilState(less)
         e.setRenderPipelineState(monitorPipe)
         e.setVertexBytes(&corners,length:MemoryLayout<M>.stride,index:0)
@@ -912,6 +914,8 @@ class Renderer {
         if compareLineage==nil && underground.mode==0 && globe==nil {
             Airliners.draw(dynamic,world,camera,fraction)
             dynamic.railway(world,fraction)
+            if world.horizons.airShuttle {AirShuttle(world,fraction).draw(dynamic,camera)}
+            if world.horizons.solarStation {StationPower.meter(dynamic,world,camera.eye)}
             dynamic.streetEquipment(world,camera.eye,fraction)
         }
         let sweptEnd=dynamic.gauze?.i.count ?? 0

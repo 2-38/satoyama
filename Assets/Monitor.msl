@@ -27,14 +27,12 @@ fragment half4 monitorFS(MonitorVarying p [[stage_in]],texture2d<float> frame [[
     rgb=glass+rgb*(.64+.26*facing);
     if(coord.y<0. || coord.y>1.) {
         rgb=glass;
-        for(int j=0;j<3;j++) {
+        for(int j=0;j<int(indicator.y);j++) {
             float x=.5+.04*(float(j)-.5*(indicator.y-1.));
             float d=length(float2((st.x-x)*1.65,st.y-.968));
             float edge=max(.0008,fwidth(d)*.58);
-            if(j<int(indicator.y)) {
-                float lit=1.-smoothstep(.009-edge,.009+edge,d);
-                rgb+=lit*(j==int(indicator.x) ? float3(.054,.57,.41):float3(.045,.072,.079));
-            }
+            float lit=1.-smoothstep(.009-edge,.009+edge,d);
+            rgb+=lit*(j==int(indicator.x) ? float3(.054,.57,.41):float3(.045,.072,.079));
         }
     }
     float sheen=pow(1.-facing,4.);

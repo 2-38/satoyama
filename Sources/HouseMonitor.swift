@@ -94,7 +94,8 @@ extension Game {
     }
     func monitorCaption(_ feed:MonitorVisit,_ w:World)->String {
         let when=replay != nil ? "過去":frozen ? "停止中":"現在"
-        let title="街頭カメラ \(feed.channel.rawValue+1)　"+feed.channel.title
+        let index=Lookout.stations(w).firstIndex(of:feed.channel) ?? 0
+        let title="街頭カメラ \(index+1)　"+feed.channel.title
         let expand=feed.enlarged ? "↵ 机へ":"↵ 拡大"
         let stamp=bounds.width>=930 ? " "+w.clockLabel:""
         return title+"　"+when+stamp+"　Tab 切替　"+expand+"　Esc 戻る"

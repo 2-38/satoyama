@@ -73,6 +73,21 @@ struct JourneySound {
         narrow=0.003;air=0.012;rolling=0.024
     }
 
+    init(shuttle f:AirShuttle,lens:Camera,cabin:Bool) {
+        outside=cabin ? 0.094:0.39
+        guard f.thrust>0 else {return}
+        place(f.center,lens,9.6)
+        let loading=max(0.78,min(1.24,1+f.velocity.y*0.057))
+        placement*=f.thrust*loading
+        // Two blades at twenty revolutions per second. Inside the canopy
+        // the motor whine and passing air lose their high frequencies.
+        hz=40*f.thrust;tone=0.017;second=0.009;drift=1.014
+        narrow=cabin ? 0.005:0.012
+        rolling=cabin ? 0.021:0.056
+        bass=cabin ? 0.054:0.099
+        air=(cabin ? 0.003:0.011)*(1+0.12*f.speed)
+    }
+
     init(plane:Airliners.Flight,lens:Camera) {
         outside=0.13
         place(plane.center,lens,3*plane.design.length)
@@ -154,6 +169,11 @@ struct JourneySound {
         if v.town == .spacecraft {
             outside=0
             if !v.holdingTrip,let trip=v.trip {self=Self(voyage:trip)}
+            return
+        }
+        if case let .town(.shuttle,index)=v.destination,w.horizons.airShuttle {
+            if paused || rate>4 {outside=index==1 ? 0.094:0.39}
+            else {self=Self(shuttle:AirShuttle(w,fraction),lens:v.lens,cabin:index==1)}
             return
         }
         if v.town == .aircraft || v.town == .drone {outside=0.21}

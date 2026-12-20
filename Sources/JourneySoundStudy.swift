@@ -123,6 +123,20 @@ func journeySoundStudy() {
     let far=check(JourneySound(drone:drone,lens:cam),48000)
     Study.require(length(near)>0.008 && length(far)<length(near)*0.22)
     print("rotor near",near,"distant",far)
+    for cabin in [false,true] {
+        var total:Float=0
+        for frame in 0...2160 {
+            let pod=AirShuttle(Float(frame)/30,coast:true,night:0)
+            let lens=pod.camera(cabin ? 1:0,aspect:16/9)
+            let cue=JourneySound(shuttle:pod,lens:lens,cabin:cabin)
+            if pod.doors>0 {Study.require(!cue.hasSource)}
+            let rms=check(cue,1600)
+            if frame==120 || frame==2160 {Study.require(rms == .zero)}
+            total+=rms.x+rms.y
+        }
+        print("shuttle",cabin,"total",total)
+        Study.require(total>3)
+    }
     var ext:P = .zero
     for seat in [0,1] {
         var sum:Float=0

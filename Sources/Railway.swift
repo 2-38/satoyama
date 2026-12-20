@@ -300,12 +300,19 @@ enum Railway {
 }
 
 extension Mesh {
-    static func railwayStaticKey(_ w:World)->Int {Railway.Line(w.horizons).key}
+    static func railwayStaticKey(_ w:World)->Int {
+        let horizon=w.horizons
+        let extra=horizon.airShuttle ? (w.setting.coastline ? 300:200):horizon.solarStation ? 100:0
+        return Railway.Line(horizon).key+extra
+    }
     func railwayStatic(_ w:World) {
         let line=Railway.Line(w.horizons)
         guard line.active else {return}
         pose()
-        railwayLandscape(line)
+        railwayLandscape(line,terminal:w.horizons.airShuttle)
+        pose()
+        if w.horizons.solarStation {StationPower.build(self)}
+        if w.horizons.airShuttle {AirShuttle.deck(self,coast:w.setting.coastline)}
         pose()
     }
 

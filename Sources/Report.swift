@@ -67,6 +67,7 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "trains" { try trainStudy(renderer); return }
     if mode == "flights" { try airTravelStudy(renderer); return }
     if mode == "wartime" { try wartimeStudy(renderer); return }
+    if mode == "shuttle" { try shuttleStudy(renderer); return }
     if mode == "horizons" { try horizonStudy(renderer); return }
     if mode == "inside" { try roomStudy(renderer); return }
     if mode == "daily-life" { try homecomingStudy(renderer); return }

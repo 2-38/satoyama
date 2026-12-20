@@ -1343,7 +1343,7 @@ final class Game:MTKView,MTKViewDelegate {
                 renderer.monitorChannel=shot.monitor?.channel
             }
             renderer.voyage=shot.trip
-            renderer.airborne=shot.town == .drone || shot.town == .aircraft || shot.town == .railway
+            renderer.airborne=shot.town == .drone || shot.town == .aircraft || shot.town == .railway || shot.town == .shuttle
         } else if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0,
            let outside=w.entranceView(w.people[j]) {
             followLift=0;followAngle=0;followSpringRadius=nil

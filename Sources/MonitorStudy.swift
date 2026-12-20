@@ -10,13 +10,27 @@ func monitorStudy(_ r:Renderer)throws {
     let w=small ? 1536:3840,h=small ? 864:2160
     let space=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
     let context=CIContext(mtlDevice:r.device,options:[.cacheIntermediates:false])
-    var initial=civicVillage(north)
+    let inland=args.contains("--inland")
+    var initial=inland ? Archive.natural(seed:81,at:Date(timeIntervalSince1970:1_797_224_400),
+                                 zone:TimeZone(secondsFromGMT:32400)!):civicVillage(north)
     initial.advanceCalendar(335*Season.day)
+    let terminal=args.contains("--terminal")
     let g=Study.observationGame(r,initial)
     g.frozen=true
     g.findMonitor()
     Study.require(g.excursion==nil && r.monitorTexture==nil)
-    initial.advanceCalendar(30*Season.day+147)
+    if terminal {
+        if let i=args.firstIndex(of:"--shuttle-source"),let path=args.dropFirst(i+1).first {
+            let a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:URL(fileURLWithPath:path)))
+            Study.require(a.validClock && a.origin==initial.origin && a.world.setting.terrain==initial.world.setting.terrain)
+            Study.require(a.world.season?.elapsed==5*Season.year)
+            initial=a
+        } else {initial.advanceCalendar(1490*Season.day)}
+        let now=AirShuttle.clock(initial.world,1)
+        let delay=(4.72-now+144).truncatingRemainder(dividingBy:144)
+        for _ in 0..<Int((delay*10).rounded()) {initial.forward()}
+        Study.require(AirShuttle(initial.world,1).doors==1)
+    } else {initial.advanceCalendar(30*Season.day+147)}
     g.install(initial);g.frozen=true
     let outside=r.camera.viewpointPose
     let archive=JSONEncoder()
@@ -84,6 +98,27 @@ func monitorStudy(_ r:Renderer)throws {
                 n+=1;s+=l;t+=m;x2+=l*l;y2+=m*m;xy+=l*m
             }
         }
+        // Index through the active list, not an enum value. The station
+        // is the fourth channel in a bay, but the third one inland.
+        let available=Lookout.stations(g.world)
+        var lights=[Int]()
+        for index in available.indices {
+            let u:Float=0.5+0.04*(Float(index)-0.5*Float(available.count-1))
+            let q=display.center+(2*u-1)*display.x+(1-2*0.968)*display.y
+            let p=r.matrix*F(q,1)
+            let x=Int((1+p.x/p.w)*0.5*Float(w)),y=Int((1-p.y/p.w)*0.5*Float(h))
+            Study.require(x>1 && x<w-2 && y>1 && y<h-2)
+            var bright=0
+            for j in -1...1 {
+                for i in -1...1 {
+                    let base=4*((y+j)*w+x+i)
+                    bright=max(bright,Int(b[base+1])-Int(b[base+2]))
+                }
+            }
+            lights.append(bright)
+        }
+        print("SCREEN_INDICATOR",post.title,lights)
+        Study.require(lights.firstIndex(of:lights.max() ?? 0)==available.firstIndex(of:post))
         let rho=(n*xy-s*t)/sqrt(max(0.001,(n*x2-s*s)*(n*y2-t*t)))
         print("SCREEN_MATCH",post.title,"projected pixels",Int(n),"correlation",rho)
         Study.require(rho>0.80,"projected street view does not match \(rho)")
@@ -96,7 +131,8 @@ func monitorStudy(_ r:Renderer)throws {
         g.mouseUp(with:event)
     }
     let posts=Lookout.stations(g.world)
-    Study.require(posts.count==3)
+    Study.require(posts.count==(inland ? 2:3)+(terminal ? 1:0))
+    if terminal {Study.require(posts.last == .terminal)}
     for (j,post) in posts.enumerated() {
         Study.require(g.excursion?.monitor?.channel==post)
         try take("desk-\(j)")
@@ -112,7 +148,7 @@ func monitorStudy(_ r:Renderer)throws {
     }
     Study.require(g.excursion?.monitor?.channel == .bridge)
     Study.press(g,"\t",shift:true,code:48)
-    Study.require(g.excursion?.monitor?.channel == .quay)
+    Study.require(g.excursion?.monitor?.channel==posts.last)
     g.back()
     Study.require(g.excursion?.home==place && r.monitorTexture==nil)
     try take("ordinary")
@@ -133,13 +169,18 @@ func monitorStudy(_ r:Renderer)throws {
     g.enterRoom(place.lot,level:place.floor)
     Study.press(g,"\r",code:36)
     try Study.frame(g)
+    if terminal {
+        Study.press(g,"\t",shift:true,code:48)
+        try Study.frame(g)
+        Study.require(g.excursion?.monitor?.channel == .terminal)
+    }
     let start=try pixels(Study.value(r.monitorTexture))
     for _ in 0..<60 {g.advance(1/30)}
     try Study.frame(g)
     let end=try pixels(Study.value(r.monitorTexture))
     let changed=zip(start,end).lazy.filter{abs(Int($0.0)-Int($0.1))>3}.count
     print("SCREEN_MOVES",north,changed)
-    Study.require(r.monitorFrames==2 && changed>100)
+    Study.require(r.monitorFrames==(terminal ? 3:2) && changed>100)
     g.install(initial)
     Study.require(g.excursion==nil && r.monitorTexture==nil)
     if let out,args.contains("--capture") {

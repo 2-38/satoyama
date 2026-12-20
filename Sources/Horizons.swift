@@ -16,7 +16,7 @@ struct Horizons:Equatable {
         case steam=258, electric=272, war=298, recovery=302
         case propeller=305, jet=311, express=313
         case desktop=322, notebook=328, street=336, phone=340, drone=346
-        case urban=355, orbit=3650
+        case urban=355, stationPower=730, shuttle=1825, orbit=3650
     }
 
     let days:Int                 // completed 24-hour days since creation
@@ -56,6 +56,8 @@ struct Horizons:Equatable {
     var smartphone:Bool {reached(.phone)}
     var streetCamera:Bool {reached(.street)}
     var drone:Bool {reached(.drone)}
+    var solarStation:Bool {reached(.stationPower)}
+    var airShuttle:Bool {reached(.shuttle)}
     var spaceTravel:Bool {reached(.orbit)}
 
     // One use per stable time window. Caller checks age and actual posture.
@@ -107,6 +109,8 @@ extension Horizons.Chapter {
         case .phone: return "2008年ごろ"
         case .drone: return "2015年ごろ"
         case .urban: return "2020年代"
+        case .stationPower: return "満2年・未来の村"
+        case .shuttle: return "満5年・未来の村"
         case .orbit: return "10年後からの空想"
         }
     }
@@ -125,6 +129,8 @@ extension Horizons.Chapter {
         case .phone: return "スマートフォン"
         case .drone: return "ドローン"
         case .urban: return "今日の暮らし"
+        case .stationPower: return "駅の太陽光発電"
+        case .shuttle: return "空の連絡便"
         case .orbit: return "宇宙旅行"
         }
     }
@@ -143,6 +149,8 @@ extension Horizons.Chapter {
         case .phone:return "スマートフォンを使い始めました"
         case .drone:return "ドローンで空から村を見られるようになりました"
         case .urban:return "鉄道、航空、通信が暮らしの一部になりました"
+        case .stationPower:return "駅のホームに太陽光パネルの屋根と蓄電池がつきました"
+        case .shuttle:return "山あい駅から電動の小さな空の便が飛び始めました"
         case .orbit:return "宇宙船に乗って地球を見に行けます"
         }
     }

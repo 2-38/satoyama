@@ -31,6 +31,8 @@ func horizonsTests(long:Bool=false)throws {
         Study.require(h.streetCamera == (d>=336))
         Study.require(h.smartphone == (d>=340))
         Study.require(h.drone == (d>=346))
+        Study.require(h.solarStation == (d>=730))
+        Study.require(h.airShuttle == (d>=1825))
         Study.require(h.spaceTravel == (d>=3650))
     }
     Study.require(World().horizons.chapter==nil)

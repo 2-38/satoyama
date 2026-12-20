@@ -9,8 +9,8 @@ private let handrail=rgb(0x657168)
 private let slateRoof=rgb(0x4f5557)
 
 extension Mesh {
-    func railwayLandscape(_ line:Railway.Line) {
-        railwayBoard()
+    func railwayLandscape(_ line:Railway.Line,terminal:Bool=false) {
+        railwayBoard(terminal)
         railwayPortals()
         railwayBridge(line)
         permanentWay(line)
@@ -18,7 +18,7 @@ extension Mesh {
         railwayWire(line)
     }
 
-    private func railwayBoard() {
+    private func railwayBoard(_ terminal:Bool) {
         let walnut=rgb(0xad784b),bronze=rgb(0xd2a46b)
         // Keep the new end-grain on the three exposed sides only. The
         // fourth edge butts against the original 72 m board.
@@ -87,10 +87,10 @@ extension Mesh {
                 skirt(P(72*s,z),P(72*s,z+0.5),east*s)
             }
         }
-        railwayFoliage()
+        railwayFoliage(terminal)
     }
 
-    private func railwayFoliage() {
+    private func railwayFoliage(_ terminal:Bool) {
         var plants=RNG(seed:658941)
         // Keep the close observation corridor and both station throats
         // free. The mountain skyline, not a ring over the lens, carries
@@ -99,6 +99,8 @@ extension Mesh {
                        P(54,42),P(55,49),P(65,44),P(62,51),P(43,38),P(24,38),
                        P(18,55.8),P(-9,56.3),P(-1,55.5),P(35,55),P(47,53)]
         for p in trees {
+            // Replant the cedar behind the platform clear of the new deck.
+            let p=terminal && p.x == -9 ? P(28,55.4):p
             let h=Railway.elevation(p)
             let height=min(21.3-h,plants.r(4.2,7.6))
             if height>2.25 {
@@ -944,7 +946,7 @@ private struct RailType {
 }
 private let railInk:[String:RailType]={
     var ink=[String:RailType]()
-    for s in ["山あい駅","山あい","YAMAAI","旅客運休","徐行","東山隧道","西山隧道"] {ink[s]=RailType(s,44)}
+    for s in ["山あい駅","山あい","YAMAAI","旅客運休","徐行","東山隧道","西山隧道","日射","空の便","浜のりば"] {ink[s]=RailType(s,44)}
     for s in ["17","山あい線","普通","急行","01","02"] {ink[s]=RailType(s,23)}
     return ink
 }()

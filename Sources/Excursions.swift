@@ -201,6 +201,13 @@ extension Game {
                 view.tilt=max(-limit,min(limit,view.tilt+pitch+pan.y*0.003))
                 view.magnification=max(cabin ? 0.44:0.56,min(cabin ? 1.38:3,view.magnification*zoom))
                 c=sightseeing(world,index,view).camera
+            } else if kind == .shuttle && (index==0 || index==1) {
+                let inside=index==1
+                let yawLimit:Float=inside ? 1.13:1.26
+                view.angle=max(-yawLimit,min(yawLimit,view.angle+yaw+pan.x*0.003))
+                view.tilt=max(-0.39,min(0.65,view.tilt+pitch+pan.y*0.003))
+                view.magnification=max(0.73,min(1.90,view.magnification*zoom))
+                if let next=townCamera(kind,index,world,renderer.fraction,view) {c=next}
             } else if kind == .drone && index>0 {
                 view.angle+=yaw+pan.x*0.003
                 view.tilt=max(-0.9,min(0.84,view.tilt+pitch+pan.y*0.003))
@@ -328,7 +335,8 @@ extension Game {
         case .street:return Lookout.stations(world).count
         case .drone:return 3
         case .aircraft:return 2
-        case .railway:return 4
+        case .railway:return world.horizons.solarStation ? 5:4
+        case .shuttle:return 3
         case .spacecraft:return 3
         }
     }
@@ -370,8 +378,17 @@ extension Game {
             }
             return aircraft+(index==0 ? "　並走":"　遠景")+page
         case .railway:
+            if index==4 {
+                let light=StationPower.sunlight(w)
+                let title=light<0.005 ? "日没・発電休止":"受ける日差しの目安 "+String(Int((100*light).rounded()))+"%"
+                return "山あい駅　"+title+"　"+w.clockLabel+page
+            }
             let status=Railway.status(w) ?? mode.title
             return ["追跡","ホーム","鉄橋","全景"][index]+"　"+status+page
+        case .shuttle:
+            let flight=AirShuttle(w,renderer.fraction)
+            let hint=frozen ? "　空白で再開":""
+            return "空の便　"+["追跡","機内","全景"][index]+"　"+flight.status+hint+page
         case .spacecraft:
             let title=["船外","船窓","並走"][index]
             let t=excursion?.age ?? 0
@@ -393,6 +410,10 @@ extension Game {
             guard (0..<3).contains(index) else {return nil}
             return SurveyFlight(w,f).chase(index,offset:options?.angle ?? 0,
                                          pitch:options?.tilt ?? 0,zoom:options?.magnification ?? 1)
+        case .shuttle:
+            guard (0...2).contains(index) else {return nil}
+            return AirShuttle(w,f).camera(index,aspect:frameAspect,angle:options?.angle ?? 0,
+                                         tilt:options?.tilt ?? 0,zoom:options?.magnification ?? 1,reduced:reduceMotion)
         case .spacecraft:
             guard (0...2).contains(index) else {return nil}
             return sightseeing(w,index,options).camera
@@ -405,6 +426,7 @@ extension Game {
             case 1:return Camera(center:V(-23.3,6.903,47.001),yaw:-0.37,pitch:0.31,radius:5.72)
             case 2:return Camera(center:V(7,5.82,Railway.track),yaw:-0.947,pitch:-0.046,radius:11.84)
             case 3:return Camera(center:V(-6.06,4.08,45.5),yaw:0.32,pitch:0.585,radius:65.34)
+            case 4:return w.horizons.solarStation ? StationPower.view:nil
             default:return nil
             }
         }

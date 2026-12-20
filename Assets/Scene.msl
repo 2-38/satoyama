@@ -7195,6 +7195,38 @@ fragment half4 gauzeFS(Out in [[stage_in]],half4 bottom [[color(0)]],constant U&
                        texture2d<float> bed [[texture(35)]]) {
     if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    if(abs(in.m-333.)<.5) {
+        // Both sides of the canopy are drawn. From the seat the reflected
+        // hemisphere is the cabin, from outside it is the passing sky.
+        float nv=dot(eye,n);
+        float3 d=reflect(-eye,n);
+        float grazing=pow(1.-saturate(abs(nv)),5.);
+        float3 tint=nv>0.?float3(.69,.86,.89):float3(.97,.989,.993);
+        float3 behind=float3(bottom.rgb)*tint;
+        float3 cabin=float3(.054,.066,.068)*(.14+.82*u.sun.w);
+        float3 field=float3(.11,.137,.09)*(.08+.86*u.sun.w);
+        float3 env=nv>0.?mix(field,sky(d,u),smoothstep(-.16,.035,d.y)):cabin;
+        float reflection=(nv>0.?.185:.015)+(nv>0.?.77:.46)*grazing;
+        return half4(half3(mix(behind,env,reflection)),bottom.a);
+    }
+    if(abs(in.m-334.)<.5) {
+        // Swept rotor. Integrate a narrow chord through an angular
+        // exposure, keeping the turn rate and alternating handedness.
+        float h=clamp(in.local.y,.059,1.);
+        float a=in.local.x+.072*in.c.g*h;
+        float speed=saturate(in.c.r);
+        float shutter=max(.025,1.31*speed);
+        float width=atan((.078-.034*h)/h);
+        float delta=acos(saturate(abs(cos(a))));
+        float sample=max(0.,min(2.*width,min(2.*shutter,shutter+width-delta)));
+        sample+=max(0.,shutter+width+delta-3.141593);
+        float density=sample/(2.*shutter);
+        density=mix(density,width*.63662,smoothstep(.44,1.,speed)*.68);
+        float lens=min(1.,density/max(.22,abs(dot(n,eye))));
+        float tip=smoothstep(.813,.824,h)*(1.-smoothstep(.928,.942,h));
+        float3 band=mix(float3(.024,.038,.043),float3(.916,.381,.04),tip);
+        return half4(mix(bottom.rgb,half3(band*(.09+.94*u.sun.w)),half(lens)),bottom.a);
+    }
     if(abs(in.m-331.)<.5) {
         float h=saturate(in.local.y);
         float segment=abs(cos(in.local.x-.21*h));

@@ -13,16 +13,20 @@ extension Camera {
 // renders exactly the same current world, from a fixed optical centre.
 // It cannot open a wall, aim into a room, retain images or use a device.
 enum Lookout:Int,CaseIterable {
-    case bridge, avenue, quay
+    case bridge, avenue, quay, terminal
     static func stations(_ w:World)->[Self] {
         guard w.horizons.streetCamera else {return []}
-        return w.setting.coastline && w.hasHarbour ? [.bridge,.avenue,.quay]:[.bridge,.avenue]
+        var posts:[Self]=[.bridge,.avenue]
+        if w.setting.coastline && w.hasHarbour {posts.append(.quay)}
+        if w.horizons.airShuttle {posts.append(.terminal)}
+        return posts
     }
     var title:String {
         switch self {
         case .bridge:return "橋の東詰"
         case .avenue:return "西の大通り"
         case .quay:return "渡し場"
+        case .terminal:return "駅の発着場"
         }
     }
     var root:V {
@@ -30,6 +34,7 @@ enum Lookout:Int,CaseIterable {
         case .bridge:return V(5,0.58,Walkway.lampOffset)
         case .avenue:return V(-13,0.58,-Walkway.lampOffset)
         case .quay:return V(6.18,0.53,-32.60)
+        case .terminal:return AirShuttle.eyePost
         }
     }
     var subject:V {
@@ -37,10 +42,11 @@ enum Lookout:Int,CaseIterable {
         case .bridge:return V(-0.26,1.10,-0.04)
         case .avenue:return V(-22.68,1.26,-0.18)
         case .quay:return V(4.38,0.84,-39.93)
+        case .terminal:return AirShuttle.station+up*1.71
         }
     }
-    var high:V {root+up*(self == .quay ? 3.77:2.94)}
-    var mount:V {high+south*(self == .bridge ? -0.889:self == .avenue ? 0.467:-0.27)}
+    var high:V {root+up*(self == .terminal ? 4.39:self == .quay ? 3.77:2.94)}
+    var mount:V {self == .terminal ? high+east*0.571:high+south*(self == .bridge ? -0.889:self == .avenue ? 0.467:-0.27)}
     var forward:V {normalize(subject-mount)}
     var lens:V {mount+forward*0.246}
     var camera:Camera {Camera.watch(from:lens,to:subject)}
@@ -54,11 +60,12 @@ enum Lookout:Int,CaseIterable {
         let detailed=range<11
         let n=detailed ? 24:9
         if !hasPost {
-            let base=V(root.x,-0.52,root.z)
+            let base=self == .terminal ? root+up*2.35:V(root.x,-0.52,root.z)
             m.rod(base,high+up*0.09,0.061,0.042,steel,165,12)
-            m.rod(root-up*0.013,root+up*0.17,0.093,0.073,black,165,12)
+            let foot=self == .terminal ? base+up*0.14:root
+            m.rod(foot-up*0.013,foot+up*0.17,0.093,0.073,black,165,12)
             m.rod(high+up*0.09,high+up*0.105,0.053,0.045,black,165,12)
-            m.box(root+up*0.91-east*0.10,V(0.13,0.29,0.21),ivory,165)
+            m.box(foot+up*0.91-east*0.10,V(0.13,0.29,0.21),ivory,165)
         }
         for s:Float in [-1,1] {
             let p=high+up*s*0.050
@@ -147,7 +154,7 @@ extension Mesh {
         let road=Paving.Layout(w)
         for stop in Lookout.stations(w) {
             let row=Paving.lane(stop.root.x,0)
-            let lit=stop != .quay && Float(road?.end[row] ?? 0)>abs(stop.root.x)
+            let lit=(stop == .bridge || stop == .avenue) && Float(road?.end[row] ?? 0)>abs(stop.root.x)
             stop.fixture(self,eye:eye,hasPost:lit)
         }
         guard w.horizons.drone else {return}

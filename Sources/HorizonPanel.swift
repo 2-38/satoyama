@@ -4,13 +4,14 @@ import AppKit
 // kept in different columns. A late-developing village can skip a period.
 enum TownLens:Int,CaseIterable {
     var moves:Bool {self != .street}
-    case railway=347, aircraft, street, drone, spacecraft
+    case railway=347, aircraft, street, drone, shuttle=354, spacecraft=351
     var title:String {
         switch self {
         case .railway:return "鉄道"
         case .aircraft:return "飛行機"
         case .street:return "街頭カメラ"
         case .drone:return "ドローン"
+        case .shuttle:return "空の便"
         case .spacecraft:return "宇宙旅行"
         }
     }
@@ -20,6 +21,7 @@ enum TownLens:Int,CaseIterable {
         case .aircraft:return "airplane"
         case .street:return "video"
         case .drone:return "scope"
+        case .shuttle:return "airplane.departure"
         case .spacecraft:return "globe.asia.australia"
         }
     }
@@ -29,6 +31,7 @@ enum TownLens:Int,CaseIterable {
         case .aircraft:return .propeller
         case .street:return .street
         case .drone:return .drone
+        case .shuttle:return .shuttle
         case .spacecraft:return .orbit
         }
     }
@@ -38,6 +41,7 @@ enum TownLens:Int,CaseIterable {
         case .aircraft:return "空の便を追う"
         case .street:return "街頭の映像を見る"
         case .drone:return "上空から見渡す"
+        case .shuttle:return "空の連絡便に乗る"
         case .spacecraft:return "宇宙船に乗る"
         }
     }
@@ -56,6 +60,8 @@ extension Horizons.Chapter {
         case .phone:return "iphone"
         case .drone:return "scope"
         case .urban:return "building.2"
+        case .stationPower:return "sun.max"
+        case .shuttle:return "airplane.departure"
         case .orbit:return "globe.asia.australia"
         }
     }
@@ -65,6 +71,8 @@ extension Horizons.Chapter {
         case .propeller,.jet:return .aircraft
         case .street:return .street
         case .drone:return .drone
+        case .stationPower:return .railway
+        case .shuttle:return .shuttle
         case .orbit:return .spacecraft
         default:return nil
         }
@@ -84,6 +92,8 @@ extension Horizons.Chapter {
         case .phone:return "家で一息ついたとき、手のひらの小さな画面を指でなぞる人がいます。"
         case .drone:return "カメラを載せた無人機から、橋や集落を上空から見渡せます。"
         case .urban:return "家の中から空の便まで、暮らしをいろいろな距離から観察できます。"
+        case .stationPower:return "ホームの屋根で日差しを受け、駅で使う電気を作ります。時刻や季節、雨で受け取る光が変わります。"
+        case .shuttle:return "電動の小型機が駅と渡し場を結びます。内陸では村を周遊します。Tab で機内の窓から外を眺められます。"
         case .orbit:return "村が始まって10年。ロケットで地上を離れ、船窓から青い地球を眺める架空の旅です。"
         }
     }
@@ -340,7 +350,8 @@ final class HorizonPanel:NSView {
         } else if g.world.horizons.days<selected.rawValue {
             g.driveCalendar(to:selected)
         } else if g.world.horizons.reached(selected) {
-            if let subject=selected.subject {g.command(subject.rawValue)}
+            if selected == .stationPower {g.showTown(.railway,4)}
+            else if let subject=selected.subject {g.command(subject.rawValue)}
             else if selected.objectName != nil {g.homeObject(selected)}
             else {g.enterRoom()}
         }
@@ -374,6 +385,7 @@ final class HorizonPanel:NSView {
         info.frame.origin.x=155*k;info.frame.size.width=max(1,w-292*k)
         back.isHidden=live
         back.frame=NSRect(x:w-121*k,y:9*k,width:80*k,height:28*k)
+        let itemWidth=bw/CGFloat(routes.count)
         for (i,lens) in TownLens.allCases.enumerated() {
             let b=routes[i]
             b.isHidden=small
@@ -382,7 +394,7 @@ final class HorizonPanel:NSView {
             b.contentTintColor=reached ? .systemTeal:.secondaryLabelColor
             b.setAccessibilityLabel(reached ? lens.action:lens.title+"が始まる時代を年表に表示")
             b.font = .systemFont(ofSize:11*k,weight:.medium)
-            b.frame=NSRect(x:pad+CGFloat(i)*bw/5,y:41*k,width:bw/5,height:44*k)
+            b.frame=NSRect(x:pad+CGFloat(i)*itemWidth,y:41*k,width:itemWidth,height:44*k)
             b.toolTip=reached ? lens.action:"年表で見る　産業が発達した村の\(lens.gate.rawValue+1)日目以降"
         }
         label(caption,top,11,.medium,"村の変化",18)
@@ -439,7 +451,7 @@ final class HorizonPanel:NSView {
             primary.title="産業の発達を待っています";primary.isEnabled=false
             message="人口12人、畑2面以上が工業化の目安です"
         } else {
-            primary.title=focus.subject?.action ?? focus.objectName.map{"今の"+$0+"を見る"} ?? "家の中を見る"
+            primary.title=focus == .stationPower ? "発電するホームの屋根を見る":focus.subject?.action ?? focus.objectName.map{"今の"+$0+"を見る"} ?? "家の中を見る"
             primary.isEnabled=ready && (focus.subject != nil || g.canVisitRoom)
             message=entry?.day.map{"\($0)日目のできごと　記録から当時へ"} ?? "今の風景で観察できます"
         }
