@@ -120,7 +120,7 @@ extension Mesh {
         }
         guard mobile,a.pace>0.01,a.atCup==nil else {return (a.p,1)}
         var step=P.zero,shorten:Float=1
-        for pet in w.people where pet.species != 0 {
+        for pet in w.people where pet.species != 0 && pet.passage==nil {
             let delta=a.p-pet.p
             guard length_squared(delta)<1.10 else {continue}
             // Broadest part of the head above the moving knee. At a
@@ -148,10 +148,11 @@ extension Mesh {
         return (p,width)
     }
 
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ desired:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false) {
-        let turn=desired.coordinated
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ desired:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false,stair:Threshold?=nil,dip:Float=0,entry:DoorMotion?=nil) {
+        let turn=desired.performed(t,j)
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
+        var tracing=[(Float,V,Float,Range<Int>)]()
         let firstBolt=bolts.count,firstPatch=patches.count
         let complexion=Complexion(member?.inherited)
         let skin=rgb(0xc78e70)*complexion.tint, hair=rgb(0x241b17)
@@ -164,6 +165,7 @@ extension Mesh {
         let female=member?.female ?? (j%3==1)
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         let headProfile=member.map{HeadProfile($0,tick,youth,renderedSize)}
+        let eyes=EyeMotion(t,j,turn,service,headProfile?.upperLid ?? .zero)
         let amp=sat(a.pace*1.25)*space, g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24+(0.016*cos(g*2-0.26)-0.017)*amp
         // A new intent may already be present on the first frame out of
@@ -181,7 +183,7 @@ extension Mesh {
         let closeHand=smooth(5,7.5,hold)*(1-smooth(gradual ? 11.4:4,gradual ? 14:5,release))
         let take=approach*(1-smooth(gradual ? 12:4,gradual ? 20:6,release))
         let raiseCup=smooth(8,16,hold)*(1-returnDown)
-        let crouch=approach*(1-raiseCup)*(1-smooth(gradual ? 13:4,gradual ? 23:6,release))
+        let crouch=max(dip,approach*(1-raiseCup)*(1-smooth(gradual ? 13:4,gradual ? 23:6,release)))
         // Keep the cuff clear of the water when reaching down. Blend back
         // to a supported wrist below the bowl as it comes to the mouth.
         let swingClearance=sin(take*Float.pi)*crouch
@@ -202,7 +204,7 @@ extension Mesh {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
             let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
-            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated,levelGround)
+            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated,levelGround,stair)
             let ankle=step.ankle
             let hip=body+east*x
             let axis=normalize(hip-ankle)
@@ -261,7 +263,7 @@ extension Mesh {
                     // Both are still in the same unscaled body frame.
                     var lip=V(body.x,y+0.645-youth*0.029,0.164)
                     if a.atCup != nil,let headProfile {
-                        let chin=headProfile.drinkingPoint(female,age,youth,t+identity)
+                        let chin=headProfile.drinkingPoint(female,age,youth,eyes.restYaw)
                         let axis=normalize(V(0,1,-0.70*tilt))
                         let edge=axis*0.04451-cross(east,axis)*0.05089
                         lip=body+chin-edge+south*0.00055
@@ -330,6 +332,35 @@ extension Mesh {
                 let joint=armPose(shoulder,target,s)
                 elbow=joint.elbow;wrist=joint.wrist
             }
+            let reach=entry?.reach ?? 0
+            let extend=smooth(0,0.53,reach),close=smooth(0.77,1,reach)
+            var contact=V.zero,pullBend:Float=0
+            if let entry,reach>0 {
+                let rail=entry.rail(s)
+                let level=base.y+renderedSize*(shaped(shoulder).y-0.181)
+                contact=rail+up*min(0.37,max(-0.37,level-rail.y))
+                let offset=(contact-base)/renderedSize
+                let center=V(dot(offset,right),offset.y,dot(offset,forward))
+                // Fit the two hand meshes to a fixed 26 mm pull after
+                // the child's wider proportions and stature are applied.
+                let radius=0.0133/(renderedSize*widen)
+                let slack=max(-0.0015,min(0.008,radius-(female ? 0.0152:0.0131)))
+                let side=(female ? 0.0226:0.0240)+0.78*slack
+                let length=(female ? 0.0719:0.0764)+1.1*slack
+                pullBend=female ? 2.30-100*slack:1.82-62*slack
+                // Approach from beside the rail with the thumb already
+                // opposed. Release to the side before lowering the arm.
+                let clear:Float=female ? 0.089:0.10
+                let open:Float=female ? 0.082:0.093
+                let back:Float=female ? 0.184:0.203
+                let free=back+(open-back)*smooth(0.53,0.77,reach)
+                let arc=V(s*(clear+(side-clear)*close),0,-(free+(length-free)*close))
+                let target=center+arc*widen
+                let rest=shaped(wrist)
+                let arm=armPose(shaped(shoulder),rest+(target-rest)*extend,s,
+                                natural:motion.upper*0.296,blend:extend)
+                elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
+            }
             handTrace?(s,shoulder,elbow,wrist,plate ?? vessel,portion?.tilt ?? tilt,body)
             let hand=normalize(wrist-elbow)
             let holdsCup=s>0 && (vessel != nil || portion?.meal==false)
@@ -356,10 +387,37 @@ extension Mesh {
                 let curl:Float=carry ? 0.25:0.71+0.085*sin(identity+t*2+s)-0.33*motion.spread
                 let support=normalize(V(-0.198,0.04,0.98))
                 let palm:V=seated ? normalize(V(-0.18*s,-0.151,0.95)):carry ? normalize(hand+(support-hand)*(portion?.taking ?? 0)):hand
-                relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
+                if reach>0 {
+                    let toward=south
+                    let press=smooth(0,0.49,reach)
+                    let pressing=normalize(palm+(toward-palm)*press)
+                    let open:Float=female ? 1.45:1.14
+                    let curlAtEnd=close*close*close
+                    let grip=open+(pullBend-open)*(curlAtEnd*curlAtEnd)
+                    relaxedHand(name,wrist,pressing,s,curl+(grip-curl)*press,false,motion.spread*(1-press),opposition:press)
+                } else {
+                    relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
+                }
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
             if detail {seatWrist(finger,wrist,hand)}
+            if reach>0,detail {
+                // The last millimetres of pad compression are in world
+                // units even on a small hand. Correct in the pre-growth
+                // mesh, before the uniform scale and the childhood widening.
+                let scale=renderedSize*widen
+                let axis=base+(contact-base)/scale
+                let radius=0.01315/scale
+                for k in finger..<v.count {
+                    let p=v[k].p.xyz
+                    let ray=V(p.x-axis.x,0,p.z-axis.z)
+                    let r2=length_squared(ray)
+                    if r2<radius*radius,r2>1e-10 {
+                        v[k].p+=F(ray*(radius/sqrt(r2)-1),0)
+                    }
+                }
+                if doorTrace != nil {tracing.append((s,contact,reach,finger..<v.count))}
+            }
             if strands && detail && v.count>finger && abs(v[finger].n.w-118)<0.1 {
                 hands.append((finger,fingerStart..<i.count))
             }
@@ -369,14 +427,13 @@ extension Mesh {
         jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
         let facial=v.count, skinStart=i.count
         let articulation=turn.articulated(age)
-        let eyes=EyeMotion(t,j,turn,service,headProfile?.upperLid ?? .zero)
         // Use the persistent figure number even in a compacted lineage.
         // Both distances and both passes must pick the same layout.
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
         let years=member.map{Float(max(0,tick-$0.born))/Float(yearTicks)} ?? 30
         let firstCoat=1-smooth(-0.12,2.8,years)
         let (hatBase,corneas)=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age,firstCoat)
-        let speechRoot=instanced && detail ? mouthAxes(female,turn,t+identity):nil
+        let speechRoot=instanced && detail ? mouthAxes(female,eyes.restYaw):nil
         if let member,let headProfile {
             let genes=member.inherited
             let ageSignal=Float(age)+13*(genes[2]-0.5)-9*(genes[4]-0.5)
@@ -396,8 +453,7 @@ extension Mesh {
             let jaw=(genes[4]-0.5)*0.109+(female ? 0.027:0.016)+0.022*youth
             let blink=eyes.blink
             let neutral=detail ? Surface.get(female ? "female":"male").vertices:[]
-            let idleSmile:Float=0.5+0.5*sin(identity+t*1.33)
-            let smile=turn.engaged ? idleSmile:idleSmile*(1-turn.concern)+1.5*turn.warmth
+            let smile=1.5*eyes.smile(articulation)-0.42*turn.concern
             let speaks=a.intent=="頼む" || a.intent=="返事"
             let speech:Float=turn.engaged ? turn.jaw*0.012:speaks ? abs(sin(t*12))*0.007:0
             let nod:Float=turn.engaged ? 0:a.intent=="聞く" ? 0.11*sin(t*5.2):0
@@ -673,7 +729,7 @@ extension Mesh {
                         vertex.c+=F(0.258,0.18,0.148,0)*early
                     }
                 }
-                if turn.engaged || turn.looking {
+                if turn.engaged || turn.looking || turn.pitch != 0 {
                     let pivot=V(0,-0.081,-0.066)
                     let turned=rotation*(p-pivot)+pivot
                     // Delay the hanging locks slightly. The jaw turns
@@ -733,6 +789,7 @@ extension Mesh {
             }
         }
         rescale(first,V(repeating:renderedSize))
+        for (s,p,k,range) in tracing {doorTrace?(s,p,k,v[range])}
         locateIrises(corneas,detail,eyes,age)
         if detail {
             let count=Surface.get(female ? "female":"male").vertices.count
@@ -934,10 +991,17 @@ extension Mesh {
             #endif
         }
         let threaded=independent()
-        var cast=[ActorDraw]()
+        var cast=[ActorDraw](),indices=[Int]()
         let era=world.era>=3,tick=world.familyTime
-        for (j,a) in world.people.enumerated() {
-            pose(world.footing(a.p,paving),a.heading)
+        for (j,person) in world.people.enumerated() where person.passage?.inside != true {
+            let entry=person.passage.map{DoorMotion(person,$0,world,picture==nil ? fraction:1,paving)}
+            var drawn=person
+            if let entry {
+                drawn.p=P(entry.point.x,entry.point.z)
+                drawn.heading=entry.heading;drawn.gait=entry.phase;drawn.pace=entry.pace
+            }
+            let a=drawn
+            pose(entry?.point ?? world.footing(a.p,paving),a.heading)
             // At portrait distance spend the fine skin, cloth and hair
             // only on the focused subject. Other people still cast shadows.
             let close=inspectIndex==j || (!closePortrait && distance(base,eye)<7)
@@ -961,7 +1025,7 @@ extension Mesh {
                 if let figure {
                     serve=figure.service ?? ServicePose(legacy:a.intent,point:exchange)
                 } else {serve=ServicePose(world,a,fraction)}
-                let mobile=figure==nil && !turn.engaged && serve==nil && a.crossing==nil
+                let mobile=entry==nil && figure==nil && !turn.engaged && serve==nil && a.crossing==nil
                 let (point,space)=footRoom(world,a,j,time,mobile)
                 let giveRoom=mobile && world.era==4 ? MotorPose.room(a,time,paving):0
                 if point != a.p {base=world.footing(point,paving)}
@@ -969,7 +1033,7 @@ extension Mesh {
                 let portion:Float=figure==nil ? fraction:1,working=figure?.working
                 let ready=motion?.readiness(a.identity ?? j) ?? 1,cup=dock
                 draw={m in
-                    m.human(a,id,era,time,close,member,tick,exchange,turn,portion,cup,working,serve,ready,space:space,aside:giveRoom)
+                    m.human(a,id,era,time,close,member,tick,exchange,turn,portion,cup,working,serve,ready,space:space,aside:giveRoom,stair:entry?.threshold,dip:entry?.lean ?? 0,entry:entry)
                 }
                 pet=nil
             } else {
@@ -990,6 +1054,7 @@ extension Mesh {
                     history.mammals.states[pet]=poseHistory?.mammals.states[pet]
                     sheet.poseHistory=history
                 }
+                indices.append(j)
                 cast.append(ActorDraw(sheet:sheet,near:close,pet:pet,build:draw))
             } else {
                 let first=v.count,from=i.count
@@ -1010,7 +1075,7 @@ extension Mesh {
                 let first=v.count,from=i.count
                 let sheet=actor.sheet
                 attach(sheet)
-                mark(j,first,from)
+                mark(indices[j],first,from)
                 if let pet=actor.pet {
                     poseHistory?.mammals.states[pet]=sheet.poseHistory?.mammals.states[pet]
                 }

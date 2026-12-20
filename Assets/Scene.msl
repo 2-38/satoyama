@@ -12,7 +12,16 @@ struct U {
     float4x4 porch,outward;
     float4 field;
     float4 wState,wSun,wTop,wBot,wTopSun,wAux;
+    float4 room[9];
 };
+// Same order as lotCenter. Local site offsets and walls are smaller
+// than half the pitch. This also covers instanced window furnishings.
+inline float householdLight(constant U &u,float3 p) {
+    float2 q=abs(p.xz);
+    if(q.x<3.5 || q.x>=30.5 || q.y>=30.)return -1.;
+    int block=min(2,int((q.x-3.5)/9.)),row=min(2,int(q.y*.1));
+    return u.room[block*3+row][(p.z>0. ? 2:0)+(p.x<0. ? 1:0)];
+}
 struct V { float4 p,n,c; };
 struct Out {
     float4 position [[position]];
@@ -1497,6 +1506,13 @@ inline float4 flatSurface(Out v,constant U &u,float pixels,texture3d<float> prob
     float hall=front ? dining:step(.336,seed)*(1.-.82*quiet);
     float power=mix(hall,1.,door);
     if(layout==2)power=step(.66,seed)*(.3+.7*dining);
+    float residential=householdLight(u,v.p);
+    if(residential>=0.) {
+        float threshold=.82*seed;
+        float lit=smoothstep(threshold,threshold+.18,residential);
+        power=layout==1 ? .38+.62*residential:lit*(front ? 1.:.71);
+        if(layout==2)power*=.58;
+    }
     float on=(1.-smoothstep(-.151+seed*.26,.153+seed*.26,u.time.z))*power;
     float variation=fract(161.08*seed);
     float3 tint=mix(float3(1.,.56,.256),float3(1.,.806,.588),variation);
@@ -2425,7 +2441,13 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             rough=clamp(.62+.15*dryCrop-.06*lush-.28*wetCrop,.26,.82);
         }
     }
-    if(m==5 || m==6) emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
+    if(m==5 || m==6) {
+        emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
+        if(m==5) {
+            float residential=householdLight(u,p);
+            if(residential>=0.)emission*=mix(residential,1.,day);
+        }
+    }
     if(m==62) {
         float2 q=in.local;
         float seed=in.c.w;
@@ -2442,6 +2464,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float wall=step(.995,abs(room.x));
         float ceiling=step(.99,room.y);
         float dark=step(.57,seed);
+        float residential=householdLight(u,p);
+        if(residential>=0.)dark=smoothstep(.76*seed,.76*seed+.24,residential);
         float shade=step(seed,.331);
         float warmth=fract(seed*7.342);
         float3 paint=mix(float3(.497,.532,.49),float3(.688,.534,.407),warmth);
@@ -4114,8 +4138,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==28){ rough=.13; base=base*.5+sky(reflect(-view,n),u)*.32; }
     if(m==11){
         rough=.19;
-        float lit=hash(floor(p.xz*2.)+floor(p.y*.35));
-        emission=mix(float3(1.24,.72,.29),float3(.65,.86,1.),step(.88,lit))*lit*lit*step(.47,lit)*(1.-day);
+        float residential=householdLight(u,p);
+        if(residential>=0.) {
+            // A pane should not split into unrelated half-metre squares.
+            float2 cell=floor((abs(p.xz)-float2(3.5,0.))/float2(9.,10.));
+            float floorID=floor((p.y-.56)/2.85);
+            float seed=hash(float2(floorID,abs(n.x)>.5 ? sign(n.x):2.*sign(n.z))+cell);
+            float lit=.72+.27*seed;
+            emission=mix(float3(1.24,.72,.29),float3(.65,.86,1.),step(.88,seed))*lit*lit*
+                     smoothstep(.8*seed,.8*seed+.2,residential)*(1.-day);
+        } else {
+            float lit=hash(floor(p.xz*2.)+floor(p.y*.35));
+            emission=mix(float3(1.24,.72,.29),float3(.65,.86,1.),step(.88,lit))*lit*lit*step(.47,lit)*(1.-day);
+        }
         base+=sky(reflect(-view,n),u)*.24;
     }
     if(fixedKind==0 && m==17) {

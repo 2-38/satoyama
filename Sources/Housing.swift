@@ -107,16 +107,37 @@ extension World {
         return title+since+occupancy
     }
 
+    // New arrivals used to move into a full house under renovation,
+    // displacing an established household as soon as the work ended.
+    // Look for a bed before registering the newcomer or their first address.
+    func newcomerHome(near p:P,preferred:Int,_ line:Lineage,_ homes:[Int])->Int {
+        guard builtDoor(preferred) else {return preferred}
+        var used=Array(repeating:0,count:lots.count)
+        for m in line.members where m.alive && lots.indices.contains(m.home) {used[m.home]+=1}
+        if used[preferred]<lots[preferred].use.beds && lots[preferred].renewal==nil {return preferred}
+        var chosen=preferred,best=Int.max,near=Float.infinity
+        for j in homes where builtDoor(j) && used[j]<lots[j].use.beds {
+            let rank=(lots[j].renewal==nil ? 0:2)+(used[j]==0 ? 0:1)
+            let d=distance_squared(entrance(j),p)
+            if rank<best || (rank==best && d<near) {chosen=j;best=rank;near=d}
+        }
+        return chosen
+    }
+
     // Prefer a vacant dwelling to another new foundation. Move one
     // household at a time, or exchange two if a growing family no
     // longer fits in a cottage. Avoid moving anyone during their repairs.
-    mutating func shareAvailableHomes(_ homes:[Int])->[Int] {
+    mutating func shareAvailableHomes(_ homes:[Int],returning:Set<Int> = [])->[Int] {
         var count=Array(repeating:0,count:lots.count)
         guard !homes.isEmpty,var line=lineage else {return count}
         let living=line.members.indices.filter{line.members[$0].alive}
+        var hosts=Set<Int>()
         for i in living {
             let address=line.members[i].home
-            if lots.indices.contains(address) {count[address]+=1}
+            if lots.indices.contains(address) {
+                count[address]+=1
+                if socialStart != nil,line.members[i].life?.lostAddress != nil {hosts.insert(address)}
+            }
         }
         let open=homes.filter{lots[$0].renewal==nil && count[$0]<lots[$0].use.beds}
         guard !open.isEmpty else {return count}
@@ -125,7 +146,10 @@ extension World {
         // suitable. Dictionary traversal order must never affect replay.
         let groups=families.keys.sorted().compactMap{families[$0]}.filter{group in
             let home=line.members[group[0]].home
-            return group.allSatisfy{line.members[$0].home==home}
+            // Lending a bed must not put the host in the moving queue.
+            guard !hosts.contains(home),!returning.contains(home) else {return false}
+            return group.allSatisfy{line.members[$0].home==home &&
+                    (socialStart==nil || line.members[$0].life?.lostAddress==nil)}
                 && (!lots.indices.contains(home) || lots[home].renewal==nil)
         }
         var move:(group:[Int],swap:[Int],from:Int,to:Int,score:Int)?
@@ -194,8 +218,17 @@ extension World {
     // A minimum nine-day project must not finish before 365 days
     // have elapsed. Reaching the date alone creates no demand.
     mutating func residentialProject(_ s:inout Season,ample:Bool)->Use? {
+        // The first night back belongs to the returning households. Do not
+        // allocate the repaired home to another group before they can return.
+        var returning=Set<Int>()
+        if socialStart != nil,let line=lineage {
+            for m in line.members where m.alive {
+                if let lot=m.life?.lostAddress,builtDoor(lot) {returning.insert(lot)}
+            }
+        }
+        if !returning.isEmpty {updateAddresses()}
         let homes=lots.indices.filter{lots[$0].use.beds>0}
-        let living=shareAvailableHomes(homes)
+        let living=shareAvailableHomes(homes,returning:returning)
         let hasBlock=homes.contains{lots[$0].use == .flat || lots[$0].use == .tower}
         let pressure=ample && population>=26 && housing-population<=(hasBlock ? 3:2)
             && !homes.isEmpty && homes.allSatisfy{living[$0]>0}
@@ -292,5 +325,87 @@ extension World {
         s.nextProject=max(s.nextProject,s.days+days)
         food-=1
         spendWater(1,kind:.settlement,floor:0)
+    }
+}
+
+// Keep the original address during a repair. Resident.home is the current
+// sleeping place, while the remembered address is the one to return to.
+// No evacuation timetable or new random stream is needed.
+extension World {
+    func awaitingRepair(_ j:Int)->Bool {
+        guard lots.indices.contains(j) else {return false}
+        let site=lots[j]
+        return site.plan.beds>0 && (site.damage>0 || site.work>0)
+    }
+
+    mutating func temporaryHomes(_ line:inout Lineage) {
+        let living=line.members.indices.filter{line.members[$0].alive}
+        let groups=Dictionary(grouping:living,by:{line.members[$0].household})
+        var pending=[(home:Int,ids:[Int])]()
+        var assigned=[Int:Int]()
+        // A household can grow during repairs. Give a newborn the same
+        // destination, without assigning it a memory of the disaster.
+        for key in groups.keys.sorted() {
+            guard let ids=groups[key],let first=ids.first(where:{line.members[$0].life?.lostAddress != nil}),
+                  let plot=line.members[first].life?.lostAddress else {continue}
+            if builtDoor(plot) {
+                for i in ids {assigned[i]=plot}
+            } else if awaitingRepair(plot) {
+                let current=line.members[first].home
+                if builtDoor(current) {
+                    for i in ids {assigned[i]=current}
+                } else {
+                    pending.append((plot,ids))
+                }
+            }
+        }
+        // Account for everyone returning from a previous evacuation before
+        // matching new arrivals. Place larger groups together first.
+        if !pending.isEmpty {
+            let available=lots.indices.filter{builtDoor($0)}
+            var occupants=Dictionary(grouping:living,by:{assigned[$0] ?? line.members[$0].home})
+            pending.sort{$0.ids.count != $1.ids.count ? $0.ids.count>$1.ids.count:$0.ids[0]<$1.ids[0]}
+            for family in pending {
+                var host = -1,least=Int.max,closest=Float.infinity,best = -1
+                for j in available {
+                    let staying=occupants[j] ?? []
+                    let free=lots[j].use.beds-staying.count
+                    let short=max(0,family.ids.count-free)
+                    if short>least {continue}
+                    var support=0
+                    for i in family.ids {
+                        let m=line.members[i]
+                        for other in staying {
+                            let trust=min(m.life?.trust(other) ?? 0,line.members[other].life?.trust(i) ?? 0)
+                            if m.familyOf(other) {support=max(support,3)}
+                            else if trust>=14 {support=max(support,2)}
+                        }
+                    }
+                    // Ask close relatives or a known household when they
+                    // have space. Otherwise prefer a vacant dwelling.
+                    if staying.isEmpty {support=1}
+                    let d=distance_squared(entrance(j),entrance(family.home))
+                    if short<least || support>best || (support==best && d<closest) {
+                        host=j;least=short;best=support;closest=d
+                    }
+                }
+                for i in family.ids {assigned[i]=host}
+                occupants[host,default:[]].append(contentsOf:family.ids)
+            }
+        }
+        guard !assigned.isEmpty else {return}
+        for id in living {
+            if let place=assigned[id] {line.members[id].home=place}
+        }
+        for j in people.indices {
+            guard let keeper=people[j].pet?.keeper,let place=assigned[keeper] else {continue}
+            people[j].pet?.home=place
+        }
+    }
+
+    func shelterNote(_ m:Resident)->String? {
+        guard socialStart != nil,m.alive,let plot=m.life?.lostAddress,awaitingRepair(plot) else {return nil}
+        let whereTo=builtDoor(m.home) ? "一時滞在先は区画 #\(m.home+1)" : "住める家がなく、野営地へ"
+        return "自宅の区画 #\(plot+1) は復旧待ち。"+whereTo
     }
 }

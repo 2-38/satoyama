@@ -183,6 +183,10 @@ extension Mesh {
                         let glass=rgb([0x415969,0x465756,0x36485b][plot%3])*options.r(0.86,1.14)
                         let point=origin+up*(low+h/2)
                         let screened=f>0 && !side && s>0 && profile.screened(plot,k)
+                        if door && accessibleEntry {
+                            entryway(origin,tone)
+                            continue
+                        }
                         fit(louvre ? .blindBay:.windowBay,point,x*(span/1.118),up*(h/1.594),axis,glass,
                             size:h,bounds:1.491,phase:seed,wind:screened ? 1:0,offset:j,info:household)
                         fit(.pane,point,x*(span/1.118),up*(h/1.594),axis,glass,
@@ -213,34 +217,47 @@ extension Mesh {
     }
     private func entryway(_ p:V,_ tone:V) {
         let black=rgb(0x363637),trim=rgb(0xa5a291)
-        // Granite landing. Keep the projecting parts out of the lane.
+        // Coordinate the path, landing, posts and planters with one
+        // setback. The door itself stays flush with its original wall.
+        let stoop=ApartmentEntry(base.z,fitStreet:accessibleEntry)
+        let slab=min(0.731,stoop.depth)
+        let scale=stoop.planterScale
         for k in -3...3 {
             let width:Float=0.908
-            let o=p+V(Float(k)*(width+0.008),-0.016,0.361)
-            box(o,V(width,0.084,0.731),rgb(0x868381),64)
+            let o=p+V(Float(k)*(width+0.008),-0.016,slab*0.5-0.0045)
+            box(o,V(width,0.084,slab),rgb(0x868381),64)
         }
         var plants=RNG(seed:UInt64(abs(base.x*171+base.z*77)))
         for sign:Float in [-1,1] {
-            let bed=p+V(sign*2.209,0.161,0.357)
-            box(bed,V(1.276,0.29,0.433),rgb(0x766659),64)
-            box(bed+up*0.148,V(1.304,0.044,0.454),rgb(0x9a8c77),64)
-            box(bed+up*0.167,V(1.238,0.024,0.381),bark,2)
+            let bed=p+V(sign*2.209,0.161,0.357*scale)
+            box(bed,V(1.276,0.29,0.433*scale),rgb(0x766659),64)
+            box(bed+up*0.148,V(1.304,0.044,0.454*scale),rgb(0x9a8c77),64)
+            box(bed+up*0.167,V(1.238,0.024,0.381*scale),bark,2)
             for j in 0...4 {
-                let o=bed+V((Float(j)-2)*0.214,plants.r(0.187,0.331),plants.r(-0.1,0.087))
+                let o=bed+V((Float(j)-2)*0.214,plants.r(0.187,0.331),plants.r(-0.1,0.087)*scale)
                 let leaves=rgb(j%2==0 ? 0x64803e:0x879943)
-                foliage(o,V(0.277,0.194,0.221),leaves,18,&plants,depth:0.253)
+                foliage(o,V(0.277,0.194,0.221*scale),leaves,18,&plants,depth:0.253*scale)
             }
         }
-        box(p+V(0,0.041,0.586),V(2.23,0.077,0.45),tone,64)
-        box(p+V(0,0.065,0.144),V(2.071,0.136,0.47),tone,64)
-        box(p+V(0,0.142,0.174),V(1.053,0.017,0.365),black)
+        if accessibleEntry {
+            if stoop.depth>stoop.platform {
+                box(p+V(0,0.037,stoop.depth-0.16),V(2.23,0.069,0.32),tone,64)
+            }
+            box(p+V(0,0.061,stoop.platform/2),V(2.071,0.129,stoop.platform),tone,64)
+        } else {
+            box(p+V(0,0.041,0.586),V(2.23,0.077,0.45),tone,64)
+            box(p+V(0,0.065,0.144),V(2.071,0.136,0.47),tone,64)
+            box(p+V(0,0.142,0.174),V(1.053,0.017,0.365),black)
+        }
         box(p+V(0,2.51,0.36),V(2.078,0.131,0.892),black,63)
         box(p+V(0,2.433,0.36),V(1.891,0.028,0.82),timber,2)
         for s:Float in [-1,1] {
-            let low=p+V(0.116*s,0.904,-0.052)
-            let handle=low+south*0.139
-            rod(handle,handle+up*0.491,0.018,0.018,trim,63,13)
-            for y:Float in [0.023,0.466] {rod(low+up*y,handle+up*y,0.012,0.012,trim,63,9)}
+            if !accessibleEntry {
+                let low=p+V(0.116*s,0.904,-0.052)
+                let handle=low+south*0.139
+                rod(handle,handle+up*0.491,0.018,0.018,trim,63,13)
+                for y:Float in [0.023,0.466] {rod(low+up*y,handle+up*y,0.012,0.012,trim,63,9)}
+            }
             let o=p+V(s*0.687,2.391,0.568)
             rod(o,o+up*0.053,0.072,0.072,black,63)
             rod(o-up*0.007,o,0.058,0.058,rgb(0xffdea4),6)
@@ -251,7 +268,7 @@ extension Mesh {
                 let q=p+V(side*(0.624+Float(j)*0.051),1.243,0.043)
                 extrusion(q,up*1.197,east*0.021,south*0.058,0.003,timber*1.27,2,2)
             }
-            let post=p+V(side*0.932,1.206,0.631)
+            let post=p+V(side*0.932,1.206,stoop.post)
             extrusion(post,up*1.217,east*0.041,south*0.039,0.007,timber,2,3)
             box(post-up*1.058,V(0.094,0.261,0.096),trim,63)
         }

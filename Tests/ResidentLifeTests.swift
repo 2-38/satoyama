@@ -61,6 +61,9 @@ func residentLifeTests() throws {
     let id=Study.value(w.people[j].identity),one=Study.value(w.people[k].identity),two=Study.value(w.people[h].identity)
     for i in actors {
         w.people[i].p=P(22,20);w.people[i].goal=w.people[i].p;w.people[i].intent="休息"
+        w.people[i].pace=0;w.people[i].detour=nil;w.people[i].passage=nil
+        w.people[i].hunger=0.1;w.people[i].thirst=0.1;w.people[i].atCup=nil
+        w.people[i].visitID=nil;w.people[i].nearSince=nil
         w.people[i].flee=0;w.people[i].assignment=nil;w.people[i].trip=nil;w.people[i].crossing=nil
     }
     w.people[j].p=P(7,0);w.people[k].p=P(9,0);w.people[h].p=P(10,0)
@@ -235,6 +238,7 @@ private func lifeStreetCorners(_ input:World,_ j:Int) {
             w.people[j].intent="お使い"
             w.people[j].atCup=nil
             var old=w
+            old.socialStart=nil
             old.lifeStart=nil
             for i in old.lineage!.members.indices {old.lineage?.members[i].life=nil}
             for _ in 0..<65 {

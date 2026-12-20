@@ -27,7 +27,7 @@ func lifeTalkStudy() throws {
             let p=P((id==first ? 6:7)*side,-1.24)
             scene.people[i].p=p;scene.people[i].goal=p;scene.people[i].next=scene.tick+100
             scene.people[i].thirst=0.2;scene.people[i].hunger=0.2
-            scene.people[i].trip=nil;scene.people[i].crossing=nil;scene.people[i].flee=0;scene.people[i].intent="休憩"
+            scene.people[i].trip=nil;scene.people[i].crossing=nil;scene.people[i].flee=0;scene.people[i].intent="休憩";scene.people[i].visitID=nil;scene.people[i].nearSince=nil;scene.people[i].passage=nil;scene.people[i].detour=nil
         }
         scene.rain=false
     }
@@ -50,7 +50,7 @@ func lifeTalkStudy() throws {
             life.goal=id==first ? .friends:(meal==true ? .fields:.water)
             life.motive=id==first ? .visitor:.practice
             life.progress=0;life.lastPractice=0;life.goalSince=w.day
-            life.mood = .calm;life.strength=0;life.feeling=nil
+            life.mood = .calm;life.strength=0;life.feeling=nil;life.continuity?.other=nil
             if lonely>0 && id==first {life.mood = .lonely;life.strength=lonely;life.feeling = .alone}
             let exchange=(id==first ? a:b).map{LifeMemory(kind:$0,tick:w.tick-80,day:w.day-1,other:other)}
             life.bonds.removeAll{$0.other==other}

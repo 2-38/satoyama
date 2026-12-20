@@ -27,13 +27,8 @@ private struct DetachedHome {
         // colours can still have different carpentry and roof outlines.
         front=[Front.lap,.plaster,.brick,.cedar][(plot+plot/6+plot/12)%4]
         var r=seed
-        var side:Float=r.r()<0.5 ? 1:-1
-        // Leave room for a future lamp even before the lane is paved.
-        let street:Float=site.y>0 ? -1:1
-        for lamp in Paving.lampPositions {
-            let dx=(copysign(lamp,site.x)-site.x)*street
-            if abs(dx)<2.87 {side=dx<0 ? 1:-1}
-        }
+        let side=Threshold.hand(site,r)
+        _=r.r() // Preserve the original palette stream after the hand draw.
         hand=side
         upper=HouseFloor(center:V(-0.55*side,3.02,-0.29),halfWidth:2.35,halfDepth:1.65,height:2.55)
         phase=r.r()

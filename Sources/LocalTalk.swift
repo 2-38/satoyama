@@ -37,7 +37,7 @@ final class LocalTalk:@unchecked Sendable {
             infer(prompt,false){ record in
                 guard let raw=record["line"] as? String else {end(nil);return}
                 if scene.accepts(raw,first,agree) {done(raw,true);return}
-                let correction=first ? (walk ? "「夕方に」と「散歩しない？」を使う。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? scene.hourLabel+"に橋で会おう。で終える。":meal ? "「ご飯を持ってくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
+                let correction=first ? (walk ? "「夕方に散歩しない？」で終える。「に」を省かない。":meal ? "食事という単語を必ず入れて「食事を分けてくれる？」で終える。":"「水を一杯もらえる？」で終える。"):(!agree ? "「ごめん、今はちょっと難しいな。」のように一文で断る。":walk ? scene.hourLabel+"に橋で会おう。で終える。":meal ? "「ご飯を持ってくるね。」で終える。":"「水を汲んでくるよ。」で終える。")
                 infer(prompt+"短く20文字程度。"+correction,false){ revised in
                     guard let value=revised["line"] as? String else {end(nil);return}
                     done(value,scene.accepts(value,first,agree))
@@ -58,7 +58,8 @@ final class LocalTalk:@unchecked Sendable {
             onAsk?()
             let recall:String
             if let voice=m.voices?.first {
-                if voice.received {recall="「"+voice.gratitude+"」から始める。"}
+                if walk,let topic=m.voices?.companion {recall="「"+topic.lead+"」から始める。様子を想像で付け足さない。"}
+                else if voice.received {recall="「"+voice.gratitude+"」から始める。"}
                 else if old {recall="以前も歩いたので「また」を誘いの文中に入れる。質問で終える。"}
                 else if m.previous == .cancelled {recall="前回は歩けなかった。「今度こそ」から始めて誘う。"}
                 else if voice.cautious {recall="「よかったら」など、相手の都合を気遣う。"}
@@ -84,7 +85,10 @@ final class LocalTalk:@unchecked Sendable {
                     if let time {scene.rendezvous=time}
                     let hour=scene.hourLabel
                     let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「"+hour+"に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「ご飯を持ってくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
-                    let memory=ok && m.voices?.second.received==true ? "以前助けてもらったお礼を一言添える。":""
+                    let memory:String
+                    if ok,let speaker=m.voices?.second,speaker.received {
+                        memory="「"+speaker.gratitude+"」とだけお礼を添える。品名は言わない。"
+                    } else {memory=""}
                     phrase(prior+tone+role+memory+"実際の返事の台詞だけ。",false,ok,scene){ text,accepted in
                         let original=accepted && !text.contains(line)
                         let reply=ok ? (walk ? "いいね。"+hour+"に橋で会おう。":meal ? "うん、ご飯を持ってくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")

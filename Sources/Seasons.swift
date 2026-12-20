@@ -324,8 +324,10 @@ extension World {
         let p=entrance(parcel)
         let point=Walkway.project(p+P(rng.r(-1.65,1.65),rng.r(-0.29,0.29)),era)
         let whereAt=spaceAtEntry(point)
-        people.append(Person(species:kind,p:whereAt,goal:p,heading:rng.r(0,tau),
-                             hunger:rng.r(0.1,0.52),trait:rng.r()))
+        var arrival=Person(species:kind,p:whereAt,goal:p,heading:rng.r(0,tau),
+                           hunger:rng.r(0.1,0.52),trait:rng.r())
+        placeNewcomer(&arrival,at:nil)
+        people.append(arrival)
         if kind==0 {population+=1}
     }
 

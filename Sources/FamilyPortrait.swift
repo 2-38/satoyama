@@ -202,3 +202,109 @@ enum FamilyPortrait {
         return result
     }
 }
+
+// Shared only by the CLI portrait studies and the detail tests. Work on
+// the final posed triangles, before any additional GPU subdivision.
+struct FaceProjection {
+    let wide,high:Int
+    var depth:[Float],layer:[Int]
+    var rim=[P]()
+    init(_ w:Int,_ h:Int) {
+        wide=w;high=h
+        depth=[Float](repeating:-1,count:w*h)
+        layer=[Int](repeating:0,count:w*h)
+    }
+    mutating func draw(_ mesh:Mesh,_ vertices:[V],_ accepted:Set<Int>,lids:Bool=false,frontSkin:Bool=false) {
+        if lids {rim=Array(repeating:.zero,count:wide*high)}
+        func gaps(_ index:UInt32)->P {
+            let v=mesh.v[Int(index)]
+            return (P(length(v.n.xyz),length(v.c.xyz))-1)*32
+        }
+        for k in stride(from:0,to:mesh.i.count,by:3) {
+            let index=Int(mesh.i[k])
+            let mat=Int(mesh.v[index].n.w.rounded())
+            if !accepted.contains(mat) {continue}
+            let p=vertices[index],q=vertices[Int(mesh.i[k+1])],r=vertices[Int(mesh.i[k+2])]
+            let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
+            let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
+            if minY>maxY || minX>maxX {continue}
+            guard let patch=PortraitTriangle(p,q,r) else {continue}
+            for y in minY...maxY {
+                for x in minX...maxX {
+                    guard let w=patch.at(Double(x)+0.5,Double(y)+0.5) else {continue}
+                    let j=w.y,h=w.z
+                    let z=w.x*p.z+j*q.z+h*r.z,idx=y*wide+x
+                    if z>depth[idx] {
+                        depth[idx]=z;layer[idx]=mat
+                        if frontSkin && mat==31 {
+                            // Rest depth is carried by the skin material.
+                            // Do not count the far cheek lining behind
+                            // the teeth in a three-quarter view.
+                            let v=mesh.v[index].n.w
+                            let b=mesh.v[Int(mesh.i[k+1])].n.w,c=mesh.v[Int(mesh.i[k+2])].n.w
+                            if v+j*(b-v)+h*(c-v)<31 {layer[idx] = -31}
+                        }
+                        if lids && mat==30 {
+                            let a=gaps(mesh.i[k]),b=gaps(mesh.i[k+1]),c=gaps(mesh.i[k+2])
+                            rim[idx]=a+j*(b-a)+h*(c-a)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Count teeth or tongue visible over the projected facial skin
+    // when the arches are inserted. Preserve the separate labels for
+    // both arches so that speech tests can measure their exposure.
+    mutating func mouth(_ model:Mesh,_ top:Mesh,_ bottom:Mesh,_ view:P,check:Bool=false)->Int {
+        let hi=Study.value(model.parts.first{$0.shape == .upperTeeth}).transform
+        let lo=Study.value(model.parts.first{$0.shape == .lowerTeeth}).transform
+        let angle=view.x
+        let yaw=dir(angle)*cos(view.y)+up*sin(view.y)
+        let right=normalize(cross(up,yaw)),vertical=cross(yaw,right)
+        let scale=Float(6000)/length(hi.y.xyz)
+        func project(_ v:V)->V {
+            let delta=v-hi.anchor.xyz
+            return V(dot(delta,right)*scale+Float(wide/2),dot(delta,vertical)*scale+Float(high/2),dot(delta,yaw))
+        }
+        draw(model,model.v.map{project($0.p.xyz)},[31,143],frontSkin:check)
+        let opening=check ? layer:[]
+        func row(_ arch:Mesh,_ pose:Placement) {
+            let axes=simd_float3x3(columns:(pose.x.xyz,pose.y.xyz,pose.z.xyz))
+            let sink=pose.y.xyz*(0.00387*(1-smooth(0.16,0.91,pose.anchor.w)))
+            let points=arch.v.map{vertex in
+                let p=pose.anchor.xyz+axes*vertex.p.xyz
+                return project(vertex.n.w==142 ? p-sink:p)
+            }
+            draw(arch,points,[141,142])
+        }
+        row(top,hi)
+        // Keep an independent label for the upper arch until
+        // after the tongue and mandible have also been drawn.
+        for j in layer.indices where layer[j]==141 {
+            layer[j] = -141
+        }
+        row(bottom,lo)
+        guard check else {return 0}
+        var overlap=0
+        for j in layer.indices where opening[j]==31 && (abs(layer[j])==141 || layer[j]==142) {overlap+=1}
+        return overlap
+    }
+    // Measure the opening on the two actual posed meshes before optional
+    // GPU smoothing. A separate sequence captures those same poses on Metal.
+    static func visibleIris(_ head:Mesh,_ theta:Float,_ pitch:Float=0)->Float {
+        let optical=Study.value(head.v.firstIndex{$0.n.w==30})
+        let center=(head.v[optical].p.xyz+head.v[optical+Eyelid.vertices].p.xyz)*0.5
+        let axis=cos(pitch)*dir(theta)+up*sin(pitch),right=cross(up,dir(theta))
+        let lift=cross(axis,right)
+        let wide=1740,high=pitch==0 ? 337:673
+        let scale:Float=16000
+        let vertices=head.v.map {x->V in
+            let p=x.p.xyz-center
+            return V(dot(p,right)*scale+Float(wide/2),dot(p,lift)*scale+Float(high/2),dot(p,axis))
+        }
+        var raster=FaceProjection(wide,high)
+        raster.draw(head,vertices,[20,30,31])
+        return Float(raster.layer.filter{$0==30}.count)/256
+    }
+}

@@ -17,7 +17,11 @@ struct Selection {
         func scores(_ v:V)->String { [v.x,v.y,v.z].map{String(Int($0*100))}.joined(separator:"　  ") }
         if group==0,let entries=w.lineage?.members,entries.indices.contains(id) {
             let m=entries[id]
-            let status=m.alive ? (m.home<0 ? "仮住まい":"住居 "+String(m.home+1)):m.died != nil ? "故人":"転出"
+            let status:String
+            if !m.alive {status=m.died != nil ? "故人":"転出"}
+            else if w.shelterNote(m) != nil {
+                status=w.builtDoor(m.home) ? "一時滞在 #\(m.home+1)":"野営地"
+            } else {status=m.home<0 ? "仮住まい":"住居 "+String(m.home+1)}
             let names:([Int])->String={ids in ids.isEmpty ? "—":ids.map{entries[$0].name}.joined(separator:"・")}
             let pair=m.unions.map{$0.partner}
             return """

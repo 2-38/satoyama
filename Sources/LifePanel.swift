@@ -61,6 +61,11 @@ extension Game {
         renderer.underground.mode = 0
         renderer.resetWeatherBlend()
         let a = w.people[i], height = m.stature(w.familyTime)
+        if let outside = w.entranceView(a) {
+            follow = i
+            transitionCamera(to: outside, duration: 0)
+            return
+        }
         let center = pos(a.p) + up * height
         let radius = height * 2.6 + 0.9
         let scene = ConversationView(w, a, a, singleTraffic: true)
@@ -411,7 +416,7 @@ final class LifePanel: NSView {
         }
         // The first day is also the initial value for lastContact. It
         // does not, by itself, prove that an encounter took place.
-        if life.lastContact == life.purposeSince {
+        if life.lastContact == (life.memories.first?.day ?? life.purposeSince) {
             return "人恋しくなった\n直近\(days)日間、交流の記録がない"
         }
         return "\(life.moodReason)\n最後の交流は\(life.lastContact)日目（\(days)日前）"
@@ -435,7 +440,10 @@ final class LifePanel: NSView {
                             heading: life.mood.label, body: explanation, accent: moodColor)
         if let cause = life.feeling {
             feeling.body = "\(life.changedAt)日目　" + explanation
-            if let memory = life.memories.last(where: { $0.day == life.changedAt && $0.kind == cause && $0.tick <= w.tick }),
+            if let memory = life.memories.last(where: {
+                $0.day == life.changedAt && $0.kind == cause && $0.tick <= w.tick &&
+                (life.continuity == nil || $0.tick == life.feelingTick)
+            }),
                memory.tick < w.tick, cause != .fulfilled {
                 feeling.link = .visit(memory)
                 if memory.other != nil || memory.lot != nil {
@@ -443,9 +451,9 @@ final class LifePanel: NSView {
                 }
             }
         }
-        // Years start when this person began keeping memories, not on the
-        // village anniversary. Never roll a departed person's record forward.
-        let fulfillment = life.memories.last { $0.kind == .fulfilled && $0.tick <= w.tick }
+        // A new adult direction has its own years. Keep the previous period
+        // in memories, and never roll a departed person’s record forward.
+        let fulfillment = life.memories.last { $0.kind == .fulfilled && $0.purpose == life.purpose && $0.tick <= w.tick }
         let progressText = m.alive ? life.purposeProgress
             : life.purposeProgress.replacingOccurrences(of: "今期", with: "最終期")
         let lastDay = life.finalDay ?? w.day
@@ -453,6 +461,9 @@ final class LifePanel: NSView {
         let start = life.purposeSince + year * 365
         let end = m.alive ? start + 364 : lastDay
         var purposeText = life.purpose.detail + "\n第\(year + 1)期　\(start)〜\(end)日目"
+        if let sustained=life.sustainedPractice(lastDay) {
+            purposeText+="\n"+(m.alive ? sustained:sustained.replacingOccurrences(of:"今期",with:"最終期"))
+        }
         if let fulfillment { purposeText += "\n\(fulfillment.day)日目に人生の目標を達成" }
         var purpose = Entry(caption: "人生の目標　" + progressText,
                             heading: life.purpose.label, body: purposeText,
@@ -476,7 +487,42 @@ final class LifePanel: NSView {
             guard days > 0 else { return nil }
             return "\(labels[kind] ?? kind.label) \(days)日"
         }
-        var entries = [feeling, purpose, goal]
+        var entries = [feeling]
+        if let note=w.shelterNote(m) {
+            var shelter=Entry(caption: "暮らし", heading: "家を直すあいだ", body: note, accent: .systemOrange)
+            if let loss=life.memories.last(where:{$0.kind == .lostHome && $0.lot == life.lostAddress}),
+               loss.tick < w.tick { shelter.link = .visit(loss) }
+            entries.append(shelter)
+        }
+        if let other = life.otherFeeling, other.tick <= w.tick {
+            let event = life.memories.last { $0.kind == other.cause && $0.tick == other.tick && $0.day == other.day }
+            let reason = event.map { $0.text(in: w) } ?? other.cause.reason
+            let title = m.alive ? "もう一つの気持ち" : "同じ頃の気持ち"
+            var second = Entry(caption: "\(title)　強さ \(other.strength) / 100",
+                               heading: other.mood.label, body: "\(other.day)日目　" + reason,
+                               accent: other.mood.positive ? .systemYellow : other.mood == .worry ? .systemOrange : .systemCyan)
+            if let event, event.tick < w.tick { second.link = .visit(event) }
+            entries.append(second)
+        }
+        entries.append(purpose)
+        if let choice = life.continuity?.direction, choice.tick <= w.tick {
+            let what = labels[choice.experience] ?? choice.experience.label
+            var change = Entry(caption: "\(choice.day)日目　成人して選んだ道",
+                               heading: "きっかけは\(choice.days)日間の\(what)",
+                               body: "以前の目標　\(choice.previous.label)\n取り組んだ年数　通算\(choice.years)年",
+                               accent: .systemMint)
+            if let event = life.memories.first(where: { $0.kind == .chosePurpose && $0.tick == choice.tick }),
+               event.tick < w.tick { change.link = .visit(event) }
+            entries.append(change)
+        }
+        entries.append(goal)
+        if let echo=w.earlierExperience(m) {
+            var old = Entry(caption: echo.cue + "にまつわる記憶",
+                            heading: echo.record.text(in: w), body: "\(echo.record.day)日目",
+                            accent: .systemMint)
+            old.link = .visit(echo.record)
+            entries.append(old)
+        }
         if let arrived, arrived.id == m.id, arrived.memory.tick == w.tick,
            life.memories.contains(arrived.memory) {
             entries.insert(Entry(caption: "この時の記憶", heading: arrived.memory.text(in: w),
@@ -545,6 +591,9 @@ final class LifePanel: NSView {
                     detail = "\(event.day)日目　\(event.text(in: w))"
                 } else {
                     detail = "前回の交流　\(bond.day)日目"
+                }
+                if let meetings = bond.shared, meetings.last <= w.day {
+                    detail += "\n一緒に過ごした日　通算\(meetings.count)日（直近は\(meetings.last)日目）"
                 }
             }
             return Entry(caption: caption, heading: "\(relative.name)　#\(id + 1)",
@@ -674,14 +723,15 @@ final class LifePanel: NSView {
         return field.frame.maxY
     }
 
-    private func card(_ entry: Entry, y: CGFloat, width: CGFloat, scale k: CGFloat) -> CGFloat {
+    private func card(_ entry: Entry, y: CGFloat, width: CGFloat, scale k: CGFloat, compact: Bool) -> CGFloat {
         let row = Document()
         row.wantsLayer = true
         row.layer?.cornerRadius = 13 * k
         row.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.075).cgColor
         let pad = 13 * k
         let wide = max(1, width - 2 * pad)
-        var pos = 10 * k
+        let inset: CGFloat = (compact ? 6 : 10) * k
+        var pos = inset
         let right: CGFloat = entry.link != nil ? 81 * k : 0
         pos = label(entry.caption, font: .monospacedDigitSystemFont(ofSize: 12 * k, weight: .semibold),
                     color: entry.accent, in: row, x: pad, y: pos, width: wide - right)
@@ -698,7 +748,7 @@ final class LifePanel: NSView {
             row.addSubview(jump)
         }
         if let value = entry.fraction {
-            let bar = NSView(frame: NSRect(x: pad, y: pos + 7 * k, width: wide, height: 5 * k))
+            let bar = NSView(frame: NSRect(x: pad, y: pos + (compact ? 4 : 7) * k, width: wide, height: 5 * k))
             bar.wantsLayer = true
             bar.layer?.cornerRadius = bar.bounds.height / 2
             bar.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.15).cgColor
@@ -708,7 +758,7 @@ final class LifePanel: NSView {
             fill.layer?.backgroundColor = entry.accent.cgColor
             bar.addSubview(fill)
             row.addSubview(bar)
-            pos = bar.frame.maxY + 3 * k
+            pos = bar.frame.maxY + (compact ? 0 : 3) * k
         }
         if !entry.body.isEmpty {
             pos = label(entry.body, font: .systemFont(ofSize: 13 * k), color: NSColor.white.withAlphaComponent(0.89),
@@ -725,7 +775,7 @@ final class LifePanel: NSView {
                 pos = max(pos, end)
             }
         }
-        row.frame = NSRect(x: 0, y: y, width: width, height: ceil(pos + 10 * k))
+        row.frame = NSRect(x: 0, y: y, width: width, height: ceil(pos + inset))
         document.addSubview(row)
         return row.frame.maxY
     }
@@ -743,10 +793,13 @@ final class LifePanel: NSView {
         for view in document.subviews { view.removeFromSuperview() }
         scroll.frame = area
         let width = max(1, scroll.contentSize.width - 9 * k)
+        // At the minimum window height keep the type and the replay
+        // buttons full size. Take the space from card margins instead.
+        let compact = area.height < 340 * k
         var y: CGFloat = 0
         for entry in entries {
             if let anchor, anchor.link == entry.link { offset = y + anchor.inset }
-            y = card(entry, y: y, width: width, scale: k) + 9 * k
+            y = card(entry, y: y, width: width, scale: k, compact: compact) + (compact ? 6 : 9) * k
         }
         // Hug short records. For longer lists start with complete rows and
         // a visible scroll hint instead of clipping the next line in half.
@@ -813,7 +866,8 @@ final class LifePanel: NSView {
         returnButton.font = .systemFont(ofSize: 12 * k, weight: .semibold)
         returnButton.frame = NSRect(x: width - 44 - 76 * k, y: 8 * k, width: 76 * k, height: 28 * k)
         returnButton.layer?.backgroundColor = mint
-        let step = 32 * k, gap = 5 * k, row = 43 * k
+        let compact = height < 500 * k
+        let step = 32 * k, gap = 5 * k, row = (compact ? 38 : 43) * k
         previousButton.frame = NSRect(x: inset, y: row, width: step, height: step)
         followButton.frame = NSRect(x: width - inset - 80 * k, y: row, width: 80 * k, height: step)
         nextButton.frame = NSRect(x: followButton.frame.minX - gap - step, y: row, width: step, height: step)
@@ -838,8 +892,8 @@ final class LifePanel: NSView {
         if desired > span {
             subtitle.font = .systemFont(ofSize: max(10, 12.5 * (span - 2) / desired) * k, weight: .medium)
         }
-        subtitle.frame = NSRect(x: inset, y: row + step + 7 * k, width: span, height: 20 * k)
-        let tabsY = subtitle.frame.maxY + 5 * k
+        subtitle.frame = NSRect(x: inset, y: row + step + (compact ? 3 : 7) * k, width: span, height: 20 * k)
+        let tabsY = subtitle.frame.maxY + (compact ? 2 : 5) * k
         let tabWidth = (span - gap * 2) / 3
         for (i, button) in tabs.enumerated() {
             let selected = i == page.rawValue

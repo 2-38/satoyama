@@ -60,7 +60,8 @@ func lifePanelStudy(_ r: Renderer) throws {
         Study.require(game.bounds.contains(panel.frame) && !panel.frame.intersects(game.controls.frame))
         Study.require(!panel.frame.intersects(game.scrub.frame.offsetBy(dx: game.controls.frame.minX,
                                                                       dy: game.controls.frame.minY)) || game.scrub.isHidden)
-        Study.require(panel.bounds.contains(panel.scroll.frame) && panel.scroll.frame.height > 150)
+        Study.require(panel.bounds.contains(panel.scroll.frame) && panel.scroll.frame.height > 150,
+                      "N panel \(panel.bounds) scroll \(panel.scroll.frame) rows \(panel.scroll.documentView?.subviews.prefix(3).map { $0.frame } ?? [])")
         Study.require(!panel.personButton.frame.intersects(panel.followButton.frame))
         let doc = Study.value(panel.scroll.documentView)
         let viewport = panel.scroll.contentView.bounds
@@ -142,7 +143,141 @@ func lifePanelStudy(_ r: Renderer) throws {
     settings.latitude = bay.lat
     settings.climate = bay.climate
     settings.altitude = Float(bay.heights.reduce(0) { $0 + max($1, 0) }) / Float(bay.heights.count)
-    var archive = Archive.natural(seed: 81, setting: settings, region: bay, at: start, zone: zone)
+    let seed: UInt64 = args.contains("--repair-memory") ? 1 : args.contains("--companion-memory") ? 11 : 81
+    var archive = Archive.natural(seed: seed, setting: settings, region: bay, at: start, zone: zone)
+    if args.contains("--repair-memory") {
+        // Use a natural loss and the first actual repair. Never inject an
+        // event, mark a house repaired by hand, or seed an actor's memories.
+        archive.setInterval(Season.pulse)
+        for _ in 0..<(370*80) {
+            archive.forward()
+            if archive.world.lineage?.members.contains(where: { archive.world.shelterNote($0) != nil }) == true { break }
+        }
+        let lost = archive.world
+        let member = Study.value(lost.lineage?.members.first {
+            lost.shelterNote($0) != nil && lost.builtDoor($0.home)
+        })
+        let id = member.id, lot = Study.value(member.life?.lostAddress)
+        let record = Study.value(member.life?.memories.last { $0.kind == .lostHome && $0.lot == lot })
+        Study.require(lost.tick == record.tick && !lost.builtDoor(lot))
+        for _ in 0..<(80*45) {
+            archive.forward()
+            if archive.world.builtDoor(lot) { break }
+        }
+        let returned = Study.value(archive.world.lineage?.members[id])
+        let returnTick = archive.world.tick
+        Study.require(returned.home == lot && returned.life?.lostAddress == nil)
+        let repaired = Study.value(returned.life?.memories.last {
+            $0.kind == .rebuilt && $0.lot == lot && $0.tick == returnTick
+        })
+        archive.advanceCalendar(Season.day)
+        try game.store.save(&archive)
+        let loaded = try game.store.load()
+        game.install(loaded)
+        let disk = try Data(contentsOf: game.store.url)
+        let initial = try encoder.encode(game.archive)
+        let feed = game.sceneryFeed.previewRecord().data
+        let before = loaded.past(record.tick - 1).world
+        Study.require(before.builtDoor(lot) && before.lineage?.members[id].home == lot)
+        resize(1920, 1080)
+        key("n")
+        panel.select(id)
+        for memory in [record, repaired] {
+            panel.tabs[LifePanel.Page.memories.rawValue].performClick(nil)
+            let ordered = Study.value(game.world.lineage?.members[id].life).memories.reversed()
+            let index = Study.value(Array(ordered).firstIndex(of: memory))
+            let button = panel.rowButtons[index]
+            button.scrollToVisible(button.bounds)
+            assertHit(button)
+            button.performClick(nil)
+            Study.require(game.pollMomentReplay(wait: true))
+            Study.require(game.world.tick == memory.tick && panel.visibleID == id && panel.page == .now)
+            let active = Study.value(game.world.lineage?.members[id])
+            let tree = Selection(group: 0, id: id).text(game.world)
+            if memory.kind == .lostHome {
+                Study.require(tree.contains("一時滞在 #\(member.home + 1)"))
+                let note = Study.value(game.world.shelterNote(active))
+                Study.require(panel.renderedText.contains(note) && active.home == member.home)
+                resize(900, 560)
+                checkLayout()
+                resize(1920, 1080)
+                checkLayout()
+                try shot("01_temporary_home")
+            } else {
+                Study.require(tree.contains("住居 \(lot + 1)") && !tree.contains("一時滞在"))
+                Study.require(active.home == lot && game.world.shelterNote(active) == nil)
+                Study.require(!panel.renderedText.contains("家を直すあいだ"))
+                checkLayout()
+                try shot("02_home_again")
+            }
+            print("repair_memory", id, memory.day, memory.tick, active.home, memory.text(in: game.world))
+            panel.returnButton.performClick(nil)
+            Study.require(game.replay == nil && panel.visibleID == id && game.world.tick == loaded.world.tick)
+        }
+        let end = try encoder.encode(game.archive)
+        let final = try Data(contentsOf: game.store.url)
+        Study.require(initial == end && disk == final && feed == game.sceneryFeed.previewRecord().data)
+        print("REPAIR_MEMORY_OK", id, lot, member.home, returned.home, "unchanged archive, disk and scenery")
+        return
+    }
+    if args.contains("--companion-memory") {
+        // Play the same handover from the two residents' own recollections.
+        // There is no fabricated pet, encounter or placement in this study.
+        archive.setInterval(Season.pulse)
+        for _ in 0..<(400*80) {
+            archive.forward()
+            if archive.world.people.contains(where: { $0.pet?.placed != nil }) { break }
+        }
+        let found = Study.value(archive.world.people.first { $0.pet?.placed != nil }?.pet)
+        let event = Study.value(found.placed)
+        let tick = archive.world.tick
+        Study.require(event.tick == tick && found.keeper == event.to)
+        archive.advanceCalendar(3 * Season.day)
+        try game.store.save(&archive)
+        let loaded = try game.store.load()
+        game.install(loaded)
+        let disk = try Data(contentsOf: game.store.url)
+        let initial = try encoder.encode(game.archive)
+        let feed = game.sceneryFeed.previewRecord().data
+        let justBefore = loaded.past(tick - 1).world
+        let animal = Study.value(justBefore.people.first { $0.pet?.id == found.id }?.pet)
+        Study.require(animal.placed == nil && animal.keeper == event.from)
+        resize(1920, 1080)
+        for (id, peer, kind, title) in [(event.from, event.to, LifeEvent.entrustedPet, "giver"),
+                                         (event.to, event.from, .welcomedPet, "host")] {
+            let member = Study.value(game.world.lineage?.members[id])
+            let memory = Study.value(member.life?.memories.first {
+                $0.kind == kind && $0.other == peer && $0.companion == found.id && $0.tick == tick
+            })
+            Study.require(justBefore.lineage?.members[id].life?.memories.contains(memory) == false)
+            if !game.showLife { key("n") }
+            panel.select(id)
+            panel.tabs[LifePanel.Page.memories.rawValue].performClick(nil)
+            let ordered = Study.value(member.life).memories.reversed()
+            let index = Study.value(Array(ordered).firstIndex(of: memory))
+            Study.require(panel.visibleID == id && panel.renderedMemoryTicks[index] == tick)
+            let button = panel.rowButtons[index]
+            button.scrollToVisible(button.bounds)
+            checkLayout()
+            assertHit(button)
+            try shot("companion_" + title + "_today")
+            button.performClick(nil)
+            Study.require(game.pollMomentReplay(wait: true))
+            Study.require(game.world.tick == tick && panel.visibleID == id && panel.page == .now)
+            Study.require(panel.renderedText.contains(memory.text(in: game.world)))
+            Study.require(game.world.people.first { $0.pet?.id == found.id }?.pet?.keeper == event.to)
+            checkLayout()
+            try shot("companion_" + title + "_then")
+            print("companion_memory", id, memory.day, tick, memory.text(in: game.world))
+            panel.returnButton.performClick(nil)
+            Study.require(game.replay == nil && panel.visibleID == id && game.world.tick == loaded.world.tick)
+        }
+        let end = try encoder.encode(game.archive)
+        let final = try Data(contentsOf: game.store.url)
+        Study.require(initial == end && disk == final && feed == game.sceneryFeed.previewRecord().data)
+        print("COMPANION_MEMORY_OK", found.id, "from", event.from, "to", event.to, "unchanged archive, disk and scenery")
+        return
+    }
     game.install(archive)
     game.menuCommand(menu)
     Study.require(game.showLife && panel.visibleID == nil && !panel.followButton.isEnabled)
@@ -210,7 +345,9 @@ func lifePanelStudy(_ r: Renderer) throws {
     var lonely = life
     lonely.feeling = .alone
     lonely.mood = .lonely
-    lonely.purposeSince = 40
+    lonely.memories = [LifeMemory(kind: .arrived, tick: 0, day: 40)]
+    // A later choice of direction must not erase the first observation.
+    lonely.purposeSince = 58
     lonely.changedAt = 65
     lonely.lastContact = 40
     Study.require(LifePanel.feelingReason(lonely, on: 70).contains("直近30日間、交流の記録がない"))

@@ -47,6 +47,36 @@ extension World {
     func approachTime(_ p:P,_ q:P)->Int {
         Int(ceil((abs(p.x-q.x)+abs(p.y-q.y))*12))+26
     }
+    // At departure the pair can be on different streets, or halfway
+    // across the bridge. Include the actual return trip and visible queues.
+    private func timeToBridge(_ a:Person,_ end:P)->Int {
+        var start=a.p
+        let scale=sqrt(resident(a)?.stature(familyTime) ?? 1)
+        var bridge:Float=0,turns=0
+        if let sign=a.crossing {
+            bridge=max(0,4.72-sign*start.x)
+            start=P(4.72*sign,0.51*sign)
+            turns+=1
+        }
+        var walk:Float=0
+        if start.x*end.x<0 {
+            let entry=P(copysign(Walkway.bankX,start.x),copysign(0.51,end.x))
+            walk+=abs(start.x-entry.x)+abs(start.y-entry.y)
+            start=P(copysign(4.72,end.x),entry.y)
+            bridge+=4.72+Walkway.bankX
+            turns+=2
+        }
+        let crowd=people.count {p in
+            p.identity != a.identity && p.trip==nil && p.intent != "夜の休息" &&
+            (distance_squared(p.p,a.p)<2.2*2.2 ||
+             abs(abs(p.p.x)-4.30)<1.30 && abs(p.p.y)<1.9 && (bridge>0 || p.p.x*end.x>0))
+        }
+        if abs(Walkway.row(a.p))>0 {turns+=2}
+        if bridge>0 && crowd>3 {turns+=3}
+        walk+=abs(start.x-end.x)+abs(start.y-end.y)
+        let travel=Int(ceil((walk/1.08+bridge/1.36)*10/scale))
+        return max(74,travel+26+10*turns+min(96,10*crowd))
+    }
     func freeFrom(_ a:Person)->Int {
         switch a.intent {
         case "通勤": return 18
@@ -139,7 +169,10 @@ extension World {
             return
         }
         let p=m.meetingPoint
-        let walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,p),approachTime(b,p)))
+        var walkIn=m.slots==nil ? 74:max(74,max(approachTime(a,p),approachTime(b,p)))
+        if socialStart != nil,m.plannedWalk==true,job.phase==11 {
+            walkIn=max(timeToBridge(people[i],p),timeToBridge(people[j],p))
+        }
         if job.phase==11 && (tick<target-walkIn || (bounded && rain)) {return}
         if job.phase==11 {job.phase=12;job.at=tick}
         let side:Float=p.x>0 ? 1:-1
@@ -151,7 +184,21 @@ extension World {
                 job.greeting?.interrupted=tick
             }
         }
-        if job.phase==12 && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 && (!bounded || (distance(a,b)>=0.50 && distance(a,b)<1.68)) {
+        // Someone coming the other way on the narrow bank can be
+        // between the two friends. The nearer one must wait off the path.
+        let front=a.y>b.y ? a:b,back=a.y>b.y ? b:a
+        let passing=socialStart != nil && m.plannedWalk==true && job.phase==12 &&
+            front.x*p.x>0 && abs(front.x)<=Walkway.bankMax+0.02 && back.x*p.x>0 && front.y<10.5 &&
+            people.contains{other in
+                let q=other.p
+                return !busyWalking(other) && other.intent != "夜の休息" && q.x*p.x>0 &&
+                    abs(q.x)<=Walkway.bankMax+0.02 && q.y<min(front.y,8.70) && q.y>max(1.30,back.y)
+            }
+        let clearStart=socialStart==nil || m.plannedWalk != true ||
+            (!passing && people[i].crossing==nil && people[j].crossing==nil &&
+             abs(a.x)<4.37 && abs(b.x)<4.37 && min(a.y,b.y)>1.17 &&
+             distance(a,b)<1.24)
+        if job.phase==12 && clearStart && tick>=target && distance(a,p)<1.95 && distance(b,p)<1.95 && distance(a,b)<2.1 && (!bounded || (distance(a,b)>=0.50 && distance(a,b)<1.68)) {
             if bounded {job.progress=WalkLog(a,b)}
             job.phase=13;job.at=tick
             job.receipt=(m.slots==nil ? "":m.hourLabel+"の約束　")+"再会　川沿いを二人で散歩"
@@ -191,6 +238,22 @@ extension World {
         for k in [i,j] {
             people[k].next=tick+2
             people[k].goal=P(side*(Walkway.bankX+(k==leader ? 0.052:-0.05)),z+(k==leader ? 0.43:-0.43))
+            if passing && people[k].p==back {people[k].goal=P(side*5.03,1.23)}
+            if socialStart != nil,bounded,job.phase==12,k != leader {
+                let first=people[leader].p,last=people[k].p
+                // If a passer-by is still between us at the turn, let
+                // the first person finish rounding it before following.
+                if first.x*last.x>0,first.x*p.x>0,abs(first.x)<=4.12,first.y>0.70,first.y<=1.30,
+                   abs(last.x)>4.50,last.y>0.75,last.y<1.32,people.contains(where:{other in
+                       let q=other.p
+                       return q.x*p.x>0 && q.y>0.76 && q.y<=1.30 && abs(q.x)>4.12 &&
+                           abs(q.x)<min(abs(last.x),4.75) && other.intent != "夜の休息" && !busyWalking(other)
+                   }) {people[k].goal=P(side*5.53,1.28)}
+            }
+            if socialStart != nil,bounded,job.phase==13 {
+                let front=leader==i ? a:b,back=leader==i ? b:a
+                people[k].goal=P(side*Walkway.bankX,k==leader ? min(8.83,back.y+1.36):front.y-0.55)
+            }
             people[k].intent=job.phase==13 ? "二人で散歩":"待ち合わせ"
         }
     }

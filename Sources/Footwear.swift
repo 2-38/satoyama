@@ -469,7 +469,7 @@ struct ShoeStep {
     }
 
     init(_ base:V,_ right:V,_ front:V,_ paving:Paving.Plan?,_ modern:Bool,_ size:Float,
-         _ youth:Float,_ pivot:P,_ side:Float,_ gait:Float,_ effort:Float,_ seated:Bool,_ flat:Bool=false) {
+         _ youth:Float,_ pivot:P,_ side:Float,_ gait:Float,_ effort:Float,_ seated:Bool,_ flat:Bool=false,_ stair:Threshold?=nil) {
         let u=gait/tau-0.25+(side>0 ? 0:0.5)
         let t=u-floor(u)
         phase=t
@@ -483,7 +483,7 @@ struct ShoeStep {
         // Early toe clearance, lower mid swing and a smaller heel pass.
         let release=sin(.pi*sat((t-Self.leave)/(1-Self.leave)))
         let h:Float=0.015+0.054*pow(cos(.pi*(t-0.649)/0.317),2)
-        let lift=max(0,release)*h*effort
+        let lift=max(0,release)*(h+(stair==nil ? 0:0.082))*effort
         let z=(tau/5.24)*(0.255-t+swing)*effort/wide
         let q=Self.roll(angle,modern)
         let c=cos(angle),s=sin(angle)
@@ -498,7 +498,9 @@ struct ShoeStep {
             if seated {return 0.001}
             let p=(r*x+f*z)*span
             let v=at+right*p.x+front*p.z
-            return (Paving.height(P(v.x,v.z),modern,paving)-base.y)/(size*high)
+            let road=Paving.height(P(v.x,v.z),modern,paving)
+            let y=stair.map{$0.groundHeight($0.depth(v),road,0.035)} ?? road
+            return (y-base.y)/(size*high)
         }
         let heel=level(0,-0.053),toe=level(0,0.145)
         let slope=min(0.138,max(-0.138,(toe-heel)/0.198))

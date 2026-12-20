@@ -49,10 +49,11 @@ func lifeMigrationTests() throws {
     var expected=old.world
     expected.step()
     expected.beginResidentLives()
+    expected.beginSocialLife()
     live.forward()
     live.startResidentLives()
-    Study.require(live.validClock && live.dynamics==12 && live.world.lifeStart==2400 && live.lifePriorInactive==[])
-    Study.require(live.commands.dropFirst(old.commands.count).map(\.kind)==[19])
+    Study.require(live.validClock && live.dynamics==13 && live.world.lifeStart==2400 && live.lifePriorInactive==[])
+    Study.require(live.commands.dropFirst(old.commands.count).map(\.kind)==[19,20])
     Study.require(live.snapshots.last?.world.lifeStart==2400)
     try Test.same(live.world,expected)
     try Test.same(live.past(2399).world,old.world)
@@ -86,10 +87,11 @@ func lifeMigrationTests() throws {
     var rollback=old
     rollback.generation=live.generation
     rollback.revision=live.revision
-    do {try store.save(&rollback);Study.fail("downgraded v12")} catch StoreError.version {}
+    do {try store.save(&rollback);Study.fail("downgraded v13")} catch StoreError.version {}
     early.generation=live.generation
     early.revision=live.revision
     do {try store.save(&early);Study.fail("moved an existing boundary")} catch StoreError.version {}
+    try checkResidentStorage(Study.value(at.world.lineage?.members.first{$0.alive}))
     try rejectLifeCorruption(old,at,store,dir)
     try checkLifeFamilyTime(old,at,Store(url:dir.appendingPathComponent("family-time.plist")))
     try checkLifeAbsence(old,original,dir.appendingPathComponent("away/legacy.plist"))
@@ -100,7 +102,7 @@ func lifeMigrationTests() throws {
     Study.require(classic.validClock && classic.world.lifeStart==nil && !classic.commands.contains{$0.kind==19})
     classic.commands.append(Event(tick:1,kind:19,p:.zero))
     Study.require(!classic.validClock)
-    print("resident lives v11 -> v12 OK, checkpoint, replay, exact backup, absence, classic isolation")
+    print("resident lives v11 -> v13 OK, checkpoint, replay, exact backup, absence, classic isolation")
     if let i=CommandLine.arguments.firstIndex(of:"--life-fixtures") {
         let path=Study.value(CommandLine.arguments.dropFirst(i+1).first,"expected --life-fixtures <directory>")
         try checkLifeFixtures(URL(fileURLWithPath:path))
@@ -109,6 +111,36 @@ func lifeMigrationTests() throws {
 
 // A death during the final legacy step and another one tick later can
 // have the same familyTime. Model that collision without waiting decades.
+// Play 106 decodes the legacy slot even for a village it will then reject
+// as too new. Later events must never reach the old enum decoder.
+private func checkResidentStorage(_ current:Resident)throws {
+    let enc=PropertyListEncoder(),dec=PropertyListDecoder()
+    func record(_ r:Resident)throws -> [String:Any] {
+        let data=try enc.encode(r)
+        let decoded=try dec.decode(Resident.self,from:data)
+        Study.require(decoded.life==r.life)
+        let plist=try PropertyListSerialization.propertyList(from:data,format:nil)
+        return Study.value(plist as? [String:Any])
+    }
+    var empty=current
+    empty.life=nil
+    var legacy=current
+    legacy.life?.continuity=nil
+    let early=try record(empty),old=try record(legacy),new=try record(current)
+    Study.require(early["life"]==nil && early["socialLife"]==nil)
+    Study.require(old["life"] != nil && old["socialLife"]==nil)
+    Study.require(new["life"]==nil && new["socialLife"] != nil)
+    var duplicate=new,wrong=old,misplaced=new
+    duplicate["life"]=old["life"]
+    wrong["life"]=new["socialLife"]
+    misplaced["socialLife"]=old["life"]
+    for row in [duplicate,wrong,misplaced] {
+        let data=try PropertyListSerialization.data(fromPropertyList:row,format:.binary,options:0)
+        do {_=try dec.decode(Resident.self,from:data);Study.fail("accepted ambiguous life")}
+        catch DecodingError.dataCorrupted {}
+    }
+}
+
 private func checkLifeFamilyTime(_ old:Archive,_ at:Archive,_ store:Store)throws {
     let member=Study.value(at.world.lineage?.members.firstIndex{$0.alive})
     let stamp=at.world.familyTime
@@ -150,6 +182,8 @@ private func checkLifeFamilyTime(_ old:Archive,_ at:Archive,_ store:Store)throws
     later.lifePriorInactive=[member]
     Study.require(!later.validClock,"roster contradicted the switch checkpoint")
     later.snapshots=[]
+    Study.require(!later.validClock,"the two inactive rosters disagree")
+    later.socialPriorInactive=[member]
     Study.require(later.validClock)
     do {try store.save(&later);Study.fail("replaced a saved roster")} catch StoreError.version {}
     let after=try Data(contentsOf:store.url)
@@ -170,7 +204,7 @@ private func rejectLifeCorruption(_ old:Archive,_ at:Archive,_ store:Store,_ dir
         ("future marker",{$0.commands[i].tick=2401}),
         ("wrong tick",{$0.commands[i].tick=2399}),
         ("payload",{$0.commands[i].span=1}),
-        ("unknown version",{$0.dynamics=13}),
+        ("unknown version",{$0.dynamics=14}),
         ("old version",{$0.dynamics=11}),
         ("missing prior roster",{$0.lifePriorInactive=nil}),
         ("living resident marked inactive",{$0.lifePriorInactive=[member]}),
@@ -222,8 +256,9 @@ private func checkLifeAbsence(_ old:Archive,_ bytes:Data,_ url:URL)throws {
     let backup=store.earlierWorld(old)
     let returnTime=Study.value(old.lastWall)+Season.hour
     var opened=try store.openWorld(seed:42,offerNature:false,at:Date(timeIntervalSince1970:(Double(returnTime)+0.25)/10))
-    Study.require(opened.elapsed==Season.hour && opened.archive.dynamics==12 && opened.archive.validClock)
-    Study.require(opened.archive.world.lifeStart==old.world.tick+1 && opened.archive.lastWall==returnTime)
+    Study.require(opened.elapsed==Season.hour && opened.archive.dynamics==13 && opened.archive.validClock)
+    Study.require(opened.archive.world.lifeStart==(old.world.lifeStart ?? (old.world.tick+1)) &&
+                  opened.archive.world.socialStart==old.world.tick+1 && opened.archive.lastWall==returnTime)
     let untouched=try Data(contentsOf:url)
     Study.require(untouched==bytes && !fm.fileExists(atPath:backup.path))
     try store.save(&opened.archive)
@@ -235,7 +270,7 @@ private func checkLifeAbsence(_ old:Archive,_ bytes:Data,_ url:URL)throws {
 }
 
 // Optional, private study fixtures are always copied. Keep only the temporary
-// results when explicitly requested for a second pass by a v11 reader.
+// results when explicitly requested for a second pass by a legacy reader.
 private func checkLifeFixtures(_ input:URL)throws {
     let fm=FileManager.default
     let files=try fm.contentsOfDirectory(at:input,includingPropertiesForKeys:nil)
@@ -256,7 +291,8 @@ private func checkLifeFixtures(_ input:URL)throws {
         let old=try store.load()
         let version=Study.value(old.dynamics)
         let tick=old.world.tick
-        Study.require(old.validClock && old.world.lifeStart==nil && old.commands.allSatisfy{$0.kind != 19})
+        Study.require(old.validClock && old.world.socialStart==nil && old.commands.allSatisfy{$0.kind != 20} &&
+                      (old.world.lifeStart != nil)==(version==12))
         try Test.same(old.world,old.past(tick).world)
         var live=old
         if old.world.season==nil {
@@ -269,7 +305,7 @@ private func checkLifeFixtures(_ input:URL)throws {
             print("classic unchanged rules",name,"v",version)
             continue
         }
-        Study.require((7...11).contains(version),"expected older natural fixtures")
+        Study.require((7...12).contains(version),"expected older natural fixtures")
         let now=Date(timeIntervalSince1970:(Double(Study.value(old.lastWall))+0.25)/10)
         let paused=try store.openWorld(seed:42,offerNature:true,at:now)
         Study.require(paused.elapsed==0 && paused.archive.dynamics==version)
@@ -278,9 +314,10 @@ private func checkLifeFixtures(_ input:URL)throws {
         live.forward()
         live.startResidentLives()
         let at=live.world
-        Study.require(live.validClock && live.dynamics==12 && at.lifeStart==tick+1,name)
-        Study.require(live.lifePriorInactive==(at.lineage?.members.filter{!$0.alive}.map(\.id) ?? []))
-        Study.require(live.commands.filter{(14...19).contains($0.kind)}.map(\.kind)==[14,15,16,17,18,19])
+        Study.require(live.validClock && live.dynamics==13 && at.socialStart==tick+1 &&
+                      at.lifeStart==(old.world.lifeStart ?? (tick+1)),name)
+        Study.require(live.lifePriorInactive==(old.lifePriorInactive ?? (at.lineage?.members.filter{!$0.alive}.map(\.id) ?? [])))
+        Study.require(live.commands.filter{(14...20).contains($0.kind)}.map(\.kind)==[14,15,16,17,18,19,20])
         Study.require(live.commands.dropFirst(old.commands.count).allSatisfy{$0.tick==tick+1})
         let before=try Data(contentsOf:store.url)
         Study.require(before==bytes && !fm.fileExists(atPath:safe.path))
@@ -307,7 +344,7 @@ private func checkLifeFixtures(_ input:URL)throws {
         let retained=try Data(contentsOf:safe),source=try Data(contentsOf:file)
         Study.require(retained==bytes && source==bytes)
         natural+=1
-        print("resident lives migration",name,"v",version,"-> 12 ticks",tick,tick+1,head.world.tick,
+        print("resident lives migration",name,"v",version,"-> 13 ticks",tick,tick+1,head.world.tick,
               "members",head.world.lineage?.members.count ?? 0,"replay, absence, backup OK")
         fflush(stdout)
     }

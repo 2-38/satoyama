@@ -46,8 +46,10 @@ extension Mesh {
             rod(V(3.48*side,2.67,2.47),V(3.48*side,2.65,3.32),0.054,0.055,pipe,7)
             rod(V(-3.6,2.65,3.32*side),V(3.6,2.65,3.32*side),0.065,0.065,pipe,7,12)
         }
-        for x:Float in [-2.58,-2.12,0.88,1.21] {
-            let p=V(x,0.39,3.01)
+        let pots:[Float]=accessibleEntry ? [-2.58,-2.12,-1.63,-1.19]:[-2.58,-2.12,0.88,1.21]
+        for x in pots {
+            let z:Float=accessibleEntry ? min(3.01,EntranceClearance.usable(base.z)-0.20):3.01
+            let p=V(x,0.39,z)
             let c=[rgb(0xa65d38),rgb(0x385652)][x<0 ? 0:1]
             if instanced {
                 fit(.vessel,p,east,up,south,c,size:0.34,bounds:0.31,phase:x*2.71)
@@ -90,7 +92,8 @@ extension Mesh {
         }
         for j in 0...4 {
             let x=Float(j)*0.541-1.58
-            stonework(V(x,0.093,Walkway.stepOffset),V(0.269,0.115,0.207),stone,&rng)
+            let z=accessibleEntry ? min(2.96,EntranceClearance.usable(base.z)-0.25):Walkway.stepOffset
+            stonework(V(x,0.093,z),V(0.269,0.115,0.207),stone,&rng)
         }
         let o=V(Walkway.gardenLamp.x,0,Walkway.gardenLamp.y)
         if instanced {

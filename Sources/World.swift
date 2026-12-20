@@ -71,6 +71,9 @@ struct Person:Codable {
     var waterSource:String?
     var atCup:BowlVisit?
     var intent="散歩"
+    var visitID:Int?,nearSince:Int?
+    var passage:Doorway?
+    var detour:StreetPass?
 }
 struct Sip:Codable {
     let request,actor:String
@@ -95,6 +98,9 @@ struct World:Codable {
     var council:Agreement?
     var districts:[District]?
     var lifeStart:Int?
+    // Version 13 changes decisions, routes and river dynamics. On a replay
+    // this is set only by the recorded event, never from the current version.
+    var socialStart:Int?
     var lineage:Lineage?
     var kennel:Kennel?, fisher:Kingfisher?
     var ecology=Ecology()
@@ -138,6 +144,10 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==20 {
+            beginSocialLife()
+            return
+        }
         if e.kind==19 {beginResidentLives();return}
         if e.kind==18 {startHousing();return}
         if e.kind==17 {
@@ -170,7 +180,19 @@ struct World:Codable {
             if e.kind==1 { food+=14 } else { addWater(17,kind:.gift);reservoir.soil+=0.75;atmosphere?.external+=0.75 }
             gifts.append(e)
         }
-        if e.kind==3 { impact(e) }
+        if e.kind==3 {
+            impact(e)
+            // Paused demolition can be saved before the next simulation
+            // tick. Resolve a vanished entrance exactly as in a live step.
+            if socialStart != nil {
+                for i in people.indices {
+                    guard let passage=people[i].passage,!builtDoor(passage.lot) else {continue}
+                    var p=people[i]
+                    _=atHome(&p)
+                    people[i]=p
+                }
+            }
+        }
         for j in people.indices { people[j].next=tick }
     }
     mutating func impact(_ e:Event) {
@@ -254,6 +276,7 @@ struct World:Codable {
     }
     mutating func decide(_ a:inout Person,_ j:Int) {
         a.waterSource=nil
+        a.visitID=nil;a.nearSince=nil
         let houses=lots.indices.filter{ [.home,.flat,.tower].contains(lots[$0].use) }
         let human=resident(a)
         let assigned=a.pet?.home.flatMap{houses.contains($0) ? $0:nil}
@@ -274,12 +297,17 @@ struct World:Codable {
         let choice=policy.sample(policy.trip,x,&rng,nature,rhythm)
         if a.flee>tick {
             let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
-            a.intent="避難"; a.goal=a.p+normalize(a.p-source+P(0.001,0))*9
+            a.intent="避難"
+            a.goal=socialStart==nil ? a.p+normalize(a.p-source+P(0.001,0))*9:clearStreet(a,j,source)
+        } else if socialStart != nil,let h=householder(a),windingDown(a,h) {
+            a.goal=nightDestination(h,h.home)
+            a.intent=lots.indices.contains(h.home) && lots[h.home].use.beds>0 ? "帰宅":"野営地で休む"
         } else if let h=human,h.age(familyTime)<12 {
             let parent=people.first{p in
                 guard p.identity.map({h.parents.contains($0)})==true else {return false}
-                return !city || (!busyWalking(p) && p.crossing==nil && abs(p.p.x)>5.8)
+                return p.passage==nil && (!city || (!busyWalking(p) && p.crossing==nil && abs(p.p.x)>5.8))
             }
+            if socialStart != nil {a.visitID=parent?.identity}
             a.goal=(parent?.p ?? refuge)+P(0.64,0.08);a.next=tick+13;a.intent=h.age(familyTime)<4 ? "親と一緒":"遊び"
         } else if let g=gift, choice==(g.kind-1) || rng.r()<0.64 {
             if g.kind==2 {a.waterSource=g.name}
@@ -288,9 +316,10 @@ struct World:Codable {
             a.goal=g.p+P(sin(angle),cos(angle))*radius
             a.next=g.tick+180
         } else if let h=human,h.life != nil,gift==nil,
-                  let (task,stop)=personalErrand(a,j,h,home,choice,building) {
+                  let (task,stop,peer)=personalErrand(a,j,h,home,choice,building) {
             a.intent=task;a.goal=stop
-        } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
+            if socialStart != nil {a.visitID=peer}
+        } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 && (socialStart==nil || a.species != 0) {
             a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
         } else if choice==1 || a.thirst>0.95 {
             a.intent="水飲み"; a.goal=city ? localStop(a,j,home):P(a.p.x>0 ? 4.15:-4.15,round(a.p.y/10)*10)
@@ -320,18 +349,24 @@ struct World:Codable {
             }
         } else if a.species != 0 && choice==4 {
             a.intent="ついて行く"
-            if let keeper=a.pet?.keeper,let owner=people.first(where:{$0.identity==keeper}),
-               !busyWalking(owner),owner.crossing==nil,abs(owner.p.x)>5.5 {
+            if socialStart != nil {
+                if let q=besideKeeper(a) {a.goal=q}
+                else {a.intent="散歩";a.goal=refuge}
+            } else if let keeper=a.pet?.keeper,let owner=people.first(where:{$0.identity==keeper}),
+               owner.passage==nil,!busyWalking(owner),owner.crossing==nil,abs(owner.p.x)>5.5 {
                 a.goal=owner.p+P(0.7,0.1)
             } else if city {
-                let nearby=people.filter{$0.species==0 && !busyWalking($0) && abs($0.p.x)>6 && $0.p.x*a.p.x>0}
+                let nearby=people.filter{$0.species==0 && $0.passage==nil && !busyWalking($0) && abs($0.p.x)>6 && $0.p.x*a.p.x>0}
                 a.goal=nearby.isEmpty ? refuge:nearby[j%nearby.count].p+P(a.trait-0.5,0)
-            } else {a.goal=people.first(where:{$0.species==0 && distance(a.p,$0.p)>1})?.p ?? refuge}
+            } else {a.goal=people.first(where:{$0.species==0 && $0.passage==nil && distance(a.p,$0.p)>1})?.p ?? refuge}
         } else if choice==4 {
             a.intent="交流"
             let peer=people[Int(rng.r(0,Float(people.count)))]
             if let h=human,h.life != nil,let known=companionForVisit(a,h,family:false) {
+                if socialStart != nil {a.visitID=known.identity}
                 a.goal=known.p+P(known.p.x<a.p.x ? 0.86:-0.86,0)
+            } else if socialStart != nil {
+                a.intent="ひと休み";a.goal=refuge
             } else {a.goal=city && busyWalking(peer) ? refuge:peer.p}
         } else {
             let farms=season?.hydrology != nil && a.species==0 && !rain ? lots.indices.filter{lots[$0].use == .farm}:[]
@@ -345,6 +380,17 @@ struct World:Codable {
                 a.goal=entrance(j)+P(rng.r(-2.5,2.5),0)
                 a.intent=a.species==0 ? (lots[j].use == .farm ? "畑仕事":era>1 ? "通勤":"お使い"):"散歩"
             }
+        }
+        if socialStart != nil,let m=human {
+            if hasObligation(m.id) && a.intent=="交流" {
+                a.visitID=nil;a.intent="ひと休み";a.goal=refuge
+            } else if gift==nil && !hasObligation(m.id) && a.flee<=tick &&
+                      a.intent != "帰宅" && a.intent != "夜の休息" {
+                a.next=daytimeLimit(a,m)
+            }
+        }
+        if socialStart != nil,a.species != 0,let t=season,t.span>=600,gift==nil,a.flee<=tick,a.intent != "帰宅" {
+            a.next=min(a.next,tick+max(4,(2+j%3)*Season.hour/t.span))
         }
         if a.intent=="交流" {planVisit(&a)}
         if !hasBridge && a.p.x*a.goal.x<0 {a.goal.x = -a.goal.x}
@@ -368,12 +414,17 @@ struct World:Codable {
         }
         let range=season.map{WildRange(lots:lots,coast:setting.coastline,camp:$0.camp)}
         let soilWet:Float?=season?.hydrology != nil ? reservoir.wetTop:nil
-        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,people,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet,lots,season?.camp,setting.seed,Float(atmosphere?.wind ?? 0.5),season?.span ?? 1)
+        // A person asleep behind the wall cannot startle wildlife at the
+        // gate. The exterior walking anchor is only for the next departure.
+        let visible=socialStart == nil ? people:people.filter{$0.passage?.inside != true}
+        ecology.step(tick,hour,month,rain,waterInNature,habitat,era,visible,activeHazard || effects.contains{$0.kind==4 && tick-$0.tick<80},gifts,temperature,season?.pulses,season?.changedPulse ?? true,range,soilWet,lots,season?.camp,setting.seed,Float(atmosphere?.wind ?? 0.5),season?.span ?? 1,
+                     riverLife:socialStart != nil,riverWater:Float(atmosphere?.river ?? 7))
         if season == nil ? tick%20==0 : (lastPet/20 != petTime/20 && !people.isEmpty) {pets()}
         if setting.terrain==1 {
             var bird=fisher ?? Kingfisher(rng:RNG(seed:setting.seed &+ 91))
             let v=community.taxa.firstIndex{$0.name=="Alcedo atthis"}.map{community.values[$0]} ?? 0
-            bird.fish(&ecology,tick,hour>=5.8 && hour<=18 && v>0.09 && !activeHazard,season?.pulses,season?.changedPulse ?? true)
+            bird.fish(&ecology,tick,hour>=5.8 && hour<=18 && v>0.09 && !activeHazard,season?.pulses,season?.changedPulse ?? true,
+                      riverLife:socialStart != nil,riverWater:Float(atmosphere?.river ?? 7))
             fisher=bird
         }
         if tick%600==0 { for j in people.indices { people[j].next=tick } }
@@ -386,7 +437,8 @@ struct World:Codable {
                 settle()
                 let after=WildRange(lots:lots,coast:setting.coastline,camp:season?.camp)
                 ecology.leaveBuildingSites(after)
-                ecology.disperse(after,wildTime,habitat,waterInNature,temperature,activeHazard,setting.sparrowVersion != nil)
+                ecology.disperse(after,wildTime,habitat,waterInNature,temperature,activeHazard,setting.sparrowVersion != nil,
+                                 riverLife:socialStart != nil,riverWater:Float(atmosphere?.river ?? 7))
             }
             if people.contains(where:{$0.species>0 && $0.pet==nil}) {pets()}
         } else if tick%10==0 {economy()}
@@ -405,6 +457,11 @@ struct World:Codable {
                 a.hunger=min(1,a.hunger+amount*1.65);a.thirst=min(1,a.thirst+amount*2.15)
                 if clock.span>=600 {householdMeal(&a,clock)}
             } else {a.hunger=min(1,a.hunger+0.00065);a.thirst=min(1,a.thirst+0.00082)}
+            if a.detour != nil {
+                finishStreetPass(&a,resident(a)?.stature(familyTime) ?? 1)
+                people[j]=a;continue
+            }
+            if a.passage != nil && atHome(&a) {people[j]=a;continue}
             if visitBowl(&a) {people[j]=a;continue}
             if season?.households != nil && a.intent=="求愛" && a.pet != nil &&
                (activeHazard || a.hunger>0.91 || a.thirst>0.91) {a.next=tick}
@@ -429,9 +486,30 @@ struct World:Codable {
                     // Finish crossing in the same lane before choosing a new goal.
                     if a.crossing != nil {a.intent="散歩"}
                     if a.next>tick {a.next=tick}
+                } else if socialStart != nil,gifts.isEmpty,a.hunger<0.94,a.thirst<0.94 {
+                    // After a return to 1x, a decision scheduled a few
+                    // long steps ahead may now be due in under a second.
+                    // Keep the dry interval even across that clock change.
+                    a.next=max(a.next,tick+grace-(clock.dryTicks ?? 0))
                 }
             }
+            if socialStart != nil,let clock=season,clock.span>=600,
+               a.next>tick+3,a.flee<=tick,a.trip==nil,a.atCup==nil,gifts.isEmpty,
+               a.intent != "帰宅",!hasObligation(a.identity ?? -1) {
+                // A normal-speed plan made a few seconds before a fast
+                // forward must not strand someone on one errand for days.
+                a.next=min(a.next,tick+max(3,6*Season.hour/clock.span))
+            }
             if let sign=a.crossing {
+                if socialStart != nil {
+                    for _ in 0..<footfalls(a) {
+                        let start=a.p
+                        crossBridge(&a,j,sign,strideScale)
+                        if a.crossing==nil || a.p==start {break}
+                    }
+                    people[j]=a
+                    continue
+                }
                 let line=0.51*sign
                 let available=people.indices.reduce(Float(5)){ gap,k in
                     let dx=(people[k].p.x-a.p.x)*sign
@@ -446,79 +524,98 @@ struct World:Codable {
                 people[j]=a
                 continue
             }
-            if (tick>=a.next || a.flee==tick) && a.trip==nil {decide(&a,j)}
+            if (tick>=a.next || a.flee==tick || routineChange(a)) && a.trip==nil {decide(&a,j)}
+            if socialStart != nil,a.intent=="ついて行く",a.species != 0,
+               a.flee<=tick,a.trip==nil,a.crossing==nil {
+                if let q=besideKeeper(a) {a.goal=q}
+                else {a.intent="散歩";a.next=min(a.next,tick+10)}
+            }
+            if a.intent=="帰宅" && arriveHome(&a) {people[j]=a;continue}
+            if socialStart != nil && passIfClear(&a,j,strideScale) {people[j]=a;continue}
             let lane:Float=a.p.x>0 ? Walkway.bankX:-Walkway.bankX
             var dest=a.goal
             let heading:Float=a.goal.x>0 ? 1:-1
             let track=heading*0.51
             let stopRadius:Float=gifts.isEmpty ? 0.18:0.29
-            if a.intent != "二人で散歩" && (abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0) {
-                let opposite=a.p.x*a.goal.x<0
-                let row=round(a.p.y/10)*10
-                if opposite && abs(a.p.y-track)<0.44 && abs(a.p.x)<4.72 {
-                    let occupied=people.contains{ $0.crossing==heading && ($0.p.x-a.p.x)*heading<0.9 }
-                    if !occupied {a.crossing=heading}
-                    dest=a.p
-                } else if abs(a.p.x-lane)>0.105 && abs(a.p.y-row)<1.40 {
-                    dest=P(lane,opposite && row==0 ? track:row)
-                    // The lateral alignment tolerance is narrower than
-                    // the stopping radius. Once at this intermediate corner
-                    // take the next leg rather than working at the corner.
-                    if let start=lifeStart,a.species==0,!opposite,a.flee<=tick,a.intent != "避難",
-                       abs(a.p.y-a.goal.y)>2.8,abs(a.p.x-lane)<=stopRadius,
-                       !(council.map{!$0.complete && $0.meeting.started<start &&
-                           (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
-                        // Aim a short distance around the bend. Pointing at
-                        // the far end would snap the walker onto the narrow
-                        // lane as soon as the wider pavement ends.
-                        dest=P(lane,a.p.y+copysign(0.56,a.goal.y-a.p.y))
-                    }
-                } else { dest=P(lane,opposite ? track:a.goal.y) }
-            }
-            // Step around stationary queues on the bridge approach only while
-            // the near lane is clear. Merge back before the returning car.
             var passing=false
-            let onApproach=council.map{job in job.phase==12 && job.meeting.slots != nil &&
-                (a.identity==job.meeting.helper || a.identity==job.meeting.receiver) && a.p.x*job.meeting.site.x>0} ?? false
-            if (onApproach || (city && abs(dest.x)<abs(a.p.x)-0.95)),
-               era>=4,abs(a.p.y)<1.4,abs(a.p.x)>5.16 {
-                let car=Car(a.p.x<0 ? 6:7,seconds)
-                let dx=abs(car.p.x-a.p.x)
-                let side:Float=a.p.y<0 ? -1:1
-                let queue=people.contains{ p in
-                    p.p.x*a.p.x>0 && abs(p.p.x)<abs(a.p.x) && abs(p.p.x-a.p.x)<1.35 &&
-                    abs(p.p.y-1.275*side)<0.39
+            if socialStart != nil {
+                var arrived=false
+                for _ in 0..<footfalls(a) {
+                    let start=a.p
+                    if !walkStreet(&a,j,strideScale) {arrived=true;break}
+                    if a.crossing != nil || a.p==start {break}
                 }
-                if dx>5.7 && (queue || abs(a.p.y)<1.21) {
-                    passing=true
-                    dest=P(a.p.x-copysign(0.48,a.p.x),side*0.48)
-                } else if abs(a.p.y)<1.22 && dx>2.95 {
-                    passing=true
-                    dest=P(a.p.x,side*1.28)
+                if a.intent=="帰宅" && arriveHome(&a) {people[j]=a;continue}
+                if !arrived {people[j]=a;continue}
+                dest=a.p
+            } else {
+                if a.intent != "二人で散歩" && (abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0) {
+                    let opposite=a.p.x*a.goal.x<0
+                    let row=round(a.p.y/10)*10
+                    if opposite && abs(a.p.y-track)<0.44 && abs(a.p.x)<4.72 {
+                        let occupied=people.contains{ $0.crossing==heading && ($0.p.x-a.p.x)*heading<0.9 }
+                        if !occupied {a.crossing=heading}
+                        dest=a.p
+                    } else if abs(a.p.x-lane)>0.105 && abs(a.p.y-row)<1.40 {
+                        dest=P(lane,opposite && row==0 ? track:row)
+                        // The lateral alignment tolerance is narrower than
+                        // the stopping radius. Once at this intermediate corner
+                        // take the next leg rather than working at the corner.
+                        if let start=lifeStart,a.species==0,!opposite,a.flee<=tick,a.intent != "避難",
+                           abs(a.p.y-a.goal.y)>2.8,abs(a.p.x-lane)<=stopRadius,
+                           !(council.map{!$0.complete && $0.meeting.started<start &&
+                               (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
+                            // Aim a short distance around the bend. Pointing at
+                            // the far end would snap the walker onto the narrow
+                            // lane as soon as the wider pavement ends.
+                            dest=P(lane,a.p.y+copysign(0.56,a.goal.y-a.p.y))
+                        }
+                    } else { dest=P(lane,opposite ? track:a.goal.y) }
                 }
-            }
-            if city && abs(a.p.x)<4.66 && abs(a.p.y-Walkway.row(a.p))>1.30 &&
-               abs(a.goal.x)>4.66 && Walkway.row(a.goal)==Walkway.row(a.p) {
-                dest=P(lane,Walkway.row(a.p))
-            }
-            if let job=council,job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
-               a.p.x*job.meeting.site.x>0, abs(a.p.x)<=5.16,abs(a.p.y)<=Walkway.crossLimit,
-               a.identity==job.meeting.receiver || a.identity==job.meeting.helper {
-                // Use the outside of the little plaza to get around the tap
-                // at the bridge entrance, then turn onto the narrower bank.
-                if a.p.y<0.81 && (abs(a.p.x)>4.55 || people.indices.contains(where:{ k in
-                    let p=people[k].p
-                    return k != j && p.x*a.p.x>0 && abs(p.x)<4.54 && p.y>a.p.y && p.y<1.10
-                })) {
-                    dest=P(copysign(5.04,a.p.x),min(1.12,a.p.y+0.43))
-                } else if abs(a.p.x)>Walkway.bankMax {
-                    dest=P(copysign(Walkway.bankMin-0.18,a.p.x),1.18)
+                // Step around stationary queues on the bridge approach only while
+                // the near lane is clear. Merge back before the returning car.
+                let onApproach=council.map{job in job.phase==12 && job.meeting.slots != nil &&
+                    (a.identity==job.meeting.helper || a.identity==job.meeting.receiver) && a.p.x*job.meeting.site.x>0} ?? false
+                if (onApproach || (city && abs(dest.x)<abs(a.p.x)-0.95)),
+                   era>=4,abs(a.p.y)<1.4,abs(a.p.x)>5.16 {
+                    let car=Car(a.p.x<0 ? 6:7,seconds)
+                    let dx=abs(car.p.x-a.p.x)
+                    let side:Float=a.p.y<0 ? -1:1
+                    let queue=people.contains{ p in
+                        p.p.x*a.p.x>0 && abs(p.p.x)<abs(a.p.x) && abs(p.p.x-a.p.x)<1.35 &&
+                        abs(p.p.y-1.275*side)<0.39
+                    }
+                    if dx>5.7 && (queue || abs(a.p.y)<1.21) {
+                        passing=true
+                        dest=P(a.p.x-copysign(0.48,a.p.x),side*0.48)
+                    } else if abs(a.p.y)<1.22 && dx>2.95 {
+                        passing=true
+                        dest=P(a.p.x,side*1.28)
+                    }
+                }
+                if city && abs(a.p.x)<4.66 && abs(a.p.y-Walkway.row(a.p))>1.30 &&
+                   abs(a.goal.x)>4.66 && Walkway.row(a.goal)==Walkway.row(a.p) {
+                    dest=P(lane,Walkway.row(a.p))
+                }
+                if let job=council,job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
+                   a.p.x*job.meeting.site.x>0, abs(a.p.x)<=5.16,abs(a.p.y)<=Walkway.crossLimit,
+                   a.identity==job.meeting.receiver || a.identity==job.meeting.helper {
+                    // Use the outside of the little plaza to get around the tap
+                    // at the bridge entrance, then turn onto the narrower bank.
+                    if a.p.y<0.81 && (abs(a.p.x)>4.55 || people.indices.contains(where:{ k in
+                        let p=people[k].p
+                        return k != j && p.x*a.p.x>0 && abs(p.x)<4.54 && p.y>a.p.y && p.y<1.10
+                    })) {
+                        dest=P(copysign(5.04,a.p.x),min(1.12,a.p.y+0.43))
+                    } else if abs(a.p.x)>Walkway.bankMax {
+                        dest=P(copysign(Walkway.bankMin-0.18,a.p.x),1.18)
+                    }
                 }
             }
             var d=dest-a.p
             if length(d)>stopRadius {
                 var motion=normalize(d)
-                for k in people.indices where j != k {
+                for k in people.indices where j != k && people[k].passage==nil {
                     let q=a.p-people[k].p, l=length(q)
                     if l<0.56 && l>0.001 { motion += q/l*(0.56-l)*1.65 }
                 }
@@ -582,7 +679,8 @@ struct World:Codable {
                     }
                 }
             }
-            for k in people.indices where j != k {
+            if socialStart != nil {people[j]=a;continue}
+            for k in people.indices where j != k && people[k].passage==nil {
                 let q=a.p-people[k].p, l=length(q)
                 let gap:Float=(a.species==0 && people[k].species==0) ? 0.68:0.62
                 if l<gap && l>0.00001 { a.p+=q/l*(gap-l)*0.56 }
@@ -596,6 +694,10 @@ struct World:Codable {
             avoidRims(&a)
             a.p=simd_clamp(a.p,P(repeating:-30.8),P(repeating:30.8))
             people[j]=a
+        }
+        if socialStart != nil {
+            settleVisits()
+            if season?.changedPulse==true {introduceCompanions()}
         }
     }
 }
@@ -620,6 +722,11 @@ extension World {
             copy.ecology.animals[j].heading=a.heading+atan2(sin(delta),cos(delta))*t
             copy.ecology.animals[j].phase=a.phase+(b.phase-a.phase)*t
             copy.ecology.animals[j].pace=a.pace+(b.pace-a.pace)*t
+            if let y=b.validSwimDepth {
+                // The first stroke starts at the legacy surface level.
+                let x=a.validSwimDepth ?? (0.022+0.021*a.fishScale(previous.wildTime))
+                copy.ecology.animals[j].swimDepth=t>0 ? max(0.03,x+(y-x)*t):a.validSwimDepth
+            }
             if let from = a.flight, let to = b.flight {
                 copy.ecology.animals[j].flight = from.between(to, t)
             }

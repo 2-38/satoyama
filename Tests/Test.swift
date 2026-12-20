@@ -63,6 +63,9 @@ import Foundation
             try lifetimes(seed,years)
             return
         }
+        if CommandLine.arguments.contains("--daily-life") {try dailyLifeTests();return}
+        if CommandLine.arguments.contains("--river-life") {try riverTests();return}
+        if CommandLine.arguments.contains("--meeting-routes") {try meetingRouteTests();return}
         if CommandLine.arguments.contains("--life") {try residentLifeTests();return}
         if CommandLine.arguments.contains("--life-years") {try lifeYears();return}
         if CommandLine.arguments.contains("--life-migration") {try lifeMigrationTests();return}
@@ -114,6 +117,9 @@ import Foundation
             return
         }
         try residentLifeTests()
+        try meetingRouteTests()
+        try dailyLifeTests()
+        try riverTests()
         try lifeMigrationTests()
         try lifeTalkTests()
         movieTimelineTests()

@@ -29,6 +29,11 @@ struct Uniforms {
     var porch=M(diagonal:.zero),outward=M(diagonal:.zero)
     var field=F.zero
     var wState=F.zero,wSun=F.zero,wTop=F.zero,wBot=F.zero,wTopSun=F.zero,wAux=F.zero
+    // Matches room[9] in U. A negative value leaves the pre-v13 lights
+    // and all commercial buildings alone. Includes instanced interiors.
+    var room=(F(repeating:-1),F(repeating:-1),F(repeating:-1),
+              F(repeating:-1),F(repeating:-1),F(repeating:-1),
+              F(repeating:-1),F(repeating:-1),F(repeating:-1))
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -594,6 +599,8 @@ class Renderer {
             if let roadside {batches.append(roadside.batch)}
         } else {roadside=nil}
         updatePaving(world)
+        let lights=picture?.windowLight ?? world.windowLight
+        var entries=[Int]()
         for j in world.lots.indices {
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
@@ -610,7 +617,10 @@ class Renderer {
                 let stage=((project?.target.rawValue ?? 0)*16+(project?.days ?? 0))*16+(project?.remaining ?? 0)
                 key=(parcel*5+(lot.homeStyle?.rawValue ?? 0))*1280+stage
             }
-            if tiles[j]?.0 != key {
+            let entry=lights != nil && world.builtDoor(j)
+            if entry {entries.append(j)}
+            let tileKey=entry ? key+1_000_000_000_000:key
+            if tiles[j]?.0 != tileKey {
                 let mesh=Mesh(instanced:true)
                 parcelRoots[j]=nil
                 if key == -1 {
@@ -618,9 +628,14 @@ class Renderer {
                 } else if world.season != nil && lot.key==0 {
                     parcelRoots[j]=mesh.woodland(j,world,footpaths,paving)
                 } else if world.season != nil {
+                    mesh.accessibleEntry=entry
                     mesh.build(j,world)
                 } else {mesh.plot(j,lot,world.site(j),vine)}
-                tiles[j]=(key,Batch(mesh,device))
+                if entry {
+                    let wood=lot.use == .home && [.thatch,.tile].contains(world.visibleHomeStyle(at:j))
+                    mesh.entranceHall(world.threshold(at:j),wood)
+                }
+                tiles[j]=(tileKey,Batch(mesh,device))
             }
             var batch=tiles[j]!.1
             batch.field=world.farmVisualState(j)
@@ -663,7 +678,7 @@ class Renderer {
         stageClock?.lap("land")
         #endif
         dynamic.fineRoots=groom?.brows != nil && groom?.portrait != nil
-        if let portrait,world.people.indices.contains(portrait),camera.radius<1.88,
+        if let portrait,world.people.indices.contains(portrait),world.people[portrait].passage==nil,camera.radius<1.88,
            compareLineage==nil,underground.mode==0 {
             dynamic.inspectIndex=portrait
             dynamic.closePortrait=camera.radius<1.24
@@ -681,6 +696,20 @@ class Renderer {
         stageClock?.lap("fx")
         dynamic.lifeClock=stageClock
         #endif
+        if !entries.isEmpty {
+            var openings=[Int:Float]()
+            for p in world.people {
+                if let e=p.passage,!e.inside,world.builtDoor(e.lot) {
+                    openings[e.lot]=DoorMotion(p,e,world,picture==nil ? fraction:1,paving).open
+                }
+            }
+            for j in entries {
+                let multi=world.lots[j].use != .home
+                let style=world.visibleHomeStyle(at:j)
+                dynamic.slidingDoor(world.threshold(at:j),openings[j] ?? 0,
+                    !multi && (style == .thatch || style == .tile),multi || style != .thatch,multi)
+            }
+        }
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
             // Keep the operator's zoom and viewing direction. At close range
@@ -895,6 +924,14 @@ class Renderer {
                 bedImage=texture(w,h,.rgba16Float)
             }
         } else {bedImage=nil}
+        if let levels=lights,levels.count==36,world.lots.count==36 {
+            func group(_ i:Int)->F {
+                var r=F(repeating:-1)
+                for k in 0...3 where world.builtDoor(i+k) {r[k]=Float(levels[i+k])/255}
+                return r
+            }
+            u.room=(group(0),group(4),group(8),group(12),group(16),group(20),group(24),group(28),group(32))
+        }
         if let paving {u.lights=paving.lights}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {

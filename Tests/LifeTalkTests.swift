@@ -34,12 +34,12 @@ func lifeTalkTests() throws {
     for (k,i) in [first,near,far].enumerated() {
         let p=P((6+0.7*Float(k))*side,-1.24)
         w.people[i].p=p;w.people[i].goal=p;w.people[i].next=w.tick+100
-        w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩"
+        w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩";w.people[i].visitID=nil;w.people[i].nearSince=nil;w.people[i].passage=nil;w.people[i].detour=nil
         w.people[i].hunger=0.12;w.people[i].thirst=0.12
         let id=Study.value(w.people[i].identity)
         var life=Study.value(w.lineage?.members[id].life)
         life.goal=i==first ? .friends:.water
-        life.progress=0;life.lastPractice=0;life.bonds=[];life.mood = .calm;life.feeling=nil;life.strength=0
+        life.progress=0;life.lastPractice=0;life.bonds=[];life.mood = .calm;life.feeling=nil;life.strength=0;life.continuity?.other=nil
         w.lineage!.members[id].life=life
     }
     w.people[first].thirst=0.75
@@ -134,6 +134,8 @@ func lifeTalkTests() throws {
     Study.require(!invitation.accepts("夕方にまた一緒に散歩しない？",true,false))
     Study.require(!invitation.accepts("また、夕方に散歩しない？",true,false))
     Study.require(!invitation.accepts("あの時ありがとう。夕方に散歩しない？",true,false))
+    Study.require(!invitation.coherentRecall("お料理、ありがたくて。",false))
+    Study.require(!invitation.coherentRecall("あの子の様子を聞かせて。",true))
     let exchanges:[(LifeEvent,LifeEvent)]=[
         (.receivedWater,.gaveWater),(.gaveWater,.receivedWater),(.receivedMeal,.gaveMeal),(.gaveMeal,.receivedMeal),
         (.walked,.walked),(.declined,.turnedDown),(.turnedDown,.declined),
@@ -160,6 +162,10 @@ func lifeTalkTests() throws {
             for role in [true,false] {
                 let speaker=voices.speaker(role)
                 Study.require(m.coherentRecall(speaker.gratitude,role)==speaker.received)
+                if m.rendezvous != nil {
+                    Study.require(!m.coherentRecall("16時に橋で会おう。お料理、ありがたくて。",role))
+                    Study.require(!m.coherentRecall("お弁当ありがとう。夕方に散歩しない？",role))
+                }
                 Study.require(!m.coherentRecall("前回は手伝ってくれたね。",role))
                 if speaker.exchange != .walked {Study.require(!m.coherentRecall("一緒に歩いたね。",role))}
             }
@@ -309,7 +315,7 @@ private func lifeTalkKitchenTrip(_ source:Archive,_ lane:Float)throws {
         let p=P(id==first ? 6:7,lane)
         w.people[i].p=p;w.people[i].goal=p;w.people[i].next=w.tick+100
         w.people[i].thirst=0.2;w.people[i].hunger=id==first ? 0.94:0.2
-        w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩"
+        w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩";w.people[i].visitID=nil;w.people[i].nearSince=nil;w.people[i].passage=nil;w.people[i].detour=nil
     }
     w.rain=false;trial.world=w
     let m=Study.value(w.meeting(true)),limit=w.deliveryLimit(m)
@@ -388,7 +394,7 @@ private func lifeTalkUpgrade(_ template:Setting,_ region:Region)throws {
         for (k,i) in adults.prefix(2).enumerated() {
             let p=P((6+Float(k))*side,-1.24)
             w.people[i].p=p;w.people[i].goal=p;w.people[i].next=w.tick+50
-            w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩"
+            w.people[i].trip=nil;w.people[i].crossing=nil;w.people[i].flee=0;w.people[i].intent="休憩";w.people[i].visitID=nil;w.people[i].nearSince=nil;w.people[i].passage=nil;w.people[i].detour=nil
             w.people[i].thirst=0.15;w.people[i].hunger=k==0 ? 0.94:0.15
         }
         w.rain=false
@@ -402,7 +408,7 @@ private func lifeTalkUpgrade(_ template:Setting,_ region:Region)throws {
         trial=try PropertyListDecoder().decode(Archive.self,from:data)
         trial.forward()
         let live=trial.world
-        Study.require(trial.dynamics==12 && trial.validClock && live.lifeStart==m.started+1)
+        Study.require(trial.dynamics==13 && trial.validClock && live.lifeStart==m.started+1)
         Study.require(live.council?.meeting.started==m.started && live.deliveryLimit(m)==480)
         var after=live
         after.council=nil

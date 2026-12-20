@@ -6,7 +6,11 @@ import simd
 // Ecology still models freshwater fish as a guild across localities.
 extension Critter {
     func swimmingLevel(_ t:Float,_ scale:Float)->Float {
-        -0.022-0.021*scale+0.003*sin(t*2.52+Float(id))
+        let stroke=0.003*sin(t*2.52+Float(id))
+        if let depth=validSwimDepth {
+            return -min(RiverReach.limit(p),max(0.022+0.021*scale,depth))+stroke
+        }
+        return -0.022-0.021*scale+stroke
     }
 }
 

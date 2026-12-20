@@ -55,6 +55,8 @@ class Mesh {
     var groundGrid:SoilGrid?
     var paving:Paving.Plan?
     var riffles=[F]()
+    var accessibleEntry=false
+    var doorTrace:((Float,V,Float,ArraySlice<Vertex>)->Void)?
     var footprints = [Footprint]()
     var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()

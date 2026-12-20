@@ -484,10 +484,11 @@ extension Game {
         }
         let (o,d)=ray(event)
         var bestPerson:(index:Int,score:Float)?
-        for (j,a) in world.people.enumerated() {
+        for (j,a) in world.people.enumerated() where a.passage?.inside != true {
+            let base=a.passage.map{DoorMotion(a,$0,world,renderer.fraction,nil).point} ?? pos(a.p)
             let h:Float=a.species==0 ? (world.resident(a)?.stature(world.familyTime) ?? 1.0)*1.72 : (a.species==1 ? 0.65:0.50)
             let r:Float=a.species==0 ? 0.42:0.36
-            if let hit=hitCapsule(o,d,pos(a.p),h,r) {
+            if let hit=hitCapsule(o,d,base,h,r) {
                 let score=hit.err+hit.t*0.0025
                 if bestPerson==nil || score<bestPerson!.score {bestPerson=(j,score)}
             }
@@ -516,6 +517,7 @@ extension Game {
             var target=renderer.camera
             target.center=pos(a.p)+up*h
             if target.radius>6.5 {target.radius=5.2}
+            if let door=world.entranceView(a) {target=door}
             recordViewpointBeforeJump(to:target)
             detachCameraTracking(keepDetails:true)
             follow=j

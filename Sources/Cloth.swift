@@ -506,7 +506,7 @@ extension Mesh {
 // -Z on the thumb side. Rotate distal joints first about the crease lines.
 // Flexion and reach are artistic parameters, independent of simulation state.
 extension Mesh {
-    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool,_ spread:Float=0){
+    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool,_ spread:Float=0,opposition:Float=0){
         let mesh=Surface.get(name),begin=start
         let tangent=normalize(cross(forearm,abs(forearm.x)>0.99 ? up:east))
         let across=cross(tangent,forearm)
@@ -536,6 +536,16 @@ extension Mesh {
             p.z+=thumb*0.018*smooth(0.02,0.10,d)
             p.z+=spread*(p.z-0.002)*0.21*smooth(0.08,0.176,d)
             p.x-=thumb*0.009
+            if opposition>0 && thumb>0 {
+                // Rotate the thumb back towards the heel of the hand
+                // so it lies on the other side of the upright pull.
+                let radians=0.65*opposition*thumb*smooth(0.030,0.068,d)
+                let cs=cos(radians),sn=sin(radians)
+                let x=p.x-0.008,y=p.y+0.040
+                p.x=0.008+cs*x-sn*y;p.y = -0.040+sn*x+cs*y
+                let nx=n.x
+                n.x=cs*nx-sn*n.y;n.y=sn*nx+cs*n.y
+            }
             add(wrist+basis*p,basis*n,vertex.c.xyz,vertex.n.w)
         }
         detailHand(begin)

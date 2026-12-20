@@ -82,7 +82,7 @@ extension World {
         return nil
     }
     func eligible(_ a:Person)->Bool {
-        a.actorKey != nil && a.crossing==nil && a.trip==nil && a.flee<tick && !busyWalking(a) &&
+        a.detour==nil && a.passage==nil && a.actorKey != nil && a.crossing==nil && a.trip==nil && a.flee<tick && !busyWalking(a) &&
         (resident(a)?.age(familyTime) ?? 20)>=12 && (a.species==0 || a.animalScale(petTime)>0.35)
     }
     mutating func reserveRims(){

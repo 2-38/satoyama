@@ -5,6 +5,8 @@ import simd
 // the jaw even between syllables. Combine the excursions before driving
 // both the hinge of the lower arch and the lower facial blend shapes.
 extension ConversationPose {
+    // Jaw travel in millimetres at the central incisors.
+    var lowerArchDrop:Float {jaw*(11.22-5.57*round-7.63*wide)}
     var partedSmile:Float {
         smooth(0.305,0.892,warmth)*(1-0.88*round*jaw)
     }
@@ -24,8 +26,8 @@ extension ConversationPose {
 // take the same blend as the face for inherited proportions, looking at a
 // neighbour, and leaning towards a cup. Do not blend individual crowns.
 extension Mesh {
-    func mouthAxes(_ female:Bool,_ turn:ConversationPose,_ t:Float) -> Int {
-        let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
+    func mouthAxes(_ female:Bool,_ yaw:Float) -> Int {
+        let nod=simd_float3x3(simd_quatf(angle:yaw,axis:up))
         let center=V(0,female ? -0.06865:-0.07676,female ? 0.01426:0.01737)
         let start=v.count
         for d in [V.zero,east*0.012,up*0.008,south*0.006] {
@@ -46,7 +48,7 @@ extension Mesh {
         // Fit the measured displacement of the two lower labial rows in
         // the A, O and I channels. The lip can round without the incisors
         // following the soft tissue out through the upper row.
-        let hinge=turn.jaw*(11.22-5.57*round-7.63*wide)
+        let hinge=turn.lowerArchDrop
         let draw=turn.jaw*(3.99-4.46*round-1.46*wide)
         let angle=hinge/88
         let rest=V(0,-rim,0)

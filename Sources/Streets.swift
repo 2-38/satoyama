@@ -8,7 +8,8 @@ extension World {
     // Ratios from Table 7-1, Japan Survey on Time Use 2021. Only a
     // low-amplitude influence on the learned policy, not a person's timetable.
     func evening(_ person:Resident?)->P {
-        guard city,let person,person.age(familyTime)>=15,day%7 != 0,day%7 != 6,
+        guard city,let person,person.age(familyTime)>=15,
+              (socialStart == nil ? day%7 != 0 && day%7 != 6 : localWeekday != 0 && localWeekday != 6),
               hour>15,hour<19,setting.terrain==1 || setting.terrain==2 else {return .zero}
         let north=setting.terrain==2
         let work:[Float]=north ? [36.48,28.81,15.83]:[37.71,29.76,18.14]
@@ -81,7 +82,7 @@ struct WalkLog:Codable {
 extension World {
     // Keep the towpath flowing towards the next intersection as a pair approaches.
     func clearPromenade(_ a:inout Person) {
-        guard let job=council,city || job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
+        guard socialStart==nil,let job=council,city || job.meeting.plannedWalk==true,job.phase==12 || job.phase==13,
               a.flee<tick,a.crossing==nil,a.trip==nil,
               a.identity != job.meeting.receiver,a.identity != job.meeting.helper,
               a.p.x*job.meeting.site.x>0,abs(a.p.x)<4.6,a.p.y>0.92,a.p.y<9.15 else {return}

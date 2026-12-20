@@ -46,6 +46,72 @@ struct Resident:Codable {
         return (female ? 0.91:0.974)*(0.37+0.27*smooth(0,6,y)+0.36*smooth(5,18,y)-0.045*smooth(62,91,y))
     }
 }
+// Play 106 decodes the entire village before checking its dynamics version.
+// Its LifeEvent enum cannot decode later events. Keep each full life in one
+// slot, including in snapshots on either side of the migration boundary.
+extension Resident {
+    private enum CodingKeys:String,CodingKey {
+        case id,name,female,born,origin,home,household,inherited,parents,children,unions
+        case generation,departed,died,due,conceivedWith,ready,change,openToMarriage
+        case life,socialLife
+    }
+    init(from decoder:Decoder)throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        id=try c.decode(Int.self,forKey:.id)
+        name=try c.decode(String.self,forKey:.name)
+        female=try c.decode(Bool.self,forKey:.female)
+        born=try c.decode(Int.self,forKey:.born)
+        origin=try c.decode(String.self,forKey:.origin)
+        home=try c.decode(Int.self,forKey:.home)
+        household=try c.decode(Int.self,forKey:.household)
+        inherited=try c.decode(Inheritance.self,forKey:.inherited)
+        parents=try c.decode([Int].self,forKey:.parents)
+        children=try c.decode([Int].self,forKey:.children)
+        unions=try c.decode([Marriage].self,forKey:.unions)
+        generation=try c.decode(Int.self,forKey:.generation)
+        departed=try c.decodeIfPresent(Int.self,forKey:.departed)
+        died=try c.decodeIfPresent(Int.self,forKey:.died)
+        due=try c.decodeIfPresent(Int.self,forKey:.due)
+        conceivedWith=try c.decodeIfPresent(Int.self,forKey:.conceivedWith)
+        ready=try c.decode(Int.self,forKey:.ready)
+        change=try c.decode(V.self,forKey:.change)
+        openToMarriage=try c.decode(Bool.self,forKey:.openToMarriage)
+        if c.contains(.socialLife) {
+            life=try c.decode(ResidentLife.self,forKey:.socialLife)
+            guard !c.contains(.life),life?.continuity != nil else {
+                throw DecodingError.dataCorruptedError(forKey:.socialLife,in:c,debugDescription:"Ambiguous resident history")
+            }
+        } else {
+            life=try c.decodeIfPresent(ResidentLife.self,forKey:.life)
+            guard life?.continuity==nil else {
+                throw DecodingError.dataCorruptedError(forKey:.life,in:c,debugDescription:"New history in legacy field")
+            }
+        }
+    }
+    func encode(to encoder:Encoder)throws {
+        var c=encoder.container(keyedBy:CodingKeys.self)
+        try c.encode(id,forKey:.id)
+        try c.encode(name,forKey:.name)
+        try c.encode(female,forKey:.female)
+        try c.encode(born,forKey:.born)
+        try c.encode(origin,forKey:.origin)
+        try c.encode(home,forKey:.home)
+        try c.encode(household,forKey:.household)
+        try c.encode(inherited,forKey:.inherited)
+        try c.encode(parents,forKey:.parents)
+        try c.encode(children,forKey:.children)
+        try c.encode(unions,forKey:.unions)
+        try c.encode(generation,forKey:.generation)
+        try c.encodeIfPresent(departed,forKey:.departed)
+        try c.encodeIfPresent(died,forKey:.died)
+        try c.encodeIfPresent(due,forKey:.due)
+        try c.encodeIfPresent(conceivedWith,forKey:.conceivedWith)
+        try c.encode(ready,forKey:.ready)
+        try c.encode(change,forKey:.change)
+        try c.encode(openToMarriage,forKey:.openToMarriage)
+        try c.encodeIfPresent(life,forKey:life?.continuity==nil ? .life:.socialLife)
+    }
+}
 struct FamilyEvent:Codable { var kind:Int, title:String }
 struct Lineage:Codable {
     var members=[Resident]()
@@ -100,7 +166,8 @@ extension World {
         line.news=[]
         let homes=lots.indices.filter{[Use.home,.flat,.tower].contains(lots[$0].use)}
         for j in people.indices where people[j].species==0 && people[j].identity==nil {
-            let home=homes.isEmpty ? -1:homes[j%homes.count]
+            let slot=homes.isEmpty ? -1:homes[j%homes.count]
+            let home=socialStart==nil ? slot:newcomerHome(near:people[j].p,preferred:slot,line,homes)
             let source=tick==0 ? "創始":setting.coastline && hasHarbour && ferry.phase>=687 ? "船で転入":"陸路で転入"
             let id=line.register(tick,home,source)
             people[j].identity=id
@@ -119,12 +186,13 @@ extension World {
         var singles=[Int]()
         for j in live {
             let id=people[j].identity!,m=line.members[id],age=m.age(tick)
-            if !homes.contains(m.home) {line.members[id].home=homes.isEmpty ? -1:homes[m.household%homes.count]}
-            if age>=18 && m.partner==nil && m.household != id {
+            let displaced=socialStart != nil && m.life?.lostAddress != nil
+            if !displaced && !homes.contains(m.home) {line.members[id].home=homes.isEmpty ? -1:homes[m.household%homes.count]}
+            if !displaced && age>=18 && m.partner==nil && m.household != id {
                 line.members[id].household=id
                 if !homes.isEmpty {line.members[id].home=homes[id%homes.count]}
             }
-            if people[j].intent=="交流" {line.members[id].change.y=min(0.24,m.change.y+0.009)}
+            if socialStart == nil && people[j].intent=="交流" {line.members[id].change.y=min(0.24,m.change.y+0.009)}
             if people[j].intent=="お使い" || people[j].trip != nil {line.members[id].change.x=min(0.23,m.change.x+0.005)}
             line.members[id].change.z=activeHazard ? min(0.3,m.change.z+0.04):m.change.z*0.993
             people[j].trait=m.personality.y
@@ -133,7 +201,9 @@ extension World {
                 if population<min(36,housing) && food>4 && water>3 && !activeHazard && !homes.isEmpty {
                     let child=line.register(tick,line.members[id].home,"出生",[id,father])
                     let o=people[j].p+P(0.21,0.28)
-                    people.append(Person(species:0,p:o,goal:people[j].p,identity:child))
+                    var infant=Person(species:0,p:o,goal:people[j].p,identity:child)
+                    placeNewcomer(&infant,at:line.members[id].home)
+                    people.append(infant)
                     population+=1;food-=2
                     if hasWaterworks {spendWater(1,kind:.settlement,floor:0)} else {water-=1}
                     line.members[id].due=nil;line.members[id].conceivedWith=nil;line.members[id].ready=tick+2050
@@ -150,6 +220,13 @@ extension World {
             for k in singles where j != k && distance_squared(people[j].p,people[k].p)<19 {
                 let b=people[k].identity!,y=line.members[b]
                 if y.female || y.partner != nil || abs(x.age(tick)-y.age(tick))>16 || line.related(a,b) {continue}
+                if socialStart != nil {
+                    guard x.life?.lostAddress==nil,y.life?.lostAddress==nil,
+                          people[j].passage==nil,people[k].passage==nil,people[k].detour==nil,people[j].detour==nil,
+                          people[j].crossing==nil,people[k].crossing==nil,
+                          people[j].p.x*people[k].p.x>0,
+                          x.life?.acquainted(with:b,on:day)==true,y.life?.acquainted(with:a,on:day)==true else {continue}
+                }
                 let key="\(a)-\(b)"
                 line.visits[key,default:0]+=1
                 let affinity=max(0.1,1-distance(x.personality,y.personality)*0.8)

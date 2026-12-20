@@ -8,6 +8,21 @@ struct Scenery:Codable {
     static let suite="run.kan.satoyama.scenery",key="view.v1"
     // Bounded, identity-matched visual history. Only sample normal-speed
     // changes. Never invent a straight path through hours of fast-forward.
+    // Only an in-progress crossing can appear on screen. A person who
+    // has gone indoors has neither a figure nor a motion record.
+    struct ThresholdView:Codable {
+        let lot,step:Int
+        let leaving:Bool
+        init?(_ trip:Doorway?) {
+            guard let trip,!trip.inside else {return nil}
+            lot=trip.lot;step=trip.step;leaving=trip.leaving
+        }
+        var valid:Bool {(0..<36).contains(lot) && (1..<Doorway.frames).contains(step)}
+        func visual(_ w:World)->Doorway? {
+            guard valid,w.builtDoor(lot) else {return nil}
+            return Doorway(lot:lot,step:step,leaving:leaving)
+        }
+    }
     struct Motion:Codable {
         let time:Double
         let tick:Int
@@ -17,26 +32,29 @@ struct Scenery:Codable {
         struct Action:Codable {
             let actor:UInt64,pose:Int
             var cup:BowlVisit?,face:ConversationPose?,service:ServicePose?
+            var entry:ThresholdView?
             init?(_ w:World,_ a:Person,_ id:Int) {
                 let pose=Figure.poses.firstIndex(of:a.intent) ?? 0
-                if pose==0 && a.atCup==nil && w.council==nil {return nil}
-                if a.species==0 && w.council != nil {
+                entry=ThresholdView(a.passage)
+                if pose==0 && entry==nil && a.atCup==nil && w.council==nil && a.nearSince==nil {return nil}
+                if a.species==0 && (w.council != nil || a.nearSince != nil) {
                     service=ServicePose(w,a,1)
                     let f=ConversationPose(w,a,1)
                     if f.engaged {face=f}
                 }
-                guard pose != 0 || a.atCup != nil || face != nil || service != nil else {return nil}
+                guard entry != nil || pose != 0 || a.atCup != nil || face != nil || service != nil else {return nil}
                 actor=Motion.key(a.species,id)
                 self.pose=pose;cup=a.atCup;cup?.key=""
             }
         }
         var actions:[Action]?,passing:V?
         var flights: [Int: SparrowFlight]?
+        var swimDepths:[Int:Float]?
         init(_ w:World,_ now:Double){
             time=now;tick=w.tick
             var floats=[Float](),gestures=[Action]()
             floats.reserveCapacity(7*(w.people.count+w.ecology.animals.count))
-            for a in w.people {
+            for a in w.people where a.passage?.inside != true {
                 guard let id=a.identity ?? a.pet?.id else {continue}
                 if let item=Action(w,a,id) {gestures.append(item)}
                 floats += [Float(a.species),Float(bitPattern:UInt32(truncatingIfNeeded:id)),a.p.x,a.p.y,a.heading,a.gait,a.pace]
@@ -48,6 +66,8 @@ struct Scenery:Codable {
             // Use the same last-sample convention as the position table,
             // including in dense test scenes which reuse actor IDs.
             if !birds.isEmpty { flights = Dictionary(birds, uniquingKeysWith: { _, last in last }) }
+            let depths=w.ecology.animals.compactMap{a in a.validSwimDepth.map{(a.id,$0)}}
+            if !depths.isEmpty {swimDepths=Dictionary(depths,uniquingKeysWith:{_,last in last})}
             actions=gestures;passing=Mesh.passing(w,1)
             values=floats.withUnsafeBytes{Data($0)}
         }
@@ -104,6 +124,8 @@ struct Scenery:Codable {
                     let k=action?.pose ?? 0
                     w.people[i].intent=Figure.poses.indices.contains(k) ? Figure.poses[k]:"散歩"
                     w.people[i].atCup=action?.cup
+                    let entry=picture?.windowLight != nil ? action?.entry?.visual(w):nil
+                    w.people[i].passage=entry
                     if action?.service != nil || picture?.figures?[i].service != nil {
                         var serving=action?.service
                         if let l=first.actions?.first(where:{$0.actor==key})?.service,
@@ -123,6 +145,11 @@ struct Scenery:Codable {
                 w.ecology.animals[i].p=p.p;w.ecology.animals[i].heading=p.heading
                 w.ecology.animals[i].phase=p.gait;w.ecology.animals[i].pace=p.pace
                 let id = w.ecology.animals[i].id
+                if w.ecology.animals[i].validSwimDepth != nil,
+                   let x=first.swimDepths?[id],let y=second.swimDepths?[id],
+                   Critter.validDepth(x),Critter.validDepth(y) {
+                    w.ecology.animals[i].swimDepth=x+(y-x)*u
+                }
                 if let a = first.flights?[id], let b = second.flights?[id], a.validPose, b.validPose {
                     w.ecology.animals[i].flight = a.between(b, u)
                 }
@@ -138,9 +165,10 @@ struct Scenery:Codable {
         var born:Int
         var shape:Inheritance?
         var cup:BowlVisit?
+        var entry:ThresholdView?
         // Only hard-coded gestures are exported. Never copy free-form text.
         static let poses=["散歩","普請","ごはん","水飲み","水を運ぶ","食事を運ぶ","取り分け",
-                          "頼む","返事","聞く","水を渡す","食事を渡す","受け取る","食事を味わう","水を飲む"]
+                          "頼む","返事","聞く","水を渡す","食事を渡す","受け取る","食事を味わう","水を飲む","帰宅","夜の休息","野営地で休む"]
         var pose:Int?,pace:Float?,working:Bool?,expression:ConversationPose?,service:ServicePose?
         // Visual coefficients only. In particular do not export the resident,
         // the cause, the strength of a feeling, or any words in its history.
@@ -161,6 +189,7 @@ struct Scenery:Codable {
             born=r?.born ?? a.pet?.born ?? -20000
             shape=r?.inherited ?? a.pet?.genes
             cup=a.atCup;cup?.key=""
+            entry=ThresholdView(a.passage)
             pace=a.pace;pose=Self.poses.firstIndex(of:a.intent)
             if a.species==0 {
                 working=a.assignment != nil
@@ -206,6 +235,7 @@ struct Scenery:Codable {
     // No names, UUIDs, geographic coordinates, person info, or history.
     var viewpoints:[TourPose]?
     var sparrowNests:[SparrowNestView]?
+    var windowLight:[UInt8]?
     init(_ w:World,_ region:Region?=nil,viewpoints:[TourPose]?=nil){
         seed=w.setting.seed;time=w.tick%2400;era=w.era;terrain=w.setting.terrain
         rain=w.rain;coast=w.setting.coastline;mountain=w.setting.volcano
@@ -220,12 +250,14 @@ struct Scenery:Codable {
         diver=w.fisher.map(Diver.init)
         abundance=w.community.values;groundWater=w.reservoir
         ferry=w.ferry;weather=w.atmosphere
-        figures=w.people.map{Figure($0,w)}
+        windowLight=w.windowLight
+        figures=w.people.filter{$0.passage?.inside != true}.map{Figure($0,w)}
         wild=w.ecology.animals.map{ a in
             // No parents, mates, destinations, memory, or future decisions.
             var c=Critter(id:a.id,species:a.species,female:a.female,p:a.p,goal:a.p,born:a.born)
             c.heading=a.heading;c.pace=a.pace;c.phase=a.phase;c.genes=a.genes;c.flight=a.flight
             c.nestID=a.nestID;c.nestRole=a.nestRole
+            c.swimDepth=a.validSwimDepth
             c.state=["休息","採食","捕食","追跡","親にねだる"].contains(a.state) ? a.state:""
             return c
         }
@@ -284,11 +316,27 @@ struct Scenery:Codable {
         var w=World(seed:seed,setting:config)
         w.season=season
         w.tick=moment ?? time;w.rain=rain;w.era=era
+        if let lights=windowLight {
+            guard lights.count==36,plots != nil,figures != nil,wild != nil,season != nil else {return nil}
+        }
         if let figures,let plots,let wild {
             guard plots.count==36,plots.allSatisfy({$0.moisture.map{$0.isFinite && $0>=0 && $0<=1} ?? true}),
                   figures.count<=128,figures.allSatisfy({$0.service?.valid != false}),wild.count<=256,(0...Int.max/2).contains(w.tick),
                   districts==nil || districts?.count==Trail.hubs.count,
-                  wild.allSatisfy({($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true) && ($0.nestRole.map{(0...9).contains($0)} ?? true)}) else {return nil}
+                  wild.allSatisfy({($0.swimDepth==nil || $0.validSwimDepth != nil) && ($0.genes?.genes.count ?? 16)==16 && ($0.flight?.validPose ?? true) && ($0.nestRole.map{(0...9).contains($0)} ?? true)}) else {return nil}
+            // Samples may predate a death. A known non-fish can never
+            // be the subject of a dive, even in the numeric history.
+            if let motion {
+                let other=Set(wild.lazy.filter{$0.species != .fish}.map{$0.id})
+                for sample in motion.suffix(36) {
+                    if let actions=sample.actions {
+                        guard actions.count<=128,actions.allSatisfy({$0.entry?.valid != false}) else {return nil}
+                    }
+                    if let d=sample.swimDepths {
+                        guard d.count<=256,d.allSatisfy({!other.contains($0.key) && Critter.validDepth($0.value)}) else {return nil}
+                    }
+                }
+            }
             w.lots=plots;w.districts=districts;w.hazards=hazards ?? [];w.ferry=ferry ?? Ferry()
             w.atmosphere=weather;w.gifts=gifts ?? [];w.effects=effects ?? []
             if let abundance {
@@ -319,6 +367,7 @@ struct Scenery:Codable {
             guard w.validHousingState else {return nil}
             w.ecology.animals=wild;w.people=[]
             var line=Lineage()
+            var doors=Set<Int>()
             for f in figures {
                 guard (0...2).contains(f.species),abs(f.position.x)<1700,abs(f.position.y)<1700,
                       (0...Int.max/32).contains(f.serial ?? 0),(-1_000_000...(f.species==0 ? w.familyTime:w.petTime)).contains(f.born),
@@ -327,6 +376,12 @@ struct Scenery:Codable {
                 var a=Person(species:f.species,p:f.position,goal:f.position,heading:f.heading,gait:f.gait)
                 a.pace=f.pace ?? 0
                 a.atCup=f.cup
+                if let e=f.entry {
+                    guard windowLight != nil,f.cup==nil,let trip=e.visual(w),
+                          doors.insert(trip.lot).inserted,
+                          distance_squared(f.position,w.site(e.lot))<64 else {return nil}
+                    a.passage=trip
+                }
                 if let pose=f.pose,Figure.poses.indices.contains(pose) {a.intent=Figure.poses[pose]}
                 else if a.atCup != nil {a.intent="水飲み"}
                 if f.species==0 {

@@ -12,6 +12,9 @@ struct Archive:Codable {
     // Several world ticks can share one family timestamp. Record who had
     // already left when lives started, once per archive rather than per cache.
     var lifePriorInactive:[Int]?
+    // Two departures can have the same family timestamp on either
+    // side of the v13 switch. Keep the exact historical boundary.
+    var socialPriorInactive:[Int]?
     var agentRequests:[String]?
     var migration:Snapshot?
     var format=1, policy=Policy.shared.version
@@ -92,6 +95,12 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:19,p:.zero)
         commands.append(e);world.act(e);dynamics=12
     }
+    mutating func startSocialLife(){
+        guard dynamics==12,world.lifeStart != nil,world.socialStart==nil else {return}
+        socialPriorInactive=world.lineage?.members.compactMap{$0.alive ? nil:$0.id} ?? []
+        let e=Event(tick:world.tick,kind:20,p:.zero)
+        commands.append(e);world.act(e);dynamics=13
+    }
     static let firstApartment="初めての集合住宅（三階建て）が完成しました"
     static let firstBuilding="初めてのビルが完成しました"
     var firstBuildingNews:News? {
@@ -142,6 +151,7 @@ struct Archive:Codable {
         if world.season != nil,(world.setting.sparrowVersion ?? 0)<2 {startSparrowNesting()}
         if let s=world.season,s.housingVersion==nil {startHousing()}
         if world.season != nil,world.lifeStart==nil {startResidentLives()}
+        if world.season != nil,world.socialStart==nil {startSocialLife()}
         if world.season?.households != nil {
             if (world.kennel?.adoptions ?? 0)>adopted {
                 let kind=world.kennel?.lastKind==1 ? "犬":"猫"
@@ -365,7 +375,8 @@ struct Store {
             // of the saved boundary. Never backdate the upgrade or rewind it.
             let old=prior.dynamics ?? 1, new=a.dynamics ?? 1
             if old>=12,prior.lifePriorInactive != a.lifePriorInactive {throw StoreError.version}
-            for (version,kind) in [(11,18),(12,19)] {
+            if old>=13,prior.socialPriorInactive != a.socialPriorInactive {throw StoreError.version}
+            for (version,kind) in [(11,18),(12,19),(13,20)] {
                 if old>=version {
                     guard new>=version,let i=prior.commands.firstIndex(where:{$0.kind==kind}),
                           a.commands.indices.contains(i),a.commands[i].kind==kind,
@@ -376,7 +387,7 @@ struct Store {
                           start.tick-1==prior.world.tick else {throw StoreError.version}
                 }
             }
-            if (7...11).contains(old),new>old {try preserve(prior)}
+            if (7...12).contains(old),new>old {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -424,6 +435,7 @@ extension Archive {
         archive.startSparrowNesting()
         archive.startHousing()
         archive.startResidentLives()
+        archive.startSocialLife()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
@@ -500,17 +512,19 @@ extension Archive {
         }
         return true
     }
-    private var hasWaterworksVersion:Bool {(10...12).contains(dynamics ?? 1)}
+    private var hasWaterworksVersion:Bool {(10...13).contains(dynamics ?? 1)}
     // A person who died before the switch cannot acquire memories retroactively.
     // A person who died afterwards keeps them, even at the same family timestamp.
-    private func validLifeRoster(_ w:World,since elapsed:Int)->Bool {
-        guard let start=w.lifeStart,let inactive=lifePriorInactive,
+    private func validLifeRoster(_ w:World,since elapsed:Int,social:Bool=false)->Bool {
+        guard let start=social ? w.socialStart:w.lifeStart,
+              let inactive=social ? socialPriorInactive:lifePriorInactive,
               let now=w.season?.elapsed,(elapsed...Season.year*10_000).contains(now) else {return false}
         let family=elapsed*yearTicks/Season.year
         var next=0
         for member in w.lineage?.members ?? [] {
             let prior=next<inactive.count && inactive[next]==member.id
-            guard prior==(member.life==nil),member.died==nil || member.departed==nil else {return false}
+            let absent=social ? member.life?.continuity==nil:member.life==nil
+            guard prior==absent,member.died==nil || member.departed==nil else {return false}
             if let end=member.died ?? member.departed {
                 guard end>=0,end<=w.familyTime else {return false}
                 if prior {
@@ -521,38 +535,46 @@ extension Archive {
         }
         return next==inactive.count
     }
-    // Housing (18) and resident lives (19) start together in a fresh world
-    // or after a v7–v10 save. A v11 town keeps its original housing tick.
+    // A fresh world gets all three boundaries. Already recorded boundaries
+    // keep their exact positions, even if several commands share a tick.
     // Check each cached world against the prefix it claims to have applied.
     private var validUpgradeHistory:Bool {
+        let hasLives=dynamics==12 || dynamics==13
         guard world.validHousingState,world.validResidentLives,
-              (lifePriorInactive != nil)==(dynamics==12) else {return false}
+              (lifePriorInactive != nil)==hasLives,
+              (socialPriorInactive != nil)==(dynamics==13) else {return false}
         let boundary=commands.firstIndex{$0.kind==18}
         let lives=commands.firstIndex{$0.kind==19}
-        guard dynamics==11 || dynamics==12 else {
+        let social=commands.firstIndex{$0.kind==20}
+        guard (social != nil)==(dynamics==13),world.socialStart==social.map({commands[$0].tick}) else {return false}
+        guard dynamics==11 || hasLives else {
             func legacy(_ w:World)->Bool {
-                w.season?.housingVersion==nil && w.validHousingState && w.lifeStart==nil && w.validResidentLives
+                w.season?.housingVersion==nil && w.validHousingState && w.lifeStart==nil && w.socialStart==nil && w.validResidentLives
             }
             return boundary==nil && world.season?.housingVersion==nil && lives==nil && world.lifeStart==nil
                 && snapshots.allSatisfy{legacy($0.world)}
                 && (migration.map{legacy($0.world)} ?? true)
         }
         guard world.season?.housingVersion==1,let boundary,migration==nil,
-              (lives != nil)==(dynamics==12),world.lifeStart==lives.map({commands[$0].tick}) else {return false}
+              (lives != nil)==hasLives,world.lifeStart==lives.map({commands[$0].tick}) else {return false}
+        if let social {
+            guard let lives,social>lives,
+                  social==lives+1 || commands[social-1].tick<commands[social].tick else {return false}
+        }
         var next=14, tick=0
         for event in commands {
             guard event.tick>=tick,event.tick<=world.tick else {return false}
             tick=event.tick
-            if (14...19).contains(event.kind) {
+            if (14...20).contains(event.kind) {
                 guard event.kind==next else {return false}
                 next+=1
             }
-            if event.kind==18 || event.kind==19 {
+            if (18...20).contains(event.kind) {
                 guard event.p == .zero,event.name==nil,event.agreement==nil,event.branchID==nil,
                       event.recipient==nil,event.rim==nil,event.cupReturn==nil,event.span==nil else {return false}
             }
         }
-        var startElapsed=0
+        var startElapsed=0,socialElapsed=0
         if let lives {
             guard lives>boundary,lives==boundary+1 || commands[lives-1].tick<commands[lives].tick,
                   commands[lives].tick<=Season.year*10_000,let timeline=SeasonTimeline(world,commands) else {return false}
@@ -560,6 +582,11 @@ extension Archive {
             // switch tick applies only to subsequent steps.
             startElapsed=timeline.elapsed(at:commands[lives].tick)
             guard startElapsed<=Season.year*10_000,validLifeRoster(world,since:startElapsed) else {return false}
+            if let social {
+                socialElapsed=timeline.elapsed(at:commands[social].tick)
+                guard socialElapsed>=startElapsed,socialElapsed<=Season.year*10_000,
+                      validLifeRoster(world,since:socialElapsed,social:true) else {return false}
+            }
         }
         return snapshots.allSatisfy { point in
             guard (0...commands.count).contains(point.count),
@@ -567,18 +594,22 @@ extension Archive {
                   point.count==commands.count || commands[point.count].tick>=point.world.tick else {return false}
             let active=point.world.tick>=commands[boundary].tick
             let remembers=lives.map{point.world.tick>=commands[$0].tick} ?? false
+            let followsSocial=social.map{point.world.tick>=commands[$0].tick} ?? false
             return point.world.season != nil && point.world.validHousingState
                 && point.world.tick>=0 && point.world.tick<=world.tick
                 && (point.count>boundary)==active
                 && point.world.season?.housingVersion==(active ? 1:nil)
                 && (lives.map{point.count>$0} ?? false)==remembers
                 && point.world.lifeStart==(remembers ? world.lifeStart:nil)
+                && (social.map{point.count>$0} ?? false)==followsSocial
+                && point.world.socialStart==(followsSocial ? world.socialStart:nil)
                 && point.world.validResidentLives
                 && (!remembers || validLifeRoster(point.world,since:startElapsed))
+                && (!followsSocial || validLifeRoster(point.world,since:socialElapsed,social:true))
         }
     }
     var validClock:Bool {
-        guard (dynamics ?? 1)<=12,validUpgradeHistory else {return false}
+        guard (dynamics ?? 1)<=13,validUpgradeHistory else {return false}
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
         let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil && time.waterworks==nil)

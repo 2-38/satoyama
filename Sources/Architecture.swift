@@ -28,6 +28,7 @@ extension Mesh {
     }
     func house(_ shop:Bool,_ rng:inout RNG){
         yard(&rng)
+        let entry=VerandaEntry(base.z)
         let wall=rgb(0xe5d5b4), wood=bark*rng.r(0.82,1.19)
         box(V(0,0.13,0),V(6.3,0.52,4.72),stone,3)
         box(V(0,1.62,0),V(6,2.56,4.4),wall)
@@ -59,11 +60,25 @@ extension Mesh {
                 box(V(3.06*side,y,0),V(0.17,0.16,4.72),wood,2)
             }
             for x:Float in [-3,0,3] {
-                box(V(x,1.55,side*2.96),V(0.125,2.96,0.125),wood,2)
-                oval(V(x,0.09,side*2.96),V(0.23,0.15,0.23),stone,3)
+                let front=accessibleEntry && side>0
+                let pillar=front ? min(2.96,2.25+entry.edge-0.16):side*2.96
+                box(V(x,1.55,pillar),V(0.125,2.96,0.125),wood,2)
+                oval(V(x,0.09,pillar),V(0.23,0.15,front ? 0.15:0.23),stone,3)
             }
         }
-        for j in 0..<7 { box(V(0,0.32,2.32+Float(j)*0.14),V(6.36,0.12,0.132),timber*rng.r(0.8,1.22),2) }
+        for j in 0..<7 {
+            let plank=timber*rng.r(0.8,1.22)
+            if accessibleEntry {
+                // End the outside planks on each side of the stairs.
+                // The landing in entranceHall fills the opening exactly.
+                let pitch=(entry.edge+0.004)/7
+                let z=2.25+(Float(j)+0.5)*pitch
+                box(V(-1.5445,0.32,z),V(3.271,0.12,pitch-0.008),plank,2)
+                box(V(2.1145,0.32,z),V(2.131,0.12,pitch-0.008),plank,2)
+            } else {
+                box(V(0,0.32,2.32+Float(j)*0.14),V(6.36,0.12,0.132),plank,2)
+            }
+        }
         roof(2.83,3.62,3.34,1.84,&rng)
         for j in -12...12 { box(V(Float(j)*0.278,2.72,0),V(0.085,0.11,6.5),timber,2) }
         let curtain=shop ? rgb(0x813329):rgb(0x253d58)
@@ -284,12 +299,14 @@ extension Mesh {
                     box(V(s*3.19,y+1.48,x*1.01),V(0.06,j%2==0 ? 1.51:2.08,0.93),c,11)
                 }
             }
-            if j%3==0 && use == .tower {
+            // Frontage.deck starts above the street lobby. A continuous
+            // ground-floor balcony in the proxy sealed the entrance.
+            if f>0 && j%3==0 && use == .tower {
                 box(V(0,y+0.28,2.93),V(6.59,0.17,0.86),color)
                 box(V(0,y+0.83,3.29),V(6.53,0.81,0.056),rgb(0x536f6f),7)
                 for k in -3...3 { box(V(Float(k),y+0.84,3.36),V(0.06,1.04,0.06),color) }
             }
-            if use == .flat {
+            if f>0 && use == .flat {
                 box(V(0,y+0.12,2.99),V(6.45,0.15,0.86),color)
                 box(V(0,y+0.6,3.34),V(6.45,0.84,0.1),color)
             }

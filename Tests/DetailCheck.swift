@@ -2612,64 +2612,6 @@ final class StageClock {
         }
         print("detail heron repeatable pause over the strike")
     }
-    // Measure the opening on the two actual posed meshes before optional
-    // GPU smoothing. A separate sequence captures those same poses on Metal.
-    static func visibleIris(_ head:Mesh,_ theta:Float,_ pitch:Float=0)->Float {
-        let optical=Study.value(head.v.firstIndex{$0.n.w==30})
-        let center=(head.v[optical].p.xyz+head.v[optical+Eyelid.vertices].p.xyz)*0.5
-        let axis=cos(pitch)*dir(theta)+up*sin(pitch),right=cross(up,dir(theta))
-        let lift=cross(axis,right)
-        let wide=1740,high=pitch==0 ? 337:673
-        let scale:Float=16000
-        let vertices=head.v.map {x->V in
-            let p=x.p.xyz-center
-            return V(dot(p,right)*scale+Float(wide/2),dot(p,lift)*scale+Float(high/2),dot(p,axis))
-        }
-        var raster=FaceProjection(wide,high)
-        raster.draw(head,vertices,[20,30,31])
-        return Float(raster.layer.filter{$0==30}.count)/256
-    }
-    struct FaceProjection {
-        let wide,high:Int
-        var depth:[Float],layer:[Int]
-        var rim=[P]()
-        init(_ w:Int,_ h:Int) {
-            wide=w;high=h
-            depth=[Float](repeating:-1,count:w*h)
-            layer=[Int](repeating:0,count:w*h)
-        }
-        mutating func draw(_ mesh:Mesh,_ vertices:[V],_ accepted:Set<Int>,lids:Bool=false) {
-            if lids {rim=Array(repeating:.zero,count:wide*high)}
-            func gaps(_ index:UInt32)->P {
-                let v=mesh.v[Int(index)]
-                return (P(length(v.n.xyz),length(v.c.xyz))-1)*32
-            }
-            for k in stride(from:0,to:mesh.i.count,by:3) {
-                let index=Int(mesh.i[k])
-                let mat=Int(mesh.v[index].n.w.rounded())
-                if !accepted.contains(mat) {continue}
-                let p=vertices[index],q=vertices[Int(mesh.i[k+1])],r=vertices[Int(mesh.i[k+2])]
-                let minX=max(0,Int(min(p.x,q.x,r.x))),maxX=min(wide-1,Int(max(p.x,q.x,r.x)))
-                let minY=max(0,Int(min(p.y,q.y,r.y))),maxY=min(high-1,Int(max(p.y,q.y,r.y)))
-                if minY>maxY || minX>maxX {continue}
-                guard let patch=PortraitTriangle(p,q,r) else {continue}
-                for y in minY...maxY {
-                    for x in minX...maxX {
-                        guard let w=patch.at(Double(x)+0.5,Double(y)+0.5) else {continue}
-                        let j=w.y,h=w.z
-                        let z=w.x*p.z+j*q.z+h*r.z,idx=y*wide+x
-                        if z>depth[idx] {
-                            depth[idx]=z;layer[idx]=mat
-                            if lids && mat==30 {
-                                let a=gaps(mesh.i[k]),b=gaps(mesh.i[k+1]),c=gaps(mesh.i[k+2])
-                                rim[idx]=a+j*(b-a)+h*(c-a)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
     // The animated scalp and the collar panel have to meet on the
     // same shared row even when only one side of the neck is taut.
     // Inspect the skin from the jaw to the collar, including the head
@@ -2855,8 +2797,6 @@ final class StageClock {
                     if name=="mouthLady" {turn.warmth=0;turn.concern=0.33}
                     let model=Mesh(instanced:true)
                     model.human(p,id,true,8.8,true,resident,a.familyTime,nil,turn)
-                    let hi=Study.value(model.parts.first{$0.shape == .upperTeeth}).transform
-                    let lo=Study.value(model.parts.first{$0.shape == .lowerTeeth}).transform
                     let rest=name.hasPrefix("mouth")
                     var views:[P]=rest ? [P.zero,P(0.57,0),P(-0.57,0)]:[P.zero]
                     // At eye height, the material over the upper incisors
@@ -2867,31 +2807,8 @@ final class StageClock {
                     }
                     for view in views {
                         let angle=view.x
-                        let yaw=dir(angle)*cos(view.y)+up*sin(view.y)
-                        let right=normalize(cross(up,yaw)),vertical=cross(yaw,right)
-                        let scale=Float(6000)/length(hi.y.xyz)
-                        func project(_ v:V)->V {
-                            let delta=v-hi.anchor.xyz
-                            return V(dot(delta,right)*scale+Float(wide/2),dot(delta,vertical)*scale+Float(high/2),dot(delta,yaw))
-                        }
                         var raster=FaceProjection(wide,high)
-                        raster.draw(model,model.v.map{project($0.p.xyz)},[31,143])
-                        func row(_ arch:Mesh,_ pose:Placement) {
-                            let axes=simd_float3x3(columns:(pose.x.xyz,pose.y.xyz,pose.z.xyz))
-                            let sink=pose.y.xyz*(0.00387*(1-smooth(0.16,0.91,pose.anchor.w)))
-                            let points=arch.v.map{vertex in
-                                let p=pose.anchor.xyz+axes*vertex.p.xyz
-                                return project(vertex.n.w==142 ? p-sink:p)
-                            }
-                            raster.draw(arch,points,[141,142])
-                        }
-                        row(top,hi)
-                        // Keep an independent label for the upper arch until
-                        // after the tongue and mandible have also been drawn.
-                        for j in raster.layer.indices where raster.layer[j]==141 {
-                            raster.layer[j] = -141
-                        }
-                        row(bottom,lo)
+                        _=raster.mouth(model,top,bottom,view)
                         var topCount=0,bottomCount=0
                         var incisal=[Int](repeating:0,count:wide)
                         for j in raster.layer.indices {
@@ -4364,6 +4281,72 @@ final class StageClock {
         Study.require(checks>100000 && least>0.25 && personal>0.003 && offset<0.0061)
         Study.require(anchor<0.00001 && border==0)
     }
+    // The outer-rim test below starts at 36 mm. Also exercise the
+    // contracting strip between the brows, with and without a blink.
+    // Hold gaze, inclination and the raised-brow channel constant.
+    static func glabellaTest() {
+        let now=World().familyTime
+        var family=Lineage(rng:RNG(seed:3522))
+        for _ in 0..<12 {_=family.register(now,0,"来訪")}
+        var pairs=0,triangles=0,least:Float=1,alignment:Float=1
+        var smallest:Float=100,largest:Float=0
+        for id in family.members.indices {
+            var member=family.members[id]
+            let skin=Surface.get(member.female ? "female":"male")
+            let actor=Person(species:0,p:.zero,goal:.zero,identity:id)
+            let blink=Study.value((0...6600).first{EyeMotion(Float($0)*0.001,id,ConversationPose(),nil).blink>=0.9999})
+            let use=skin.vertices.map{v in
+                let p=v.p.xyz
+                return abs(p.x)<0.035 && (0.008...0.039).contains(p.y) && p.z>0.003 && v.n.z>0.30
+            }
+            for age in [4,12,29,67] {
+                member.born=now-yearTicks*age
+                for t:Float in [0,Float(blink+12)*0.001] {
+                    func pose(_ concern:Float)->[Vertex] {
+                        var f=ConversationPose()
+                        f.engaged=true;f.brow=0.00128;f.concern=concern
+                        let mesh=Mesh(instanced:true)
+                        mesh.human(actor,id,true,t,true,member,now,nil,f)
+                        let start=Study.value(mesh.v.firstIndex{abs($0.n.w-31)<0.24})
+                        return Array(mesh.v[start..<(start+use.count)])
+                    }
+                    let a=pose(0),b=pose(0.84)
+                    var motion=P.zero,count=P.zero
+                    for i in use.indices where use[i] {
+                        let n=normalize(a[i].n.xyz),m=normalize(b[i].n.xyz)
+                        Study.require(dot(n,m).isFinite)
+                        alignment=min(alignment,dot(n,m))
+                        let p=skin.vertices[i].p.xyz
+                        if (0.012...0.020).contains(abs(p.x)),(0.014...0.022).contains(p.y) {
+                            let side=p.x<0 ? 0:1
+                            motion[side]+=(a[i].p.x-b[i].p.x)*(side==0 ? -1000:1000)
+                            count[side]+=1
+                        }
+                    }
+                    for k in stride(from:0,to:skin.indices.count,by:3) {
+                        let i=Int(skin.indices[k]),j=Int(skin.indices[k+1]),l=Int(skin.indices[k+2])
+                        if !use[i] || !use[j] || !use[l] {continue}
+                        func area(_ points:[Vertex])->V {
+                            cross(points[j].p.xyz-points[i].p.xyz,points[l].p.xyz-points[i].p.xyz)
+                        }
+                        let raw=area(a),moved=area(b)
+                        if dot(raw,raw)<1e-20 {continue}
+                        let ratio=dot(raw,moved)/dot(raw,raw)
+                        Study.require(ratio.isFinite)
+                        least=min(least,ratio);triangles+=1
+                    }
+                    Study.require(count.x>0 && count.y>0)
+                    let mean=motion/count
+                    smallest=min(smallest,mean.x,mean.y)
+                    largest=max(largest,mean.x,mean.y)
+                    pairs+=1
+                }
+            }
+        }
+        print("inner brow pairs",pairs,"triangles",triangles,"min projected area ratio",least,
+              "min normal dot",alignment,"inward mm",smallest,largest)
+        Study.require(pairs==96 && triangles>0 && least>0.25 && alignment>0.7 && smallest>0 && largest<3.5)
+    }
     // Verify that the sub-brow to lateral orbital rim and temple transition
     // remains convex, continuous in both geometric and shaded normals, and
     // free of double-lifted albedo steps across ages, traits, blinks and smiles.
@@ -4902,13 +4885,13 @@ final class StageClock {
                 let neutral=model(0.14,1),later=model(0.14,6.8)
                 Study.require(neutral.v.count==later.v.count && zip(neutral.v,later.v).allSatisfy{$0.p==$1.p})
                 let face=model(Float(first+12)*0.001,1)
-                let open=visibleIris(neutral,0)
+                let open=FaceProjection.visibleIris(neutral,0)
                 Study.require(open>25)
                 var areas=[Float]()
                 let elevations:[Float]=oblique ? [-0.255,0,0.241]:[0]
                 let angles:[Float]=oblique ? [-1.18,-0.94,-0.51,0,0.51,0.94,1.18]:[-0.94,-0.48,0,0.48,0.94]
                 for a in elevations {
-                    for h in angles {areas.append(visibleIris(face,h,a))}
+                    for h in angles {areas.append(FaceProjection.visibleIris(face,h,a))}
                 }
                 worst=max(worst,areas.max() ?? 0)
                 checked+=areas.count
@@ -6045,6 +6028,41 @@ final class StageClock {
         }
         print("river-lenses",lenses,"camera and focus remain submerged")
         Study.require(lenses>250)
+        riverDepths()
+    }
+
+    static func riverDepths() {
+        var w=World(seed:9)
+        let j=Study.value(w.ecology.animals.firstIndex{$0.species == .fish})
+        let k=Study.value(w.ecology.animals.firstIndex{$0.species != .fish})
+        let id=w.ecology.animals[j].id
+        w.ecology.animals[j].p=P(stream(18),18)
+        let old=Scenery(w)
+        Study.require(Study.value(old.scene()).ecology.animals[j].swimDepth==nil)
+        Study.require(Scenery.Motion(w,0).swimDepths==nil)
+        w.ecology.animals[j].swimDepth=0.056
+        let start=Scenery.Motion(w,1)
+        w.ecology.animals[j].swimDepth=0.136
+        let fish=w.ecology.animals[j]
+        let focus=fish.focus(w.seconds,in:w)
+        let base=Camera(center:focus,yaw:0,pitch:0,radius:0.73)
+        var down=base;down.pitch = -0.001
+        Study.require(focus.y < -0.13 && abs(down.channelLens(focus).radius-base.channelLens(focus).radius)<0.0001)
+        var picture=Scenery(w)
+        picture.motion=[start,Scenery.Motion(w,1.1)]
+        let bytes=Study.value(picture.encoded())
+        let scene=Study.value(try? PropertyListDecoder().decode(Scenery.self,from:bytes))
+        var sample=Study.value(scene.scene())
+        Study.require(sample.ecology.animals[j].swimDepth==fish.swimDepth)
+        var rendered:Scenery?=scene
+        Scenery.Playback(scene).apply(&sample,&rendered,3.70)
+        Study.require(abs(Study.value(sample.ecology.animals[j].swimDepth)-0.096)<0.0001)
+        picture.motion?[0].swimDepths?[id] = .nan
+        Study.require(picture.scene()==nil)
+        picture=scene;picture.wild?[k].swimDepth=0.06
+        Study.require(picture.scene()==nil)
+        picture=scene;picture.wild?[j].swimDepth=0.16
+        Study.require(picture.scene()==nil)
     }
     static func springFit() {
         let pack=Mesh(instanced:true)
@@ -6702,6 +6720,7 @@ final class StageClock {
         if args==["--head-fit"] {headScaleTest();return}
         if args==["--inherited-fit"] {inheritedTest();return}
         if args==["--growth-fit"] {growthTest();return}
+        if args==["--glabella-fit"] {glabellaTest();return}
         if args==["--brow-fit"] {browTransitionTest();return}
         if args==["--lap-fit"] {lapFit();return}
         if args==["--lens-fit"] {lensTest();return}

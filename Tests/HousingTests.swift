@@ -174,9 +174,11 @@ private func checkInheritedTown(_ fresh:Archive)throws {
     // Reproduce the old schedule: several unused houses, plus a tower
     // already being built at the end of the first year.
     var inherited=fresh
-    inherited.commands.removeAll{$0.kind==18 || $0.kind==19}
+    inherited.commands.removeAll{$0.kind==18 || $0.kind==19 || $0.kind==20}
+    inherited.world.socialStart=nil
     inherited.world.lifeStart=nil
     inherited.lifePriorInactive=nil
+    inherited.socialPriorInactive=nil
     inherited.dynamics=10
     inherited.world.season?.housingVersion=nil
     inherited.setInterval(Season.pulse)
@@ -188,7 +190,7 @@ private func checkInheritedTown(_ fresh:Archive)throws {
     let cottages=old.lots.indices.filter{old.lots[$0].use == .home && old.homeStyle(at:$0) == .thatch}
     Study.require(cottages.count>1)
     inherited.forward()
-    Study.require(inherited.dynamics==12 && inherited.world.lots[tower].work==old.lots[tower].work)
+    Study.require(inherited.dynamics==13 && inherited.world.lots[tower].work==old.lots[tower].work)
     Study.require(cottages.allSatisfy{inherited.world.homeStyle(at:$0) == .thatch})
     inherited.advanceCalendar(365*Season.day)
     let now=inherited.world

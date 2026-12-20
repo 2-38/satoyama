@@ -130,7 +130,7 @@ extension Mesh {
     func portrait(_ female:Bool,_ close:Bool,_ t:Float,_ hat:Bool,_ youth:Float,_ turn:ConversationPose,_ eyes:EyeMotion,_ mirror:Bool,_ part:String,_ traits:Inheritance?,_ age:Int,_ firstCoat:Float)->(Kasa.Mount?,Int) {
         let name=female ? "female":"male"
         let origin=V(0,0.72,0.087)
-        let nod=simd_float3x3(simd_quatf(angle:turn.engaged ? 0:0.053*sin(t*1.4),axis:up))
+        let nod=simd_float3x3(simd_quatf(angle:eyes.restYaw,axis:up))
         let lod=close ? "":"Low"
         let headStart=v.count
         if close {express(name,origin,nod,turn,t,eyes,age)}

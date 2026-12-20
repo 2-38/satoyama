@@ -656,7 +656,8 @@ final class Game:MTKView,MTKViewDelegate {
             } else {
                 nextIndex=residents[0]
             }
-            let target=Camera(center:pos(world.people[nextIndex].p)+up,yaw:1.25,pitch:0.25,radius:4)
+            let target=world.entranceView(world.people[nextIndex]) ??
+                Camera(center:pos(world.people[nextIndex].p)+up,yaw:1.25,pitch:0.25,radius:4)
             if let from=preJumpPose {viewpoints.history.recordBeforeJump(from:from,to:target.viewpointPose,in:world)}
             resetForTarget()
             follow=nextIndex
@@ -666,11 +667,11 @@ final class Game:MTKView,MTKViewDelegate {
             // cats in turn thereafter so a village can't bury the pets.
             let w=world
             guard !w.people.isEmpty else {say("まだ住民や犬猫はいません　V で野生動物を追えます");return}
-            let kinds=(0...2).map{species in w.people.indices.filter{w.people[$0].species==species}}
+            let kinds=(0...2).map{species in w.people.indices.filter{w.people[$0].species==species && w.people[$0].passage==nil}}
             let order=(0..<(kinds.map(\.count).max() ?? 0)).flatMap{row in
                 kinds.compactMap{ $0.indices.contains(row) ? $0[row]:nil }
             }
-            guard !order.isEmpty else {return}
+            guard !order.isEmpty else {say("今はみんな屋内です　L で家の様子を見られます");return}
             var k=0
             if let follow,let at=order.firstIndex(of:follow) {
                 k=portraitMode ? (at+1)%order.count:at
@@ -892,7 +893,10 @@ final class Game:MTKView,MTKViewDelegate {
            !showLife || portraitMode || w.people[j].identity != lifePanel.visibleID {
             let a=w.people[j]
             let who=w.resident(a).map{"\($0.name) #\($0.id+1)"} ?? ((a.species==1 ? "犬":"猫")+" #"+String(a.pet?.id ?? 0))
-            if portraitMode {
+            if let door=a.passage {
+                let state=door.inside ? "家で休んでいる":(door.leaving ? "家を出るところ":"家に入るところ")
+                msg="追跡　\(who)　\(state)　Esc 解除"
+            } else if portraitMode {
                 let modeLabel=renderer.portraitLens.isAutomatic ? "自動":"手動"
                 msg="顔観察（\(modeLabel)）　\(who)　⇧L 次へ　Esc 解除"
             } else {
@@ -1076,6 +1080,10 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func centerTrackedActor(_ w:World,_ dt:Double) {
         if let j=follow,w.people.indices.contains(j) {
+            if let view=w.entranceView(w.people[j]) {
+                renderer.camera=view
+                return
+            }
             let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.familyTime) ?? 0.39)
             renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
         }
@@ -1179,7 +1187,11 @@ final class Game:MTKView,MTKViewDelegate {
     // occlusion correction. Only the interactive caller presents a drawable.
     func renderTrackedScene(_ w:World,_ t:Float,_ dt:Double,_ now:Double,_ texture:MTLTexture)->MTLCommandBuffer {
         let orbit=renderer.camera
-        if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0 {
+        if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0,
+           let outside=w.entranceView(w.people[j]) {
+            followLift=0;followAngle=0;followSpringRadius=nil
+            renderer.camera=outside
+        } else if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0 {
             // Look ahead along a neighbour's gait so we can rise gently
             // before they cross between the camera and the tracked animal.
             var observed=orbit
@@ -1190,7 +1202,7 @@ final class Game:MTKView,MTKViewDelegate {
                 let low=pos(a.p)+up*(a.species==0 && a.atCup==nil ? 1.1:0.22)
                 let eye=orbit.eye,axis=eye-low
                 let ray=P(axis.x,axis.z)
-                for k in w.people.indices where k != j {
+                for k in w.people.indices where k != j && w.people[k].passage?.inside != true {
                     let b=w.people[k]
                     for dt:Float in [0,0.24] {
                         let p=b.p+P(sin(b.heading),cos(b.heading))*b.pace*dt

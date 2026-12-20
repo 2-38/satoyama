@@ -116,7 +116,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
     case arrived,born,continued,married,childBorn,bereaved,moved,firstHouse,rebuilt,adopted
     case lostHome,shortWater,shortFood,storm,safe,alone,met,practiced,achieved,changedGoal
     case gaveWater,receivedWater,gaveMeal,receivedMeal,walked,declined,turnedDown,cancelledWalk,cancelledHelp
-    case fulfilled
+    case fulfilled,chosePurpose,entrustedPet,welcomedPet
     var exchange:Bool {
         switch self {
         case .gaveWater,.receivedWater,.gaveMeal,.receivedMeal,.walked,.declined,.turnedDown,.cancelledWalk,.cancelledHelp:return true
@@ -124,14 +124,14 @@ enum LifeEvent:Int,Codable,CaseIterable {
         }
     }
     var involvesAnother:Bool {
-        exchange || self == .married || self == .childBorn || self == .bereaved || self == .met
+        self == .entrustedPet || self == .welcomedPet || exchange || self == .married || self == .childBorn || self == .bereaved || self == .met
     }
     // Retain a few landmarks alongside recent and ordinary experiences.
     var importance:Int {
         switch self {
-        case .arrived,.born,.continued,.fulfilled:return 6
+        case .arrived,.born,.continued,.fulfilled,.chosePurpose:return 6
         case .married,.childBorn,.bereaved:return 5
-        case .achieved,.firstHouse,.lostHome,.adopted:return 4
+        case .achieved,.firstHouse,.lostHome,.adopted,.entrustedPet,.welcomedPet:return 4
         case .rebuilt,.moved,.walked,.receivedWater,.receivedMeal,.gaveWater,.gaveMeal:return 3
         case .declined,.turnedDown,.cancelledWalk,.cancelledHelp,.met,.practiced,.alone:return 1
         default:return 2
@@ -143,7 +143,8 @@ enum LifeEvent:Int,Codable,CaseIterable {
         switch self {
         case .married,.childBorn:return (.joy,92)
         case .bereaved:return (.sadness,100)
-        case .firstHouse,.moved,.rebuilt,.adopted:return (.joy,60)
+        case .firstHouse,.moved,.rebuilt,.adopted,.welcomedPet:return (.joy,60)
+        case .entrustedPet:return nil
         case .lostHome:return (.sadness,88)
         case .storm,.shortWater,.shortFood:return (.worry,69)
         case .safe:return (.joy,37)
@@ -157,7 +158,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .declined:return (.worry,35)
         case .turnedDown:return (.sadness,35)
         case .cancelledWalk,.cancelledHelp:return (.worry,47)
-        case .changedGoal,.continued,.arrived,.born:return nil
+        case .changedGoal,.continued,.arrived,.born,.chosePurpose:return nil
         }
     }
     var reason:String {
@@ -168,7 +169,8 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .moved:return "新居に移った"
         case .firstHouse:return "家で暮らせるようになった"
         case .rebuilt:return "自宅の工事が終わった"
-        case .adopted:return "新しい動物を迎えた"
+        case .adopted,.welcomedPet:return "新しい動物を迎えた"
+        case .entrustedPet:return "子が暮らす家が決まった"
         case .lostHome:return "家が被害を受けた"
         case .shortWater:return "村の水が心細い"
         case .shortFood:return "食べ物が残り少ない"
@@ -198,6 +200,7 @@ struct LifeMemory:Codable,Equatable {
     var goal:LifeGoal?
     var lot:Int?
     var purpose:LifePurpose?
+    var companion:Int?
     func text(in world:World)->String {
         let who=other.flatMap{ id -> String? in
             guard let line=world.lineage,line.members.indices.contains(id) else {return nil}
@@ -215,11 +218,17 @@ struct LifeMemory:Codable,Equatable {
         case .moved:return place+"に引っ越した"
         case .firstHouse:return place+"で暮らし始めた"
         case .rebuilt:return place+"の自宅が新しくなった"
-        case .adopted:return "わが家に動物を迎えた"
+        case .adopted,.welcomedPet,.entrustedPet:
+            guard let id=companion,let a=world.kennel?.stock?.family[id] else {return "わが家に動物を迎えた"}
+            let animal=a.kind==1 ? (a.mother>0 ? "子犬":"犬"):(a.mother>0 ? "子猫":"猫")
+            let title="\(animal) #\(a.id)"
+            if kind == .entrustedPet {return title+"を"+who+"に託した"}
+            return (kind == .welcomedPet ? who+"から":"")+title+"を迎えた"
         case .lostHome:return place+"の自宅で暮らせなくなった"
         case .met:return who+"とひとときを過ごした"
         case .practiced:return aim+"に向けて一歩進んだ"
         case .achieved:return aim+"を達成した"
+        case .chosePurpose:return aim+"の経験から「"+(purpose?.label ?? "人生の目標")+"」を選んだ"
         case .fulfilled:return "「"+(purpose?.label ?? "人生の目標")+"」に3年分取り組んだ"
         case .changedGoal:return aim+"を目指すことにした"
         case .gaveWater:return who+"に水を届けた"
@@ -243,6 +252,7 @@ struct LifeMemory:Codable,Equatable {
 struct LifeBond:Codable,Equatable {
     var other,trust,tick,day:Int
     var exchange:LifeMemory?
+    var shared:SharedDays?
 }
 struct ResidentLife:Codable,Equatable {
     static let memoryLimit=20, bondLimit=10
@@ -256,13 +266,17 @@ struct ResidentLife:Codable,Equatable {
     var purpose:LifePurpose
     var purposeSince:Int
     var finalDay:Int?
+    var continuity:LifeContinuity?
     var purposeYears=0,yearDays=0,lastContribution=0
     var purposeProgress:String {
         let tally=purposeYears>=3 ? "通算\(purposeYears)年":"\(purposeYears) / 3年"
         return tally+"　今期 \(yearDays) / \(purpose.days)日"
     }
     var purposeFraction:Float {
-        let partial=yearDays==purpose.days ? Float(0):Float(yearDays)/Float(purpose.days)
+        var partial=completedYear ? Float(0):Float(yearDays)/Float(purpose.days)
+        if !completedYear,yearDays>0,countsQuarters(lastContribution),let c=continuity {
+            partial=min(partial,Float(c.quarters.nonzeroBitCount)/3)
+        }
         return min(1,(Float(purposeYears)+partial)/3)
     }
     var achieved=0
@@ -299,9 +313,12 @@ extension ResidentLife {
             var drop=1,lowest=Int.max
             for i in 1..<(memories.count-4) {
                 let m=memories[i]
-                if m.kind == .fulfilled {continue}
+                if m.kind == .fulfilled || m.kind == .chosePurpose {continue}
+                if continuity != nil && ((m.kind==feeling && m.tick==feelingTick) ||
+                    (m.kind==otherFeeling?.cause && m.tick==otherFeeling?.tick)) {continue}
                 let repeated=memories[(i+1)...].contains{$0.kind==m.kind && $0.other==m.other && $0.goal==m.goal}
-                let score=m.kind.importance*2-(repeated ? 3:0)
+                let related=continuity != nil && (m.goal==goal || m.goal.map(purpose.values)==true)
+                let score=m.kind.importance*2-(repeated ? 3:0)+(related && !repeated ? 3:0)
                 if score<lowest {drop=i;lowest=score}
             }
             memories.remove(at:drop)
@@ -317,6 +334,7 @@ extension ResidentLife {
         mood=next;strength=weight;feeling=reason;changedAt=day
     }
     mutating func fade(_ day:Int,_ traits:V) {
+        if continuity != nil {passDay(day,traits);return}
         guard strength>0,changedAt<day else {return}
         let slow=feeling == .bereaved || feeling == .lostHome
         let pace=slow ? 2:(mood == .worry ? 7-Int(traits.z*4):6+Int(traits.y*3))
@@ -339,30 +357,43 @@ extension ResidentLife {
             }
         }
         if m.kind.exchange {bond.exchange=m}
-        bond.trust=max(-100,min(100,bond.trust+amount))
+        var increment=amount
+        if continuity != nil {
+            if [.met,.walked,.receivedMeal,.receivedWater,.gaveMeal,.gaveWater].contains(m.kind) {
+                if bond.shared==nil {bond.shared=SharedDays(m.day)} else {bond.shared?.include(m.day)}
+            }
+            // Keep room for costly help even after many daily greetings.
+            if m.kind == .met && bond.trust>=32 {increment=bond.trust<60 ? 1:0}
+        }
+        bond.trust=max(-100,min(100,bond.trust+increment))
         bond.tick=m.tick;bond.day=m.day
         bonds.append(bond)
     }
 
     mutating func remember(_ kind:LifeEvent,_ tick:Int,_ day:Int,other:Int?=nil,
-                           aim:LifeGoal?=nil,lot:Int?=nil) {
+                           aim:LifeGoal?=nil,lot:Int?=nil,companion:Int?=nil) {
         let m=LifeMemory(kind:kind,tick:tick,day:day,other:other,goal:aim,lot:lot,
-                         purpose:kind == .fulfilled ? purpose:nil)
+                         purpose:kind == .fulfilled || kind == .chosePurpose ? purpose:nil,companion:companion)
         let before=feeling
-        defer {if before != feeling {feelingTick=tick}}
+        let oldOther=otherFeeling
+        let oldTick=feelingTick
+        defer {if continuity==nil && before != feeling {feelingTick=tick}}
         switch kind {
         case .married,.childBorn:
             lastContact=day;relate(m,36)
         case .safe:
-            if feeling == .storm {strength=0;feel(kind,day)}
+            if continuity != nil {appraise(m)}
+            else if feeling == .storm {strength=0;feel(kind,day)}
         case .met:
             let known=bonds.first{$0.other==other}
-            if known?.day==day {return}
+            if known?.day==day && (continuity==nil || known?.shared?.last==day) {return}
             let howLong=day-lastContact
             lastContact=day
             relate(m,known==nil ? 9:3)
-            if howLong>4 || known==nil || mood == .lonely {feel(kind,day)}
-            if before==feeling {
+            if howLong>4 || known==nil || mood == .lonely || otherFeeling?.mood == .lonely {
+                if continuity != nil {appraise(m)} else {feel(kind,day)}
+            }
+            if before==feeling && oldOther==otherFeeling && oldTick==feelingTick {
                 if known != nil && howLong<7 {return}
                 if let last=memories.last(where:{$0.kind == .met}),day-last.day<10 {return}
             }
@@ -377,21 +408,30 @@ extension ResidentLife {
             relate(m,0)
         default:break
         }
-        if kind != .met && kind != .safe {feel(kind,day)}
+        if kind != .met && kind != .safe {
+            if continuity != nil {appraise(m)} else {feel(kind,day)}
+        }
         append(m)
     }
 
     mutating func newYear(_ day:Int) {
-        if lastContribution>0 && (day-purposeSince)/365 > (lastContribution-purposeSince)/365 {yearDays=0}
+        if lastContribution>0 && (day-purposeSince)/365 > (lastContribution-purposeSince)/365 {
+            yearDays=0;continuity?.quarters=0
+        }
     }
 
     mutating func contribute(_ tick:Int,_ day:Int) {
         guard lastContribution<day else {return}
         newYear(day)
-        guard yearDays<purpose.days else {return}
+        let alreadyCounted=completedYear
+        if countsQuarters(day) {
+            let q=(day-purposeSince)%365*4/365
+            if yearDays==purpose.days,let c=continuity,c.quarters & (1<<q) != 0 {return}
+            continuity?.quarters |= 1<<q
+        } else if alreadyCounted {return}
         lastContribution=day
-        yearDays+=1
-        if yearDays==purpose.days {
+        yearDays=min(purpose.days,yearDays+1)
+        if !alreadyCounted && completedYear {
             purposeYears+=1
             if purposeYears==3 {remember(.fulfilled,tick,day)}
         }
@@ -401,6 +441,7 @@ extension ResidentLife {
         let i=aim.rawValue
         guard practicedOn[i]<day else {return}
         experience[i]+=1;practicedOn[i]=day
+        continuity?.exploration?[i]+=1
         if purpose.values(aim) {contribute(tick,day)}
         guard aim==goal,progress<target else {return}
         progress+=1;lastPractice=day
@@ -422,6 +463,7 @@ extension World {
     // Reject partial or cross-wired state before anyone indexes a relative,
     // seeks into the archive, or advances a damaged life by even one step.
     var validResidentLives:Bool {
+        guard validSocialPositions,validRiverDepths else {return false}
         guard let start=lifeStart else {return lineage?.members.allSatisfy{$0.life==nil} ?? true}
         guard start>=0,start<=tick,season?.housingVersion==1,day>0 else {return false}
         guard let line=lineage else {return population==0 && !people.contains{$0.identity != nil || $0.species==0}}
@@ -450,11 +492,7 @@ extension World {
                   first.tick>=start,first.tick<=tick,first.day>=1,first.day<=lastDay,
                   first.kind != .continued || first.tick==start,
                   l.experience.count==LifeGoal.allCases.count,l.practicedOn.count==l.experience.count,
-                  l.purposeSince==first.day,l.purposeYears>=0,l.purposeYears<=(lastDay-first.day)/365+1,
-                  (0...l.purpose.days).contains(l.yearDays),
-                  l.lastContribution==0 || (l.lastContribution>=first.day && l.lastContribution<=lastDay),
-                  l.yearDays==0 || (l.lastContribution>=first.day && (l.lastContribution-first.day)/365==(lastDay-first.day)/365),
-                  (l.purposeYears>=3 ? 1:0)==l.memories.filter({$0.kind == .fulfilled}).count,
+                  l.validDirection(first,lastDay,tick,socialStart,r.alive),
                   (0...100).contains(l.strength), (l.strength==0)==(l.mood == .calm),
                   (l.feeling==nil)==(l.mood == .calm),l.goalSince>=first.day,l.goalSince<=lastDay,
                   l.feelingTick>=0,l.feelingTick<=tick,
@@ -464,6 +502,8 @@ extension World {
                   (l.progress==0 ? l.lastPractice==0:l.lastPractice>=l.goalSince && l.lastPractice<=lastDay),
                   [l.lastAlarm,l.lastWater,l.lastFood].allSatisfy({$0==0 || ($0>=first.day && $0<=lastDay)}),
                   [l.address,l.lostAddress].compactMap({$0}).allSatisfy({lots.indices.contains($0)}),
+                  l.continuity==nil || l.lostAddress==nil || l.lostAddress==l.address ||
+                    (l.address==nil && first.kind == .born && !r.parents.isEmpty),
                   l.atHomeSince.map({$0>=0 && $0<lastDay}) ?? true else {return false}
             for (count,last) in zip(l.experience,l.practicedOn) {
                 guard count>=0,count<=lastDay-first.day+1,
@@ -472,10 +512,26 @@ extension World {
             func valid(_ m:LifeMemory)->Bool {
                 guard m.tick>=first.tick,m.tick<=tick,m.day>=first.day,m.day<=lastDay,
                       m.kind.involvesAnother==(m.other != nil),m.other.map(peer) ?? true,
-                      m.purpose==(m.kind == .fulfilled ? l.purpose:nil),
-                      (m.goal != nil)==[LifeEvent.achieved,.practiced,.changedGoal].contains(m.kind),
+                      m.kind == .fulfilled || m.purpose==(m.kind == .chosePurpose ? l.purpose:nil),
+                      (m.goal != nil)==[LifeEvent.achieved,.practiced,.changedGoal,.chosePurpose].contains(m.kind),
                       (m.lot != nil)==[LifeEvent.moved,.firstHouse,.rebuilt,.lostHome].contains(m.kind),
                       m.lot.map({lots.indices.contains($0)}) ?? true else {return false}
+                if let serial=m.companion {
+                    guard let since=socialStart,m.tick>=since,serial>0,
+                          let animal=kennel?.stock?.family[serial],animal.id==serial,
+                          (1...2).contains(animal.kind),
+                          (m.kind == .adopted && animal.mother==0) ||
+                            ((m.kind == .entrustedPet || m.kind == .welcomedPet) && animal.mother>0)
+                    else {return false}
+                    // Either witness can forget. An episode still remembered
+                    // must agree with the animal's own move while it is alive.
+                    if m.kind != .adopted,let pet=people.first(where:{$0.pet?.id==serial})?.pet {
+                        let giving=m.kind == .entrustedPet
+                        guard let move=pet.placed,move.tick==m.tick,
+                              (giving ? move.from:move.to)==r.id,
+                              (giving ? move.to:move.from)==m.other else {return false}
+                    }
+                } else if m.kind == .entrustedPet || m.kind == .welcomedPet {return false}
                 if let other=m.other {
                     switch m.kind {
                     case .childBorn:return r.children.contains(other)

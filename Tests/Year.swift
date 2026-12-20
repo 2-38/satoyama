@@ -359,7 +359,7 @@ func lifetimes(_ seed:UInt64,_ years:Int)throws {
         Study.require(w.ecology.animals.allSatisfy{$0.p.x.isFinite && $0.p.y.isFinite})
         let pets=w.people.compactMap{$0.pet}
         Study.require(pets.count==w.people.count-w.population && Set(pets.map{$0.id}).count==pets.count)
-        Study.require(pets.count<=16 && a.dynamics==12 && a.world.season?.housingVersion==1)
+        Study.require(pets.count<=16 && a.dynamics==13 && a.world.season?.housingVersion==1)
         if let book=w.kennel {
             let families=Study.value(book.stock).family
             Study.require(families.count==4+book.births+(book.adoptions ?? 0))
@@ -417,7 +417,7 @@ func formerCalendar(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==12 && a.world.season?.housingVersion==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==13 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==14}.count==1 && a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.households==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
         Study.require(a.commands.dropFirst(count).filter{(14...18).contains($0.kind)}.map(\.kind)==[14,15,16,17,18])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
@@ -460,7 +460,7 @@ func formerHydrology(_ root:URL)throws {
         let count=a.commands.count
         let wall=Study.value(a.lastWall)
         let delta=Season.day*90
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==12 && a.world.season?.housingVersion==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==13 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==15}.count==1 && a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.hydrology==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
         Study.require(a.commands.dropFirst(count).filter{(15...18).contains($0.kind)}.map(\.kind)==[15,16,17,18])
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
@@ -516,7 +516,7 @@ func formerWaterworks(_ root:URL)throws {
 
         // Advance 3 days to verify migration partial first day + complete next day continuity.
         let delta=Season.day*3
-        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==12 && a.world.season?.housingVersion==1)
+        Study.require(a.resume(at:wall+delta)==delta && a.validClock && a.dynamics==13 && a.world.season?.housingVersion==1)
         Study.require(a.commands.filter{$0.kind==16}.count==1 && a.commands.filter{$0.kind==17}.count==1 && a.world.season?.waterworks==1 && a.world.setting.sparrowVersion==2 && a.world.ecology.nesting != nil)
         Study.require(a.commands.dropFirst(count).filter{(16...18).contains($0.kind)}.map(\.kind)==[16,17,18])
         if let balOld,let balNow=a.world.atmosphere?.balance(a.world.reservoir) {

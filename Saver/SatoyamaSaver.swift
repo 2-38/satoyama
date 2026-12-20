@@ -258,6 +258,15 @@ final class SatoyamaSaver:SaverSurface {
             }
             let target=lot.work>0 ? lot.plan:lot.use
             if target == .vacant || target == .farm {continue}
+            if still?.windowLight != nil && w.builtDoor(j) && target == .home {
+                let door=w.threshold(at:j)
+                let half=door.halfWidth+0.09
+                let rise=door.height-0.56
+                result.append(BuildingVolume(origin:door.sill,angle:door.angle,
+                    minL:V(-half,-rise,0),maxL:V(half,0.025,door.platform)))
+                result.append(BuildingVolume(origin:door.sill,angle:door.angle,
+                    minL:V(-half,-rise,door.platform),maxL:V(half,-0.44*rise,door.lowerStep)))
+            }
             if w.season != nil {
                 if let house=HomeEnvelope(w,j) {
                     result.append(BuildingVolume(origin:origin,angle:turn,
@@ -326,6 +335,20 @@ final class SatoyamaSaver:SaverSurface {
             } else {
                 let floors=target.floors(at:j)
                 let h=Float(floors)*2.85
+                let fitStreet=still?.windowLight != nil && w.builtDoor(j)
+                let entry=ApartmentEntry(p.y,fitStreet:fitStreet)
+                for side:Float in [-1,1] {
+                    let x=side*0.932,z=2.71+entry.post
+                    result.append(BuildingVolume(origin:origin,angle:turn,
+                        minL:V(x-0.068,-0.03,z-0.070),maxL:V(x+0.068,2.45,z+0.070)))
+                    let planter=side*2.21
+                    result.append(BuildingVolume(origin:origin,angle:turn,
+                        minL:V(planter-0.69,-0.03,2.71),maxL:V(planter+0.69,0.74,2.71+entry.planterScale*0.68)))
+                }
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-1.15,-0.03,2.71),maxL:V(1.15,0.145,2.71+entry.depth)))
+                result.append(BuildingVolume(origin:origin,angle:turn,
+                    minL:V(-1.06,2.40,2.71),maxL:V(1.06,2.59,3.52)))
                 result.append(BuildingVolume(origin:origin,angle:turn,
                     minL:V(-3.60,-0.15,-3.16),maxL:V(3.60,2.88,3.16)))
                 result.append(BuildingVolume(origin:origin,angle:turn,
@@ -758,7 +781,7 @@ final class SatoyamaSaver:SaverSurface {
         let group=w.people.indices.filter{j in
             if j==excluding {return false}
             let a=w.people[j]
-            return a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
+            return a.passage==nil && a.species==species && abs(a.p.x)<30 && abs(a.p.y)<30
         }
         var best=Float.infinity,view:Camera?,bestIndex:Int?,bestKey:UInt64?
         for k in group.indices {
@@ -977,7 +1000,7 @@ final class SatoyamaSaver:SaverSurface {
         var activeSubjectIndex:Int?=nil
         if let old=subject {
             let j=serial.flatMap{motion?.keys.firstIndex(of:$0)} ?? (serial==nil ? old:-1)
-            if !w.people.indices.contains(j) {
+            if !w.people.indices.contains(j) || w.people[j].passage != nil {
                 subject=nil;subjectSpecies=nil;r.captureTransition=true;changedAt=clock
                 isCustomViewpoint=false;cameraStart=standardShot(1,pass:max(0,lastShot)/9,w,r)
             } else {

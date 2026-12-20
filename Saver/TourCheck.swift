@@ -34,127 +34,195 @@ class SaverSurface: NSObject {
         Study.require(SceneryResolution.drawable(CGSize(width:CGFloat.infinity,height:2160))==nil)
     }
 
+    // Keep the cheap plot proxy as one oracle. v13 also has openable doors
+    // and an articulated frontage. Cast the same rays through the actual
+    // exterior and all four resolutions of each fitted part, including the
+    // upper balconies. Cache local meshes rather than duplicating the whole
+    // contents of every apartment. This path is exclusive to offline tests.
     private struct BuildingMeshCollider {
-        struct LotMesh {
-            let lot: Int
-            let lo, hi: V
-            let verts: [V]
-            let mats: [Float]
-            let indices: [UInt32]
+        struct Box {
+            var lo = V(repeating: Float.greatestFiniteMagnitude)
+            var hi = V(repeating: -Float.greatestFiniteMagnitude)
+            mutating func add(_ p: V) {
+                lo = simd_min(lo,p)
+                hi = simd_max(hi,p)
+            }
+            func overlaps(_ a: V, _ b: V) -> Bool {
+                let mn = simd_min(a,b), mx = simd_max(a,b)
+                return mn.x <= hi.x && mn.y <= hi.y && mn.z <= hi.z &&
+                    mx.x >= lo.x && mx.y >= lo.y && mx.z >= lo.z
+            }
         }
-        let lots: [LotMesh]
+        struct Soup {
+            let p: [V], material: [Float], indices: [UInt32]
+            var groups = [(Box, Range<Int>)]()
+            var bounds = Box()
+            init(_ mesh: Mesh) {
+                p = mesh.v.map { $0.p.xyz }
+                material = mesh.v.map { $0.n.w }
+                indices = mesh.i
+                // Consecutive triangles usually describe one post or wall.
+                for first in stride(from: 0, to: indices.count, by: 192) {
+                    let range = first..<min(first+192,indices.count)
+                    var box = Box()
+                    for i in range { box.add(p[Int(indices[i])]) }
+                    groups.append((box,range))
+                    bounds.add(box.lo)
+                    bounds.add(box.hi)
+                }
+            }
+            func hit(_ a: V, _ b: V, lower: Float, upper: inout Float) -> Float? {
+                let d = b - a
+                var result: Float?
+                for (box,range) in groups where box.overlaps(a,b) {
+                    for k in stride(from: range.lowerBound, to: range.upperBound, by: 3) {
+                        let index = Int(indices[k])
+                        let v0 = p[index], e1 = p[Int(indices[k+1])] - v0, e2 = p[Int(indices[k+2])] - v0
+                        let pv = cross(d,e2), det = dot(e1,pv)
+                        if abs(det) <= 1e-8 { continue }
+                        let offset = a - v0
+                        let u = dot(offset,pv)/det
+                        if u < 0 || u > 1 { continue }
+                        let qv = cross(offset,e1)
+                        let v = dot(d,qv)/det
+                        if v < 0 || v + u > 1 { continue }
+                        let t = dot(e2,qv)/det
+                        if t > lower && t < upper {
+                            upper = t
+                            result = material[index]
+                        }
+                    }
+                }
+                return result
+            }
+        }
+        struct Part {
+            var box = Box()
+            let origin: V, inverse: simd_float3x3, lods: [Soup]
+            init(_ t: Placement, _ levels: [Soup]) {
+                origin = t.anchor.xyz
+                let matrix = simd_float3x3(t.x.xyz,t.y.xyz,t.z.xyz)
+                inverse = matrix.inverse
+                lods = levels
+                for level in levels {
+                    let a = level.bounds.lo, b = level.bounds.hi
+                    for x in [a.x,b.x] { for y in [a.y,b.y] { for z in [a.z,b.z] {
+                        box.add(origin + matrix * V(x,y,z))
+                    } } }
+                }
+            }
+        }
+        struct LotMesh {
+            var box = Box()
+            var walls = [Soup]()
+            var parts = [Part]()
+        }
+        var lots = [(lot: Int, mesh: LotMesh)]()
 
-        init(_ world: World) {
-            var built = [LotMesh]()
+        init(_ world: World, doors: Bool = false) {
+            var cache = [Piece:[Soup]]()
             for j in world.lots.indices {
                 let lot = world.lots[j]
                 let target = lot.work > 0 ? lot.plan : lot.use
                 guard lot.key != 0, target != .vacant, target != .farm else { continue }
-                let mesh = Mesh(instanced: false)
-                if world.season != nil {
-                    mesh.build(j, world)
-                } else {
-                    mesh.plot(j, lot, world.site(j), Pergola.view(world, j))
+                var built = LotMesh()
+                for actual in doors ? [false,true] : [false] {
+                    let mesh = Mesh(instanced: actual)
+                    mesh.accessibleEntry = actual && world.builtDoor(j)
+                    if world.season != nil {
+                        mesh.build(j, world)
+                    } else {
+                        mesh.plot(j, lot, world.site(j), Pergola.view(world, j))
+                    }
+                    if mesh.accessibleEntry {
+                        let door = world.threshold(at: j)
+                        let multi = lot.use != .home, style = world.visibleHomeStyle(at: j)
+                        mesh.entranceHall(door, !multi && (style == .thatch || style == .tile))
+                        mesh.slidingDoor(door, 0, !multi && (style == .thatch || style == .tile),
+                                         multi || style != .thatch, multi)
+                    }
+                    if !mesh.i.isEmpty {
+                        let shell = Soup(mesh)
+                        built.box.add(shell.bounds.lo)
+                        built.box.add(shell.bounds.hi)
+                        built.walls.append(shell)
+                    }
+                    for p in mesh.parts {
+                        if cache[p.shape] == nil {
+                            cache[p.shape] = (0...3).map { Soup(p.shape.shape($0)) }.filter { !$0.indices.isEmpty }
+                        }
+                        guard let geometry = cache[p.shape], !geometry.isEmpty else { continue }
+                        let part = Part(p.transform,geometry)
+                        built.box.add(part.box.lo)
+                        built.box.add(part.box.hi)
+                        built.parts.append(part)
+                    }
                 }
-                guard !mesh.v.isEmpty, mesh.i.count >= 3 else { continue }
-                var lo = V(repeating: Float.greatestFiniteMagnitude)
-                var hi = V(repeating: -Float.greatestFiniteMagnitude)
-                var verts = [V](); verts.reserveCapacity(mesh.v.count)
-                var mats = [Float](); mats.reserveCapacity(mesh.v.count)
-                for vtx in mesh.v {
-                    let p = vtx.p.xyz
-                    lo = simd_min(lo, p); hi = simd_max(hi, p)
-                    verts.append(p)
-                    mats.append(vtx.n.w)
-                }
-                built.append(LotMesh(lot: j, lo: lo, hi: hi, verts: verts, mats: mats, indices: mesh.i))
+                lots.append((j,built))
             }
-            self.lots = built
         }
 
         func firstHit(from eye: V, to target: V) -> (dist: Float, lot: Int, mat: Float)? {
-            let dir = target - eye
-            let segLen = length(dir)
-            guard segLen > 1e-4 else { return nil }
-            let d = dir / segLen
-            let maxDist = segLen - 1e-3
-            var bestDist = maxDist
-            var hitLot = -1
-            var hitMat: Float = 0
-            for lot in lots {
-                // Fast ray-AABB reject.
-                var t0: Float = 0, t1 = bestDist
-                var hitBox = true
-                for axis in 0..<3 {
-                    let o = eye[axis], v = d[axis], mn = lot.lo[axis], mx = lot.hi[axis]
-                    if abs(v) < 1e-7 {
-                        if o < mn || o > mx { hitBox = false; break }
-                    } else {
-                        let inv = 1 / v
-                        let a = (mn - o) * inv, b = (mx - o) * inv
-                        t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b))
-                        if t0 > t1 { hitBox = false; break }
-                    }
+            let length = distance(target,eye)
+            guard length > 0.001 else { return nil }
+            var upper = 1 - 0.001/length
+            let lower = 0.0001/length
+            var hit: (Float,Int,Float)?
+            for (j,lot) in lots where lot.box.overlaps(eye,target) {
+                for mesh in lot.walls where mesh.bounds.overlaps(eye,target) {
+                    if let mat = mesh.hit(eye,target,lower:lower,upper:&upper) { hit = (upper*length,j,mat) }
                 }
-                guard hitBox else { continue }
-                let idxs = lot.indices, vs = lot.verts, ms = lot.mats
-                var k = 0
-                while k + 2 < idxs.count {
-                    let i0 = Int(idxs[k]), i1 = Int(idxs[k + 1]), i2 = Int(idxs[k + 2])
-                    let v0 = vs[i0], e1 = vs[i1] - v0, e2 = vs[i2] - v0
-                    let pvec = cross(d, e2)
-                    let det = dot(e1, pvec)
-                    if abs(det) > 1e-7 {
-                        let invDet = 1 / det
-                        let tvec = eye - v0
-                        let u = dot(tvec, pvec) * invDet
-                        if u >= 0 && u <= 1 {
-                            let qvec = cross(tvec, e1)
-                            let v = dot(d, qvec) * invDet
-                            if v >= 0 && u + v <= 1 {
-                                let t = dot(e2, qvec) * invDet
-                                if t > 1e-4 && t < bestDist {
-                                    bestDist = t
-                                    hitLot = lot.lot
-                                    hitMat = ms[i0]
-                                }
-                            }
-                        }
+                for part in lot.parts where part.box.overlaps(eye,target) {
+                    let a = part.inverse * (eye - part.origin), b = part.inverse * (target - part.origin)
+                    for mesh in part.lods where mesh.bounds.overlaps(a,b) {
+                        if let mat = mesh.hit(a,b,lower:lower,upper:&upper) { hit = (upper*length,j,mat) }
                     }
-                    k += 3
                 }
             }
-            return hitLot >= 0 ? (bestDist, hitLot, hitMat) : nil
+            return hit
         }
     }
 
     // Mirror Archive.natural's recorded setup without linking the save store
     // into this offline executable. The original year fixtures remain available.
-    private static func enableHousing(_ w: inout World, lives: Bool = false) {
+    private static func enableHousing(_ w: inout World, lives: Bool = false, social: Bool = false) {
         Study.require(w.season != nil, "--housing requires a calendar fixture")
-        for kind in 14...(lives ? 19 : 18) { w.act(Event(tick: 0, kind: kind, p: .zero)) }
+        for kind in 14...(social ? 20 : (lives ? 19 : 18)) { w.act(Event(tick: 0, kind: kind, p: .zero)) }
     }
 
     // Exercise the same scene handoff as a real village. The saver must
     // render the numerical expressions with no resident histories loaded.
-    private static func checkLifePreview(_ source: World, _ record: Scenery, _ preview: World) {
+    private static func checkLifePreview(_ source: World, _ record: Scenery, _ preview: World, social: Bool) {
         Study.require(source.lifeStart == 0 && source.validResidentLives)
+        Study.require(source.socialStart == (social ? 0 : nil) && source.validSocialPositions)
+        Study.require(record.windowLight == source.windowLight && preview.socialStart == nil)
         Study.require(preview.lifeStart == nil && preview.council == nil && preview.memory == nil)
         Study.require(preview.lineage?.members.allSatisfy { $0.name.isEmpty && $0.life == nil } ?? true)
+        // A person who is inside is omitted entirely. Dense preview
+        // indices can differ from the source, including for later pets.
+        let visible = source.people.filter { $0.passage?.inside != true }
+        Study.require(visible.count == preview.people.count && record.figures?.count == visible.count)
+        Study.require(preview.population == visible.filter { $0.species == 0 }.count)
         var faces = 0
-        for (i, actor) in source.people.enumerated() where actor.species == 0 {
-            let figure = Study.value(record.figure(i))
+        for (i, actor) in visible.enumerated() {
+            let figure = Study.value(record.figure(i)), shown = preview.people[i]
+            Study.require(shown.p == actor.p && shown.species == actor.species)
+            Study.require(figure.serial == (actor.identity ?? actor.pet?.id))
+            Study.require(shown.passage?.lot == actor.passage?.lot && shown.passage?.inside != true)
+            guard actor.species == 0 else { continue }
             let live = ConversationPose(source, actor, 1)
+            Study.require((figure.expression != nil) == live.engaged)
             Study.require((figure.restingFace != nil) == (!live.engaged && (live.warmth > 0 || live.concern > 0)))
             guard figure.restingFace != nil else { continue }
             let pose = Study.value(figure.facialPose)
             Study.require(pose.brow == live.brow && pose.warmth == live.warmth && pose.concern == live.concern)
             faces += 1
         }
-        print("life-preview population", source.population, "faces", faces, "personal records", 0)
+        print("life-preview population", source.population, "outside", preview.population,
+              "faces", faces, "social", social, "personal records", 0)
     }
 
-    // The triangle collider uses non-instanced geometry. Also verify the actual
+    // The construction fixtures use a simplified collider. Also verify the actual
     // fitted parts at each LOD, including netting, roof tiles and the balcony.
     private static func checkConstructionBounds(_ source: World) {
         var w = source
@@ -226,7 +294,7 @@ class SaverSurface: NSObject {
                     Study.require(preview.lots[j].homeStyle == w.lots[j].homeStyle &&
                                   preview.lots[j].renewal == w.lots[j].renewal)
                     let collider = BuildingMeshCollider(preview)
-                    let house = Study.value(collider.lots.first { $0.lot == j })
+                    let house = Study.value(collider.lots.first { $0.lot == j }).mesh.box
                     if let box = HomeEnvelope(preview, j) {
                         Study.require(house.hi.y <= box.top && house.lo.y >= box.bottom &&
                                       house.hi.x <= p.x + box.halfX && house.lo.x >= p.x - box.halfX &&
@@ -279,7 +347,7 @@ class SaverSurface: NSObject {
               "focusHits 0 headHits 0 invalidSnapshotsRejected midShotFallback OK")
     }
 
-    private static func runBuildingAudit(fullHz: Bool, housing: Bool, lives: Bool) throws {
+    private static func runBuildingAudit(fullHz: Bool, housing: Bool, lives: Bool, social: Bool) throws {
         let device = Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
         let renderer = try Renderer(device)
         renderer.showScale = false
@@ -300,12 +368,13 @@ class SaverSurface: NSObject {
                         setting.terrain = north ? 2 : 1
                         setting.latitude = region.lat
                         setting.climate = region.climate
+                        if social { setting.altitude = Float(region.heights.reduce(0) { $0 + max($1, 0) }) / Float(region.heights.count) }
                         if year {
                             let date = Date(timeIntervalSince1970: 1_797_224_400 + (night ? 7 * 3600 : 0))
                             setting.origin = CivilOrigin(date, TimeZone(secondsFromGMT: 32400)!)
                         }
                         var world = World(seed: seed, setting: setting)
-                        if housing { enableHousing(&world, lives: lives) }
+                        if housing { enableHousing(&world, lives: lives, social: social) }
                         if year {
                             world.season?.span = Season.pulse
                             for _ in 0..<(382 * 80) { world.step() }
@@ -317,14 +386,29 @@ class SaverSurface: NSObject {
                         let data = Study.value(scenery.encoded(), "audit fixture")
                         let record = try PropertyListDecoder().decode(Scenery.self, from: data)
                         let preview = Study.value(record.scene())
-                        if lives { checkLifePreview(world, record, preview) }
-                        let collider = BuildingMeshCollider(preview)
+                        if lives { checkLifePreview(world, record, preview, social: social) }
+                        let collider = BuildingMeshCollider(preview, doors: social)
+                        if social {
+                            for j in preview.lots.indices where preview.builtDoor(j) {
+                                let door = preview.threshold(at: j)
+                                let street = abs(door.front.y - Walkway.row(door.front))
+                                let reach = door.lowerStep * abs(door.outward.y) +
+                                    (door.halfWidth + 0.082) * abs(door.across.y)
+                                Study.require(street - Walkway.crossLimit - reach >= 0.299,
+                                              "raised entrance inside the pedestrian lane, lot \(j)")
+                                Study.require(door.platform >= 0.255 && (door.platform == door.lowerStep ||
+                                              door.lowerStep - door.platform >= 0.27) &&
+                                              (preview.lots[j].use == .home || abs(door.height-0.687)<0.001),
+                                              "inconsistent threshold on lot \(j), step \(door.lowerStep), landing \(door.platform)")
+                            }
+                        }
 
                         for portrait in [false, true] {
                             totalCases += 1
                             let scene = SatoyamaSaver(width: portrait ? 540 : 960, height: portrait ? 960 : 540)
                             Study.require(scene.load(data, reduced: portrait, renderer: renderer), "audit load")
                             var cTrack = 0, cRes = 0, cFocus = 0, cHead = 0, cBoth = 0
+                            var hitShots = Set<Int>()
                             for s in 0...sampleCount {
                                 let t = Double(s) * stepSeconds
                                 let cam = scene.stepCameraOnly(renderer, seconds: t)
@@ -337,14 +421,20 @@ class SaverSurface: NSObject {
                                 let hHit = collider.firstHit(from: cam.eye, to: target.head)
                                 if fHit != nil { cFocus += 1 }
                                 if hHit != nil { cHead += 1 }
-                                if fHit != nil && hHit != nil {
-                                    cBoth += 1
-                                    if cBoth <= 3 {
-                                        print("AUDIT_HIT", north ? "north" : "south", night ? "night" : "day",
-                                              year ? "d383" : "d1", portrait ? "portrait" : "land", "seed", seed,
-                                              "t", t, "sp", target.species, "idx", target.index,
-                                              "lot", fHit!.lot, "mat", fHit!.mat, "dist", fHit!.dist, hHit!.dist)
-                                    }
+                                if fHit != nil && hHit != nil { cBoth += 1 }
+                                if let hit = fHit ?? hHit, hitShots.insert(Int(t / 12)).inserted {
+                                    // Report the first obstructed ray per shot. A low wall
+                                    // can hide a pet's body without obscuring its head.
+                                    let site = preview.site(hit.lot)
+                                    let origin = V(site.x, 0.56, site.y)
+                                    let ray = (fHit == nil ? target.head : target.torso) - cam.eye
+                                    let point = cam.eye + normalize(ray) * hit.dist
+                                    let key = preview.lots[hit.lot].key
+                                    print("AUDIT_HIT", north ? "north" : "south", night ? "night" : "day",
+                                          year ? "d383" : "d1", portrait ? "portrait" : "land", "seed", seed,
+                                          "t", t, "sp", target.species, "idx", target.index,
+                                          "lot", hit.lot, "key", key, "mat", hit.mat, "z", site.y,
+                                          "at", point - origin, "torso", target.torso - origin, "eye", cam.eye - origin)
                                 }
                             }
                             totalTracking += cTrack
@@ -416,10 +506,11 @@ class SaverSurface: NSObject {
     static func measure() throws {
         checkResolution()
         var args=Array(CommandLine.arguments.dropFirst())
+        let social = args.contains("--daily-life")
+        let lives = social || args.contains("--lives")
         if args.contains("--building-audit") || args.contains("--renewal-audit") {
             let fullHz = args.contains("--full-hz")
-            let lives = args.contains("--lives")
-            try runBuildingAudit(fullHz: fullHz, housing: lives || args.contains("--renewal-audit"), lives: lives)
+            try runBuildingAudit(fullHz: fullHz, housing: lives || args.contains("--renewal-audit"), lives: lives, social: social)
             return
         }
         var seed:UInt64=81
@@ -428,7 +519,7 @@ class SaverSurface: NSObject {
             seed=Study.value(UInt64(args[i+1]),"unsigned seed")
             args.removeSubrange(i...i+1)
         }
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--housing","--lives","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--housing","--lives","--daily-life","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let buildingCheck=args.contains("--building-check")
         Study.require(!(buildingCheck && args.contains("--timing")),"do not mix --building-check with --timing")
@@ -469,14 +560,14 @@ class SaverSurface: NSObject {
         setting.terrain=north ? 2:1
         setting.latitude=region.lat
         setting.climate=region.climate
+        if social {setting.altitude=Float(region.heights.reduce(0){$0+max($1,0)})/Float(region.heights.count)}
         let calendar=args.contains("--natural") || args.contains("--settled") || args.contains("--year")
         if calendar {
             let date=Date(timeIntervalSince1970:1_797_224_400+(args.contains("--night") ? 7*3600:0))
             setting.origin=CivilOrigin(date,TimeZone(secondsFromGMT:32400)!)
         }
         var world=World(seed:seed,setting:setting)
-        let lives=args.contains("--lives")
-        if lives || args.contains("--housing") {enableHousing(&world,lives:lives)}
+        if lives || args.contains("--housing") {enableHousing(&world,lives:lives,social:social)}
         if args.contains("--year") || args.contains("--settled") {
             world.season?.span=Season.pulse
             for _ in 0..<((args.contains("--year") ? 382:70)*80) {world.step()}
@@ -508,10 +599,10 @@ class SaverSurface: NSObject {
         let data=Study.value(scenery.encoded(),"missing fixture")
         let record=try PropertyListDecoder().decode(Scenery.self,from:data)
         let preview=Study.value(record.scene(),"scenery restore")
-        if lives {checkLifePreview(world,record,preview)}
+        if lives {checkLifePreview(world,record,preview,social:social)}
         Study.require(preview.clockLabel==world.clockLabel && preview.day==world.day)
         Study.require(preview.hasBridge==world.hasBridge && preview.isWilderness==world.isWilderness)
-        Study.require(preview.season?.camp==world.season?.camp && preview.population==world.population)
+        Study.require(preview.season?.camp==world.season?.camp && preview.population==world.population-world.people.filter{$0.species==0 && $0.passage?.inside==true}.count)
         Study.require(preview.lots.map{$0.key}==world.lots.map{$0.key})
         Study.require(preview.season?.housingVersion==world.season?.housingVersion)
         Study.require(preview.lots.map(\.homeStyle)==world.lots.map(\.homeStyle))
@@ -532,7 +623,7 @@ class SaverSurface: NSObject {
         // bounds at render time and count clips along each near sightline.
         let road=Paving.Layout(preview).map(Paving.Plan.init)
         let active=(0..<14).filter{preview.era==4 && road?.permitsCar($0) != false}
-        let buildingCollider=buildingCheck ? BuildingMeshCollider(preview):nil
+        let buildingCollider=buildingCheck ? BuildingMeshCollider(preview,doors:record.windowLight != nil):nil
         var nearFrames=0,inside=0,blocked=0
         var bTrack=0,bRes=0,bPet=0,bWild=0,bFocusHits=0,bHeadHits=0,bBothHits=0
         // Include the boundary at the end to measure the last hold exactly.

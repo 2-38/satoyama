@@ -294,17 +294,27 @@ extension Mesh {
         if t<1 {return}
         // Narrow porch and stepping stones meet the actual lane. The
         // covered wood pile, plantings and light are confined to the site.
+        let limit=EntranceClearance.cottage(base.z,x,z,forward.x)
+        let corner=EntranceClearance.usable(base.z)-z-(x+0.21)*abs(forward.x)
+        let landing=min(0.825,limit-0.288)
         for j in 0...5 {
-            box(V(0,0.304,z+0.12+0.131*Float(j)),V(2*x+0.21,0.104,0.126),slat*finish.r(0.82,1.22),2)
+            let board=slat*finish.r(0.82,1.22)
+            if accessibleEntry {
+                let pitch=(min(corner,landing)-0.057)/6
+                box(V(0,0.304,z+0.057+(Float(j)+0.5)*pitch),V(2*x+0.21,0.104,pitch-0.005),board,2)
+            } else {
+                box(V(0,0.304,z+0.12+0.131*Float(j)),V(2*x+0.21,0.104,0.126),board,2)
+            }
         }
         for s:Float in [-1,1] {
-            let a=V(x*s,0,z+0.697)
+            let a=V(x*s,0,z+(accessibleEntry ? min(0.697,corner-0.22):0.697))
             stonework(a+up*0.111,V(0.20,0.136,0.186),stone,&finish)
             rod(a+up*0.127,a+up*plate,0.064,0.061,slat,2,7)
         }
         for i in 0..<3 {
             let a=x*0.25*doorSide+0.394*Float(i-1)
-            stonework(V(a,0.087,z+1.02),V(0.21,0.137,0.23),stone,&finish)
+            let inset:Float=accessibleEntry ? min(1.02,limit-0.27):1.02
+            stonework(V(a,0.087,z+inset),V(0.21,0.137,0.23),stone,&finish)
         }
         let lantern=V(-doorSide*(x-0.27),plate-0.36,z+0.62)
         rod(lantern,lantern+up*0.53,0.016,0.012,slat)

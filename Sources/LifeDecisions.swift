@@ -60,9 +60,15 @@ extension World {
     private func startingLife(_ m:Resident,_ line:Lineage,_ kind:LifeEvent)->ResidentLife {
         let (aim,why)=ambition(m,line,nil)
         var l=ResidentLife(goal:aim,motive:why,day:day,target:lifeTarget(aim,m))
-        if lots.indices.contains(m.home),lots[m.home].use.beds>0 {
+        if socialStart != nil,kind == .born,let parent=m.parents.first,
+           let origin=line.members[parent].life?.lostAddress,awaitingRepair(origin) {
+            // Follow the household home. The child did not experience the
+            // earlier loss, and has not yet lived in the repaired house.
+            l.lostAddress=origin
+        } else if lots.indices.contains(m.home),lots[m.home].use.beds>0 {
             l.address=m.home;l.atHomeSince=lots[m.home].homeSince
         }
+        if socialStart != nil {l.continuity=LifeContinuity(tick,day,m.age(familyTime))}
         l.remember(kind,tick,day)
         return l
     }
@@ -113,13 +119,22 @@ extension World {
     }
     mutating func updateAddresses() {
         guard lifeStart != nil,var line=lineage else {return}
+        var displaced=false
         for id in line.members.indices where line.members[id].alive {
             let m=line.members[id]
             guard var l=m.life else {continue}
             if let house=l.address,lots[house].damage>0,l.lostAddress != house {
                 l.remember(.lostHome,tick,day,lot:house);l.lostAddress=house
                 if m.age(familyTime)>=12 {l.pursue(.craft,.repair,lifeTarget(.craft,m),tick,day)}
+                line.members[id].life=l
             }
+            if l.lostAddress != nil {displaced=true}
+        }
+        if socialStart != nil && displaced {temporaryHomes(&line)}
+        for id in line.members.indices where line.members[id].alive {
+            let m=line.members[id]
+            guard var l=m.life else {continue}
+            if socialStart != nil,let house=l.lostAddress,awaitingRepair(house) {continue}
             if lots.indices.contains(m.home),lots[m.home].use.beds>0 {
                 let stamp=lots[m.home].homeSince
                 if l.address != m.home {
@@ -164,6 +179,7 @@ extension World {
             let x=m.personality,young=m.age(familyTime)<12
             l.newYear(day)
             l.fade(day,x)
+            l.reflectOnGrowingUp(m.age(familyTime),x,tick,day)
             let kin=hasKin(m,line)
             let duration=day-l.goalSince
             let stopped=day-max(l.goalSince,l.lastPractice)
@@ -213,9 +229,11 @@ extension World {
             if let c=council,!c.complete,c.meeting.helper==id || c.meeting.receiver==id {
                 return "今は約束を優先する"
             }
+            if p.passage?.inside==true {return "家で休んでいる"}
+            if p.intent=="帰宅" || p.passage != nil {return p.passage?.leaving==true ? "家を出るところ":"家で休むために帰るところ"}
             if p.hunger>=0.72 || p.thirst>=0.72 {return "まずは食事と水分をとる"}
         }
-        if l.mood == .lonely || l.mood == .sadness {
+        if l.needsCompany {
             return "顔なじみのそばで過ごしたい"
         }
         if l.mood == .worry && l.feeling == .shortWater {return "水場の様子が気になる"}
@@ -237,6 +255,15 @@ extension World {
               !(council.map{!$0.complete && (m.id==$0.meeting.helper || m.id==$0.meeting.receiver)} ?? false)
         else {return nil}
         let opportunity=(tick &* 37 &+ m.id &* 19 &+ day &* 7) % 101
+        if let quiet=l.otherFeeling {
+            if quiet.mood == .sadness || quiet.mood == .lonely {
+                if opportunity<quiet.strength/3 {return .friends}
+            }
+            if opportunity<quiet.strength/3 {
+                if quiet.cause == .shortWater {return .water}
+                if quiet.cause == .shortFood {return .fields}
+            }
+        }
         switch l.mood {
         case .sadness,.lonely:
             if opportunity<28+l.strength/2 {return .friends}
@@ -249,7 +276,7 @@ extension World {
         guard choice != 3 else {return nil}
         // Even during a change of short-term plans, make time for a lasting
         // commitment. Prefer work that can actually be done in today's village.
-        if opportunity>=68 && opportunity<84 && l.yearDays<l.purpose.days {
+        if opportunity>=68 && opportunity<84 && l.purposeOpportunity(day) {
             switch l.purpose {
             case .village:
                 return lots.contains(where:{$0.damage>0 || $0.work>0 || $0.renewal != nil}) ? .craft:.fields
@@ -266,41 +293,71 @@ extension World {
     func companionForVisit(_ p:Person,_ m:Resident,family:Bool)->Person? {
         guard let l=m.life else {return nil}
         var best:Person?,score:Float = -.infinity
-        let comfort=l.mood == .lonely || l.mood == .sadness
+        let comfort=l.needsCompany
         for peer in people {
             guard let other=peer.identity,other != m.id,peer.trip==nil,peer.crossing==nil,
                   peer.flee<=tick,!busyWalking(peer),!family || m.familyOf(other),
                   abs(peer.p.x)>5.4,hasBridge || p.p.x*peer.p.x>0,
                   !(council.map{!$0.complete && (other==$0.meeting.helper || other==$0.meeting.receiver)} ?? false)
             else {continue}
+            if socialStart != nil && !willingToTalk(peer,by:m) {continue}
             let dx=distance(p.p,peer.p)
+            if socialStart != nil {
+                // A voluntary stop is a local decision. Someone merely
+                // passing through cannot know a stranger is waiting on
+                // a far street. A close friend or relative can be sought.
+                guard !rain,!activeHazard,p.hunger<0.85,p.thirst<0.85,
+                      let friend=resident(peer),friend.age(familyTime)>=12,
+                      !windingDown(peer,friend) else {continue}
+                let familiar=m.familyOf(other) || l.trust(other)>=14
+                if !familiar && (dx>6 || p.p.x*peer.p.x<0 || Walkway.row(p.p) != Walkway.row(peer.p)) {
+                    continue
+                }
+                if !familiar && city {
+                    let row=Walkway.row(p.p)
+                    if (p.p.y-row)*(peer.p.y-row)<0 {continue}
+                }
+                if !family && l.bonds.contains(where:{$0.other==other && $0.shared?.last==day}) {continue}
+                if peer.pace>0.2 && dx>3.9 && !familiar {continue}
+            }
             let affinity=Float(l.trust(other))*(comfort ? 0.26:0.09)
             let met=l.bonds.first(where:{$0.other==other})?.day==day
             let warmth:Float=comfort && m.familyOf(other) ? 8:0
-            let value=affinity+warmth-min(35,dx)-(met ? 8:0)
+            var value=affinity+warmth-min(35,dx)-(met ? 8:0)
+            if socialStart != nil {
+                if p.p.x*peer.p.x>0 && Walkway.row(peer.p)==Walkway.row(p.p) &&
+                   (!city || (p.p.y-Walkway.row(p.p))*(peer.p.y-Walkway.row(p.p))>0) &&
+                   dx<3.9 {value+=8}
+                if peer.p.x*p.p.x<0 {value-=16}
+                if Walkway.row(peer.p) != Walkway.row(p.p) {value-=8}
+                if peer.pace>0.1 {value-=2}
+                if let bond=l.bonds.first(where:{$0.other==other}),bond.trust>0 {
+                    value+=min(5,Float(max(0,day-bond.day))/7)
+                }
+            }
             if value>score {score=value;best=peer}
         }
         return best
     }
-    func personalErrand(_ a:Person,_ j:Int,_ m:Resident,_ home:Int,_ choice:Int,_ site:Int?)->(String,P)? {
+    func personalErrand(_ a:Person,_ j:Int,_ m:Resident,_ home:Int,_ choice:Int,_ site:Int?)->(String,P,Int?)? {
         guard let aim=lifePriority(a,m,choice) else {return nil}
         switch aim {
         case .friends,.family:
             guard let peer=companionForVisit(a,m,family:aim == .family) else {return nil}
-            return ("交流",peer.p+P(peer.p.x<a.p.x ? 0.86:-0.86,0))
+            return ("交流",peer.p+P(peer.p.x<a.p.x ? 0.86:-0.86,0),peer.identity)
         case .craft:
             guard let site,let spot=constructionPost(at:site,for:j) else {return nil}
-            return ("普請",spot)
+            return ("普請",spot,nil)
         case .fields:
             let options=lots.indices.filter{lots[$0].use == .farm && (hasBridge || entrance($0).x*a.p.x>0)}
             guard !options.isEmpty,people.filter({$0.intent=="畑仕事"}).count<options.count*2 else {return nil}
             guard let plot=options.min(by:{distance(entrance($0),a.p)<distance(entrance($1),a.p)}) else {return nil}
-            return ("畑仕事",entrance(plot)+P(Float(m.id%5-2)*0.83,0))
+            return ("畑仕事",entrance(plot)+P(Float(m.id%5-2)*0.83,0),nil)
         case .water:
             if city {
                 let tap=localStop(a,j,home)
                 guard nearVillageTap(tap) && (hasBridge || tap.x*a.p.x>0) else {return nil}
-                return ("水場の見回り",tap)
+                return ("水場の見回り",tap,nil)
             }
             // Stand back from the narrow north-south path and the drinking
             // spot. Leave room for the next visitor on this bank.
@@ -308,7 +365,7 @@ extension World {
             let side:Float=abs(r)==30 ? (r>0 ? -1:1):(m.id%2==0 ? 1:-1)
             let bank=P(copysign(4.88+Float(m.id%3)*0.44,a.p.x),r+side*1.06)
             guard !people.contains(where:{$0.intent=="水場の見回り" && $0.identity != m.id && distance($0.goal,bank)<0.72}) else {return nil}
-            return ("水場の見回り",bank)
+            return ("水場の見回り",bank,nil)
         case .learn:return nil
         }
     }
@@ -325,8 +382,13 @@ extension World {
         let d=day
         for (id,other) in [(a,b),(b,a)] {
             guard let m=lineage?.members[id],m.alive,var l=m.life else {continue}
-            if kind == .met && l.bonds.contains(where:{$0.other==other && $0.day==d}) {continue}
+            if kind == .met && l.bonds.contains(where:{
+                $0.other==other && (l.continuity==nil ? $0.day==d:$0.shared?.last==d)
+            }) {continue}
             l.remember(kind,tick,d,other:other)
+            if socialStart != nil && kind == .met {
+                lineage?.members[id].change.y=min(0.24,m.change.y+0.004)
+            }
             if l.purpose == .home && l.trust(other)>=32 {l.contribute(tick,d)}
             if m.parents.contains(other) && m.age(familyTime)<12 {l.practice(.learn,tick,d)}
             if m.familyOf(other) {l.practice(.family,tick,d)}
@@ -355,6 +417,7 @@ extension World {
                   city ? nearVillageTap(a.p) : (4.6...6.0).contains(abs(a.p.x)) else {return}
             aim = .water
         case "交流","親と一緒","遊び":
+            if socialStart != nil {return} // Settled once both walkers have moved.
             let child=a.intent != "交流"
             if child && l.practicedOn[LifeGoal.learn.rawValue]==d {return}
             var best:Int?,nearest:Float=2.2

@@ -173,7 +173,10 @@ extension Camera {
         let wet=1-smooth(0.125,0.312,abs(pitch))
         var reach=radius
         if axis.y < -0.0001 {
-            let safe=(-0.105-focus.y)/axis.y
+            // A fish in a deeper pool may already be below the usual
+            // lens floor. Keep some room to look down from the horizon.
+            let floor=min(-0.105,focus.y-0.014)
+            let safe=(floor-focus.y)/axis.y
             reach=min(reach,max(0.093,safe))
         }
         let available=reach

@@ -46,9 +46,16 @@ struct Meeting:Codable {
 struct TalkVoice {
     let purpose:LifePurpose,goal:LifeGoal,mood:LifeMood,strength:Int,trust:Int
     let exchange:LifeEvent?,daysAgo:Int?
+    let undertone:LifeMood?,sharedDays:Int?
 
     init(_ life:ResidentLife,with other:Int,at tick:Int,day:Int) {
         purpose=life.purpose;goal=life.goal;mood=life.mood;strength=life.strength;trust=life.trust(other)
+        if let quiet=life.otherFeeling,quiet.tick<=tick,quiet.day<=day,quiet.strength>=18 {
+            undertone=quiet.mood
+        } else {undertone=nil}
+        if let history=life.bonds.first(where:{$0.other==other && $0.tick<=tick})?.shared,history.last<=day {
+            sharedDays=history.count
+        } else {sharedDays=nil}
         // A friend may have fallen out of the short list of bonds while an
         // important episode still survives in the resident's own memories.
         let last=life.lastExchange(with:other) ?? life.memories.last{$0.other==other && $0.kind.exchange}
@@ -82,13 +89,26 @@ struct TalkVoice {
         case .cancelledHelp:last="受け渡しは中止になった。"
         default:last="思い出には触れない。"
         }
-        let state=feeling == .calm && mood != .calm ? "落ち着いてきた":mood.label
+        var state=feeling == .calm && mood != .calm ? "落ち着いてきた":mood.label
+        if let tone=undertone {state+="。同時に「\(tone.label)」という気持ちもある"}
+        if (sharedDays ?? 0)>=3 {state+="。この人とは何日か一緒に過ごしたことがある"}
         return "今の自分は\(state)。将来の望みは「\(purpose.label)」。目下の目標は「\(goal.label)」。\(bond)。この人との自分の記憶：\(last)気持ちを口調ににじませる。目標や受け渡しの経緯は話さない。"
+    }
+}
+
+// A handover is a shared fact. Neither the id nor a description of
+// the household is included in the prompt or the saved agreement.
+struct CompanionTopic:Equatable {
+    let id,tick:Int
+    let dog,formerKeeper:Bool
+    var lead:String {
+        (dog ? "あの犬の様子":"あの猫の様子")+(formerKeeper ? "、聞かせてほしいな。":"、話したいな。")
     }
 }
 
 struct TalkVoices {
     let first,second:TalkVoice
+    var companion:CompanionTopic?
     func speaker(_ isFirst:Bool)->TalkVoice {isFirst ? first:second}
 
     // The need and walking route still delimit eligible pairs. Preferences
@@ -109,6 +129,8 @@ struct TalkVoices {
         if first.mood == .lonely {score+=1.2*intensity}
         if first.mood == .joy || first.mood == .pride {score+=0.35*intensity}
         if first.mood == .worry || first.mood == .sadness {score+=(first.trust>0 ? 0.6 : -0.3)*intensity}
+        if first.undertone == .lonely {score+=0.39}
+        if first.undertone == .sadness && first.trust>0 {score+=0.28}
         if first.received {score+=0.8}
         if first.exchange == .cancelledWalk {score+=0.5}
         if first.exchange == .walked {score+=(first.daysAgo ?? 0)<2 ? -0.65:0.4}
@@ -122,8 +144,24 @@ extension World {
 
     func talkVoices(_ first:Resident,_ second:Resident)->TalkVoices? {
         guard lifeStart != nil,first.id != second.id,let a=first.life,let b=second.life else {return nil}
-        return TalkVoices(first:TalkVoice(a,with:second.id,at:tick,day:day),
-                          second:TalkVoice(b,with:first.id,at:tick,day:day))
+        var voices=TalkVoices(first:TalkVoice(a,with:second.id,at:tick,day:day),
+                              second:TalkVoice(b,with:first.id,at:tick,day:day))
+        if socialStart != nil,first.alive,second.alive,!voices.first.cautious,
+           voices.first.exchange==nil,voices.second.exchange==nil,
+           let memory=a.memories.last(where:{$0.other==second.id && $0.companion != nil}),
+           let id=memory.companion,memory.tick<tick,memory.day<day,day-memory.day<=90,
+           memory.kind == .entrustedPet || memory.kind == .welcomedPet {
+            let former=memory.kind == .entrustedPet
+            let peer:LifeEvent=former ? .welcomedPet:.entrustedPet
+            if b.memories.contains(where:{ $0.kind==peer && $0.other==first.id && $0.companion==id &&
+                                          $0.tick==memory.tick && $0.day==memory.day }),
+               let animal=people.first(where:{$0.pet?.id==id}),let p=animal.pet,
+               let move=p.placed,move.tick==memory.tick,p.keeper==move.to,
+               move.from==(former ? first.id:second.id),move.to==(former ? second.id:first.id) {
+                voices.companion=CompanionTopic(id:id,tick:move.tick,dog:animal.species==1,formerKeeper:former)
+            }
+        }
+        return voices
     }
 }
 struct Agreement:Codable {
@@ -143,6 +181,7 @@ extension World {
     func available(_ a:Person)->Bool {
         guard let m=resident(a),m.alive,m.age(familyTime)>=18,a.trip==nil,a.crossing==nil,a.flee<tick else {return false}
         if lifeStart != nil && a.atCup != nil {return false}
+        if a.detour != nil || a.passage != nil {return false}
         return abs(a.p.x)>3.8 && abs(a.p.x)<13 && abs(a.p.y)<1.58
     }
     // Score only the current walking segment. Do not step the simulation or
@@ -169,7 +208,8 @@ extension World {
         }
         let homes=lots.indices.filter { j in
             lots[j].use == .home && position.x*site(j).x>0 &&
-            distance(entrance(j),position)<16
+            distance(entrance(j),position)<16 &&
+            (socialStart==nil || distance(entrance(j),Walkway.project(entrance(j),era))<0.39)
         }
         func nearest(_ a:Int,_ b:Int)->Bool {
             distance(entrance(a),position)<distance(entrance(b),position)
@@ -376,15 +416,81 @@ extension World {
             }
             people[i].goal=job.phase==1 ? m.site:job.phase==2 ? b:a
             people[j].goal=b
+            if socialStart != nil,job.phase==1 || job.phase==8 {
+                // If the caller is first in line on a narrow pavement,
+                // step into the apron before the courier reaches the turn.
+                if !city,job.waitingPoint==nil,job.phase==1,tick-job.at>=20,
+                   abs(b.y)>0.75,abs(b.x)>5.16,distance(a,b)<0.87,distance(a,m.site)>1.65 {
+                    job.waitingPoint=P(b.x,0)
+                }
+                if city,abs(b.x)>5.16,abs(job.waitingPoint?.x ?? b.x)>5.16,a.y*b.y>0,
+                   Walkway.row(m.site)==0,m.site.y*b.y>0,abs(m.site.x)>5.16 {
+                    // If the caller would block the door, leave space for
+                    // the courier and the rest of the line to reach it.
+                    let direction:Float=abs(a.x)<abs(b.x) ? 1:-1
+                    let queue=people.count{p in
+                        let q=p.p
+                        return !busyWalking(p) && p.intent != "夜の休息" && abs(q.y-b.y)<0.56 &&
+                            (q.x-a.x)*(q.x-b.x)<0
+                    }
+                    let edge=abs(m.site.x)+direction*(0.76+Float(min(queue,3))*0.64)
+                    if (abs(m.site.x)-abs(a.x))*direction>=0,
+                       (edge-abs(job.waitingPoint?.x ?? b.x))*direction>0.08 {
+                        job.waitingPoint=P(copysign(edge,b.x),copysign(1.28,b.y))
+                    }
+                }
+                if city,job.waitingPoint==nil,abs(b.x)>5.16,abs(a.x)>abs(b.x),a.y*b.y>0,
+                   abs(m.site.x)<abs(b.x) || m.site.y*b.y<0 || Walkway.row(m.site) != 0 ||
+                   people.contains(where:{p in
+                       p.identity != m.helper && p.identity != m.receiver && p.intent != "夜の休息" &&
+                       p.p.x*b.x>0 && abs(b.y-p.p.y)<0.59 && abs(p.p.x)>abs(b.x)-0.25 &&
+                       abs(p.p.x)<abs(a.x)+0.25
+                   }) {
+                    job.waitingPoint=meal ? P(copysign(4.50,b.x),copysign(1.24,b.y)):P(copysign(5.02,b.x),0)
+                }
+                if let q=job.waitingPoint {people[j].goal=q}
+            }
+            if socialStart != nil,city,job.phase==2,abs(job.waitingPoint?.x ?? b.x)>5.16,
+               abs(b.x)>5.16,abs(a.y-b.y)<0.58,abs(a.x-b.x)>0.92,
+               people.contains(where:{other in
+                   let q=other.p
+                   return other.intent != "夜の休息" && !busyWalking(other) && abs(q.x)>4.72 &&
+                       abs(q.y-b.y)<0.56 && (q.x-a.x)*(q.x-b.x)<0
+               }) {
+                // A third person got in between on the way back. Both
+                // keep their place in the line to the wider end; nobody
+                // has to pass through the other person or use the road.
+                job.waitingPoint=abs(a.x)<abs(b.x)
+                    ? P(copysign(5.02,b.x),0)
+                    : P(copysign(4.50,b.x),copysign(1.24,b.y))
+            }
             if job.phase==2 {
                 let sign:Float=b.x<0 ? -1:1
                 let z:Float=era>=4 ? (m.site.y<0 ? -1.26:1.26):max(-0.82,min(0.82,b.y))
                 if job.waitingPoint==nil {
-                    job.waitingPoint=P(sign*min(12,max(5.4,abs(b.x))),z)
+                    job.waitingPoint=socialStart != nil ? Walkway.project(b,era):P(sign*min(12,max(5.4,abs(b.x))),z)
+                }
+                // At a busy bridge the receiver may be queueing on the
+                // pavement while the carrier waits in the middle. Meet
+                // at the open end of that pavement. Keep the original
+                // meeting point during the receiver's final approach
+                // (one body width from the line) and never extend the deadline.
+                if socialStart != nil,city,tick-job.at>=80,
+                   let q=job.waitingPoint,abs(q.x)<=5.16,abs(q.x)>4.85,abs(q.y)<0.1,
+                   a.x*b.x>0,abs(a.x)<=5.16,abs(a.y)<1.31,abs(b.x)<7.6,
+                   abs(b.y)<1.31,distance(a,b)>=0.88,
+                   abs(b.x)>abs(q.x)+0.52 || distance(b,q)<0.10 {
+                    job.waitingPoint=P(q.x,copysign(1.28,abs(b.y)>0.42 ? b.y:a.y))
                 }
                 let meet=job.waitingPoint!
                 people[j].goal=meet
-                let orient:Float=abs(m.site.x)<abs(meet.x) ? -1:1
+                var orient:Float=abs(m.site.x)<abs(meet.x) ? -1:1
+                if socialStart != nil {
+                    let viaBank=Walkway.row(m.site) != Walkway.row(meet) || city && m.site.y*meet.y<0
+                    if viaBank {orient=abs(meet.x)>5.16 ? -1:1}
+                    if abs(meet.x)<Walkway.bankMin+0.72 {orient=1}
+                    if abs(meet.x)>4.85 && abs(meet.x)<=5.16 {orient = -1}
+                }
                 people[i].goal=meet+P(0.714*orient*sign,0)
                 if Walkway.visible(a,b) {
                     people[i].heading=atan2(b.x-a.x,b.y-a.y)
@@ -394,7 +500,7 @@ extension World {
             }
             for k in [i,j] {
                 people[k].next=tick+2
-                if job.phase==0 || job.phase==3 || k==j {
+                if job.phase==0 || job.phase==3 || k==j && (socialStart==nil || distance(people[j].goal,b)<0.08) {
                     let d=k==j ? a-b:b-a
                     people[k].heading=atan2(d.x,d.y)
                 }
@@ -451,6 +557,11 @@ extension Archive {
             if !a.agree && a.reply.contains("会おう") {return false}
         }
         guard world.permits(m),m.coherentRecall(a.request,true),m.coherentRecall(a.reply,false) else {return false}
+        if let topic=m.voices?.companion,a.request.hasPrefix(topic.lead) {
+            // The world may have moved on while the model was replying.
+            guard let line=world.lineage,line.members.indices.contains(m.receiver),line.members.indices.contains(m.helper),
+                  world.talkVoices(line.members[m.receiver],line.members[m.helper])?.companion==topic else {return false}
+        }
         if a.engine != nil && a.silent != true {
             guard a.ask,m.accepts(a.request,true,false),m.fitsDeliveryTime(a.request,at:world.appointmentTime),
                   m.fitsDeliveryTime(a.reply,at:world.appointmentTime) else {return false}
@@ -523,6 +634,7 @@ extension Meeting {
         let warm=voice.feeling == .joy || voice.feeling == .pride
         if first {
             if rendezvous != nil {
+                if let topic=voices?.companion {return topic.lead+"夕方に散歩しない？"}
                 if voice.received {return voice.gratitude+"夕方に一緒に散歩しない？"}
                 if voice.exchange == .walked {return "夕方にまた二人で散歩しない？"}
                 if voice.exchange == .cancelledWalk {return "今日こそ、夕方に散歩しない？"}
@@ -549,6 +661,12 @@ extension Meeting {
         func has(_ words:[String])->Bool {words.contains(where:line.contains)}
         if let voice=voices?.speaker(first) {
             if has(["目標","信頼度","記憶","気持ちを","数値","点数","社交性","受け渡し","前回","いつも","久しぶり","さっき","先日","毎回"]) {return false}
+            let pets=["犬","猫","ネコ","いぬ","ねこ","あの子","わんちゃん","ワンちゃん"]
+            if has(pets) {
+                guard first,rendezvous != nil,let topic=voices?.companion,line.hasPrefix(topic.lead) else {return false}
+                let tail=String(line.dropFirst(topic.lead.count))
+                if pets.contains(where:tail.contains) {return false}
+            }
             // A delivery or a missed appointment isn't evidence of a walk.
             if voice.exchange != .walked && has(["歩いた","歩けた","散歩した","会えた","会った","楽しかった","また一緒","また歩","また散歩","また二人","今度も","前も"]) {return false}
             if has(["また"]) && !has(["また今度","またの機会"]) {
@@ -560,7 +678,7 @@ extension Meeting {
             }
             if voice.exchange != .cancelledWalk && has(["今日こそ","今度こそ"]) {return false}
             if has(["渡した","届けた","運んだ","くれた","くれて","あげた","もらった","もらって","差し入れ","助かっ","お返し","お礼","中止","断った","断られ"]) {return false}
-            let thanks=has(["ありがと","感謝","有難"])
+            let thanks=has(["ありが","感謝","有難"])
             if thanks && !voice.received {return false}
             if has(["この前","以前","あのとき","あの時","こないだ","前の"]) {
                 if voice.exchange != .walked && !thanks {return false}
@@ -570,7 +688,7 @@ extension Meeting {
             if rendezvous==nil {
                 return !has(["散歩","お昼","昼ご","昼食","夕食","夕飯","夕ご","晩ご","晩飯","夜ご","明日","昨日"])
             }
-            return !has(["水","食事","届け","渡","運ん","汲","持って","手伝","飲","助か","どうぞ","これを"])
+            return !has(["水","食事","料理","飯","ごはん","食べ","弁当","おかず","届け","渡","運ん","汲","持って","手伝","飲","助か","どうぞ","これを"])
         }
         guard rendezvous != nil else {return true}
         if has(["水","食事","届け","渡","運ん","差し入れ","汲","持って","もらった","くれた","あげた","手伝","飲","お礼","お返し","助か","どうぞ","これを"]) {return false}

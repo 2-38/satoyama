@@ -438,11 +438,23 @@ func hydrologyTrials() throws {
         var maxDisp:Float=0
         func stepAndMeasure(_ arch:inout Archive,_ count:Int,_ span:Int) {
             for _ in 0..<count {
-                let prev=arch.world.people.map{$0.p}
+                let prev=arch.world.people
                 if span>=Season.pulse { arch.advanceCalendar(Season.pulse,reset:false) }
                 else { arch.forward() }
                 for i in 0..<min(prev.count,arch.world.people.count) {
-                    maxDisp=max(maxDisp,distance(prev[i],arch.world.people[i].p))
+                    let before=prev[i],after=arch.world.people[i]
+                    let delta=distance(before.p,after.p)
+                    if span>=Season.pulse && arch.world.socialStart != nil {
+                        // An 18-minute pulse can now integrate multiple strides. Check
+                        // displacement against the actual distance walked, including
+                        // the rounding cost of accumulating gait in single precision.
+                        guard before.passage?.inside != true,after.passage?.inside != true else {continue}
+                        let scale=arch.world.resident(after)?.stature(arch.world.familyTime) ?? 1
+                        let k:Float=after.species==0 ? 5.24/scale:after.species==1 ? 13.2:17
+                        let walked=(after.gait-before.gait+25*after.gait.ulp)/k
+                        Study.require(delta<=walked+0.002,"post-rain stride missing \(i): \(delta) m, walked \(walked) m")
+                        maxDisp=max(maxDisp,delta/Float(arch.world.footfalls(after)))
+                    } else {maxDisp=max(maxDisp,delta)}
                 }
             }
         }
@@ -454,15 +466,21 @@ func hydrologyTrials() throws {
         stepAndMeasure(&a,4,Season.pulse)
         let shelterAt5=a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count
         Study.require(shelterAt5==0,"all residents should leave 雨宿り within 5 dry pulses, got \(shelterAt5)")
-        Study.require(maxDisp<0.65,"no mid-walk teleport during post-rain return, maxDisp=\(maxDisp)")
+        Study.require(maxDisp<0.65,"post-rain displacement per stride, maxDisp=\(maxDisp)")
         // At +80 pulses (24h dry) shelter remains 0.
         for _ in 0..<75 { a.advanceCalendar(Season.pulse,reset:false) }
         Study.require(a.world.people.filter{$0.species==0 && $0.intent=="雨宿り"}.count==0)
 
         // Active-speed (1x, span=1) post-rain return: natural 4..9s staggered grace without teleport.
         var act=established
-        act.world.atmosphere?.override=120
+        // 120 pulses after a 14:00 start is 02:00. Test sleep then and
+        // keep raining until the following afternoon to test pedestrians.
+        act.world.atmosphere?.override=160
         for _ in 0..<120 { act.advanceCalendar(Season.pulse,reset:false) }
+        Study.require(act.world.hour>=1.99 && act.world.hour<2.01)
+        Study.require(act.world.people.filter{$0.species==0 && $0.passage?.inside==true}.count>=6,
+                      "overnight rain should leave sleeping residents inside")
+        for _ in 0..<40 { act.advanceCalendar(Season.pulse,reset:false) }
         act.world.season?.span=1
         act.world.atmosphere?.override = -120
         act.world.rain=false

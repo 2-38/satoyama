@@ -764,6 +764,35 @@ private struct Expression {
     struct Malar {
         let index:Int,side:Float,eye:Float,position:V,normal:V
     }
+    // The concern channel already lifts the inner ends. Add a small
+    // inward pull and gather the tissue between them. Stop above the
+    // lid, share the displacement with the attached brow hairs and
+    // derive the normal from the same smooth field (mm).
+    let brow:[Delta]
+    static func gather(_ name:String)->[Delta] {
+        func move(_ p:V)->V {
+            let x=abs(p.x),side:Float=p.x<0 ? -1:1
+            let y=(p.y-18)/11
+            let f=(x-6.2-0.12*(p.y-18))/3.2
+            let roll=(x-11)/5.5
+            let gate=smooth(7.8,14,p.y)*smooth(40,25,p.y)*smooth(0,11,p.z)
+            let pull=smooth(0,12,x)*smooth(35,18,x)
+            let depth=0.48*exp(-roll*roll)-0.43*exp(-f*f)
+            return V(-side*2.14*pull,-1.09*pull,depth)*(gate*exp(-y*y))
+        }
+        var result=[Delta]()
+        for (i,v) in Surface.get(name).vertices.enumerated() {
+            let p=v.p.xyz*1000
+            if abs(p.x)>35 || p.y<7.8 || p.y>40 || p.z<0 {continue}
+            let d=move(p)
+            if dot(d,d)<0.000004 {continue}
+            let normal=v.n.xyz,h:Float=0.18
+            func slope(_ u:V)->Float {dot(normal,move(p+u*h)-move(p-u*h))/(2*h)}
+            let n=V(slope(east),slope(up),slope(south))
+            result.append(Delta(index:i,position:d*0.001,normal:normal*dot(normal,n)-n))
+        }
+        return result
+    }
     let cheek:[Malar]
     static func relief(_ name:String)->[Malar] {
         let female=name=="female"
@@ -862,8 +891,12 @@ private struct Expression {
             let fall=smooth(0,17,x)
             let narrow=pressure*(1-0.72*fall)*(1-0.57*pull)
             let high=pressure*(1-pull)*(1-0.68*fall)
-            result.append(Contact(index:j,rest:amount*(distance+0.235+0.12*corner),
-                                  smile: -amount*grin,voice: -amount*(distance+0.04),
+            // Oblique views can see past the commissure during a
+            // small, closed smile. Hold an extra 0.20 mm of local
+            // contact there and release it on the same jaw curve.
+            let contact=0.20*corner
+            result.append(Contact(index:j,rest:amount*(distance+0.235+0.12*corner+contact),
+                                  smile: -amount*grin,voice: -amount*(distance+0.04+contact),
                                   oh: -narrow*0.00458,ee:high*0.00096,shadow:recess,
                                   raise:pressure*(1-pull)*(1-0.71*fall)))
         }
@@ -918,6 +951,7 @@ private struct Expression {
         eyelid=Eyelid.shape(name,channels[0],vertices)
         lips=Self.seal(name,channels[3])
         cheek=Self.relief(name)
+        brow=Self.gather(name)
     }
     static let male=Expression("male"),female=Expression("female")
 }
@@ -925,7 +959,7 @@ private struct Expression {
 // looking at a saved scene, does not draw from the simulation's RNG.
 struct EyeMotion {
     let gaze:P,blink:Float,lids:Float,shape:P
-    let inward:Float
+    let inward,restYaw,restSmile:Float
     // A common rotation and a small, opposite motion towards the
     // fixation point. The same coordinates steer the bulge, the
     // eyelid clearance and the refracted pigment under the lens.
@@ -936,6 +970,9 @@ struct EyeMotion {
     // orbit following lid closure (PMID 8591916). The amplitude is a
     // modelling choice. Translate the whole globe, not its highlights.
     var retraction:Float {0.00046*blink}
+    func smile(_ turn:ConversationPose)->Float {
+        turn.warmth+(turn.engaged ? 0:restSmile*(1-turn.concern))
+    }
     var lift:Float {
         (shape.x+0.000143*smooth(0.0001,0.00238,gaze.y))*(1-lids)
     }
@@ -949,31 +986,52 @@ struct EyeMotion {
     }
     init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?,_ shape:P = .zero) {
         self.shape=shape
-        func sample(_ i:Int)->Float {
-            var k=UInt32(truncatingIfNeeded:id) &* 0x9e3779b1 &+ UInt32(truncatingIfNeeded:i)
-            k = (k ^ (k>>16)) &* 0x7feb352d
-            k = (k ^ (k>>15)) &* 0x846ca68b
-            return Float(k ^ (k>>16)) / Float(UInt32.max)
-        }
-        let period:Float=3.71+1.84*sample(-9)
-        let block=t/period
-        let bin=Int(floor(block))
-        let time=(block-Float(bin))*period
-        let away=time-(0.41+sample(bin*5+2)*(period-1.18))
+        let rhythm=FaceRhythm(id)
+        let phase=rhythm.phase(t),bin=phase.bin
+        func sample(_ i:Int)->Float {rhythm.value(i)}
+        let shift=turn.blinkShift ?? 0
+        let away=phase.time-(turn.engaged && abs(shift)<=0.20 ? shift:0)
+        // Closing is brisk. Rest briefly at the seam and let the
+        // lids return more slowly. A smaller second stroke stays small.
+        let drop=0.089+0.017*sample(bin*5+3)
+        let hold=0.024+0.016*sample(bin*5+4)
+        let rise=0.147+0.041*sample(bin*5+5)
         func close(_ q:Float)->Float {
-            smooth(-0.098,0,q)*(1-smooth(0.036,0.173,q))
+            smooth(-drop,0,q)*smooth(hold+rise,hold,q)
         }
-        blink=max(close(away),sample(bin*5+1)<0.132 ? 0.82*close(away-0.39):0)
-        let shift=t/(1.065+0.124*sample(100))
-        let anchor=Int(floor(shift))
+        blink=max(close(away),phase.double ? 0.82*close(away-0.39):0)
+        // Select a point to fixate before the head starts to move.
+        // Express the remaining offset in the moving head frame.
+        let interval=1.065+0.124*sample(100)
+        let anchor=Int(floor(t/interval))
         func look(_ k:Int)->P {
             P((sample(k*4+11)-0.5)*0.0037,(sample(k*4+12)-0.5)*0.00184)
         }
-        let travel=look(anchor)-look(anchor-1)
-        let saccade=smooth(0,0.095,shift-Float(anchor)-(0.14+sample(anchor*4+13)*0.568))
-        var whereTo=look(anchor-1)+saccade*travel
-        if turn.looking || turn.engaged {whereTo=turn.gaze+whereTo*0.27}
-        else if turn.concern>0 {whereTo.y-=0.0018*turn.concern}
+        let from=look(anchor-1),travel=look(anchor)-from
+        let elapsed=t-Float(anchor)*interval-0.093-0.57*sample(anchor*4+13)
+        let angle=length(travel)*(180/(0.014*Float.pi))
+        let saccade=smooth(0,0.026+0.0028*angle,elapsed)
+        var whereTo=from+saccade*travel
+        if turn.looking || turn.engaged {
+            restYaw=0
+            whereTo=turn.gaze+whereTo*(turn.targetDistance==nil ? 0.27:0.042)
+        } else {
+            let follow=smooth(0.051,0.371,elapsed)
+            let aim=from.x+follow*travel.x
+            restYaw=aim*(0.21+0.14*sample(-15))/0.014
+            whereTo.x-=0.014*sin(restYaw)
+            whereTo.y+=turn.gaze.y
+        }
+        // Keep fixation alive without adding a visible tremor. The
+        // simulated drift is band limited at portrait frame rates.
+        let step=t/(0.127+0.043*sample(-71))
+        let point=Int(floor(step))
+        func drift(_ i:Int)->P {
+            P(sample(4093+i*2)-0.5,sample(4094+i*2)-0.5)*0.000048
+        }
+        let weight=smooth(0,1,step-Float(point))
+        whereTo+=drift(point)*(1-weight)+drift(point+1)*weight
+        restSmile=0.047+0.036*sample(-31)+0.086*rhythm.pulse(t,0)
         var down:Float=0
         if let service {
             let u=service.elapsed
@@ -1006,8 +1064,7 @@ extension Mesh {
         let head=Surface.get(name), strands=Surface.get(name+"Lids")
         let pose=name=="male" ? Expression.male:Expression.female
         let close=eyes.lids*(name=="male" ? 0.615:0.649)
-        let restSmile:Float=0.13+0.078*sin(t*1.33)
-        let smile=turn.engaged ? turn.warmth:restSmile*(1-turn.concern)+turn.warmth
+        let smile=eyes.smile(turn)
         let weights=[close,smile,turn.concern,turn.jaw*(1-turn.round-turn.wide)*0.77,turn.round*turn.jaw,turn.wide*turn.jaw,turn.brow*114]
         let first=start
         asset(name,origin,basis)
@@ -1020,8 +1077,21 @@ extension Mesh {
                 v[k].n+=F(axes*d.normal*w,0)
             }
         }
+        let pullBrows=smooth(0.025,0.70,turn.concern)*(0.57+0.43*smooth(0.00027,0.00096,turn.brow))
+        if pullBrows>0.0001 {
+            for d in pose.brow {
+                let k=Int(first)+d.index
+                v[k].p+=F(axes*d.position*pullBrows,0)
+                v[k].n+=F(axes*d.normal*pullBrows,0)
+            }
+        }
         let open=smooth(0,0.46,turn.jaw)
-        let grin=smile*(0.64+0.36*smooth(0.21,0.64,smile))
+        // The rest smile also moves the cheeks, but cannot release
+        // the jaw by itself. Saturate the pressure relief smoothly
+        // near contact. Broader smiles still open with the mandible.
+        let liftCorners=smile*(0.64+0.36*smooth(0.21,0.64,smile))
+        let extra=max(0,liftCorners-0.26)
+        let grin=liftCorners-(1-smooth(0,0.095,turn.jaw))*extra*extra/(extra+0.045)
         let mature=smooth(31,76,Float(age))
         let lift=(1-0.54*mature)*0.00114*turn.jaw*(1-0.941*turn.round-0.48*turn.wide)
         for a in pose.lips {
