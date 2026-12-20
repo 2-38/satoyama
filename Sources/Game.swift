@@ -139,7 +139,7 @@ final class Game:MTKView,MTKViewDelegate {
     func chooseSpeed(_ index:Int){
         guard rates.indices.contains(index) else {return}
         targetEra=nil
-        if rates[index]>4,excursion?.town?.moves==true {
+        if rates[index]>4,excursion?.town?.moves==true || excursion?.shoal != nil {
             finishExcursion()
             say("早送りの間は村を見渡す視点に戻ります")
         }

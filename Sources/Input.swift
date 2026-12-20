@@ -126,6 +126,10 @@ extension Game {
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        if excursion?.river != nil && (event.keyCode==36 || event.keyCode==76) {
+            if !event.isARepeat {watchShoal()}
+            return
+        }
         if excursion?.home != nil && (event.keyCode==36 || event.keyCode==76) {
             if !event.isARepeat {toggleMonitor()}
             return

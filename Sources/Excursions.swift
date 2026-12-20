@@ -14,6 +14,7 @@ struct Excursion {
     var lens:Camera
     var age:Float=0
     var manual=false
+    var shoal:ShoalWatch?
     var trip:SpaceVoyage?
     var monitor:MonitorVisit?
     var holdingTrip=false
@@ -122,7 +123,9 @@ extension Game {
         switch view.destination {
         case .river(let mode):
             let name=mode == .surface ? "水面":mode == .underwater ? "水中":"瀬"
-            return "渓流　"+name+"　Tab 視点　Esc 戻る"
+            let prefix=replay==nil ? "":"過去　"
+            if let title=view.shoal?.label(w) {return prefix+title}
+            return prefix+"渓流　"+name+"　Tab 視点　↵ 小魚を追う　Esc 戻る"
         case let .town(lens,index):
             return townCaption(lens,index,w)
         case .home(let place):
@@ -145,7 +148,14 @@ extension Game {
             finishExcursion();return nil
         }
         switch view.destination {
-        case .river:break
+        case .river(let mode):
+            if let lens=view.shoal {
+                if let a=lens.subject(w) {view.lens=lens.camera(a,w,fraction,view)}
+                else {
+                    view=Excursion(destination:.river(mode),lens:mode.camera(in:w))
+                    say("追っていた魚が離れたので、渓流に戻りました")
+                }
+            }
         case let .town(lens,index):
             if lens == .spacecraft && w.horizons.spaceTravel {
                 let frame=sightseeing(w,index,view)
@@ -198,6 +208,14 @@ extension Game {
                 if let next=townCamera(kind,index,world,renderer.fraction,view) {c=next}
             } else {return true}
         case .river(let mode):
+            if let lens=view.shoal,let a=lens.subject(world) {
+                view.angle=max(-1.29,min(1.29,view.angle+1.05*lens.side+yaw+pan.x*0.003))-1.05*lens.side
+                view.tilt=max(-0.4,min(0.55,view.tilt+pitch+pan.y*0.003))
+                view.magnification=max(0.54,min(2.1,view.magnification*zoom))
+                view.lens=lens.camera(a,world,renderer.fraction,view)
+                view.manual=true;excursion=view
+                return true
+            }
             let base=mode.camera(in:world)
             let eye=base.eye
             view.angle+=yaw+pan.x*0.003
@@ -283,6 +301,10 @@ extension Game {
 extension Game {
     func openRiver(_ amount:Int=1) {
         guard canGoOut else {return}
+        if let prior=excursion?.river,excursion?.shoal != nil {
+            beginExcursion(.river(prior),prior.camera(in:world))
+            return
+        }
         let modes=RiverView.allCases
         let index=excursion?.river.map{($0.rawValue+modes.count+amount)%modes.count} ?? 0
         let mode=modes[index]
@@ -294,7 +316,8 @@ extension Game {
         switch trip.destination {
         case .home:
             if trip.monitor != nil {nextChannel(step)} else {nextRoom(backwards:backwards)}
-        case .river:openRiver(step)
+        case .river:
+            if trip.shoal != nil {watchShoal(step)} else {openRiver(step)}
         case .town(let mode,let index):
             let n=townScenes(mode)
             if n>0 {showTown(mode,(index+n+step)%n)}

@@ -40,3 +40,18 @@
 |Vilches et al. (2013) [An experimental evaluation of the influence of water depth and bottom color on the Common kingfisher’s foraging performance](https://www.aranzadi.eus/fileadmin/webs/Publicaciones/pdfs/Behav%20Process_98%2825-30%29-experiment-kingfisher.pdf)|浅い条件で捕獲の試みと成功が多く、群れ・単独で一貫した成功率の差はなかった。潜った深さによる捕捉しづらさを採用した。群れを無敵にはしない。|
 |Penaluna et al. (2015) [Instream cover and shade mediate avian predation on trout in semi-natural streams](https://pubs.usgs.gov/publication/70156548)|北米の半自然河川でカットスロートトラウトが遮蔽物の多い区間で生き残りやすい。別種・別地域のため効果量を移さず、岸なら必ず助かるという条件を改める材料にした。|
 |国土交通省 太田川河川事務所 [カワセミ](https://www.cgr.mlit.go.jp/ootagawa/Bio/birds/index374.htm)|国内では北海道を含めて繁殖し、北の個体は冬に移動する。ゲームで広島湾のみカワセミの魚食を計算する点は既存の制約。函館湾の捕獲数ゼロを現地の不在と読めない。|
+
+## 魚の動きと水面をつなぐ
+
+⇧R の渓流で Enter を押すと、選んだ一匹の番号を保ったまま水面と水中を行き来できる。活動中で近くに仲間のいる、岸から少し離れた魚を最初の候補にする。Tab と ⇧Tab で別の個体を追える。対象が消えたら最初の瀬や水面、水中の視点に戻す。
+
+* [浮体が作る波の研究](https://pmc.ncbi.nlm.nih.gov/articles/PMC3174664/)から、重力と表面張力で伝わる波の関係 `c² = g/k + σk/ρ` を参照した。常温の水で最小位相速度はおよそ 0.23 m/s。[水面の近くや浅い水域を泳ぐ動物の研究](https://pubmed.ncbi.nlm.nih.gov/19258689/)も参考にした。ここでの位相速度は水面上の波の目安で、魚の遊泳能力を制限しない。
+* [水面波の講義ノート](https://faculty.washington.edu/luanne/pages/ocean420/notes/gravity_waves.pdf#page=3)にある深水波の運動振幅の減衰を手掛かりに、水面に現れる量にも `exp(-k × 深さ)` を使った。岸や河床との相互作用や流れが速い浅瀬の厳密解は含まない。[ニジマスと機械式の尾を使った後流実験](https://pmc.ncbi.nlm.nih.gov/articles/PMC10032654/)は、後流が尾の運動に連動する描写の参考にした。
+* [水面への入力](../../Sources/Current.swift)は川を流れる水に対する速度、個体の深さ、大きさ、尾の位相を使う。水面で見える短波は描画解像度に合わせて弱める。速さへの係数 0.88、振幅上限 4.6 mm は画づくりの値。近い8匹を優先し、9匹目と入れ替わる前に最遠の波を弱める。屈折を見る深さも[水のシェーダー](../../Assets/Current.msl)で近傍の魚の深さに寄せる。深さの記録がない過去は従来の 43 mm の近似と従来の順序を保つ。
+* [自然河川の瀬や淵での測音](https://www.mdpi.com/2073-4441/14/21/3538)と[淡水環境の音の比較](https://pmc.ncbi.nlm.nih.gov/articles/PMC7297790/)では、場所や流水条件によって音の強さや目立つ周波数域が違う。[ゲームの音](../../Sources/JourneySound.swift)は水面を切る段岩の位置から瀬の方向を求め、そこに近いほど中高音を増やし、水中に入ると地上の環境音を絞る。川の貯水量は流況を示す手掛かりに限る。現地の音圧や魚の聴覚は再現していない。
+
+## 観察の検査
+
+ビルドしたアプリの実行ファイルに `--report shoal --audit --sweep --many` を指定し、函館湾では `--north` も加える。広島湾・函館湾各6種の乱数種で30、120、184、290、366日目から各200刻みを等速で調べた。水中で追跡する全個体の計320,298コマで、レンズがほかの魚の体軸から23 mm未満、または川底から12 cm未満になる例はともに0。手前を仲間が一瞬横切ることは許す。別の試験では両岸から各地域28,032通りの姿勢を作り、岸に近づくときのカメラの急旋回を検査する。魚の消失、早送り、過去の閲覧、離脱後のカメラ・本編記録・共有景観の一致も確かめる。
+
+`--report shoal --capture --sound --out <空のディレクトリ>` で実際のキー操作を通った視点を録画する。`--report journey-sound` は同じ合成器に淵、瀬、減水時などを与え、音量の差、切替後の消音、最大値を検査する。

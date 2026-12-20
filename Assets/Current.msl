@@ -17,7 +17,7 @@ inline void addCrest(thread float3 &v, float2 x, float2 k, float phase, float he
 // A bow crest travels with the chest. Ripples from each power stroke
 // drift with the river and intersect the wake on the side it was shed.
 float3 paddle(float2 p,constant float4 *packet,bool fine) {
-    int base=1+int(packet[0].z);
+    int base=1+2*int(packet[0].z);
     float4 body=packet[base];
     float2 d=p-body.xy;
     if(dot(d,d)>9.) return 0.;
@@ -60,7 +60,7 @@ float3 paddle(float2 p,constant float4 *packet,bool fine) {
 // xz are partial derivatives of the displacement in y. A bow wave
 // splits at the stem. The wake at the transom only widens astern.
 float4 sternWave(float2 p,constant float4 *packet,float t,bool fine) {
-    int base=1+int(packet[0].z)+(packet[0].y>0. ? 5:0);
+    int base=1+2*int(packet[0].z)+(packet[0].y>0. ? 5:0);
     float4 boat=packet[base];
     float2 d=p-boat.xy;
     if(dot(d,d)>133.)return 0.;
@@ -237,6 +237,34 @@ fragment half sunPatchFS(SunPatch in [[stage_in]]) {
     if(any(in.inside<0.) || any(in.inside>1.))discard_fragment();
     return half(min(density,4.8));
 }
+// Bound wave height by the Swift packet amplitude. Derivatives include
+// both the taper across the trail and the release at the nose. A gentle
+// rounded split follows the two sides of the animal's travelling wake.
+inline float3 caudalTrail(float2 d,float2 axis,float4 detail) {
+    float2 normal=float2(axis.y,-axis.x);
+    float x=dot(d,normal),y=dot(d,axis);
+    float dist=max(.0001,length(d));
+    float sidelen=sqrt(x*x+.000196);
+    float2 sidelobe=normal*x/sidelen;
+    float radius=saturate((dist-.041)/.459);
+    float taper=1.-radius*radius*(3.-2.*radius);
+    float2 dt=-6.*radius*(1.-radius)*d/(.459*dist);
+    float v=saturate((y+.008)/.13);
+    float body=1.-v*v*(3.-2.*v);
+    float2 dv=-6.*v*(1.-v)*axis/.13;
+    float wing=sidelen+.43*min(0.,y);
+    float rim=saturate((wing-.028)/.122);
+    float spread=1.-rim*rim*(3.-2.*rim);
+    float2 ds=-6.*rim*(1.-rim)*(sidelobe+(y<0. ? .43*axis:float2(0.)))/.122;
+    float2 slope=spread*(body*dt+taper*dv)+taper*body*ds;
+    float weight=taper*body*spread;
+    float phase=.88*y+.475*sidelen-.043+detail.w*.22*x;
+    float2 gradient=.88*axis+.475*sidelobe+detail.w*.22*normal;
+    float cosine;
+    float sine=sincos(detail.y*phase,cosine);
+    float2 direction=sine*slope+cosine*(weight*detail.y)*gradient;
+    return detail.z*float3(direction.x,weight*sine,direction.y);
+}
 inline FlowPoint currentPoint(uint j,float2 grid,constant U& u,constant float4 *patch,texture2d<float> rapids) {
     bool cone=(uint(patch[0].w)&1u)!=0u;
     float2 q;
@@ -262,6 +290,14 @@ inline FlowPoint currentPoint(uint j,float2 grid,constant U& u,constant float4 *
     if(delta<10.) for(uint k=1;k<=uint(patch[0].z);++k) {
         float4 fish=patch[k];float2 d=q-fish.xy;
         if(dot(d,d)>.25) continue;
+        float4 detail=patch[uint(patch[0].z)+k];
+        if(detail.x>0.) {
+            if(detail.z>.000001) {
+                a+=caudalTrail(d,fish.zw,detail);
+                impact+=detail.z*125.*(1.-smoothstep(.045,.50,length(d)));
+            }
+            continue;
+        }
         float2 axis=float2(sin(fish.z),cos(fish.z));
         float dist=max(.0001,length(d));
         float trailing=1.-smoothstep(-.12,.05,dot(d,axis));
@@ -313,13 +349,23 @@ float4 readChannel(float3 p,float3 n,float3 view,float2 here,float3 original,
     if(power<=.0)return float4(original,-1.);
     float3 ray=refract(-view,n,.75019);
     float3 downward=ray/max(.3,-ray.y);
-    float2 intercept=p.xz+downward.xz*(.043+p.y);
-    float nearest=1.;
-    for(uint i=1;i<=uint(patch[0].z);++i) {
-        float2 d=intercept-patch[i].xy;
-        nearest=min(nearest,dot(d,d));
+    float nearest=1.,weighted=0.,total=0.;
+    bool depthAware=false;
+    uint count=uint(patch[0].z);
+    for(uint i=1;i<=count;++i) {
+        // Trace to the current depth of each swimmer. A smooth weighted
+        // plane keeps the lookup continuous when two fish pass one another.
+        float layer=patch[count+i].x;
+        depthAware=depthAware || layer>0.;
+        layer=layer>0. ? layer:.043;
+        float2 d=p.xz+downward.xz*(layer+p.y)-patch[i].xy;
+        float rr=dot(d,d);
+        nearest=min(nearest,rr);
+        float weight=max(0.,1.-rr/.085);
+        weighted+=weight*weight*layer;
+        total+=weight*weight;
     }
-    float depth=mix(.043,.224,smoothstep(.0132,.085,nearest));
+    float depth=mix(depthAware ? weighted/max(.00001,total):.043,.224,smoothstep(.0132,.085,nearest));
     float3 q=p+downward*(depth+p.y);
     q.y=-depth;
     float4 rayPoint=u.vp*float4(apparentPoint(q,1.777,u.eye.xyz),1.);

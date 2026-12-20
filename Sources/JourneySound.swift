@@ -109,9 +109,47 @@ struct JourneySound {
         }
     }
 
+    // Follow the raised ledges which also disturb the surface in Current.
+    // A broad, quiet bed remains between pools. Wet rocks in the current add
+    // a local, directional band. No samples or gains are stored in a save.
+    init(stream w:World,lens:Camera) {
+        let eye=lens.eye
+        let here=P(eye.x,eye.z)
+        let below=1-smooth(-0.047,0.026,eye.y)
+        outside=1-0.92*below
+        let reach=RiverReach(Float(w.atmosphere?.river ?? 7))
+        let center=1-smooth(0.26,1.2,abs(RiverReach.offset(here)))
+        let flow=(0.32+0.45*reach.connected+0.23*reach.high)*(0.72+0.28*center)
+        var wake:Float=0,weighted=V.zero
+        if eye.z<0 {
+            for stone in StoneRun.ledges {
+                let through=(0.025-stone.seat.y)/(0.93*stone.size.y)
+                if abs(through)>=1.12 {continue}
+                let energy=smooth(-0.056,0.017,stone.seat.y+0.93*stone.size.y)
+                let p=V(stone.seat.x,0,stone.seat.z-0.46)
+                let d2=distance_squared(eye,p)
+                let strength=energy*(1-smooth(4,36,d2))*stone.size.z/(0.42+d2)
+                weighted+=p*strength
+                wake+=strength
+            }
+        }
+        let rush=smooth(0,2.35,wake)
+        let dx=weighted/max(0.0001,wake)-eye
+        let pan=rush*0.52*dot(dx,Soundscape.cameraRight(lens))/max(0.5,length(dx))
+        let gain=flow*(0.96*below+0.64*rush*(1-below))
+        placement=P(sqrt(1-pan),sqrt(1+pan))*gain
+        bass=0.115+0.015*rush
+        rolling=0.027+0.042*rush
+        air=0.004+0.028*rush
+    }
+
     init(_ w:World,_ view:Excursion?,fraction:Float,paused:Bool,rate:Int) {
         self.init()
         guard let v=view else {return}
+        if v.river != nil {
+            self=Self(stream:w,lens:v.lens)
+            return
+        }
         if v.home != nil {outside=0.37;return}
         if v.town == .spacecraft {
             outside=0

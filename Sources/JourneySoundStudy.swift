@@ -82,6 +82,22 @@ func journeySoundStudy() {
     }
     let silent=JourneySound()
     Study.require(check(silent,1200) == .zero)
+    let pool=Camera(center:V(stream(9),-0.095,9),yaw:0.76,pitch:0.03,radius:0.42)
+    let wet=JourneySound(stream:w,lens:pool)
+    let rapid=JourneySound(stream:w,lens:RiverView.underwater.camera(in:w))
+    let top=JourneySound(stream:w,lens:RiverView.rapids.camera(in:w))
+    var low=w
+    low.atmosphere?.river=0.25
+    let dry=JourneySound(stream:low,lens:pool)
+    let clear=JourneySound(stream:w,lens:Camera(center:V(stream(9),0.24,9),yaw:0.76,pitch:0.03,radius:0.42))
+    Study.require(wet.outside<0.11 && top.outside==1 && !clear.hasSource)
+    Study.require(rapid.air>wet.air*2 && rapid.rolling>wet.rolling)
+    Study.require(length(dry.placement)<length(wet.placement)*0.6)
+    let run=check(wet,48000),over=check(rapid,48000)
+    Study.require(run.x>0.002 && length(over)>length(run))
+    print("river",run,over,"air",wet.air,rapid.air)
+    _=check(silent,19000)
+    Study.require(check(silent,800) == .zero)
     let cam=Camera(center:V(6,6,45),yaw:0,pitch:0.04,radius:9)
     for day in [258,272,298,302,313] {
         let line=Railway.Line(Horizons(days:day,era:4))

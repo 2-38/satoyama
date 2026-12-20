@@ -2,6 +2,65 @@ import Foundation
 import Metal
 import simd
 
+// The surface packet has a pose block followed by one equal-size optical
+// block. Older replays carry neither depth nor swimming kinematics and keep
+// their original drawing, including the former order of the eight wakes.
+struct FishWake {
+    let id:Int
+    let pose,wave:F
+    static let count=8
+
+    init(_ a:Critter,_ w:World,_ t:Float,_ fade:Float=1) {
+        id=a.id
+        guard a.validSwimDepth != nil else {
+            pose=F(a.p.x,a.p.y,a.heading,a.pace)
+            wave = .zero
+            return
+        }
+        let scale=a.fishScale(w.wildTime)
+        let depth = -a.swimmingLevel(t,scale)
+        let z=a.p.y
+        let bend=0.312*cos(z*0.26)+0.176*cos(z*0.55)
+        // Current coordinates in the shader travel at -0.37 along Z.
+        // Use velocity through the stream rather than speed over the bed.
+        let v=P(sin(a.heading),cos(a.heading))*a.pace+P(bend,1)*0.37
+        let speed=length(v)
+        let travel=v/max(0.0001,speed)
+        // Long-wave solution of c² = g/k + (surface tension/density) k.
+        // Only propagating waves contribute. The short-wave cutoff reflects
+        // our near-water mesh resolution. The strength is an artistic scale.
+        let sigma:Float=0.000073,g:Float=9.81
+        let c=speed*0.88
+        let c2=c*c
+        let k=2*g/max(0.0001,c2+sqrt(max(0,c2*c2-4*g*sigma)))
+        let weight=smooth(pow(4*g*sigma,0.25),0.56,c)*(1-smooth(81,122,k))
+        let ramp=sat(fade)*weight*exp(-k*max(0.015,depth-0.011*scale))
+        let amplitude=min(0.0046,0.0043*scale*ramp)
+        // Same phase as the caudal tip in Instances.msl swim().
+        let phase=5.78-(8.38*t+4.19*Float(a.id))
+        pose=F(a.p.x,z,travel.x,travel.y)
+        wave=F(depth,min(k,122),amplitude,sin(phase))
+    }
+
+    static func near(_ w:World,_ eye:V,_ t:Float)->[FishWake] {
+        var nearby=[(Critter,Float)]()
+        for a in w.ecology.animals where a.species == .fish {
+            let r=distance_squared(eye,V(a.p.x,0,a.p.y))
+            if r<64 {nearby.append((a,r))}
+        }
+        let depths=nearby.contains{$0.0.validSwimDepth != nil}
+        if depths && nearby.count>count {
+            // The fish immediately below a close lens can be last in the
+            // population array. Fade the last wake on approach to the ninth.
+            nearby.sort{$0.1 != $1.1 ? $0.1<$1.1:$0.0.id<$1.0.id}
+        }
+        let edge=nearby.count>count ? sqrt(nearby[count].1):8
+        return nearby.prefix(count).map{a,r in
+            FishWake(a,w,t,1-smooth(max(0,edge-0.32),max(0.001,edge),sqrt(r)))
+        }
+    }
+}
+
 // Each mesh patch shares its boundary with the next, including the line
 // where the river exits into a tidal bay. Static topology, animated heights.
 struct WaterSheet {
@@ -260,10 +319,10 @@ struct WaterSheet {
     func draw(_ encoder:MTLRenderCommandEncoder,_ world:World,_ camera:Camera,_ bay:Bool,_ t:Float,
               _ bed:MTLTexture?,_ view:ViewCone)->(river:Int,sea:Int) {
         let volcano=world.setting.volcano
-        let places=world.ecology.animals.filter{$0.species == .fish && distance_squared(camera.eye,V($0.p.x,0,$0.p.y))<64}
-        let wakes=places.prefix(8).map{F($0.p.x,$0.p.y,$0.heading,$0.pace)}
+        let wakes=FishWake.near(world,camera.eye,t)
         var packet=[F(0,0,Float(wakes.count),volcano ? 1:0)]
-        packet+=wakes
+        packet+=wakes.map(\.pose)
+        packet+=wakes.map(\.wave)
         if Watch.slots(world).contains(FieldBird.duck.rawValue) {
             let (origin,heading)=FieldBird.duck.location(world,t)
             let delta=origin-camera.eye
