@@ -263,14 +263,14 @@ func journalStudy(_ r: Renderer) throws {
     g.refresh()
 
     // -------------------------------------------------------------------------
-    // 3. Jump via real J UI to the actual recorded milestones of this v11 world
+    // 3. Jump via real J UI to the actual recorded milestones of this natural world
     //    (first home, shukubamachi, first building) and compare 4K frames with T
     // -------------------------------------------------------------------------
     var shotRows = ["slug,event_number,tick,day,clock,jump_ms,gpu_ms,png_bytes,jpg_bytes,jpg_q,j_vs_t_pixel_diff,camera_exact"]
 
     // First home: click real row button by News.number
-    let evHome = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "最初の家が建ちました" }), "missing first home in v11")
-    let evBldgExpected = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == Archive.firstApartment }), "missing first building in v11")
+    let evHome = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "最初の家が建ちました" }), "missing first home in v12")
+    let evBldgExpected = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == Archive.firstApartment }), "missing first building in v12")
     let homeRow = Study.value(g.journalPanel.rowButton(forEventNumber: evHome.number), "missing row for first home")
     let t0Home = CFAbsoluteTimeGetCurrent()
     homeRow.performClick(nil)
@@ -294,7 +294,7 @@ func journalStudy(_ r: Renderer) throws {
     // Shukubamachi: filter by query "宿場町" + keyboard Return!
     g.journalFilter.query = "宿場町"
     g.refresh()
-    let evShuku = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "「宿場町」の時代へ" }), "missing shukubamachi in v11")
+    let evShuku = Study.value(g.journalPanel.catalog?.entries.first(where: { $0.title == "「宿場町」の時代へ" }), "missing shukubamachi in v12")
     Study.require(g.journalPanel.catalog?.entries.count == 1 && g.journalSelectedEvent == evShuku.number)
     let t0Shuku = CFAbsoluteTimeGetCurrent()
     g.keyDown(with: makeKey("\r", code: 36))

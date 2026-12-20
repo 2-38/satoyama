@@ -19,7 +19,7 @@ bash Saver/build
 bash Saver/install
 ```
 
-インストールは任意です。現在のユーザーの `~/Library/Screen Savers/Satoyama.saver` に同名の項目がなければ配置します。既存の署名済みモジュールを更新するときの互換梱包は `bash Saver/build compatible <旧Satoyama.saver>` で `.build/Compatible/Satoyama.saver`（第12版、アプリはビルド105）を作ります。旧版の `Assets` と既存の資産専用バンドル（`Woodland6` / `7` / `9` / `10` / `11.bundle`）を無改変で残し、新版の資産だけを `Woodland12.bundle`（`run.kan.satoyama.woodland12`）へ分離します（通常ビルドの `Satoyama.saver` は同梱の `Assets` をそのまま参照します）。アドホック署名で、公証や配布用の署名はありません。[Apple の設定手順](https://support.apple.com/ja-jp/guide/mac-help/mchl4b68853d/27/mac/27) に従い、システム設定の壁紙からスクリーンセーバーを開き、Satoyama または里山を選んでプレビューします。設定側で未対応または許可されない場合はセキュリティ設定を緩めず、アプリの「プレビュー…」から確認できます。使用をやめる場合は別のスクリーンセーバーに切り替え、Finder の「フォルダへ移動」から `~/Library/Screen Savers` を開いて Satoyama.saver だけをゴミ箱へ移動してください。画面ロックや解除手順は変更しません。
+インストールは任意です。現在のユーザーの `~/Library/Screen Savers/Satoyama.saver` に同名の項目がなければ配置します。既存の署名済みモジュールを更新するときの互換梱包は `bash Saver/build compatible <旧Satoyama.saver>` で `.build/Compatible/Satoyama.saver`（第13版、アプリはビルド106）を作ります。旧版の `Assets` と既存の資産専用バンドル（`Woodland6` / `7` / `9` / `10` / `11` / `12.bundle`）を無改変で残し、新版の資産だけを `Woodland13.bundle`（`run.kan.satoyama.woodland13`）へ分離します（通常ビルドの `Satoyama.saver` は同梱の `Assets` をそのまま参照します）。アドホック署名で、公証や配布用の署名はありません。[Apple の設定手順](https://support.apple.com/ja-jp/guide/mac-help/mchl4b68853d/27/mac/27) に従い、システム設定の壁紙からスクリーンセーバーを開き、Satoyama または里山を選んでプレビューします。設定側で未対応または許可されない場合はセキュリティ設定を緩めず、アプリの「プレビュー…」から確認できます。使用をやめる場合は別のスクリーンセーバーに切り替え、Finder の「フォルダへ移動」から `~/Library/Screen Savers` を開いて Satoyama.saver だけをゴミ箱へ移動してください。画面ロックや解除手順は変更しません。
 
 通常プレイでは起動・世界の変更・保存・終了時とプレイ中に、現在の景色を自動反映します。試験用の世界や過去再生中の変更は対象外です。「里山」→「設定…」で「スクリーンセーバーに景色を自動反映」のチェックを外すと記録を消し、次の起動後も停止します。再チェックで再開できます。時刻、種、時代、天候、区画、地形の高さ、被害・贈り物、住民と動物の位置や外観、ため池の貯水や軒下のスズメの巣の見た目、およびその世界で明示的に共有をオンにした登録視点（最大3地点の局所カメラ数値のみ）を記録します。氏名、視点名、発言、自由入力、世界ID、保存先、家系や履歴はコピーしません。設定が見えない場合は内蔵の山里を表示します。
 
@@ -30,6 +30,8 @@ bash Saver/install
 第7版とアプリのビルド102から表示領域の画素数に合わせて描きます。4Kなら横置きで3840×2160画素、縦置きで2160×3840画素です。Macの表示倍率によってはパネルの画素数よりも大きな領域に描きます。上限は長辺5120画素、短辺2880画素です。上限を超えた場合も画面の縦横比を保ちます。
 
 通常表示とアプリ内のプレビューでは毎秒20回、システム設定の縮小プレビューでは毎秒10回、描画を試みます。小さなプレビューにはその領域に必要な画素だけを使います。
+
+第13版は住民の口元や眉、視線にもそのときの表情を映します。表情のために受け取るのは描画用の数値だけです。名前、個人の記憶、交友関係、気持ちの理由、人生の目標は共有しません。
 
 第12版は平屋・二階建て・建て替え中の足場も反映します。セーバー内で工事や引っ越しが進むことはありません。
 
@@ -60,6 +62,8 @@ bash Saver/build pixels
 .build/pixel-tour/tour --year --4k
 .build/pixel-tour/tour --year --housing --4k --building-check
 .build/pixel-tour/tour --renewal-audit --full-hz
+.build/pixel-tour/tour --renewal-audit --full-hz --lives
+.build/pixel-tour/tour --year --lives --4k --shared-views --building-check
 .build/pixel-tour/tour --year --5k --timing
 .build/pixel-tour/tour --year --4k --north --portrait --night
 ```

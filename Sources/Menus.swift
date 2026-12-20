@@ -142,6 +142,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         addObserve(9,"全景　G")
         addObserve(10,"橋のそば　R")
         addObserve(42,"住民を追う　L")
+        addObserve(343,"住民の人生　N")
         addObserve(52,"住民や犬猫の顔を見る　⇧L")
         addObserve(20,"野生動物を追う　V")
         _=addObserveSub("野生動物を選ぶ")
@@ -253,6 +254,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==342 {
             item.state = .off
             return canObserveHomes
+        }
+        if id==343 {
+            item.state = showLife ? .on:.off
+            return canOpenLifePanel
         }
         if id==341 {
             item.state = .off

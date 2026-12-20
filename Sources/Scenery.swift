@@ -142,6 +142,17 @@ struct Scenery:Codable {
         static let poses=["散歩","普請","ごはん","水飲み","水を運ぶ","食事を運ぶ","取り分け",
                           "頼む","返事","聞く","水を渡す","食事を渡す","受け取る","食事を味わう","水を飲む"]
         var pose:Int?,pace:Float?,working:Bool?,expression:ConversationPose?,service:ServicePose?
+        // Visual coefficients only. In particular do not export the resident,
+        // the cause, the strength of a feeling, or any words in its history.
+        var restingFace:V?
+        var facialPose:ConversationPose? {
+            if let expression {return expression}
+            guard let v=restingFace,(0...0.31).contains(v.x),(0...0.85).contains(v.y),
+                  (0...0.0013).contains(v.z) else {return nil}
+            var pose=ConversationPose()
+            pose.warmth=v.x;pose.concern=v.y;pose.brow=v.z
+            return pose
+        }
         init(_ a:Person,_ w:World){
             serial=a.identity ?? a.pet?.id
             position=a.p;species=a.species;heading=a.heading;gait=a.gait
@@ -154,9 +165,10 @@ struct Scenery:Codable {
             if a.species==0 {
                 working=a.assignment != nil
                 service=ServicePose(w,a,1)
-                if w.council != nil {
-                    let face=ConversationPose(w,a,1)
-                    if face.engaged {expression=face}
+                let face=ConversationPose(w,a,1)
+                if face.engaged {expression=face}
+                else if face.warmth>0 || face.concern>0 {
+                    restingFace=V(face.warmth,face.concern,face.brow)
                 }
             }
         }

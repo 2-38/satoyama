@@ -558,34 +558,49 @@ func sparrowNestStudy(_ r: Renderer) throws {
         let fledgeID = launching.id
         var flArchive = g.archive
         var flPrev = flArchive.world
+        // A nearby passer-by can send a juvenile back into the air before
+        // the movie ends. Capture the actual transition out of the glide.
+        var touchdown: World?
+        func advanceFlight() {
+            flPrev = flArchive.world
+            flArchive.forward()
+            if touchdown == nil {
+                let b = Study.value(flArchive.world.ecology.animals.first { $0.id == fledgeID })
+                if b.nestRole != SparrowNestRole.fledging.rawValue {
+                    Study.require(b.nestRole == SparrowNestRole.fledgling.rawValue && b.flight?.height == 0,
+                                  "first glide ended without ground contact")
+                    touchdown = flArchive.world
+                }
+            }
+        }
         try movie(r, "fledging-glide", 150) { frame in
-            if frame % 3 == 0 { flPrev = flArchive.world; flArchive.forward() }
+            if frame % 3 == 0 { advanceFlight() }
             r.fraction = Float(frame % 3) / 3
             let w = flArchive.world.interpolated(from: flPrev, r.fraction)
             let b = w.ecology.animals.first { $0.id == fledgeID }
             r.camera = Watch.view(w, w.seconds + (r.fraction - 1) * 0.1, 4, b, after: frame == 0 ? nil : r.camera, elapsed: 1.0 / 30)
             return w
         }
-        // Capture 4K still of the landed fledgling on the ground!
-        while flArchive.world.ecology.animals.first(where: { $0.id == fledgeID })?.flight?.height ?? 0 > 0.001 {
-            flArchive.forward()
-        }
-        let landed = Study.value(flArchive.world.ecology.animals.first { $0.id == fledgeID })
-        let lAgeScale = SparrowNesting.visualScale(flArchive.world, landed)
-        let lCenter = FieldBird.sparrowCenter(flArchive.world, landed, flArchive.world.seconds, lAgeScale)
+        let endHeight = flArchive.world.ecology.animals.first { $0.id == fledgeID }?.flight?.height
+        for _ in 0..<70 where touchdown == nil { advanceFlight() }
+        let ground = Study.value(touchdown, "no fledgling touchdown within 120 steps")
+        let landed = Study.value(ground.ecology.animals.first { $0.id == fledgeID })
+        let lAgeScale = SparrowNesting.visualScale(ground, landed)
+        let lCenter = FieldBird.sparrowCenter(ground, landed, ground.seconds, lAgeScale)
         let lScale = lAgeScale * landed.frameScale
-        let lFootGapMM = abs((lCenter.y - FieldBird.sparrow.height * lScale) - flArchive.world.footing(landed.p).y) * 1000
-        print("fledge-landing chick", fledgeID, "footGapMM", lFootGapMM, "p", landed.p)
+        let lFootGapMM = abs((lCenter.y - FieldBird.sparrow.height * lScale) - ground.footing(landed.p).y) * 1000
+        print("fledge-landing chick", fledgeID, "footGapMM", lFootGapMM, "p", landed.p,
+              "step", ground.tick - g.world.tick, "heightAtStep50", endHeight ?? -1)
         Study.require(lFootGapMM < 0.5)
         // Verify fledgling begging cue ("親にねだる") survives Scenery round-trip!
-        let fScen = Study.value(Scenery(flArchive.world, hiroshima).scene(), "invalid scenery after fledging")
+        let fScen = Study.value(Scenery(ground, hiroshima).scene(), "invalid scenery after fledging")
         let fScenBird = Study.value(fScen.ecology.animals.first { $0.id == fledgeID })
-        let fLiveCue = SparrowNesting.feedingCue(flArchive.world, landed)
+        let fLiveCue = SparrowNesting.feedingCue(ground, landed)
         let fScenCue = SparrowNesting.feedingCue(fScen, fScenBird)
         Study.require(abs(fLiveCue.gape - fScenCue.gape) < 1e-4)
         r.fraction = 1; r.reportHUD = nil
-        r.camera = Watch.view(flArchive.world, flArchive.world.seconds, 4, landed)
-        try capture(r, flArchive.world, "07-fledging-landing.png", 3840, 2160)
+        r.camera = Watch.view(ground, ground.seconds, 4, landed)
+        try capture(r, ground, "07-fledging-landing.png", 3840, 2160)
     }
 
     // 11: Hakodate Bay natural progression (seed 81) 4K verification!

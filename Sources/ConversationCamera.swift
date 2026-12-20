@@ -327,7 +327,8 @@ struct ConversationView {
     }
     var walkers=[Walker]()
     var markers=[V]()
-    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1,cachedPaving:Paving.Plan?=nil) {
+    init(_ w:World,_ a:Person,_ b:Person,_ fraction:Float=1,cachedPaving:Paving.Plan?=nil,
+         singleTraffic:Bool=false) {
         let paving=cachedPaving ?? Paving.Layout(w).map(Paving.Plan.init)
         let x=w.footing(a.p,paving),y=w.footing(b.p,paving)
         for p in [a,b] {
@@ -348,7 +349,7 @@ struct ConversationView {
                                   height:(hat ? 1.85:1.76)*h,radius:(hat ? 0.285:0.246)*h,
                                   head:head,headRadius:(hat ? 0.285:0.154)*h))
         }
-        if w.era==4 && a.identity != b.identity {
+        if w.era==4 && (singleTraffic || a.identity != b.identity) {
             let midpoint=(a.p+b.p)*0.5
             let range=max(11,0.5*distance(a.p,b.p)+6)
             // Same clock and paths as the cars drawn by the renderer.

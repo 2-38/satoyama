@@ -209,6 +209,7 @@ extension World {
                 }
             }
             if count>0 {
+                if lifeStart != nil {updateAddresses()}
                 food=max(0,food-Float(count)*5)
                 spendWater(Float(count)*4,kind:.hazard,floor:0)
                 habitat=max(0.06,habitat-Float(count)*0.035)

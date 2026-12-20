@@ -73,27 +73,29 @@ extension World {
         if memory?.contains(where:{$0.meeting.rendezvous.map{$0/2400==today}==true})==true {return nil}
         if let c=council,let slot=c.meeting.rendezvous,(season==nil ? c.meeting.started:slot)/2400==today {return nil}
         let local=people.filter{available($0) && max($0.thirst,$0.hunger)<0.79}
-        var best:Meeting?,rank:Float = -1
+        var best:Meeting?,rank = -Float.infinity
         for a in local {
             for b in local where a.identity != b.identity && a.p.x*b.p.x>0 && distance(a.p,b.p)<3.9 {
                 guard let x=resident(a),let y=resident(b) else {continue}
-                let last=memory?.last{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id]) && ($0.phase==4 || $0.phase==14 || ($0.phase==6 && $0.meeting.rendezvous != nil))}
+                let voices=talkVoices(y,x)
+                let last=lifeStart==nil ? memory?.last(where:{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id]) && ($0.phase==4 || $0.phase==14 || ($0.phase==6 && $0.meeting.rendezvous != nil))}):nil
                 let relatives=x.partner==y.id || x.parents.contains(y.id) || y.parents.contains(x.id)
-                let score:Float=(last==nil ? 0:last?.meeting.helper==x.id ? 4:2)+(relatives ? 1:0)+y.personality.y+presence(a,b,ahead)*2.4
+                let interest:Float=voices?.invitationPreference(family:relatives) ?? (last==nil ? 0:last?.meeting.helper==x.id ? 4:2)
+                let score:Float=interest+(relatives ? 1:0)+y.personality.y+presence(a,b,ahead)*2.4
                 if rank>=score {continue}
                 let site=P(b.p.x>0 ? 4.06:-4.06,1.28)
                 let slots=walkTimes(a,b,site)
                 guard let appointment=slots.first else {continue}
-                let old=last.map{$0.meeting.recollection($0.phase,x.id)} ?? "最近の約束なし"
-                let prior=["荷運び","普請","通勤","畑仕事"].contains(a.intent)
+                let old=lifeStart==nil ? (last.map{$0.meeting.recollection($0.phase,x.id)} ?? "最近の約束なし")+"。":""
+                let prior=busyForDelivery(a)
                 let text="""
-                \(eras[era])の晴れた日。\(relatives ? "家族":"近所の知人")。\(old)。
+                \(eras[era])\(lifeStart==nil ? "の晴れた日":"の道端")。\(relatives ? "家族":"近所の知人")。\(old)
                 今は約\(Int(hour))時。橋のたもとで日没前に落ち合える時刻は\(slots.map(Meeting.label).joined(separator:"、"))。
                 招待者 社交性\(Int(100*y.personality.y))。\(freeFrom(b))時から自由。
                 返事をする人 社交性\(Int(100*x.personality.y)) 慎重さ\(Int(100*x.personality.z))。
                 返事をする人の予定は\(prior ? "先約あり、\(freeFrom(a))時以降なら空く":"夕方は空いている")。
                 """
-                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:text,rendezvous:appointment,slots:slots,firstStyle:y.voice,secondStyle:x.voice)
+                best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:text,rendezvous:appointment,slots:slots,firstStyle:y.voice,secondStyle:x.voice,voices:voices)
                 rank=score
             }
         }

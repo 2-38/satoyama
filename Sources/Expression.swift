@@ -973,6 +973,7 @@ struct EyeMotion {
         let saccade=smooth(0,0.095,shift-Float(anchor)-(0.14+sample(anchor*4+13)*0.568))
         var whereTo=look(anchor-1)+saccade*travel
         if turn.looking || turn.engaged {whereTo=turn.gaze+whereTo*0.27}
+        else if turn.concern>0 {whereTo.y-=0.0018*turn.concern}
         var down:Float=0
         if let service {
             let u=service.elapsed
@@ -1005,7 +1006,8 @@ extension Mesh {
         let head=Surface.get(name), strands=Surface.get(name+"Lids")
         let pose=name=="male" ? Expression.male:Expression.female
         let close=eyes.lids*(name=="male" ? 0.615:0.649)
-        let smile=turn.engaged ? turn.warmth:0.13+0.078*sin(t*1.33)
+        let restSmile:Float=0.13+0.078*sin(t*1.33)
+        let smile=turn.engaged ? turn.warmth:restSmile*(1-turn.concern)+turn.warmth
         let weights=[close,smile,turn.concern,turn.jaw*(1-turn.round-turn.wide)*0.77,turn.round*turn.jaw,turn.wide*turn.jaw,turn.brow*114]
         let first=start
         asset(name,origin,basis)

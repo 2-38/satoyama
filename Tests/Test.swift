@@ -63,6 +63,10 @@ import Foundation
             try lifetimes(seed,years)
             return
         }
+        if CommandLine.arguments.contains("--life") {try residentLifeTests();return}
+        if CommandLine.arguments.contains("--life-years") {try lifeYears();return}
+        if CommandLine.arguments.contains("--life-migration") {try lifeMigrationTests();return}
+        if CommandLine.arguments.contains("--life-talk") {try lifeTalkTests();return}
         if CommandLine.arguments.contains("--housing") {
             try testHousingMigration()
             renewalSafetyTests()
@@ -109,6 +113,9 @@ import Foundation
             try lineageTests(auditDir: auditDir)
             return
         }
+        try residentLifeTests()
+        try lifeMigrationTests()
+        try lifeTalkTests()
         movieTimelineTests()
         try testHousingMigration()
         renewalSafetyTests()

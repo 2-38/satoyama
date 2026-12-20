@@ -34,6 +34,7 @@ struct Resident:Codable {
     var inherited:Inheritance
     var parents=[Int](), children=[Int](), unions=[Marriage]()
     var generation=1, departed:Int?, died:Int?, due:Int?, conceivedWith:Int?, ready=0
+    var life:ResidentLife?
     var change=V.zero
     var openToMarriage=true
     var alive:Bool {died==nil && departed==nil}
@@ -162,6 +163,8 @@ extension World {
                 }
             }
         }
+        let old=lifeStart==nil ? nil:lineage
         lineage=line
+        if lifeStart != nil {recordFamilyChanges(from:old)}
     }
 }

@@ -396,7 +396,8 @@ extension Mesh {
             let jaw=(genes[4]-0.5)*0.109+(female ? 0.027:0.016)+0.022*youth
             let blink=eyes.blink
             let neutral=detail ? Surface.get(female ? "female":"male").vertices:[]
-            let smile=0.5+0.5*sin(identity+t*1.33)
+            let idleSmile:Float=0.5+0.5*sin(identity+t*1.33)
+            let smile=turn.engaged ? idleSmile:idleSmile*(1-turn.concern)+1.5*turn.warmth
             let speaks=a.intent=="頼む" || a.intent=="返事"
             let speech:Float=turn.engaged ? turn.jaw*0.012:speaks ? abs(sin(t*12))*0.007:0
             let nod:Float=turn.engaged ? 0:a.intent=="聞く" ? 0.11*sin(t*5.2):0
@@ -951,9 +952,9 @@ extension Mesh {
                 }
                 let figure=picture?.figure(j)
                 #if DETAIL_STUDY
-                let turn=DetailCheck.portraitPose ?? figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                let turn=DetailCheck.portraitPose ?? figure?.facialPose ?? ConversationPose(world,a,fraction,glance)
                 #else
-                let turn=figure?.expression ?? ConversationPose(world,a,fraction,glance)
+                let turn=figure?.facialPose ?? ConversationPose(world,a,fraction,glance)
                 #endif
                 if let pivot=turn.pivot {pose(base,a.heading+pivot.yaw)}
                 let serve:ServicePose?

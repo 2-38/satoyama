@@ -9,6 +9,9 @@ struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     var lastWall:Int?
     var dynamics:Int?
+    // Several world ticks can share one family timestamp. Record who had
+    // already left when lives started, once per archive rather than per cache.
+    var lifePriorInactive:[Int]?
     var agentRequests:[String]?
     var migration:Snapshot?
     var format=1, policy=Policy.shared.version
@@ -83,6 +86,12 @@ struct Archive:Codable {
         let e=Event(tick:world.tick,kind:18,p:.zero)
         commands.append(e);world.act(e);dynamics=11
     }
+    mutating func startResidentLives(){
+        guard dynamics==11,world.season?.housingVersion==1,world.lifeStart==nil else {return}
+        lifePriorInactive=world.lineage?.members.compactMap{$0.alive ? nil:$0.id} ?? []
+        let e=Event(tick:world.tick,kind:19,p:.zero)
+        commands.append(e);world.act(e);dynamics=12
+    }
     static let firstApartment="初めての集合住宅（三階建て）が完成しました"
     static let firstBuilding="初めてのビルが完成しました"
     var firstBuildingNews:News? {
@@ -132,6 +141,7 @@ struct Archive:Codable {
         if let s=world.season,s.waterworks==nil {startWaterworks()}
         if world.season != nil,(world.setting.sparrowVersion ?? 0)<2 {startSparrowNesting()}
         if let s=world.season,s.housingVersion==nil {startHousing()}
+        if world.season != nil,world.lifeStart==nil {startResidentLives()}
         if world.season?.households != nil {
             if (world.kennel?.adoptions ?? 0)>adopted {
                 let kind=world.kennel?.lastKind==1 ? "犬":"猫"
@@ -191,13 +201,20 @@ struct Archive:Codable {
             snapshots.remove(at:victim)
         }
     }
+    // A snapshot includes the genealogy of the reserve. Limit how many
+    // copies of those records are kept. A personal memory can be decades
+    // old: retaining only the two ends made even recent visits replay
+    // nearly the entire village. Keep the same ceiling and the legacy
+    // storage policy for worlds without a personal timeline.
+    static func replayPointLimit(records:Int, lives:Bool)->Int {
+        let budget=lives ? 80_000:8_000
+        return max(2,min(18,budget/max(1,records)))
+    }
     func forStorage()->Archive {
         guard world.season != nil else {return self}
         var disk=self
-        // A snapshot includes the complete genealogy of the reserve. Spend
-        // less of the file on caches as that catalogue gets larger.
         let records=world.ecology.stock?.family.count ?? 0
-        disk.thinSnapshots(to:max(2,min(18,8_000/max(1,records))))
+        disk.thinSnapshots(to:Self.replayPointLimit(records:records,lives:world.lifeStart != nil))
         return disk
     }
 
@@ -238,12 +255,32 @@ struct Playback {
         }
     }
 }
+// A seek can step a whole village, including nested housing and family
+// decisions. Unoptimised builds can exhaust the small stack of a GCD
+// worker. Give both timeline seeks and movie exports the main stack budget.
+enum ReplayWorker {
+    static func run(_ name:String, quality:QualityOfService, _ work:@escaping @Sendable ()->Void) {
+        let thread=Thread {autoreleasepool(invoking:work)}
+        thread.name="run.kan.satoyama."+name
+        thread.qualityOfService=quality
+        thread.stackSize=8*1024*1024
+        thread.start()
+    }
+}
+
 // Compute long jumps without blocking drawing, and stop promptly while
 // the timeline is dragged. A stale result is never applied to another slot.
 final class ReplayJump:@unchecked Sendable {
     private let gate=DispatchGroup()
     private let lock=NSLock()
     private var stopped=false
+    private var percent=0
+    // Measure only the actual ticks between the selected snapshot and the
+    // requested memory. A long-lived village can have years between caches.
+    var progressPercent:Int {
+        lock.lock();defer {lock.unlock()}
+        return percent
+    }
     private var answer:Playback?
     let id:UUID
     let target:Int
@@ -255,15 +292,21 @@ final class ReplayJump:@unchecked Sendable {
         target=max(a.migration?.world.tick ?? 0,min(time,a.world.tick))
         date=SeasonTimeline(a.world,a.commands)?.stamp(target) ?? ""
         gate.enter()
-        DispatchQueue.global(qos:.userInitiated).async {[self] in
+        ReplayWorker.run("replay",quality:.userInitiated) {[self] in
             defer {gate.leave()}
             var player=a.beginReplay(target)
+            let start=player.world.tick
+            let span=Double(max(1,target-start))
             repeat {
-                lock.lock();let cancelled=stopped;lock.unlock()
-                if cancelled {return}
+                lock.lock()
+                if stopped {lock.unlock();return}
+                percent=min(99,Int(100*Double(player.world.tick-start)/span))
+                lock.unlock()
                 player.seek(min(player.world.tick+180,target),a.commands)
             } while player.world.tick<target
-            answer=player
+            lock.lock()
+            if !stopped {answer=player;percent=100}
+            lock.unlock()
         }
     }
     func cancel() {lock.lock();stopped=true;lock.unlock()}
@@ -279,7 +322,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version && (a.dynamics ?? 1)<=11, a.validClock else { throw StoreError.version }
+        guard a.format==1 && a.policy==Policy.shared.version, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
@@ -320,16 +363,20 @@ struct Store {
             guard prior.id==a.id && prior.generation==a.generation && prior.revision==a.revision else { throw StoreError.conflict }
             // A valid in-memory archive can still belong to the wrong side
             // of the saved boundary. Never backdate the upgrade or rewind it.
-            if prior.dynamics==11 {
-                guard a.dynamics==11,let i=prior.commands.firstIndex(where:{$0.kind==18}),
-                      a.commands.indices.contains(i),a.commands[i].kind==18,
-                      a.commands[i].tick==prior.commands[i].tick else {throw StoreError.version}
-            } else if a.dynamics==11 {
-                guard prior.world.season != nil,
-                      let start=a.commands.dropFirst(prior.commands.count).first(where:{$0.kind==18}),
-                      start.tick-1==prior.world.tick else {throw StoreError.version}
+            let old=prior.dynamics ?? 1, new=a.dynamics ?? 1
+            if old>=12,prior.lifePriorInactive != a.lifePriorInactive {throw StoreError.version}
+            for (version,kind) in [(11,18),(12,19)] {
+                if old>=version {
+                    guard new>=version,let i=prior.commands.firstIndex(where:{$0.kind==kind}),
+                          a.commands.indices.contains(i),a.commands[i].kind==kind,
+                          a.commands[i].tick==prior.commands[i].tick else {throw StoreError.version}
+                } else if new>=version {
+                    guard prior.world.season != nil,
+                          let start=a.commands.dropFirst(prior.commands.count).first(where:{$0.kind==kind}),
+                          start.tick-1==prior.world.tick else {throw StoreError.version}
+                }
             }
-            if let version=prior.dynamics,(7...10).contains(version),(a.dynamics ?? 0)>version {try preserve(prior)}
+            if (7...11).contains(old),new>old {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -376,6 +423,7 @@ extension Archive {
         archive.startWaterworks()
         archive.startSparrowNesting()
         archive.startHousing()
+        archive.startResidentLives()
         archive.record(1,"川と森に野生の生き物が暮らしています")
         return archive
     }
@@ -386,7 +434,7 @@ extension Archive {
         guard let time=world.season else {
             return kind16.isEmpty && world.waterLedger==nil && world.reservoir.pond==nil && world.reservoir.cistern==nil
         }
-        if dynamics==10 || dynamics==11 {
+        if hasWaterworksVersion {
             guard time.waterworks==1,
                   kind16.count==1,
                   kind16[0].tick>=0,kind16[0].tick<=world.tick,
@@ -405,7 +453,7 @@ extension Archive {
     var validSparrowNestingState:Bool {
         guard world.season != nil else {return true}
         let kind17=commands.enumerated().filter{$0.element.kind==17}
-        if dynamics != 10 && dynamics != 11 {
+        if !hasWaterworksVersion {
             return kind17.isEmpty && (world.setting.sparrowVersion ?? 0)<2 && world.ecology.nesting==nil
         }
         let kind16=commands.enumerated().filter{$0.element.kind==16}
@@ -452,50 +500,91 @@ extension Archive {
         }
         return true
     }
-    // Event 18 can share the nesting tick (a new world or a v7–v9 upgrade)
-    // or occur much later (a v10 save). Checkpoints on either side must
-    // agree with the command prefix they represent.
-    private var validHousingHistory:Bool {
-        guard world.validHousingState else {return false}
+    private var hasWaterworksVersion:Bool {(10...12).contains(dynamics ?? 1)}
+    // A person who died before the switch cannot acquire memories retroactively.
+    // A person who died afterwards keeps them, even at the same family timestamp.
+    private func validLifeRoster(_ w:World,since elapsed:Int)->Bool {
+        guard let start=w.lifeStart,let inactive=lifePriorInactive,
+              let now=w.season?.elapsed,(elapsed...Season.year*10_000).contains(now) else {return false}
+        let family=elapsed*yearTicks/Season.year
+        var next=0
+        for member in w.lineage?.members ?? [] {
+            let prior=next<inactive.count && inactive[next]==member.id
+            guard prior==(member.life==nil),member.died==nil || member.departed==nil else {return false}
+            if let end=member.died ?? member.departed {
+                guard end>=0,end<=w.familyTime else {return false}
+                if prior {
+                    guard end<=family else {return false}
+                    next+=1
+                } else if end<family || w.tick==start {return false}
+            } else if prior {return false}
+        }
+        return next==inactive.count
+    }
+    // Housing (18) and resident lives (19) start together in a fresh world
+    // or after a v7–v10 save. A v11 town keeps its original housing tick.
+    // Check each cached world against the prefix it claims to have applied.
+    private var validUpgradeHistory:Bool {
+        guard world.validHousingState,world.validResidentLives,
+              (lifePriorInactive != nil)==(dynamics==12) else {return false}
         let boundary=commands.firstIndex{$0.kind==18}
-        guard dynamics==11 else {
-            func legacy(_ w:World)->Bool {w.season?.housingVersion==nil && w.validHousingState}
-            return boundary==nil && world.season?.housingVersion==nil
+        let lives=commands.firstIndex{$0.kind==19}
+        guard dynamics==11 || dynamics==12 else {
+            func legacy(_ w:World)->Bool {
+                w.season?.housingVersion==nil && w.validHousingState && w.lifeStart==nil && w.validResidentLives
+            }
+            return boundary==nil && world.season?.housingVersion==nil && lives==nil && world.lifeStart==nil
                 && snapshots.allSatisfy{legacy($0.world)}
                 && (migration.map{legacy($0.world)} ?? true)
         }
-        guard world.season?.housingVersion==1,let boundary,migration==nil else {return false}
-        let start=commands[boundary]
-        guard start.p == .zero,start.name==nil,start.agreement==nil,start.branchID==nil,
-              start.recipient==nil,start.rim==nil,start.cupReturn==nil,start.span==nil else {return false}
+        guard world.season?.housingVersion==1,let boundary,migration==nil,
+              (lives != nil)==(dynamics==12),world.lifeStart==lives.map({commands[$0].tick}) else {return false}
         var next=14, tick=0
         for event in commands {
             guard event.tick>=tick,event.tick<=world.tick else {return false}
             tick=event.tick
-            if (14...18).contains(event.kind) {
+            if (14...19).contains(event.kind) {
                 guard event.kind==next else {return false}
                 next+=1
             }
+            if event.kind==18 || event.kind==19 {
+                guard event.p == .zero,event.name==nil,event.agreement==nil,event.branchID==nil,
+                      event.recipient==nil,event.rim==nil,event.cupReturn==nil,event.span==nil else {return false}
+            }
+        }
+        var startElapsed=0
+        if let lives {
+            guard lives>boundary,lives==boundary+1 || commands[lives-1].tick<commands[lives].tick,
+                  commands[lives].tick<=Season.year*10_000,let timeline=SeasonTimeline(world,commands) else {return false}
+            // The switch follows the legacy step. A change of speed at the
+            // switch tick applies only to subsequent steps.
+            startElapsed=timeline.elapsed(at:commands[lives].tick)
+            guard startElapsed<=Season.year*10_000,validLifeRoster(world,since:startElapsed) else {return false}
         }
         return snapshots.allSatisfy { point in
             guard (0...commands.count).contains(point.count),
                   point.count==0 || commands[point.count-1].tick<=point.world.tick,
                   point.count==commands.count || commands[point.count].tick>=point.world.tick else {return false}
-            let active=point.world.tick>=start.tick
+            let active=point.world.tick>=commands[boundary].tick
+            let remembers=lives.map{point.world.tick>=commands[$0].tick} ?? false
             return point.world.season != nil && point.world.validHousingState
                 && point.world.tick>=0 && point.world.tick<=world.tick
                 && (point.count>boundary)==active
                 && point.world.season?.housingVersion==(active ? 1:nil)
+                && (lives.map{point.count>$0} ?? false)==remembers
+                && point.world.lifeStart==(remembers ? world.lifeStart:nil)
+                && point.world.validResidentLives
+                && (!remembers || validLifeRoster(point.world,since:startElapsed))
         }
     }
     var validClock:Bool {
-        guard validHousingHistory else {return false}
+        guard (dynamics ?? 1)<=12,validUpgradeHistory else {return false}
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
         let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil && time.waterworks==nil)
             || (dynamics==8 && time.households==1 && time.hydrology==nil && time.waterworks==nil)
             || (dynamics==9 && time.households==1 && time.hydrology==1 && time.waterworks==nil)
-            || ((dynamics==10 || dynamics==11) && time.households==1 && time.hydrology==1 && time.waterworks==1)
+            || (hasWaterworksVersion && time.households==1 && time.hydrology==1 && time.waterworks==1)
         return compatible && validWaterworksState && validSparrowNestingState && (0...99_999_999_999).contains(anchor) &&
             (0...Season.year*10000).contains(time.elapsed) && (1...Season.pulse).contains(time.span)
             && (0..<12).contains(time.month) && (0..<Season.day).contains(date.time)

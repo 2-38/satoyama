@@ -21,7 +21,7 @@ func waterworksTrials() throws {
     // 1. Mass conservation, zero double-counting, cistern escrow, and downstream river impact.
     do {
         var withPond = Archive.natural(seed: 81, setting: hSetting, region: hiroshima, at: start, zone: zone)
-        Study.require(withPond.dynamics == 11 && withPond.world.hasWaterworks && withPond.world.reservoir.pondStored == 0)
+        Study.require(withPond.dynamics == 12 && withPond.world.hasWaterworks && withPond.world.reservoir.pondStored == 0)
         // Advance to established era >= 2 settlement where pond is active.
         _ = withPond.resume(at: t0 + 200 * Season.day)
         Study.require(withPond.world.waterworksSpec.active && withPond.world.era >= 2)

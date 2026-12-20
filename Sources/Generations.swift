@@ -193,6 +193,10 @@ extension World {
             if record.rng.r()>=chance {continue}
             newArrival(s,host.home)
             record.host=host.id;record.lastWelcome=day;record.lastKind=s
+            if lifeStart != nil {
+                let today=self.day
+                lineage?.members[host.id].life?.remember(.adopted,tick,today)
+            }
             record.adoptions=(record.adoptions ?? 0)+1
             food-=1
             if hasWaterworks {spendWater(0.5,kind:.settlement,floor:0)} else {water-=0.5}

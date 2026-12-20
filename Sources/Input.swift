@@ -187,6 +187,7 @@ extension Game {
                 transitionCamera(to:target)
             }
         case "k":command(23)
+        case "n":if !event.isARepeat {command(343)}
         case "\r":if guide {registerName()} else {familyMenu()}
         case "o":command(43)
         case "l":command(event.modifierFlags.contains(.shift) ? 52:42)
@@ -194,7 +195,8 @@ extension Game {
         case "u":command(17)
         case "i":command(18)
         case "\t","\u{19}":
-            if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
+            if showLife && !hudHidden {lifePanel.step(reverse:event.modifierFlags.contains(.shift))}
+            else if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
             else {nextSparrow(reverse:event.modifierFlags.contains(.shift))}
         case "b":command(19)
         case "v":command(20)
@@ -469,6 +471,10 @@ extension Game {
         if journal && !journalPanel.isHidden && journalPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if showWaterBudget && waterBudgetPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if guide && !lineagePanel.isHidden && lineagePanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if showLife {
+            if jump != nil {return}
+            if !hudHidden && !lifePanel.isHidden && lifePanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        }
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
@@ -514,15 +520,21 @@ extension Game {
             detachCameraTracking(keepDetails:true)
             follow=j
             if event.clickCount>=2 {
+                if showLife {closeDetails()}
                 genealogy=nil
                 familyToggle()
             } else {
                 // Single click: follow smoothly while keeping the user's viewing angle.
                 genealogy=nil
+                if showLife {
+                    if let id=a.identity {lifePanel.selectClicked(id)}
+                    else {closeDetails()}
+                }
                 transitionCamera(to:target)
                 refresh()
             }
         } else if let wild=bestWild {
+            if showLife {closeDetails()}
             let target=renderer.wildlifeLens(wild.animal,world)
             recordViewpointBeforeJump(to:target)
             detachCameraTracking(keepDetails:true)

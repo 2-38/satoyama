@@ -20,6 +20,12 @@ final class LocalTalk:@unchecked Sendable {
             let mask=hours?.reduce(0){$0 | (1<<($1-16))} ?? (decision ? 8:0)
             let suffix=model == .gemma ? "<turn|>\n<|turn>model\n":"<|im_end|>\n<|im_start|>assistant\n"
             let full=Self.prefix(model)+m.text+"\n"+prompt+suffix
+            if m.voices != nil {
+                guard full.utf8.count<=16384 else {end(nil);return}
+                if CommandLine.arguments.contains("life-talk") {
+                    print("life-talk prompt",full.count,"chars",full.utf8.count,"bytes")
+                }
+            }
             ResidentEngine.shared.run(full,mask,handle){line in
                 guard let line else {end(nil);return}
                 if CommandLine.arguments.contains("--report") {print("raw",line["line"] ?? line["choice"] ?? "?")}
@@ -45,15 +51,31 @@ final class LocalTalk:@unchecked Sendable {
         let helped=m.previous == .received
         let past=helped ? "この前はありがとう。":m.previous == .cancelled ? "今日こそ、":""
         let proposals=["夕方に散歩がてら、少し話せる？","よかったら、夕方の散歩に付き合ってくれる？","夕方、川沿いを散歩しない？"]
-        let fallback=walk ? (old ? "また夕方に二人で散歩しない？":past+proposals[(m.receiver+m.started/2400)%3]):meal ? "おなかがすいて。食事を分けてもらえる？":"のどが渇いたな。水を一杯もらえる？"
+        let fallback=m.personalLine(first:true,agree:false) ?? (walk ? (old ? "また夕方に二人で散歩しない？":past+proposals[(m.receiver+m.started/2400)%3]):meal ? "おなかがすいて。食事を分けてもらえる？":"のどが渇いたな。水を一杯もらえる？")
         infer(m.perspective(first:true)+opening+"誘う・頼むならchoice=true。",true){ decision in
             guard let ask=decision["choice"] as? Bool else {end(nil);return}
             if !ask {end(Answer(ask:false,agree:false,request:"",reply:"",fullLines:0,silent:true));return}
             onAsk?()
-            let recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":m.previous == .cancelled ? "「今日こそ」で誘う。":""
+            let recall:String
+            if let voice=m.voices?.first {
+                if voice.received {recall="「"+voice.gratitude+"」から始める。"}
+                else if old {recall="以前も歩いたので「また」を誘いの文中に入れる。質問で終える。"}
+                else if m.previous == .cancelled {recall="前回は歩けなかった。「今度こそ」から始めて誘う。"}
+                else if voice.cautious {recall="「よかったら」など、相手の都合を気遣う。"}
+                else if walk && voice.feeling == .lonely {recall="少し話したい気持ちを短く口にしてから誘う。"}
+                else if walk && voice.feeling == .sadness {recall="一緒にいてほしい気持ちを控えめに添える。"}
+                else if walk && voice.feeling == .worry {recall="気分を変えたいことを短く添える。"}
+                else if walk && voice.feeling == .joy {recall="一緒に歩けたらうれしい気持ちも込める。"}
+                else if walk && voice.feeling == .pride {recall="聞いてほしい話があると短く添える。"}
+                else if walk && voice.goal == .family && m.text.contains("家族") {recall="二人でゆっくり過ごしたいことを添える。"}
+                else {recall="過去のことに触れずに話す。"}
+            } else {
+                recall=old ? "前にも二人で歩いた。今度も一緒に歩きたい。例「この前も楽しかったね。夕方にまた散歩しない？」":helped ? "「この前はありがとう」から始める。":m.previous == .cancelled ? "「今日こそ」で誘う。":""
+            }
             let voice=m.firstStyle ?? "穏やかな口調。"
             let tone=m.secondStyle ?? "穏やかな口調。"
-            phrase(m.perspective(first:true)+voice+recall+subject+"質問は一つだけ。",true,false){ raw,genuine in
+            let request=m.voices==nil ? recall+subject:subject+recall
+            phrase(m.perspective(first:true)+voice+request+"質問は一つだけ。",true,false){ raw,genuine in
                 let line=genuine ? raw:fallback
                 let prior=m.perspective(first:false)+"相手から「"+line+"」と声を掛けられた。あなたは返答側。"
                 let choicePrompt=busy ? "あなたは先約があり手が離せない。今は頼みを断るならchoice=false。承諾ならtrue。":"相手への気持ち、記憶、予定と気質から引き受けるならchoice=true。断るならfalse。"
@@ -62,10 +84,12 @@ final class LocalTalk:@unchecked Sendable {
                     if let time {scene.rendezvous=time}
                     let hour=scene.hourLabel
                     let role=ok ? (walk ? "承諾した。誘いへの一言に続けて「"+hour+"に橋で会おう」と伝える。":meal ? "食事を運ぶと承諾した。相手への短い返事と「ご飯を持ってくるね。」を言う。":"水を運ぶと承諾した。相手への短い返事と「水を汲んでくるね。」を言う。"):"今回は断る。「ごめん」から始めて今は難しいと伝える。お願いや約束はしない。相手の空腹や渇きには触れない。"
-                    phrase(prior+tone+role+"実際の返事の台詞だけ。",false,ok,scene){ text,accepted in
+                    let memory=ok && m.voices?.second.received==true ? "以前助けてもらったお礼を一言添える。":""
+                    phrase(prior+tone+role+memory+"実際の返事の台詞だけ。",false,ok,scene){ text,accepted in
                         let original=accepted && !text.contains(line)
                         let reply=ok ? (walk ? "いいね。"+hour+"に橋で会おう。":meal ? "うん、ご飯を持ってくるよ。":"それなら水を汲んでくるね。"):(busy ? "ごめん、先に済ませたい用事があるんだ。":"ごめん、今はちょっと難しいな。")
-                        let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:reply,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original,proposed:time,confirmed:confirmation)
+                        let repair=scene.personalLine(first:false,agree:ok) ?? reply
+                        let answer=Answer(ask:true,agree:ok,request:line,reply:original ? text:repair,fullLines:(genuine ? 1:0)+(original ? 1:0),firstGenerated:genuine,replyGenerated:original,proposed:time,confirmed:confirmation)
                         end(answer)
                     }
                 }

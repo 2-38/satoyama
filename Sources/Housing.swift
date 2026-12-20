@@ -223,13 +223,14 @@ extension World {
         let front=entrance(j)
         guard season?.housingVersion==1 else {return front}
         guard hasBridge || people[worker].p.x*front.x>=0 else {return nil}
-        let crew=people.indices.filter{other in
-            other != worker && worksAt(people[other],front)
+        var crew=[Float]()
+        for i in people.indices where i != worker && worksAt(people[i],front) {
+            crew.append(people[i].goal.x)
+            if crew.count==3 {return nil}
         }
-        guard crew.count<3 else {return nil}
         for offset in 0..<3 {
             let spot=front+P(Float((worker+offset)%3-1)*1.85,0)
-            if crew.allSatisfy({abs(people[$0].goal.x-spot.x)>1.1}) {return spot}
+            if crew.allSatisfy({abs($0-spot.x)>1.1}) {return spot}
         }
         return nil
     }

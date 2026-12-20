@@ -148,6 +148,8 @@ final class Game:MTKView,MTKViewDelegate {
     let conversationPanel=ConversationPanel()
     let journalPanel=JournalPanel()
     let lineagePanel=LineagePanel()
+    let lifePanel=LifePanel()
+    var showLife=false
     var journalFilter=JournalFilter()
     var journalSelectedEvent:Int?
     var journalCameraBookmarkID:UUID?
@@ -319,9 +321,15 @@ final class Game:MTKView,MTKViewDelegate {
             let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
             lineagePanel.update(self,available:space,scale:min(k,1.15))
         }
-        let detail = !journalPanel.isHidden ? journalPanel.frame : (!lineagePanel.isHidden ? lineagePanel.frame : (!waterBudgetPanel.isHidden ? waterBudgetPanel.frame : (conversationPanel.isHidden ? (chart.isHidden ? logScroll.frame:chart.frame):conversationPanel.frame)))
-        buttons[41]?.isHidden=chart.isHidden && log.isHidden && conversationPanel.isHidden && journalPanel.isHidden && lineagePanel.isHidden && waterBudgetPanel.isHidden
-        buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
+        if !lifePanel.isHidden {
+            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
+            lifePanel.update(self,available:space,scale:min(k,1.15))
+        }
+        let details:[NSView]=[journalPanel,lineagePanel,lifePanel,waterBudgetPanel,conversationPanel,chart,logScroll]
+        if let detail=details.first(where:{!$0.isHidden})?.frame {
+            buttons[41]?.isHidden=false
+            buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
+        } else {buttons[41]?.isHidden=true}
         for (view,plate) in plates {
             plate.isHidden=view.isHidden
             if plate.frame != view.frame {plate.frame=view.frame}
@@ -378,6 +386,8 @@ final class Game:MTKView,MTKViewDelegate {
         hud.interactiveContainers.append(waterBudgetPanel)
         lineagePanel.prepare(self);panel(lineagePanel);lineagePanel.isHidden=true
         hud.interactiveContainers.append(lineagePanel)
+        lifePanel.prepare(self);panel(lifePanel);lifePanel.isHidden=true
+        hud.interactiveContainers.append(lifePanel)
         panel(top);panel(controls)
         panel(globeBar);globeBar.isHidden=true
         func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
@@ -459,6 +469,7 @@ final class Game:MTKView,MTKViewDelegate {
         addItem("全景　G",9)
         addItem(world.hasBridge ? "橋のそば　R":"川のそば　R",10)
         addItem("住民を追う　L",42,world.population>0,follow != nil && !portraitMode)
+        addItem("住民の人生　N",343,canOpenLifePanel,showLife)
         addItem(portraitMode && follow != nil ? "次の住民や犬猫の顔を見る　⇧L":"住民や犬猫の顔を見る　⇧L",52,!world.people.isEmpty,portraitMode && follow != nil)
         addItem("野生動物を追う　V",20,true,wildlifeID != nil)
         addItem("野鳥を追う　O",43,!Watch.slots(world).isEmpty,watchBird)
@@ -480,14 +491,18 @@ final class Game:MTKView,MTKViewDelegate {
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
         window?.makeFirstResponder(self)
     }
-    func closeDetails(){
+    func closeDetails(cancelLifeJump:Bool=true){
+        if showLife {
+            showLife=false
+            lifePanel.dismiss(cancelJump:cancelLifeJump)
+        }
         autoTalkEnd=nil
         guide=false;journal=false;census=false;genealogy=nil;showTalk=false;watchTalk=false;showWaterBudget=false
         renderer.compareLineage=nil
     }
     func back(){
         if creation != nil {finishCreation()}
-        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !lineagePanel.isHidden || !waterBudgetPanel.isHidden {
+        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !lineagePanel.isHidden || !waterBudgetPanel.isHidden || showLife {
             if pendingMoment != nil {cancelMomentJump()}
             closeDetails()
         }
@@ -528,8 +543,11 @@ final class Game:MTKView,MTKViewDelegate {
     @objc func choose(_ sender:NSButton){ command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag);window?.makeFirstResponder(self) }
     func command(_ j:Int){
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
+        if j==343 {toggleLifePanel();return}
+        let familyFromLife=j==23 && showLife ? lifePanel.visibleID:nil
         let preJumpPose=currentViewpointPose()
         if hudHidden && [1,2,3,4,8,11,16,19,22,23,26,40,340].contains(j) {command(15)}
+        if j==8 && showLife && replay != nil {lifePanel.returnToLive(keepOpen:false);return}
         if [11,19,22,23,26,340].contains(j) {
             let open=(j==11 && journal)||(j==19 && census)||(j==22 && guide)||(j==23 && genealogy != nil)||(j==26 && showTalk)||(j==340 && showWaterBudget)
             closeDetails();summaryOpen=false;tool=0;renderer.preview = .zero
@@ -621,7 +639,10 @@ final class Game:MTKView,MTKViewDelegate {
         case 14: if replay==nil { save(true) } else { say("過去再生中は保存しません") }
         case 21:toggleTalk()
         case 22: watchTalk=false;showTalk=false;guide.toggle();genealogy=nil;census=false;journal=false;if guide {syncSelectedLineageOnOpen()}
-        case 23: showTalk=false;guide=false;familyToggle()
+        case 23:
+            showTalk=false;guide=false
+            if let id=familyFromLife {selectFamily(Selection(group:0,id:id))}
+            else {familyToggle()}
         case 24:preferences.show()
         case 28:localAccess(0)
         case 40:summaryOpen.toggle();closeDetails()
@@ -733,6 +754,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     @objc func seek(){
         guard replay != nil else { return }
+        if showLife {lifePanel.willScrub();releaseFollow()}
         pendingMoment?.job.cancel();pendingMoment=nil;activeMoment=nil
         pendingLineagePostAction=nil;renderer.compareLineage=nil
         renderer.resetWeatherBlend()
@@ -766,6 +788,7 @@ final class Game:MTKView,MTKViewDelegate {
             journalPanel.isHidden=true
             waterBudgetPanel.isHidden=true
             lineagePanel.isHidden=true
+            lifePanel.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
             info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
             globeButtons[913]?.title=volcanic ? " 火山有":" 火山無"
@@ -851,12 +874,13 @@ final class Game:MTKView,MTKViewDelegate {
         journalPanel.isHidden = !journal
         waterBudgetPanel.isHidden = !showWaterBudget
         lineagePanel.isHidden = !guide
+        lifePanel.isHidden = !showLife
         validateActiveLineageComparison()
         if showTalk {
             nextLogHidden=true
             if let job=w.council, job.complete, w.tick-job.at>24 {watchTalk=false}
         }
-        if showWaterBudget || journal || guide {nextLogHidden=true}
+        if showWaterBudget || journal || guide || showLife {nextLogHidden=true}
         log.isHidden=nextLogHidden
         var logChanged=false
         if !nextLogHidden && log.stringValue != nextLogText {
@@ -864,7 +888,8 @@ final class Game:MTKView,MTKViewDelegate {
             logChanged=true
         }
         var msg=CACurrentMediaTime()<until ? status:""
-        if let j=follow,j<w.people.count {
+        if let j=follow,w.people.indices.contains(j),
+           !showLife || portraitMode || w.people[j].identity != lifePanel.visibleID {
             let a=w.people[j]
             let who=w.resident(a).map{"\($0.name) #\($0.id+1)"} ?? ((a.species==1 ? "犬":"猫")+" #"+String(a.pet?.id ?? 0))
             if portraitMode {
@@ -916,8 +941,8 @@ final class Game:MTKView,MTKViewDelegate {
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}
-        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(guide)|\(showWaterBudget)|\(renderer.compareLineage ?? -1)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
-        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal || guide || showWaterBudget {
+        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(guide)|\(showWaterBudget)|\(showLife)|\(renderer.compareLineage ?? -1)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
+        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal || guide || showWaterBudget || showLife {
             lastLayoutKey=layoutKey
             alignGlass()
         }
@@ -1049,6 +1074,12 @@ final class Game:MTKView,MTKViewDelegate {
         // with the vessel without dragging the horizon round at a turn.
         renderer.camera.center=Passage.camera(w,fraction).center
     }
+    func centerTrackedActor(_ w:World,_ dt:Double) {
+        if let j=follow,w.people.indices.contains(j) {
+            let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.familyTime) ?? 0.39)
+            renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
+        }
+    }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){}
     func draw(in view:MTKView){
         let now=CACurrentMediaTime()
@@ -1121,10 +1152,7 @@ final class Game:MTKView,MTKViewDelegate {
                 say("追跡していた生き物が視界から離れました")
             }
         }
-        if let j=follow,j<w.people.count {
-            let target=pos(w.people[j].p)+up*(w.resident(w.people[j])?.stature(w.familyTime) ?? 0.39)
-            renderer.camera.center+=(target-renderer.camera.center)*min(1,Float(dt)*9)
-        }
+        centerTrackedActor(w,dt)
         if renderer.underground.mode != 0 {renderer.camera=renderer.underground.camera; if renderer.showWater && renderer.underground.mode==1 {renderer.camera.radius=27;renderer.camera.center.x=4}}
         if !testing && now-soundAt>0.05 {
             soundAt=now
@@ -1147,7 +1175,9 @@ final class Game:MTKView,MTKViewDelegate {
             renderLiveFrame(w,t,dt,now,drawable)
         }
     }
-    private func renderLiveFrame(_ w:World,_ t:Float,_ dt:Double,_ now:Double,_ drawable:CAMetalDrawable) {
+    // The interactive view and windowless studies use the same tracking and
+    // occlusion correction. Only the interactive caller presents a drawable.
+    func renderTrackedScene(_ w:World,_ t:Float,_ dt:Double,_ now:Double,_ texture:MTLTexture)->MTLCommandBuffer {
         let orbit=renderer.camera
         if let j=follow,w.people.indices.contains(j),renderer.underground.mode==0 {
             // Look ahead along a neighbour's gait so we can rise gently
@@ -1179,13 +1209,14 @@ final class Game:MTKView,MTKViewDelegate {
             if wide>0 && orbit.radius<7 && a.species==0 && !watchTalk && !manualHold {
                 // Find a shoulder-level view of the hands as well as the face.
                 // Avoid pitching steeply above a cup when another resident passes.
-                let scene=ConversationView(w,a,a,cachedPaving:renderer.currentPaving)
+                let inLife=showLife && a.identity==lifePanel.visibleID
+                let scene=ConversationView(w,a,a,t,cachedPaving:renderer.currentPaving,singleTraffic:inLife)
                 let limit:Float=reduceMotion ? 0.34:1.32
                 var best=Float.infinity
                 for angle:Float in [followAngle,0,0.35,-0.35,0.67,-0.67,1.02,-1.02,1.32,-1.32] where abs(angle)<=limit {
                     var candidate=orbit
                     candidate.yaw+=angle
-                    let cost=scene.score(candidate.eye)+abs(angle)*0.44+abs(angle-followAngle)*0.36
+                    let cost=scene.score(candidate.eye,traffic:inLife)+abs(angle)*0.44+abs(angle-followAngle)*0.36
                     if cost>=best || distance(candidate.unobstructed(w).eye,candidate.eye)>0.01 {continue}
                     best=cost;offset=angle
                 }
@@ -1217,11 +1248,15 @@ final class Game:MTKView,MTKViewDelegate {
         renderer.portraitLens.elapsed=Float(dt)
         renderer.portraitLens.reduced=reduceMotion
         let weatherStep:Float=(!frozen && !testing && creation==nil && jump==nil && cameraTransition==nil) ? Float(dt):0
-        let cmd=renderer.draw(w,drawable.texture,portrait:watchTalk ? nil:follow,weatherFadeStep:weatherStep)
+        let cmd=renderer.draw(w,texture,portrait:watchTalk ? nil:follow,weatherFadeStep:weatherStep)
         viewpointTour.markRenderedFrame()
         lastView = renderer.portraitView ?? renderer.camera
         renderer.glance=nil
         renderer.camera=orbit
+        return cmd
+    }
+    private func renderLiveFrame(_ w:World,_ t:Float,_ dt:Double,_ now:Double,_ drawable:CAMetalDrawable) {
+        let cmd=renderTrackedScene(w,t,dt,now,drawable.texture)
         cmd.addCompletedHandler{ [gate] _ in gate.signal() }
         measurements?.sample(cmd,drawable)
         cmd.present(drawable);cmd.commit();frames+=1

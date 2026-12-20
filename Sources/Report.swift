@@ -53,6 +53,9 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,portrait:Int?=nil,_ fr
 func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "usability" { try usabilityStudy(renderer); return }
     if mode == "viewpoints" { try viewpointStudy(renderer); return }
+    if mode == "life-panel" { try lifePanelStudy(renderer); return }
+    if mode == "life-portraits" { try lifePortraitStudy(renderer); return }
+    if mode == "life-talk" { try lifeTalkStudy(); return }
     if mode == "journal" { try journalStudy(renderer); return }
     if mode == "viewpoints-tour" { try viewpointTourStudy(renderer); return }
     if mode == "observe-integrate" { try observeIntegrationStudy(renderer); return }

@@ -32,8 +32,99 @@ struct Meeting:Codable {
     var plannedWalk:Bool?=nil
     var bridgeArrival:Bool?=nil
     var kitchen:Int?=nil
+    // A private view of each person's memory while choosing and checking the
+    // two lines. The recorded agreement needs the decisions, not these views.
+    var voices:TalkVoices?=nil
+    private enum CodingKeys:String,CodingKey {
+        case started,helper,receiver,site,text,meal,rendezvous,slots
+        case firstStyle,secondStyle,plannedWalk,bridgeArrival,kitchen
+    }
     var item:String {rendezvous != nil ? "散歩":meal==true ? "食事":"水"}
     var source:String {meal==true ? "台所":"水場"}
+}
+
+struct TalkVoice {
+    let purpose:LifePurpose,goal:LifeGoal,mood:LifeMood,strength:Int,trust:Int
+    let exchange:LifeEvent?,daysAgo:Int?
+
+    init(_ life:ResidentLife,with other:Int,at tick:Int,day:Int) {
+        purpose=life.purpose;goal=life.goal;mood=life.mood;strength=life.strength;trust=life.trust(other)
+        // A friend may have fallen out of the short list of bonds while an
+        // important episode still survives in the resident's own memories.
+        let last=life.lastExchange(with:other) ?? life.memories.last{$0.other==other && $0.kind.exchange}
+        if let last,last.other==other,last.tick<=tick,last.day<=day,last.kind.exchange {
+            exchange=last.kind;daysAgo=day-last.day
+        } else {exchange=nil;daysAgo=nil}
+    }
+
+    var received:Bool {exchange == .receivedMeal || exchange == .receivedWater}
+    var cautious:Bool {trust<0 || (exchange == .turnedDown && (daysAgo ?? 0)<4)}
+    var gratitude:String {
+        if daysAgo==0 {return "今日はありがとう。"}
+        return (daysAgo ?? 0)>14 ? "あのときはありがとう。":"この前はありがとう。"
+    }
+    var feeling:LifeMood {strength<20 ? .calm:mood}
+
+    // Awareness of a person's history is directional. Someone who gave help
+    // must not thank the other person for giving it, even when roles reverse.
+    var prompt:String {
+        let bond=trust>=35 ? "相手をとても信頼している":trust>0 ? "相手に親しみがある":trust<0 ? "相手には少し遠慮がある":"まだ気心を探っている"
+        let last:String
+        switch exchange {
+        case .receivedWater:last="この人から水をもらった。"
+        case .receivedMeal:last="この人から食事をもらった。"
+        case .gaveWater:last="自分がこの人に水を届けた。"
+        case .gaveMeal:last="自分がこの人に食事を届けた。"
+        case .walked:last="二人で散歩した。"
+        case .declined:last="自分が断った。"
+        case .turnedDown:last="自分が断られた。相手の都合に配慮する。"
+        case .cancelledWalk:last="二人の散歩は中止になった。"
+        case .cancelledHelp:last="受け渡しは中止になった。"
+        default:last="思い出には触れない。"
+        }
+        let state=feeling == .calm && mood != .calm ? "落ち着いてきた":mood.label
+        return "今の自分は\(state)。将来の望みは「\(purpose.label)」。目下の目標は「\(goal.label)」。\(bond)。この人との自分の記憶：\(last)気持ちを口調ににじませる。目標や受け渡しの経緯は話さない。"
+    }
+}
+
+struct TalkVoices {
+    let first,second:TalkVoice
+    func speaker(_ isFirst:Bool)->TalkVoice {isFirst ? first:second}
+
+    // The need and walking route still delimit eligible pairs. Preferences
+    // only reorder those neighbours; they grant neither consent nor supplies.
+    func deliveryPreference(meal:Bool,busy:Bool)->Float {
+        var score=Float(first.trust)*0.018
+        if first.received {score+=0.4}
+        if first.cautious {score-=0.7}
+        if second.goal == (meal ? .fields:.water) {score+=0.55}
+        if busy {score-=3}
+        return score
+    }
+
+    func invitationPreference(family:Bool)->Float {
+        var score=Float(first.trust)*0.014
+        if first.goal == .friends || (first.goal == .family && family) {score+=1.3}
+        let intensity=min(1,Float(first.strength)/35)
+        if first.mood == .lonely {score+=1.2*intensity}
+        if first.mood == .joy || first.mood == .pride {score+=0.35*intensity}
+        if first.mood == .worry || first.mood == .sadness {score+=(first.trust>0 ? 0.6 : -0.3)*intensity}
+        if first.received {score+=0.8}
+        if first.exchange == .cancelledWalk {score+=0.5}
+        if first.exchange == .walked {score+=(first.daysAgo ?? 0)<2 ? -0.65:0.4}
+        if first.cautious {score-=1.2}
+        return score
+    }
+}
+
+extension World {
+    func busyForDelivery(_ p:Person)->Bool {["普請","畑仕事","通勤","荷運び"].contains(p.intent)}
+
+    func talkVoices(_ first:Resident,_ second:Resident)->TalkVoices? {
+        guard lifeStart != nil,first.id != second.id,let a=first.life,let b=second.life else {return nil}
+        return TalkVoices(first:TalkVoice(a,with:second.id,at:tick,day:day),
+                          second:TalkVoice(b,with:first.id,at:tick,day:day))
+    }
 }
 struct Agreement:Codable {
     let meeting:Meeting,answer:Answer
@@ -51,6 +142,7 @@ struct Agreement:Codable {
 extension World {
     func available(_ a:Person)->Bool {
         guard let m=resident(a),m.alive,m.age(familyTime)>=18,a.trip==nil,a.crossing==nil,a.flee<tick else {return false}
+        if lifeStart != nil && a.atCup != nil {return false}
         return abs(a.p.x)>3.8 && abs(a.p.x)<13 && abs(a.p.y)<1.58
     }
     // Score only the current walking segment. Do not step the simulation or
@@ -70,21 +162,49 @@ extension World {
         let (x,l)=estimate(a), (y,r)=estimate(b)
         return min(l,r)*(1-smooth(3.45,5,distance(x,y)))
     }
-    func kitchen(_ position:P) -> Int? {
+    func kitchen(_ position:P,courier:P?=nil) -> Int? {
         guard season != nil else {
             let j=position.x>0 ? 0:1
             return lots[j].use == .home ? j:nil
         }
-        return lots.indices.filter { j in
+        let homes=lots.indices.filter { j in
             lots[j].use == .home && position.x*site(j).x>0 &&
             distance(entrance(j),position)<16
-        }.min {distance(entrance($0),position)<distance(entrance($1),position)}
+        }
+        func nearest(_ a:Int,_ b:Int)->Bool {
+            distance(entrance(a),position)<distance(entrance(b),position)
+        }
+        // For a new delivery along a paved street the closest doorway may
+        // be across traffic. Prefer a home on the pair's existing sidewalk.
+        if lifeStart != nil,city,let courier,position.x*courier.x>0,
+           abs(position.x)>5.16,abs(courier.x)>5.16 {
+            let row=Walkway.row(position)
+            if Walkway.row(courier)==row,abs(position.y-row)>=Walkway.side,abs(courier.y-row)>=Walkway.side,
+               (position.y-row)*(courier.y-row)>0,
+               let home=homes.filter({ i in
+                   let door=entrance(i)
+                   return Walkway.row(door)==row && (door.y-row)*(position.y-row)>0 &&
+                       distance(door,Walkway.project(door,era))<0.39
+               }).min(by:nearest) {return home}
+        }
+        return homes.min(by:nearest)
     }
     func kitchenOpen(_ m:Meeting)->Bool {
         guard m.meal==true else {return true}
         if season==nil {return lots[m.site.x>0 ? 0:1].use == .home}
         guard let i=m.kitchen,lots.indices.contains(i) else {return false}
         return lots[i].use == .home && distance(entrance(i),m.site)<0.02
+    }
+    // Reaching a kitchen on the next street involves a detour down the
+    // riverside path in both directions. Allow at most one extra 48 s window.
+    // Keep an agreement inherited from before the upgrade on its old clock.
+    func deliveryLimit(_ m:Meeting)->Int {
+        guard let start=lifeStart,m.started>=start,m.meal==true,
+              let i=m.kitchen,lots.indices.contains(i),abs(Walkway.row(m.site))>=10 else {return 480}
+        let bank=P(copysign(Walkway.bankX,m.site.x),0)
+        let corner=P(bank.x,Walkway.row(entrance(i)))
+        let oneWay=approachTime(bank,corner)+approachTime(corner,entrance(i))
+        return 480+min(480,2*oneWay)
     }
     func meeting(_ mealOnly:Bool?=nil,ahead:Int=0)->Meeting? {
         guard era>=1,!activeHazard,council?.complete != false,hour>5,hour<20 else {return nil}
@@ -93,39 +213,50 @@ extension World {
         for b in group.sorted(by:{max($0.thirst,$0.hunger)>max($1.thirst,$1.hunger)}) {
             let meal=mealOnly ?? (b.hunger>b.thirst && food>=2 || water<2)
             guard (meal ? b.hunger:b.thirst)>0.26,(meal ? food:water)>=2 else {continue}
-            guard let a=group.filter({$0.identity != b.identity && $0.p.x*b.p.x>0 && distance($0.p,b.p)<3.8 && $0.thirst<0.86}).min(by:{distance($0.p,b.p)-presence($0,b,ahead)*3 < distance($1.p,b.p)-presence($1,b,ahead)*3}),
-                let x=resident(a),let y=resident(b) else {continue}
+            guard let y=resident(b) else {continue}
+            func cost(_ p:Person)->Float {
+                let travel=distance(p.p,b.p)-presence(p,b,ahead)*3
+                guard lifeStart != nil,let r=resident(p),let voices=talkVoices(y,r) else {return travel}
+                return travel-voices.deliveryPreference(meal:meal,busy:busyForDelivery(p))
+            }
+            guard let a=group.filter({$0.identity != b.identity && $0.p.x*b.p.x>0 && distance($0.p,b.p)<3.8 && $0.thirst<0.86}).min(by:{cost($0)<cost($1)}),
+                let x=resident(a) else {continue}
+            let voices=talkVoices(y,x)
             func profile(_ m:Resident)->String {
                 let v=m.personality
                 return "\(m.age(familyTime))歳 好奇心\(Int(v.x*100)) 社交性\(Int(v.y*100)) 慎重さ\(Int(v.z*100))"
             }
             var site=P((b.p.x>0 ? 1:-1)*(meal ? 8.18:4.08),meal ? -1.24:(b.p.y<0 ? -1.28:1.28))
-            let kitchenID=meal ? kitchen(b.p):nil
+            let kitchenID=meal ? kitchen(b.p,courier:a.p):nil
             if meal {
                 guard let parcel=kitchenID else {continue}
                 if season != nil {site=entrance(parcel)}
             }
             var prior="なし"
-            if let old=council,[old.meeting.helper,old.meeting.receiver].contains(where:{$0==x.id || $0==y.id}) {
+            if lifeStart==nil,let old=council,[old.meeting.helper,old.meeting.receiver].contains(where:{$0==x.id || $0==y.id}) {
                 prior=old.answer.reply+" "+old.description+" "+old.receipt
             }
-            let pair=memory?.last(where:{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id])})
-            if let old=pair {
+            if lifeStart==nil,let old=memory?.last(where:{Set([$0.meeting.helper,$0.meeting.receiver])==Set([x.id,y.id])}) {
                 prior="前回"+(old.meeting.helper==x.id ? "相手":"依頼者")+"が運び手候補、"+old.meeting.item+"、"+old.description
             }
-            let busy=["普請","畑仕事","通勤","荷運び"].contains(a.intent)
+            let busy=busyForDelivery(a)
             let relation=x.partner==y.id ? "夫婦":x.parents.contains(y.id) || y.parents.contains(x.id) ? "親子":x.household==y.household ? "同居":"近所"
             let recent=hazards.last.map{tick-$0.tick<1200} ?? false
             let context="""
             \(eras[era])。\(relation)の二人が道端で話す。\(meal ? "台所":"水場")まで\(Int(distance(a.p,site))+1)メートル。
             先に話す人は\(profile(y)) 渇き\(Int(b.thirst*100))％。相手は\(profile(x)) 渇き\(Int(a.thirst*100))％。
             依頼品は\(meal ? "食事":"水")一人分だけ。依頼者の空腹\(Int(b.hunger*100))％。相手の用事は\(a.intent)、\(busy ? "先約あり、今は忙しい":"手が空いている")。
-            二人の知る備蓄は水\(Int(water))、食料\(Int(food))。最近の災害\(recent ? "あり":"なし")。前の約束と結果は\(prior)。
+            二人の知る備蓄は水\(Int(water))、食料\(Int(food))。最近の災害\(recent ? "あり":"なし")。\(lifeStart==nil ? "前の約束と結果は"+prior+"。":"")
             """
-            let score=max(b.thirst,b.hunger)+0.44*presence(a,b,ahead)
+            var score=max(b.thirst,b.hunger)+0.44*presence(a,b,ahead)
+            if let voices {
+                let need=meal ? b.hunger:b.thirst
+                score=need+0.44*presence(a,b,ahead)+0.055*voices.deliveryPreference(meal:meal,busy:busy)
+                if need>=0.70 {score+=1}
+            }
             if score<=rank {continue}
             rank=score
-            best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice,kitchen:season==nil ? nil:kitchenID)
+            best=Meeting(started:tick,helper:x.id,receiver:y.id,site:site,text:context,meal:meal,firstStyle:y.voice,secondStyle:x.voice,kitchen:season==nil ? nil:kitchenID,voices:voices)
         }
         return best
     }
@@ -135,10 +266,12 @@ extension World {
     // Never forecast a future tick, reserve inventory or detain either walker.
     func nextConversation(ahead:Int)->Meeting? {
         guard let walk=invitation(ahead:ahead) else {return meeting(ahead:ahead)}
-        guard let air=atmosphere,air.nearRain(precipitation,ahead),
-              let care=meeting(ahead:ahead),
-              let receiver=people.first(where:{$0.identity==care.receiver}),
-              (care.meal==true ? receiver.hunger:receiver.thirst)>=0.5,
+        let rainSoon=atmosphere?.nearRain(precipitation,ahead) == true
+        guard lifeStart != nil || rainSoon,let care=meeting(ahead:ahead),
+              let receiver=people.first(where:{$0.identity==care.receiver}) else {return walk}
+        let need=care.meal==true ? receiver.hunger:receiver.thirst
+        if lifeStart != nil && need>=0.70 {return care}
+        guard rainSoon,need>=0.5,
               let helper=people.first(where:{$0.identity==care.helper}),
               presence(helper,receiver,ahead)>0.25 else {return walk}
         return care
@@ -171,12 +304,21 @@ extension World {
             return food>18 && water>18 ? nil:"reserves"
         }
         if !kitchenOpen(m) {return "kitchen"}
+        if m.voices != nil && busyForDelivery(a) != m.text.contains("先約あり") {return "schedule"}
         if !((m.meal==true ? b.hunger:b.thirst)>0.18) {return "need-met"}
         if !(distance(a.p,b.p)<5) {return "apart"}
         return a.p.x*m.site.x>0 && b.p.x*m.site.x>0 ? nil:"bank"
     }
     mutating func assignmentStep(){
         guard var job=council,!job.complete else {return}
+        // Only the transition out of an active conversation is consequential.
+        // This includes early exits for a hazard, a missed walk or a lost kitchen.
+        let initialPhase=job.phase
+        defer {
+            if lifeStart != nil && job.complete && job.answer.ask && job.answer.silent != true {
+                finishResidentAgreement(job,from:initialPhase)
+            }
+        }
         let m=job.meeting
         if let t=m.rendezvous {
             stroll(&job,tick+untilAppointment(t))
@@ -185,7 +327,7 @@ extension World {
             return
         }
         let meal=m.meal==true
-        guard !activeHazard,kitchenOpen(m),tick-m.started<480,
+        guard !activeHazard,kitchenOpen(m),tick-m.started<deliveryLimit(m),
               let i=people.firstIndex(where:{$0.identity==m.helper}),
               let j=people.firstIndex(where:{$0.identity==m.receiver}),
               people[i].flee<tick,people[j].flee<tick,people[i].trip==nil,people[j].trip==nil else {
@@ -325,6 +467,7 @@ extension Archive {
             m.bridgeArrival=true
             dynamics=max(dynamics ?? 1,6)
         }
+        m.voices=nil
         let job=Agreement(meeting:m,answer:a,phase:!a.ask ? (m.rendezvous != nil ? 15:5):(m.rendezvous != nil ? 10:0),at:world.tick)
         let event=Event(tick:world.tick,kind:10,p:m.site,agreement:job)
         commands.append(event);world.act(event)
@@ -339,6 +482,15 @@ extension Meeting {
     enum Previous {case none,received,delivered,cancelled,walked}
     var previous:Previous {
         guard rendezvous != nil else {return .none}
+        if let voice=voices?.first {
+            switch voice.exchange {
+            case .receivedMeal,.receivedWater:return .received
+            case .gaveMeal,.gaveWater:return .delivered
+            case .walked:return .walked
+            case .cancelledWalk:return .cancelled
+            default:return .none
+            }
+        }
         if text.contains("前の散歩は中止") {return .cancelled}
         if text.contains("相手が招待者に") {return .received}
         if text.contains("招待者が相手に") {return .delivered}
@@ -346,6 +498,12 @@ extension Meeting {
         return .none
     }
     func perspective(first:Bool)->String {
+        if let voice=voices?.speaker(first) {
+            let role:String
+            if rendezvous != nil {role=first ? "あなたが散歩に誘う。":"あなたは散歩に誘われた。"}
+            else {role=first ? "あなたが今頼む。":"あなたは頼まれた。"}
+            return role+voice.prompt
+        }
         guard rendezvous != nil else {return first ? "あなたが今頼む側。":"相手が今頼む側。"}
         let position=first ? "あなたが散歩に誘う側。":"あなたは散歩に誘われた側。"
         switch previous {
@@ -357,11 +515,64 @@ extension Meeting {
             return position+(recipient ? "以前あなたが相手から受け取った。":"以前あなたが相手に届けた。")+"今日は散歩だけ。品物や受け渡しの話はしない。"
         }
     }
+    // The local model is asked to make both decisions. These sentences repair
+    // wording only, without manufacturing a request, a promise or consent.
+    func personalLine(first:Bool,agree:Bool)->String? {
+        guard let voice=voices?.speaker(first) else {return nil}
+        let careful=voice.cautious || (first ? firstStyle:secondStyle)?.contains("慎重")==true
+        let warm=voice.feeling == .joy || voice.feeling == .pride
+        if first {
+            if rendezvous != nil {
+                if voice.received {return voice.gratitude+"夕方に一緒に散歩しない？"}
+                if voice.exchange == .walked {return "夕方にまた二人で散歩しない？"}
+                if voice.exchange == .cancelledWalk {return "今日こそ、夕方に散歩しない？"}
+                if careful {return "よかったら、夕方に散歩しませんか？"}
+                if voice.feeling == .lonely || voice.feeling == .sadness {return "少し話したいな。夕方に散歩しない？"}
+                if voice.feeling == .worry {return "少し聞いてほしいな。夕方に散歩しない？"}
+                if warm {return "ねえ、夕方に一緒に散歩しない？"}
+                return voice.goal == .friends ? "夕方に話しながら散歩しない？":"夕方に川沿いを散歩しない？"
+            }
+            let start=voice.received ? voice.gratitude:careful ? "手が空いていたら、":""
+            return start+(meal==true ? "食事を分けてもらえる？":"水を一杯もらえる？")
+        }
+        if !agree {
+            if text.contains("先約あり") {return "ごめんね、先に済ませたい用事があるんだ。"}
+            return careful ? "ごめんなさい。今は難しいです。":"ごめんね、今はちょっと難しいな。"
+        }
+        let start=voice.received ? voice.gratitude:careful ? "ええ、":warm ? (rendezvous==nil ? "いいよ。":"いいね。"):"うん、"
+        if rendezvous != nil {return start+hourLabel+"に橋で会おう。"}
+        return start+(meal==true ? "ご飯を持ってくるね。":"水を汲んでくるね。")
+    }
     // History may colour the invitation. Keep delivery verbs and ambiguous
     // acknowledgements out of proposals, especially when the roles reverse.
     func coherentRecall(_ line:String,_ first:Bool)->Bool {
-        guard rendezvous != nil else {return true}
         func has(_ words:[String])->Bool {words.contains(where:line.contains)}
+        if let voice=voices?.speaker(first) {
+            if has(["目標","信頼度","記憶","気持ちを","数値","点数","社交性","受け渡し","前回","いつも","久しぶり","さっき","先日","毎回"]) {return false}
+            // A delivery or a missed appointment isn't evidence of a walk.
+            if voice.exchange != .walked && has(["歩いた","歩けた","散歩した","会えた","会った","楽しかった","また一緒","また歩","また散歩","また二人","今度も","前も"]) {return false}
+            if has(["また"]) && !has(["また今度","またの機会"]) {
+                let prior:LifeEvent
+                if rendezvous != nil {prior = .walked}
+                else if first {prior=meal==true ? .receivedMeal:.receivedWater}
+                else {prior=meal==true ? .gaveMeal:.gaveWater}
+                if voice.exchange != prior {return false}
+            }
+            if voice.exchange != .cancelledWalk && has(["今日こそ","今度こそ"]) {return false}
+            if has(["渡した","届けた","運んだ","くれた","くれて","あげた","もらった","もらって","差し入れ","助かっ","お返し","お礼","中止","断った","断られ"]) {return false}
+            let thanks=has(["ありがと","感謝","有難"])
+            if thanks && !voice.received {return false}
+            if has(["この前","以前","あのとき","あの時","こないだ","前の"]) {
+                if voice.exchange != .walked && !thanks {return false}
+                if !(1...14).contains(voice.daysAgo ?? 0) && has(["この前","こないだ"]) {return false}
+            }
+            if thanks && voice.daysAgo != 0 && has(["今日はありがとう","今日は感謝"]) {return false}
+            if rendezvous==nil {
+                return !has(["散歩","お昼","昼ご","昼食","夕食","夕飯","夕ご","晩ご","晩飯","夜ご","明日","昨日"])
+            }
+            return !has(["水","食事","届け","渡","運ん","汲","持って","手伝","飲","助か","どうぞ","これを"])
+        }
+        guard rendezvous != nil else {return true}
         if has(["水","食事","届け","渡","運ん","差し入れ","汲","持って","もらった","くれた","あげた","手伝","飲","お礼","お返し","助か","どうぞ","これを"]) {return false}
         let gratitude=has(["ありがと","感謝"])
         if gratitude && !((previous == .received && first) || (previous == .delivered && !first)) {return false}
@@ -387,7 +598,12 @@ extension Meeting {
         guard fitsDeliveryTime(s,at:started),coherentRecall(s,first),(4...46).contains(s.count),s.range(of:"^[ぁ-んァ-ン一-龯ー々、。！？…0-9]+$",options:.regularExpression) != nil,
               !has(["お手数","お気に召","夕方散歩","夕方一緒","夕方川","買","お主","おぬし","貴様","御座","ござる","あなた","あんた","庭","添える","添えて","伝える","伝えて","役割","台詞","短く","返答","依頼者","相手に","招待者","言い換","言葉遣い","三語","含め","終える","。？","すぐ会","なぜなら","お気楽","おまえ","おはよう","お前","貸し","借り","天気","暑","寒","遅れ","兄","姉","母","父","おじ","おば","ちゃん","人名","行こうか","遠","雨","晴","雪","夕焼","朝","昨日","明日","一昨日","昔","去年","必ず","時半","明後","嵐","酒","病","台風","自殺","http"]) else {return false}
         for fragment in [hourLabel,"会おう","夕方","ごめん","てくる"] where s.components(separatedBy:fragment).count>2 {return false}
-        let memory=text.contains("以前も散歩") || text.contains("差し入れ")
+        let memory:Bool
+        if let voice=voices?.speaker(first) {
+            memory=voice.exchange == .walked || voice.received
+            if first && voice.received && !s.contains("ありがとう") {return false}
+            if first && has(["先約","予定がある","仕事","作業中","修理"]) {return false}
+        } else {memory=text.contains("以前も散歩") || text.contains("差し入れ")}
         let walks=s.components(separatedBy:"散歩").count-1
         if walks>1 && !(walks==2 && memory && first && s.contains("。") && s.hasSuffix("？")) {return false}
         if !memory && has(["差し入れ","この前","前回","あの時","先日","久しぶり","お礼","お返し","いつも","こないだ","前の","また一緒","もらった","くれた"]) {return false}
@@ -402,7 +618,11 @@ extension Meeting {
         let refusal=has(["ごめん","また今度","難し","無理","できない","やめ","行けな","行けそうにない","行けません","断","忙し","またの機会","離せ","抜けられ","動けな","行かないよ","悪いけど","いけない","会えな","都合が悪"])
         let transport=has(["くる","来る","持っていく","持って行く","届ける","運ぶ","持ってくね","届けに行"])
         let requesting=has(["くれる","くれない","くれます","もらえる","もらえない","お願いでき","ちょうだい","頼める"])
-        let hasTime=has(["時","分後","正午","昼過ぎ"]) || s.contains(where:{$0.isASCII && $0.isNumber})
+        // あの時 in a remembered thank-you is not an appointment time.
+        // Keep checking every other 時 and the actual digits in the line.
+        let clockText=voices?.speaker(first).received==true && s.contains("ありがとう")
+            ? s.replacingOccurrences(of:"あの時",with:"あのとき"):s
+        let hasTime=clockText.contains("時") || has(["分後","正午","昼過ぎ"]) || s.contains(where:{$0.isASCII && $0.isNumber})
         if first {
             if refusal || transport || has(["今夜","今から"]) || hasTime || s.filter({$0=="？"}).count>1 {return false}
             if walk {
@@ -421,7 +641,7 @@ extension Meeting {
             let digits=["〇","一","二","三","四","五","六","七","八","九"]
             let shorthand=String(hour-12)+"時"
             let numeral=digits[(hour-12)%10]+"時"
-            let clock=s.replacingOccurrences(of:"十"+digits[hour%10]+"時",with:hourLabel).replacingOccurrences(of:numeral,with:shorthand)
+            let clock=clockText.replacingOccurrences(of:"十"+digits[hour%10]+"時",with:hourLabel).replacingOccurrences(of:numeral,with:shorthand)
             let label=clock.contains(hourLabel) ? hourLabel:shorthand
             if label==shorthand && !has(["夕方","午後"]) {return false}
             let rest=clock.replacingOccurrences(of:label,with:"")

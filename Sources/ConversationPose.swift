@@ -112,7 +112,23 @@ struct ConversationPose:Codable {
             return
         }
         guard let j=w.council,j.phase==0 || j.phase==10,let id=a.identity,
-              id==j.meeting.receiver || id==j.meeting.helper else {return}
+              id==j.meeting.receiver || id==j.meeting.helper else {
+            // The resting face carries a trace of the last feeling. Leave
+            // conversational lip sync, eye contact and working hands alone.
+            guard let l=w.resident(a)?.life,l.strength>0,l.mood != .calm,a.flee<=w.tick,
+                  a.atCup==nil,!w.busyWalking(a) else {return}
+            let onset=smooth(0,9,Float(w.tick-l.feelingTick)+sub)
+            let weight=Float(l.strength)*0.01*onset
+            switch l.mood {
+            case .joy:warmth=0.30*weight;brow=0.0006*weight
+            case .pride:warmth=0.21*weight;brow=0.00091*weight
+            case .worry:concern=0.70*weight;brow=0.00128*weight
+            case .sadness:concern=0.84*weight;brow=0.00048*weight
+            case .lonely:concern=0.53*weight
+            case .calm:break
+            }
+            return
+        }
         let last=j.confirming(w.tick)
         let reply=w.tick-j.at>=24 && !last
         let speaker=reply ? j.meeting.helper:j.meeting.receiver

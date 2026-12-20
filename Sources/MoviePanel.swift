@@ -79,7 +79,7 @@ final class MovieOptions: NSView {
     }
 }
 
-final class MoviePanel: NSObject {
+@MainActor final class MoviePanel: NSObject {
     let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 152),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let label = NSTextField(labelWithString: "")
@@ -149,6 +149,14 @@ final class MoviePanel: NSObject {
         }
     }
 
+    // Quitting can run a nested modal loop. Retain both modes and keep
+    // every interaction with the controls on AppKit's main actor.
+    nonisolated private static func finishOnMain(_ finish: @MainActor @Sendable @escaping () -> Void) {
+        RunLoop.main.perform(inModes: [.default, .modalPanel]) {
+            MainActor.assumeIsolated { finish() }
+        }
+    }
+
     func start(_ request: MovieRequest, to target: MovieDestination) {
         guard job == nil else { return }
         result = nil
@@ -158,7 +166,7 @@ final class MoviePanel: NSObject {
         let name = target.url.lastPathComponent
         show("「\(name)」を準備しています…", "中止")
         window.makeKeyAndOrderFront(nil)
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        ReplayWorker.run("movie", quality: .utility) { [weak self] in
             do {
                 try writer.write(request, to: target) { percent in
                     DispatchQueue.main.async { [weak self] in
@@ -167,8 +175,7 @@ final class MoviePanel: NSObject {
                         self.label.stringValue = "「\(name)」を書き出しています…"
                     }
                 }
-                // AppKit enters a nested modal run loop while quit waits.
-                RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+                MoviePanel.finishOnMain { [weak self] in
                     guard let self else { return }
                     defer { self.ended() }
                     self.result = target.url
@@ -176,8 +183,7 @@ final class MoviePanel: NSObject {
                     self.show("「\(name)」を書き出しました", "Finderで表示")
                 }
             } catch {
-                // AppKit enters a nested modal run loop while quit waits.
-                RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+                MoviePanel.finishOnMain { [weak self] in
                     guard let self else { return }
                     defer { self.ended() }
                     if writer.isCancelled {

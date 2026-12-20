@@ -199,7 +199,7 @@ extension Game {
     // Only a new, unsolicited panel should disappear on its own. Browsing,
     // following a pair or pausing leaves the reader in control.
     func revealConversation(at now:Double) {
-        guard !hudHidden,!summaryOpen,!watchBird,!watchFerry,genealogy==nil,!guide,!census,!journal,tool==0,
+        guard !hudHidden,!summaryOpen,!watchBird,!watchFerry,genealogy==nil,!guide,!census,!journal,!showLife,tool==0,
               renderer.underground.mode==0,follow==nil,wildlifeID==nil,watchPanel==nil,
               world.council?.answer.silent != true else {return}
         if !showTalk || autoTalkEnd != nil {autoTalkEnd=now+15}

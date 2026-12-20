@@ -130,9 +130,28 @@ class SaverSurface: NSObject {
 
     // Mirror Archive.natural's recorded setup without linking the save store
     // into this offline executable. The original year fixtures remain available.
-    private static func enableHousing(_ w: inout World) {
+    private static func enableHousing(_ w: inout World, lives: Bool = false) {
         Study.require(w.season != nil, "--housing requires a calendar fixture")
-        for kind in 14...18 { w.act(Event(tick: 0, kind: kind, p: .zero)) }
+        for kind in 14...(lives ? 19 : 18) { w.act(Event(tick: 0, kind: kind, p: .zero)) }
+    }
+
+    // Exercise the same scene handoff as a real village. The saver must
+    // render the numerical expressions with no resident histories loaded.
+    private static func checkLifePreview(_ source: World, _ record: Scenery, _ preview: World) {
+        Study.require(source.lifeStart == 0 && source.validResidentLives)
+        Study.require(preview.lifeStart == nil && preview.council == nil && preview.memory == nil)
+        Study.require(preview.lineage?.members.allSatisfy { $0.name.isEmpty && $0.life == nil } ?? true)
+        var faces = 0
+        for (i, actor) in source.people.enumerated() where actor.species == 0 {
+            let figure = Study.value(record.figure(i))
+            let live = ConversationPose(source, actor, 1)
+            Study.require((figure.restingFace != nil) == (!live.engaged && (live.warmth > 0 || live.concern > 0)))
+            guard figure.restingFace != nil else { continue }
+            let pose = Study.value(figure.facialPose)
+            Study.require(pose.brow == live.brow && pose.warmth == live.warmth && pose.concern == live.concern)
+            faces += 1
+        }
+        print("life-preview population", source.population, "faces", faces, "personal records", 0)
     }
 
     // The triangle collider uses non-instanced geometry. Also verify the actual
@@ -260,7 +279,7 @@ class SaverSurface: NSObject {
               "focusHits 0 headHits 0 invalidSnapshotsRejected midShotFallback OK")
     }
 
-    private static func runBuildingAudit(fullHz: Bool, housing: Bool) throws {
+    private static func runBuildingAudit(fullHz: Bool, housing: Bool, lives: Bool) throws {
         let device = Study.value(MTLCreateSystemDefaultDevice(), "Metal required")
         let renderer = try Renderer(device)
         renderer.showScale = false
@@ -286,7 +305,7 @@ class SaverSurface: NSObject {
                             setting.origin = CivilOrigin(date, TimeZone(secondsFromGMT: 32400)!)
                         }
                         var world = World(seed: seed, setting: setting)
-                        if housing { enableHousing(&world) }
+                        if housing { enableHousing(&world, lives: lives) }
                         if year {
                             world.season?.span = Season.pulse
                             for _ in 0..<(382 * 80) { world.step() }
@@ -296,7 +315,9 @@ class SaverSurface: NSObject {
                         for _ in 0..<tick { world.step() }
                         let scenery = Scenery(world, region)
                         let data = Study.value(scenery.encoded(), "audit fixture")
-                        let preview = Study.value((try PropertyListDecoder().decode(Scenery.self, from: data)).scene())
+                        let record = try PropertyListDecoder().decode(Scenery.self, from: data)
+                        let preview = Study.value(record.scene())
+                        if lives { checkLifePreview(world, record, preview) }
                         let collider = BuildingMeshCollider(preview)
 
                         for portrait in [false, true] {
@@ -397,7 +418,8 @@ class SaverSurface: NSObject {
         var args=Array(CommandLine.arguments.dropFirst())
         if args.contains("--building-audit") || args.contains("--renewal-audit") {
             let fullHz = args.contains("--full-hz")
-            try runBuildingAudit(fullHz: fullHz, housing: args.contains("--renewal-audit"))
+            let lives = args.contains("--lives")
+            try runBuildingAudit(fullHz: fullHz, housing: lives || args.contains("--renewal-audit"), lives: lives)
             return
         }
         var seed:UInt64=81
@@ -406,7 +428,7 @@ class SaverSurface: NSObject {
             seed=Study.value(UInt64(args[i+1]),"unsigned seed")
             args.removeSubrange(i...i+1)
         }
-        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--housing","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
+        let flags=Set(["--north","--portrait","--reduce","--night","--brief","--stills","--natural","--settled","--year","--housing","--lives","--views","--4k","--5k","--timing","--shared-views","--obstructed-views","--cycle-probe","--building-check"])
         Study.require(args.allSatisfy { flags.contains($0) }, "unknown option")
         let buildingCheck=args.contains("--building-check")
         Study.require(!(buildingCheck && args.contains("--timing")),"do not mix --building-check with --timing")
@@ -453,7 +475,8 @@ class SaverSurface: NSObject {
             setting.origin=CivilOrigin(date,TimeZone(secondsFromGMT:32400)!)
         }
         var world=World(seed:seed,setting:setting)
-        if args.contains("--housing") {enableHousing(&world)}
+        let lives=args.contains("--lives")
+        if lives || args.contains("--housing") {enableHousing(&world,lives:lives)}
         if args.contains("--year") || args.contains("--settled") {
             world.season?.span=Season.pulse
             for _ in 0..<((args.contains("--year") ? 382:70)*80) {world.step()}
@@ -485,6 +508,7 @@ class SaverSurface: NSObject {
         let data=Study.value(scenery.encoded(),"missing fixture")
         let record=try PropertyListDecoder().decode(Scenery.self,from:data)
         let preview=Study.value(record.scene(),"scenery restore")
+        if lives {checkLifePreview(world,record,preview)}
         Study.require(preview.clockLabel==world.clockLabel && preview.day==world.day)
         Study.require(preview.hasBridge==world.hasBridge && preview.isWilderness==world.isWilderness)
         Study.require(preview.season?.camp==world.season?.camp && preview.population==world.population)

@@ -94,6 +94,7 @@ struct World:Codable {
     var memory:[Agreement]?
     var council:Agreement?
     var districts:[District]?
+    var lifeStart:Int?
     var lineage:Lineage?
     var kennel:Kennel?, fisher:Kingfisher?
     var ecology=Ecology()
@@ -137,6 +138,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind==19 {beginResidentLives();return}
         if e.kind==18 {startHousing();return}
         if e.kind==17 {
             setting.sparrowVersion=2
@@ -189,6 +191,7 @@ struct World:Codable {
         for j in people.indices where distance(people[j].p,e.p)<(meteor ? 13:7) {
             people[j].flee=tick+65; people[j].next=tick
         }
+        if lifeStart != nil {updateAddresses();updateSafety()}
     }
     mutating func economy(){
         if tick%100==0 {
@@ -284,6 +287,9 @@ struct World:Codable {
             let radius:Float=a.species==0 ? 1.74:0.69
             a.goal=g.p+P(sin(angle),cos(angle))*radius
             a.next=g.tick+180
+        } else if let h=human,h.life != nil,gift==nil,
+                  let (task,stop)=personalErrand(a,j,h,home,choice,building) {
+            a.intent=task;a.goal=stop
         } else if choice==3 || (rain && rng.r()<0.62) || (hour<5 || hour>21) && a.species != 2 {
             a.intent=rain ? "雨宿り":"休息"; a.goal=refuge
         } else if choice==1 || a.thirst>0.95 {
@@ -324,7 +330,9 @@ struct World:Codable {
         } else if choice==4 {
             a.intent="交流"
             let peer=people[Int(rng.r(0,Float(people.count)))]
-            a.goal=city && busyWalking(peer) ? refuge:peer.p
+            if let h=human,h.life != nil,let known=companionForVisit(a,h,family:false) {
+                a.goal=known.p+P(known.p.x<a.p.x ? 0.86:-0.86,0)
+            } else {a.goal=city && busyWalking(peer) ? refuge:peer.p}
         } else {
             let farms=season?.hydrology != nil && a.species==0 && !rain ? lots.indices.filter{lots[$0].use == .farm}:[]
             if !farms.isEmpty && (reservoir.wetTop>0.55 || rng.r()<0.45) {
@@ -383,6 +391,10 @@ struct World:Codable {
             if people.contains(where:{$0.species>0 && $0.pet==nil}) {pets()}
         } else if tick%10==0 {economy()}
         if season == nil ? (tick%50==0 || lineage==nil) : (lastFamily/50 != familyTime/50 && !people.isEmpty) {familyLife()}
+        if lifeStart != nil {
+            if season?.changedDay==true {dailyLives()}
+            if season?.changedPulse==true || !hazards.isEmpty || !effects.isEmpty {updateSafety()}
+        }
         assignmentStep()
         reserveRims()
         if season?.changedDay ?? (tick%120==0) {community.cycle(day,temperature,daylight,rain,setting.coastline,waterInNature,era,habitat,activeHazard,&ecology)}
@@ -439,6 +451,7 @@ struct World:Codable {
             var dest=a.goal
             let heading:Float=a.goal.x>0 ? 1:-1
             let track=heading*0.51
+            let stopRadius:Float=gifts.isEmpty ? 0.18:0.29
             if a.intent != "二人で散歩" && (abs(a.p.y-round(a.p.y/10)*10)>1.57 || abs(a.p.y-a.goal.y)>2.8 || a.p.x*a.goal.x<0) {
                 let opposite=a.p.x*a.goal.x<0
                 let row=round(a.p.y/10)*10
@@ -448,6 +461,18 @@ struct World:Codable {
                     dest=a.p
                 } else if abs(a.p.x-lane)>0.105 && abs(a.p.y-row)<1.40 {
                     dest=P(lane,opposite && row==0 ? track:row)
+                    // The lateral alignment tolerance is narrower than
+                    // the stopping radius. Once at this intermediate corner
+                    // take the next leg rather than working at the corner.
+                    if let start=lifeStart,a.species==0,!opposite,a.flee<=tick,a.intent != "避難",
+                       abs(a.p.y-a.goal.y)>2.8,abs(a.p.x-lane)<=stopRadius,
+                       !(council.map{!$0.complete && $0.meeting.started<start &&
+                           (a.identity==$0.meeting.helper || a.identity==$0.meeting.receiver)} ?? false) {
+                        // Aim a short distance around the bend. Pointing at
+                        // the far end would snap the walker onto the narrow
+                        // lane as soon as the wider pavement ends.
+                        dest=P(lane,a.p.y+copysign(0.56,a.goal.y-a.p.y))
+                    }
                 } else { dest=P(lane,opposite ? track:a.goal.y) }
             }
             // Step around stationary queues on the bridge approach only while
@@ -491,7 +516,7 @@ struct World:Codable {
                 }
             }
             var d=dest-a.p
-            if length(d)>(gifts.isEmpty ? 0.18:0.29) {
+            if length(d)>stopRadius {
                 var motion=normalize(d)
                 for k in people.indices where j != k {
                     let q=a.p-people[k].p, l=length(q)
@@ -505,9 +530,13 @@ struct World:Codable {
                 a.gait+=a.pace*(a.species==0 ? 0.524/strideScale:a.species==1 ? 1.32:1.70)
             } else {
                 a.pace=0
+                if lifeStart != nil && a.identity != nil {recordPractice(a)}
                 if let g=gifts.last, distance(g.p,a.p)<2.4 {
                     let q=g.p-a.p
                     a.heading+=atan2(sin(atan2(q.x,q.y)-a.heading),cos(atan2(q.x,q.y)-a.heading))*0.32
+                } else if lifeStart != nil && a.intent=="水場の見回り" && distance(a.p,a.goal)<0.54 {
+                    let look:Float=city ? (a.p.y>Walkway.row(a.p) ? 0:.pi) : -copysign(.pi/2,a.p.x)
+                    a.heading+=atan2(sin(look-a.heading),cos(look-a.heading))*0.22
                 }
                 if a.intent=="普請" || a.intent=="散歩" { a.experience=sat(a.experience+0.003) }
                 if season?.hydrology != nil && a.species==0 && a.intent=="畑仕事" {

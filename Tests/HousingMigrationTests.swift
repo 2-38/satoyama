@@ -37,7 +37,7 @@ func testHousingMigration() throws {
     Study.require(readOnly==before)
 
     // Edits made at the old tick remain part of v10. Preserve that exact
-    // revision when we step a day boundary and write the first v11 checkpoint.
+    // revision when we step a day boundary and write the first v12 checkpoint.
     old.inject(5,.zero)
     try store.save(&old)
     let original=try Data(contentsOf:store.url)
@@ -52,10 +52,11 @@ func testHousingMigration() throws {
     var expected=oldHead
     expected.step()
     expected.season?.housingVersion=1
+    expected.beginResidentLives()
     live.forward()
     live.startHousing()
-    Study.require(live.validClock && live.dynamics==11 && live.world.tick==2400)
-    Study.require(live.commands.dropFirst(old.commands.count).map(\.kind)==[18])
+    Study.require(live.validClock && live.dynamics==12 && live.world.tick==2400)
+    Study.require(live.commands.dropFirst(old.commands.count).map(\.kind)==[18,19])
     Study.require(live.commands.last?.tick==2400 && live.snapshots.last?.world.tick==2400)
     Study.require(!live.history.contains{$0.title.contains("建て替")})
     try Test.same(live.world,expected)
@@ -81,7 +82,7 @@ func testHousingMigration() throws {
     var rollback=old
     rollback.revision=live.revision
     rollback.generation=live.generation
-    do {try store.save(&rollback);Study.fail("downgraded v11")} catch StoreError.version {}
+    do {try store.save(&rollback);Study.fail("downgraded v12")} catch StoreError.version {}
     var saved=try store.load()
     saved.snapshots=[]
     try Test.same(saved.past(oldHead.tick).world,oldHead)
@@ -98,7 +99,7 @@ func testHousingMigration() throws {
     try original.write(to:away.url)
     var reopened=try away.openWorld(seed:13,offerNature:false,at:date.addingTimeInterval(3600))
     let backup=away.earlierWorld(old)
-    Study.require(reopened.elapsed==Season.hour && reopened.archive.dynamics==11)
+    Study.require(reopened.elapsed==Season.hour && reopened.archive.dynamics==12)
     Study.require(!fm.fileExists(atPath:backup.path))
     Study.require(reopened.archive.commands.filter{$0.kind==18}.map(\.tick)==[2400])
     try away.save(&reopened.archive)
