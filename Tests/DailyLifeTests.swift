@@ -29,11 +29,65 @@ func dailyLifeTests()throws {
     try entryStates(live)
     try householdRecovery(a)
     shelterChoices(live)
+    movingInTogether(live)
     try feelingsAndPlans()
     try returningToPlans(live)
     try dailyHistory(a)
     try adoptionHistory()
     print("DAILY_LIFE_OK",members.count,"people",live.day,"day")
+}
+
+// At Hakodate (June start, seed 2), a newlywed occupied bed 5 of 4
+// while their partner's apartment stood empty for the next three days.
+// Reproduce the choice directly, without depending on the wedding date.
+private func movingInTogether(_ live:World) {
+    var w=live
+    let cottage=1,tower=13,other=4
+    w.lots=Array(repeating:Lot(),count:live.lots.count)
+    w.lots[cottage]=Lot(use:.home);w.lots[tower]=Lot(use:.tower)
+    let today=w.familyTime
+    var start=Lineage()
+    for j in [tower,cottage,cottage,cottage,cottage] {_=start.register(today,j,"試験")}
+    w.people=[Person(species:1,p:.zero,goal:.zero,pet:Companion(id:0,born:0,female:true,keeper:1,home:cottage))]
+    w.lineage=start;w.lifeStart=nil;w.beginResidentLives()
+    start=Study.value(w.lineage)
+    var line=start
+    Study.require(w.formHousehold(1,with:0,&line,homes:[cottage,tower]))
+    w.lineage=line;w.updateAddresses()
+    let pair=Study.value(w.lineage).members
+    Study.require(pair.prefix(2).allSatisfy{$0.home==tower && $0.household==1 && $0.life?.address==tower})
+    Study.require(pair.dropFirst(2).allSatisfy{$0.home==cottage})
+    Study.require(w.people.first?.pet?.home==tower)
+    // Losing a partner does not detach a dependent child. With no room at
+    // either home the family and its pet can move directly into a third one.
+    line=start
+    w.lots[tower]=Lot(use:.home);w.lots[other]=Lot(use:.home)
+    _=line.register(today,tower,"出生",[0,2])
+    for _ in 0..<2 {_=line.register(today,tower,"試験")}
+    let all=[cottage,tower,other]
+    var displaced=line
+    displaced.members[1].life?.lostAddress=other
+    Study.require(!w.formHousehold(1,with:0,&displaced,homes:all))
+    Study.require(displaced.members[0].household==0 && displaced.members[1].home==cottage)
+    Study.require(w.formHousehold(1,with:0,&line,homes:all))
+    Study.require([0,1,5].allSatisfy{line.members[$0].household==1 && line.members[$0].home==other})
+    Study.require(w.people.first?.pet?.home==other)
+    // When there is room in either original house prefer the least
+    // disruption, including children. Lot traversal must have no effect.
+    line=start
+    w.lots[cottage]=Lot(use:.flat)
+    line.members[4].departed=today
+    _=line.register(today,tower,"出生",[0,2])
+    var reversed=line
+    Study.require(w.formHousehold(1,with:0,&line,homes:all))
+    Study.require(w.formHousehold(1,with:0,&reversed,homes:Array(all.reversed())))
+    Study.require(line.members.map{$0.home}==reversed.members.map{$0.home})
+    Study.require([0,1,5].allSatisfy{line.members[$0].home==tower})
+    // The former household head has died. The surviving parent remains
+    // with their minor child when the household acquires a new head.
+    line.members[1].died=today
+    Study.require(w.formHousehold(0,&line,homes:all))
+    Study.require(line.members[5].household==0 && line.members[5].home==line.members[0].home)
 }
 
 private func adoptionHistory()throws {

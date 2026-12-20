@@ -189,8 +189,12 @@ extension World {
             let displaced=socialStart != nil && m.life?.lostAddress != nil
             if !displaced && !homes.contains(m.home) {line.members[id].home=homes.isEmpty ? -1:homes[m.household%homes.count]}
             if !displaced && age>=18 && m.partner==nil && m.household != id {
-                line.members[id].household=id
-                if !homes.isEmpty {line.members[id].home=homes[id%homes.count]}
+                if socialStart != nil {
+                    _=formHousehold(id,&line,homes:homes)
+                } else {
+                    line.members[id].household=id
+                    if !homes.isEmpty {line.members[id].home=homes[id%homes.count]}
+                }
             }
             if socialStart == nil && people[j].intent=="交流" {line.members[id].change.y=min(0.24,m.change.y+0.009)}
             if people[j].intent=="お使い" || people[j].trip != nil {line.members[id].change.x=min(0.23,m.change.x+0.005)}
@@ -232,9 +236,13 @@ extension World {
                 let affinity=max(0.1,1-distance(x.personality,y.personality)*0.8)
                 guard line.visits[key]!>=3 && !activeHazard && !homes.isEmpty else {continue}
                 if line.rng.r()<affinity*(0.27+x.personality.y*0.64) && line.rng.r()<affinity*(0.27+y.personality.y*0.64) {
+                    if socialStart != nil {
+                        guard formHousehold(a,with:b,&line,homes:homes) else {continue}
+                    } else {
+                        line.members[b].household=a;line.members[b].home=line.members[a].home
+                    }
                     line.members[a].unions.append(Marriage(partner:b,start:tick))
                     line.members[b].unions.append(Marriage(partner:a,start:tick))
-                    line.members[b].household=a;line.members[b].home=line.members[a].home
                     line.news.append(FamilyEvent(kind:5,title:x.name+" と "+y.name+" が結婚"))
                     break
                 }

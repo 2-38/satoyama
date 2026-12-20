@@ -124,6 +124,66 @@ extension World {
         return chosen
     }
 
+    // A marriage can happen between the daily rounds or just before a storm.
+    // Choose a home before recording the move. Include dependent children of
+    // either parent and count the residents who will stay behind only once.
+    mutating func formHousehold(_ head:Int,with spouse:Int?=nil,_ line:inout Lineage,homes:[Int])->Bool {
+        let first=line.members[head]
+        var members=[head]
+        if let spouse {members.append(spouse)}
+        let parents=members
+        for i in parents {
+            let adult=line.members[i]
+            for child in adult.children {
+                let m=line.members[child]
+                if m.alive && m.household==adult.household && m.age(familyTime)<18 && !members.contains(child) {
+                    members.append(child)
+                }
+            }
+        }
+        // Don't turn a visit to a host into a permanent move. Temporary
+        // placement and the return of an evacuated family remain paired.
+        guard members.allSatisfy({line.members[$0].life?.lostAddress==nil}) else {return false}
+        let old=members.map{line.members[$0].home}
+        var stayed=[Int](repeating:0,count:lots.count),guests=Set<Int>()
+        for m in line.members where m.alive && !members.contains(m.id) {
+            let place=m.life?.lostAddress.flatMap{builtDoor($0) ? $0:nil} ?? m.home
+            if lots.indices.contains(place) {
+                stayed[place]+=1
+                if m.life?.lostAddress != nil {guests.insert(place)}
+            }
+        }
+        // A newly independent adult may move to a vacant dwelling.
+        // Newlyweds prefer a home where one already lives. If several fit,
+        // minimise moves, then choose by distance and stable lot order.
+        let alone=spouse==nil && members.count==1
+        let origin=builtDoor(first.home) ? entrance(first.home):P.zero
+        var best:(Int,Int,Int,Float,Int)?
+        var next=first.home
+        for j in homes where builtDoor(j) {
+            let shortage=max(0,members.count-max(0,lots[j].use.beds-stayed[j]))
+            let remain=old.filter{$0==j}.count
+            let vacant=stayed[j]==0 && remain==0
+            let avoid=(guests.contains(j) || lots[j].renewal != nil) && remain==0
+            let rank:Int
+            if avoid {rank=3}
+            else if remain>0 {rank=alone && stayed[j]>0 ? 1:0}
+            else if vacant {rank=alone ? 0:1}
+            else {rank=2}
+            let score=(shortage,rank,-remain,distance_squared(origin,entrance(j)),j)
+            if let best,score>=best {continue}
+            best=score;next=j
+        }
+        for id in members {
+            line.members[id].household=head
+            line.members[id].home=next
+        }
+        for j in people.indices {
+            if let keeper=people[j].pet?.keeper,members.contains(keeper) {people[j].pet?.home=next}
+        }
+        return true
+    }
+
     // Prefer a vacant dwelling to another new foundation. Move one
     // household at a time, or exchange two if a growing family no
     // longer fits in a cottage. Avoid moving anyone during their repairs.
