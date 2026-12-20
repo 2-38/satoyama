@@ -293,7 +293,16 @@ extension Game {
             guard stations.indices.contains(index) else {return ""}
             return "街頭カメラ \(index+1)　"+stations[index].title+"　"+tag+" "+w.clockLabel+page
         case .drone:return mode.title+"　"+["機載カメラ","追跡","機体"][index]+page
-        case .aircraft:return mode.title+page
+        case .aircraft:
+            let aircraft:String
+            switch Airliners.design(w) {
+            case .propeller:aircraft="双発プロペラ旅客機"
+            case .fourJet:aircraft="四発ジェット旅客機"
+            case .twinJet:aircraft="双発ジェット旅客機"
+            case .blended:aircraft="未来の旅客機"
+            case nil:return ""
+            }
+            return aircraft+(index==0 ? "　並走":"　遠景")+page
         case .railway:return mode.title+"　Esc 戻る"
         case .spacecraft:
             let title=["船外","船窓","並走"][index]
@@ -319,7 +328,10 @@ extension Game {
         case .spacecraft:
             guard (0...2).contains(index) else {return nil}
             return sightseeing(w,index,options).camera
-        case .aircraft,.railway:return nil
+        case .aircraft:
+            guard index==0 || index==1 else {return nil}
+            return Airliners.camera(in:w,close:index==0,fraction:f)
+        case .railway:return nil
         }
     }
 }

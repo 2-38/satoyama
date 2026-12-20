@@ -786,6 +786,9 @@ class Renderer {
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if world.waterworksSpec.active {dynamic.waterworksWater(world)}
+        if compareLineage==nil && underground.mode==0 && globe==nil {
+            Airliners.draw(dynamic,world,camera,fraction)
+        }
         let sweptStart=dynamic.gauze?.i.count ?? 0
         if compareLineage==nil && underground.mode==0 && globe==nil {dynamic.streetEquipment(world,camera.eye,fraction)}
         let sweptEnd=dynamic.gauze?.i.count ?? 0
