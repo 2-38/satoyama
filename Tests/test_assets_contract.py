@@ -2,6 +2,7 @@
 
 Run with: python3 -m unittest discover -s Tests -p 'test_*.py'
 """
+import copy
 import json
 import math
 from pathlib import Path
@@ -9,16 +10,27 @@ import unittest
 
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "Assets"
 
-# Force-unwrapped in Sources/Plumage.swift (FieldBird.form) and Sources/Birds.swift (Watch.scientific).
-REQUIRED_BIRD_FORMS = (
+# Fixed 288x144 grid uploaded by Sources/Atlas.swift (Atlas.tile) and indexed
+# with a 288-column stride by Sources/Coast.swift (BayRelief).
+TERRAIN_GRID_COLUMNS = 288
+TERRAIN_GRID_ROWS = 144
+TERRAIN_GRID_SIZE = TERRAIN_GRID_COLUMNS * TERRAIN_GRID_ROWS
+
+# Selected via Sources/Birds.swift (Watch.scientific(north, 0)) and force-unwrapped
+# via form.spanMM! in Mesh.riverBird.
+REQUIRED_SPAN_BIRD_FORMS = (
     "Alcedo atthis",
+    "Sitta europaea",
+)
+
+# Force-unwrapped in Sources/Plumage.swift (FieldBird.form) and Sources/Birds.swift (Watch.scientific).
+REQUIRED_BIRD_FORMS = REQUIRED_SPAN_BIRD_FORMS + (
     "Anas zonorhyncha",
     "Hirundo rustica",
     "Motacilla alba",
     "Motacilla grandis",
     "Passer montanus",
     "Periparus ater",
-    "Sitta europaea",
     "Zosterops japonicus",
 )
 
@@ -68,31 +80,55 @@ class AssetsContractTests(unittest.TestCase):
                     self.assertGreaterEqual(entry["tmax"][month], entry["tmin"][month])
                     self.assertGreaterEqual(entry["ppt"][month], 0)
 
+    def assert_region_terrain_valid(self, region: object, filename: str) -> None:
+        self.assertIsInstance(region, dict, f"{filename} must be a JSON object")
+        self.assertTrue(is_finite_number(region.get("lat")), f"{filename}.lat must be finite")
+        self.assertTrue(-90 <= region["lat"] <= 90, f"{filename}.lat out of range")
+        self.assertTrue(is_finite_number(region.get("lon")), f"{filename}.lon must be finite")
+        self.assertTrue(-180 <= region["lon"] <= 180, f"{filename}.lon out of range")
+        self.assertTrue(
+            is_finite_number(region.get("width")) and region["width"] > 0,
+            f"{filename}.width must be positive",
+        )
+        bounds = region.get("bounds")
+        self.assertIsInstance(bounds, list, f"{filename}.bounds must be a list")
+        self.assertEqual(len(bounds), 4, f"{filename}.bounds must have 4 elements")
+        self.assertTrue(all(is_finite_number(v) for v in bounds), f"{filename}.bounds must be finite")
+        west, south, east, north = bounds
+        self.assertLess(west, east, f"{filename}.bounds west must be < east")
+        self.assertLess(south, north, f"{filename}.bounds south must be < north")
+        self.assertTrue(west <= region["lon"] <= east, f"{filename}.lon outside bounds")
+        self.assertTrue(south <= region["lat"] <= north, f"{filename}.lat outside bounds")
+        heights = region.get("heights")
+        self.assertIsInstance(heights, list, f"{filename}.heights must be a list")
+        self.assertEqual(
+            len(heights),
+            TERRAIN_GRID_SIZE,
+            f"{filename}.heights must have {TERRAIN_GRID_COLUMNS}x{TERRAIN_GRID_ROWS} ({TERRAIN_GRID_SIZE}) entries",
+        )
+        self.assertTrue(all(is_int(h) for h in heights), f"{filename}.heights must contain Int64 integers")
+        self.assertTrue(any(h < 0 for h in heights), f"{filename} must include water (< 0)")
+        self.assertTrue(any(h >= 0 for h in heights), f"{filename} must include land (>= 0)")
+
     def test_region_terrain_grids_have_valid_coordinates_and_land_water_mix(self) -> None:
         for filename in ("hiroshima.json", "hakodate.json"):
             with self.subTest(filename=filename):
-                region = self.load_asset(filename)
-                self.assertIsInstance(region, dict)
-                self.assertTrue(is_finite_number(region.get("lat")))
-                self.assertTrue(-90 <= region["lat"] <= 90)
-                self.assertTrue(is_finite_number(region.get("lon")))
-                self.assertTrue(-180 <= region["lon"] <= 180)
-                self.assertTrue(is_finite_number(region.get("width")) and region["width"] > 0)
-                bounds = region.get("bounds")
-                self.assertIsInstance(bounds, list)
-                self.assertEqual(len(bounds), 4)
-                self.assertTrue(all(is_finite_number(v) for v in bounds))
-                west, south, east, north = bounds
-                self.assertLess(west, east)
-                self.assertLess(south, north)
-                self.assertTrue(west <= region["lon"] <= east)
-                self.assertTrue(south <= region["lat"] <= north)
-                heights = region.get("heights")
-                self.assertIsInstance(heights, list)
-                self.assertGreater(len(heights), 0)
-                self.assertTrue(all(is_int(h) for h in heights))
-                self.assertTrue(any(h < 0 for h in heights), f"{filename} must include water (< 0)")
-                self.assertTrue(any(h >= 0 for h in heights), f"{filename} must include land (>= 0)")
+                self.assert_region_terrain_valid(self.load_asset(filename), filename)
+
+    def test_region_terrain_contract_rejects_wrong_grid_dimensions(self) -> None:
+        for filename in ("hiroshima.json", "hakodate.json"):
+            base = self.load_asset(filename)
+            self.assertIsInstance(base, dict)
+            for case, heights in (
+                ("truncated land/water pair", [-1, 0]),
+                ("one short", base["heights"][:-1]),
+                ("one extra", [*base["heights"], 0]),
+            ):
+                with self.subTest(filename=filename, case=case):
+                    mutated = dict(base)
+                    mutated["heights"] = heights
+                    with self.assertRaises(AssertionError):
+                        self.assert_region_terrain_valid(mutated, filename)
 
     def test_policy_matrices_match_five_action_scores(self) -> None:
         policy = self.load_asset("policy.json")
@@ -109,28 +145,72 @@ class AssetsContractTests(unittest.TestCase):
                     self.assertEqual(len(row), 12)
                     self.assertTrue(all(is_float32_number(weight) for weight in row))
 
-    def test_bird_forms_include_all_required_species_with_positive_dimensions(self) -> None:
-        forms = self.load_asset("BirdForm.json")
+    def assert_bird_forms_valid(self, forms: object) -> None:
         self.assertIsInstance(forms, dict)
         for species in REQUIRED_BIRD_FORMS:
             self.assertIn(species, forms, f"missing required BirdForm entry: {species}")
         for species, entry in forms.items():
-            with self.subTest(species=species):
-                self.assertIsInstance(species, str)
-                self.assertTrue(species.strip())
-                self.assertIsInstance(entry, dict)
-                self.assertIsInstance(entry.get("ja"), str)
-                self.assertTrue(entry["ja"].strip())
-                for field in ("lengthMM", "tailMM", "culmenMM", "billWidthMM", "billDepthMM", "tarsusMM"):
-                    value = entry.get(field)
-                    self.assertTrue(is_float32_number(value) and value > 0, f"{species}.{field}={value!r}")
-                for optional_field in ("spanMM", "naresMM"):
-                    value = entry.get(optional_field)
-                    if value is not None:
-                        self.assertTrue(
-                            is_float32_number(value) and value > 0,
-                            f"{species}.{optional_field}={value!r}",
-                        )
+            self.assertIsInstance(species, str)
+            self.assertTrue(species.strip(), "BirdForm species key must be non-blank")
+            self.assertIsInstance(entry, dict, f"{species} entry must be an object")
+            ja = entry.get("ja")
+            self.assertIsInstance(ja, str, f"{species}.ja must be a string")
+            self.assertTrue(ja.strip(), f"{species}.ja must be non-blank")
+            for field in ("lengthMM", "tailMM", "culmenMM", "billWidthMM", "billDepthMM", "tarsusMM"):
+                value = entry.get(field)
+                self.assertTrue(is_float32_number(value) and value > 0, f"{species}.{field}={value!r}")
+            span = entry.get("spanMM")
+            if species in REQUIRED_SPAN_BIRD_FORMS or span is not None:
+                self.assertTrue(
+                    is_float32_number(span) and span > 0,
+                    f"{species}.spanMM={span!r}",
+                )
+            nares = entry.get("naresMM")
+            if nares is not None:
+                self.assertTrue(
+                    is_float32_number(nares) and nares > 0,
+                    f"{species}.naresMM={nares!r}",
+                )
+
+    def test_bird_forms_include_all_required_species_with_positive_dimensions(self) -> None:
+        self.assert_bird_forms_valid(self.load_asset("BirdForm.json"))
+
+    def test_bird_form_contract_requires_span_for_watch_species_only(self) -> None:
+        base = self.load_asset("BirdForm.json")
+        self.assertIsInstance(base, dict)
+        missing = object()
+        for species in REQUIRED_SPAN_BIRD_FORMS:
+            for case, value in (
+                ("missing spanMM", missing),
+                ("null spanMM", None),
+                ("non-positive spanMM", 0),
+                ("non-finite spanMM", float("nan")),
+                ("out-of-range float32 spanMM", 1e100),
+            ):
+                with self.subTest(species=species, case=case):
+                    mutated = copy.deepcopy(base)
+                    if value is missing:
+                        mutated[species].pop("spanMM", None)
+                    else:
+                        mutated[species]["spanMM"] = value
+                    with self.assertRaises(AssertionError):
+                        self.assert_bird_forms_valid(mutated)
+
+        # Species whose rendering paths have a fallback retain optional spanMM handling.
+        for case, value in (("missing spanMM", missing), ("null spanMM", None)):
+            with self.subTest(species="Passer montanus", case=case):
+                mutated = copy.deepcopy(base)
+                if value is missing:
+                    mutated["Passer montanus"].pop("spanMM", None)
+                else:
+                    mutated["Passer montanus"]["spanMM"] = value
+                self.assert_bird_forms_valid(mutated)
+
+        with self.subTest(species="Passer montanus", case="non-positive spanMM"):
+            mutated = copy.deepcopy(base)
+            mutated["Passer montanus"]["spanMM"] = 0
+            with self.assertRaises(AssertionError):
+                self.assert_bird_forms_valid(mutated)
 
     def test_regional_species_tables_have_unique_ids_and_names(self) -> None:
         for filename in ("HiroshimaSpecies.json", "HakodateSpecies.json"):
