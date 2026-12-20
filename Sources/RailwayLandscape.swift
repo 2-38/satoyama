@@ -39,6 +39,7 @@ extension Mesh {
         var axis=(-144 ... -73).map{Float($0)*0.5}
         axis+=(-180 ... 180).map{Float($0)*0.2}
         axis+=(73 ... 144).map{Float($0)*0.5}
+        var cliffs=[UInt32]()
         let pitch=UInt32(axis.count)
         for row in 0...44 {
             let z=36+Float(row)*0.5
@@ -52,9 +53,24 @@ extension Mesh {
                 add(V(x,h,z),normal,color,1)
                 if col==0 || row==0 {continue}
                 let across=abs(0.5*(axis[col-1]+x))
-                if abs(across-49.75)<0.001 && abs(z-0.25-Railway.track)<=3.5 {continue}
-                face(k-pitch-1,k-1,k,k-pitch)
+                if abs(across-49.75)<0.001 && abs(z-0.25-Railway.track)<=5.5 {continue}
+                let a=v[Int(k-pitch-1)].p.y,b=v[Int(k-1)].p.y
+                let d=v[Int(k-pitch)].p.y
+                if max(abs(a-b),abs(d-h))>0.966 || max(abs(a-d),abs(b-h))>2*(x-axis[col-1]) {
+                    cliffs.append(k)
+                } else {
+                    face(k-pitch-1,k-1,k,k-pitch)
+                }
             }
+        }
+        // Grass projects down the y axis. Give steep cuts a separate rock
+        // face using the very same corners, with a vertical texture axis.
+        for k in cliffs {
+            let a=v[Int(k-pitch-1)].p.xyz,b=v[Int(k-1)].p.xyz
+            let c=v[Int(k)].p.xyz,d=v[Int(k-pitch)].p.xyz
+            let n=normalize(cross(b-d,c-a))
+            let vein=0.73+0.248*sin(a.x*0.94+a.z*0.272+a.y*0.699)
+            quad(a,b,c,d,stone*vein,24,n)
         }
         func skirt(_ p:P,_ q:P,_ n:V) {
             let a=V(p.x,-1,p.y),b=V(q.x,-1,q.y)
@@ -90,6 +106,42 @@ extension Mesh {
                 else {rod(V(p.x,h-0.1,p.y),V(p.x,h+height,p.y),0.43,0.08,rgb(0x58734c),0,6)}
             }
         }
+        // Veins break up the exposed mountain cuts. Keep every outcrop
+        // clear of the inner arch and plant small cedars on the shoulders.
+        var talus=RNG(seed:702881)
+        for along:Float in [-1,1] {
+            for side:Float in [-1,1] {
+                for k in 0..<15 {
+                    let x=(51.723+Float(k)*1.09+talus.r(-0.238,0.238))*along
+                    let ledge=5.419+0.753*sin(0.611*x)
+                    let z=Railway.track+side*(ledge+talus.r(-0.472,0.529))
+                    let y=Railway.elevation(P(x,z))
+                    let root=V(x,y,z)
+                    let size=V(talus.r(0.75,1.353),talus.r(0.934,2.491),talus.r(0.596,0.883))
+                    oval(root,size,stone*talus.r(0.423,1.041),24,8,0.223)
+                    let shoulder=root+up*(size.y*0.893)+south*(side*size.z*0.315)
+                    let shrub=V(talus.r(0.691,1.294),talus.r(0.429,0.872),talus.r(0.471,0.939))
+                    foliage(shoulder,shrub,rgb(0x526236)*talus.r(0.772,1.156),8,&talus)
+                    if k%3==0 {
+                        let tree=V(x,y-0.113,z)
+                        let height=min(21.148-y,talus.r(3.985,6.336))
+                        if instanced {cedar(tree,height,&talus,true)}
+                        else {rod(tree,tree+up*height,0.32,0.064,rgb(0x526d41),0,7)}
+                    }
+                }
+            }
+        }
+        for _ in 0..<121 {
+            let side:Float=talus.r()<0.5 ? -1:1
+            let along:Float=talus.r()<0.5 ? -1:1
+            let x=along*talus.r(51.5,67.1)
+            let z=Railway.track+side*talus.r(5.877,side>0 ? 10.87:8.18)
+            let h=talus.r(0.428,1.421)
+            let rock=V(x,Railway.elevation(P(x,z)),z)
+            let bush=V(1.037*h,0.837*h,0.761*h)
+            let leaf=(talus.r()<0.161 ? rgb(0x96854d):rgb(0x536a36))*talus.r(0.683,1.167)
+            foliage(rock+up*h*0.344,bush,leaf,8,&talus)
+        }
         var groundCover=RNG(seed:154328)
         for _ in 0..<780 {
             let p=P(groundCover.r(-71.4,71.4),groundCover.r(36.6,57.3))
@@ -114,19 +166,41 @@ extension Mesh {
         }
         // A shallow upland seep above the irrigation catchment. The sea
         // and the village river retain their own water level and simulation.
+        // Cut a continuous sheet against the sloping bed. Both ends
+        // disappear below dry ground, as do the outer edges at each bend.
+        let tint=rgb(0x25524a)
+        for j in 0...152 {
+            let z=37.75+Float(j)*0.125
+            let y:Float=0.21+0.029*(z-37.75)/19
+            let k=start
+            for side:Float in [-1,1] {
+                let x=Railway.creek(z)+side*2.387
+                let n=normalize(V(0.037*cos(z*2.49+x),1,0.049*sin(z*2.33)))
+                add(V(x,y,z),n,tint,109)
+            }
+            if j>0 {face(k-2,k,k+1,k-1)}
+        }
         var grit=RNG(seed:165)
         for j in 0..<78 {
             let z=37.78+Float(j)*0.242
-            let a=Railway.creek(z),b=Railway.creek(z+0.249)
-            let y:Float=0.21+0.029*(z-37.78)/19
-            let w=0.76*(0.58+0.42*sin(z*1.75))*smooth(37.7,39.8,z)*(1-smooth(55,56.6,z))
-            if w>0.01 {
-                quad(V(a-w,y,z),V(b-w,y+0.00034,z+0.249),V(b+w,y+0.00034,z+0.249),V(a+w,y,z),rgb(0x25524a),109,up)
-            }
             for side:Float in [-1,1] {
-                let p=P(a+side*grit.r(0.74,2.1),z)
-                let h=grit.r(0.12,0.56)
-                oval(V(p.x,Railway.elevation(p),p.y),V(h,h*0.87,h*0.85),stone*grit.r(0.69,1.2),24,6,0.18)
+                let p=P(Railway.creek(z)+side*grit.r(0.798,2.189),z)
+                let h=grit.r(0.097,0.428)
+                let root=V(p.x,Railway.elevation(p),p.y)
+                oval(root,V(h,h*0.76,h*0.85),stone*grit.r(0.69,1.2),24,6,0.18)
+            }
+        }
+        for _ in 0..<95 {
+            let z=grit.r(38.71,55.36),side:Float=grit.r()<0.5 ? -1:1
+            let p=P(Railway.creek(z)+side*grit.r(0.71,1.97),z)
+            let v=V(p.x,Railway.elevation(p),z)
+            let leaf=(grit.r()<0.147 ? rgb(0x81803b):rgb(0x4e6c32))*grit.r(0.73,1.31)
+            let h=grit.r(0.154,0.48)
+            for j in 0..<10 {
+                let along=dir(2.397*Float(j))
+                let root=v+along*grit.r(0,0.109)-up*0.043
+                let tip=root+up*(h*grit.r(0.48,1.09))+along*grit.r(0.072,0.169)
+                blade(root,tip,cross(up,along)*0.031,leaf,0.016)
             }
         }
     }
@@ -184,17 +258,37 @@ extension Mesh {
                 }
                 box(V(x-0.26*s,spring-0.126,z+side*(radius+0.29)),V(0.27,0.22,0.68),limestone,228)
                 box(V(x-0.33*s,7.06,z+side*5.08),V(0.61,10.8,0.72),wall,228)
+                box(V(x-0.347*s,crown+0.184,z+side*5.08),V(0.701,0.271,0.793),wall,228)
                 box(V(x-0.35*s,crown+0.46,z+side*5.08),V(0.83,0.3,0.94),limestone,228)
             }
             // Close the exposed face between the arch cap and the ridge.
-            for row in 0..<15 {
-                let a:Float=41.5+Float(row)*0.5,b=a+0.5
+            for row in 0..<23 {
+                let a:Float=39.5+Float(row)*0.5,b=a+0.5
                 let lo=V(x,crown,a),hi=V(x,crown,b)
                 let l=V(x,Railway.elevation(P(x,a)),a)
                 let h=V(x,Railway.elevation(P(x,b)),b)
-                quad(lo,hi,h,l,V(0,0.83,0.335),1,-east*s)
+                quad(lo,hi,h,l,stone,24,-east*s)
             }
-            box(V(x-0.13*s,crown, z),V(0.67,0.26,11.72),limestone,228)
+            let outward = -east*s
+            let cap=V(x-0.13*s,crown,z)
+            box(cap,V(0.67,0.26,11.72),limestone,228)
+            let tablet=cap+outward*0.17-up*0.517
+            box(tablet,V(0.141,0.829,2.881),limestone,228)
+            box(tablet+outward*0.078,V(0.028,0.702,2.73),railBlack,7)
+            railLettering(s>0 ? "東山隧道":"西山隧道",tablet+outward*0.098,P(2.511,0.537),outward,rgb(0xe9d397))
+            // Retaining walls fan out beyond the pilasters. Each step
+            // returns into the earth, with a pale weather cap on top.
+            for side:Float in [-1,1] {
+                let start=V(x,0,z+side*5.379)
+                let axis=normalize(outward*2.418+south*(side*2.293))
+                let span=normalize(cross(up,axis))
+                for j in 0..<9 {
+                    let p=start+axis*(Float(j)*0.362+0.18)
+                    let height=10.407-1.083*Float(j)
+                    block(p+up*(height*0.5),axis*0.181,up*(height*0.5),span*0.315,wall*brick.r(0.81,1.13),228)
+                    block(p+up*(height+0.124),axis*0.203,up*0.119,span*0.406,limestone,228)
+                }
+            }
             box(V(rear-0.63*s,8.08,z),V(0.14,7.14,5.74),rgb(0x08090a))
         }
     }
@@ -850,7 +944,7 @@ private struct RailType {
 }
 private let railInk:[String:RailType]={
     var ink=[String:RailType]()
-    for s in ["山あい駅","山あい","YAMAAI","旅客運休","徐行"] {ink[s]=RailType(s,44)}
+    for s in ["山あい駅","山あい","YAMAAI","旅客運休","徐行","東山隧道","西山隧道"] {ink[s]=RailType(s,44)}
     for s in ["17","山あい線","普通","急行","01","02"] {ink[s]=RailType(s,23)}
     return ink
 }()

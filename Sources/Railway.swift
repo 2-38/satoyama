@@ -23,19 +23,41 @@ enum Railway {
         let ridge=0.37+0.22*sin(0.38*x+0.081*z)+0.12*cos(0.66*z-0.48*x)
         let plain=0.53+0.09*cos(0.19*x+0.53*z)
         let atEdge=(1-smooth(67,72,r))*smooth(36,39,z)*(1-smooth(55,58,z))
-        let ravine=smooth(-3,-2.5,x)*(1-smooth(16.5,17,x))
-        let seep=1-smooth(0.9,2.6,abs(x-creek(z)))
+        // The abutments hold a short, sheer cut. Beyond their return
+        // walls the ground can slope down into the gully on both sides.
+        let apron=smooth(2.53,5.52,d)
+        let toe=apron*(3.95+0.63*sin(1.301*z))
+        let ravine=smooth(-3,-2.5+toe,x)*(1-smooth(16.5-toe,17,x))
+        let stream=abs(x-creek(z))
+        let wet=smooth(38.12,40.15,z)*(1-smooth(54.19,55.92,z))
+        let seep=wet*(1-smooth(0.31+0.156*sin(z*1.38),1.579+0.131*sin(z*1.61),stream))
         let meadow=plain+atEdge*(ridge+smooth(2.5,5.8,d)*ridge*0.73)
         let slope=1-smooth(1.99,8.61,d)
         let yard=smooth(-48,-43,x)*(1-smooth(-5,-3,x))*smooth(45,47,z)*(1-smooth(51.5,58,z))
         let earth=max(slope,yard)*(1-ravine)*(1-smooth(67,72,r))
         let bed=top-0.408
         var y=meadow+(bed-meadow)*earth
-        y-=atEdge*ravine*(0.19+seep*(meadow-0.33))
-        let foothill=0.44+0.36*sin(x*0.75+z*0.33)+0.2*cos(x*0.21-z*0.63)
-        let summit=14.01+2.52*foothill+1.36*sin(x*0.28-z*0.23)
-        let hill=smooth(49.5,mouth,r)*(1-smooth(67.5,72,r))*(1-smooth(3.6,9.05,d))
-        y+=hill*(summit-y)
+        y-=atEdge*ravine*(0.17+seep*(meadow-0.26))
+        if r>42 && d<12.42 {
+            // Flatten the lip above the arch, with the high point farther
+            // back. The retaining walls taper out into a rounded hillside.
+            let crag=0.44+0.36*sin(x*0.75+z*0.33)+0.2*cos(x*0.21-z*0.63)
+            let summit=14.01+2.52*crag+1.36*sin(x*0.28-z*0.23)
+            let lip=12.531+0.914*crag+0.228*cos(d*1.71)
+            let crown=lip+(summit-lip)*smooth(mouth,mouth+7.91,r)
+            let shoulder=smooth(5.51,8.12,d)
+            let cut=49.5-(4.491+1.126*cos(z*1.43+x*0.04))*shoulder
+            let rise=smooth(cut,mouth+0.932*shoulder,r)
+            let drop=smooth(64.26+1.61*crag,72,r)
+            let face=0.321*sin(0.831*x+0.13*z)+0.417*cos(0.513*x+0.234*z)
+            let flank=smooth(mouth,mouth+3.6,r)
+            let width:Float=p.y>track ? 9.05+flank*(2.29+face):9.05
+            let thickness=3.614+flank*face
+            let layer=smooth(thickness,width,d)
+            let hillside=layer+0.512*sin(x*0.673+z*1.473)*layer*(1-layer)*flank
+            let hill=rise*(1-drop)*(1-hillside)
+            y+=hill*(crown-y)
+        }
         // The only crossing to Yamaai station goes below the running line.
         let path=1-smooth(1.46,1.93,abs(x+30))
         let stair=smooth(-30,-28.5,x)*(1-smooth(-19,-16,x))*smooth(51.4,53,z)
