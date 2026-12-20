@@ -106,9 +106,10 @@ extension Game {
     }
     func driveCalendar(to chapter:Horizons.Chapter) {
         guard replay==nil,creation==nil,jump==nil,world.season != nil,
-              !readonly,world.horizons.days<chapter.rawValue else {return}
+              !readonly,!hasUnappliedAbsence,world.horizons.days<chapter.rawValue else {return}
         chooseSpeed(Season.rates.count-1)
         targetEra=chapter
+        calendarOrigin=archive.world.season?.elapsed
         frozen=false
         until=0
         refresh()
@@ -223,7 +224,7 @@ final class HorizonPanel:NSView {
     private let caption=NSTextField(labelWithString:"")
     private let period=NSTextField(labelWithString:"")
     private var panelSize=NSSize.zero
-    private let routes=TownLens.allCases.map{_ in NSButton()}
+    let routes=TownLens.allCases.map{_ in NSButton()}
     let scroll=NSScrollView()
     private let doc=EraDocument()
     private let rows=Horizons.Chapter.allCases.map(EraButton.init)
@@ -232,6 +233,8 @@ final class HorizonPanel:NSView {
     private let note=NSTextField(labelWithString:"")
     let primary=NSButton()
     let secondary=NSButton()
+    let pace=NSButton()
+    let progress=NSProgressIndicator()
     let usage=NSButton()
     let back=NSButton()
     override var isFlipped:Bool {true}
@@ -263,7 +266,13 @@ final class HorizonPanel:NSView {
             doc.addSubview(row)
             row.target=self;row.action=#selector(selectEra(_:))
         }
-        for b in routes+[primary,secondary,back,usage] {
+        addSubview(progress)
+        progress.style = .bar
+        progress.isIndeterminate=false
+        progress.controlSize = .small
+        progress.maxValue=1
+        progress.setAccessibilityLabel("目標日までの進み具合")
+        for b in routes+[primary,secondary,back,usage,pace] {
             b.target=self;b.bezelStyle = .rounded;b.controlSize = .regular
             b.setButtonType(.momentaryPushIn)
             addSubview(b)
@@ -276,6 +285,7 @@ final class HorizonPanel:NSView {
             b.setAccessibilityLabel(mode.action)
         }
         usage.action=#selector(watchUse(_:))
+        pace.action=#selector(changePace(_:))
         primary.action=#selector(activate(_:));secondary.action=#selector(rewind(_:))
         back.action=#selector(toLive(_:));back.title="現在へ"
     }
@@ -286,7 +296,21 @@ final class HorizonPanel:NSView {
         pinned=chapter;stamp="";reveal=true
         game?.refresh()
     }
-    @objc func watch(_ sender:NSButton) {game?.command(sender.tag)}
+    @objc func watch(_ sender:NSButton) {
+        guard let g=game,let lens=TownLens(rawValue:sender.tag) else {return}
+        if g.world.horizons.reached(lens.gate) {g.command(sender.tag)}
+        else {
+            // Show where the trip begins without advancing the village.
+            pinned=lens.gate;stamp="";reveal=true;g.refresh()
+        }
+    }
+    @objc func changePace(_ sender:NSButton) {
+        guard let g=game,g.targetEra != nil,g.lastUseSearch==nil,g.replay==nil,g.jump==nil,
+              !g.readonly,!g.frozen,g.showHorizons else {return}
+        g.expressCalendar.toggle()
+        g.carry=0;g.previous=g.world
+        stamp="";g.refresh()
+    }
     @objc func toLive(_ sender:NSButton) {
         guard let g=game,g.replay != nil else {return}
         g.returnToPresent();if !g.showHorizons {g.toggleHorizons()} else {g.refresh()}
@@ -333,7 +357,7 @@ final class HorizonPanel:NSView {
         let ready=g.jump==nil && g.pendingMoment==nil
         let old=last
         last=focus
-        let key="\(w) \(h) \(k) \(focus.rawValue) \(now.days) \(now.industry) \(live) \(ready) \(g.archive.serial) \(entry?.tick ?? -1) \(g.targetEra?.rawValue ?? -1) \(g.readonly) \(g.replay?.world.tick ?? -1)"
+        let key="\(w) \(h) \(k) \(focus.rawValue) \(now.days) \(now.industry) \(live) \(ready) \(g.archive.serial) \(entry?.tick ?? -1) \(g.targetEra?.rawValue ?? -1) \(g.expressCalendar) \(g.calendarOrigin ?? -1) \(g.hasUnappliedAbsence) \(g.readonly) \(g.replay?.world.tick ?? -1)"
         if key==stamp {return};stamp=key
         let destination=entry?.tick ?? g.eraTick(focus)
         let small=h<500*k
@@ -353,11 +377,13 @@ final class HorizonPanel:NSView {
         for (i,lens) in TownLens.allCases.enumerated() {
             let b=routes[i]
             b.isHidden=small
-            b.isEnabled=ready && now.reached(lens.gate)
-            b.contentTintColor=b.isEnabled ? .systemTeal:.tertiaryLabelColor
+            let reached=now.reached(lens.gate)
+            b.isEnabled=ready
+            b.contentTintColor=reached ? .systemTeal:.secondaryLabelColor
+            b.setAccessibilityLabel(reached ? lens.action:lens.title+"が始まる時代を年表に表示")
             b.font = .systemFont(ofSize:11*k,weight:.medium)
             b.frame=NSRect(x:pad+CGFloat(i)*bw/5,y:41*k,width:bw/5,height:44*k)
-            b.toolTip=b.isEnabled ? lens.action:"産業の発達と\(lens.gate.rawValue+1)日目以後が必要です"
+            b.toolTip=reached ? lens.action:"年表で見る　産業が発達した村の\(lens.gate.rawValue+1)日目以降"
         }
         label(caption,top,11,.medium,"村の変化",18)
         label(period,top,11,.medium,"参考にした時代",18)
@@ -385,14 +411,30 @@ final class HorizonPanel:NSView {
         label(line,y,15,.semibold,focus.title+"　"+focus.period,23)
         label(detail,y+25,13,.regular,focus.description,56)
         var message=""
+        progress.isHidden=true
+        pace.isHidden=true
         if let target=g.targetEra {
             primary.title="早送りを止める"
-            message=g.lastUseSearch != nil ? "家で使っている人を探しています　最長1日で停止":"\(target.rawValue+1)日目で一時停止　村の時間が進みます"
+            if let origin=g.calendarOrigin,let elapsed=g.world.season?.elapsed,g.lastUseSearch==nil {
+                let end=target.rawValue*Season.day
+                let days=max(0,end-elapsed+Season.day-1)/Season.day
+                let fraction=Double(max(0,elapsed-origin))/Double(max(1,end-origin))
+                message="\(target.rawValue+1)日目で停止　あと\(days)日　\(min(100,Int(fraction*100)))%"
+                progress.isHidden=false
+                progress.frame=NSRect(x:pad,y:footer+96*k,width:bw,height:9*k)
+                progress.doubleValue=min(1,fraction)
+                progress.setAccessibilityHelp(message)
+                pace.isHidden=(end-origin)<7*Season.day
+                pace.isEnabled=ready && live && !g.readonly
+                pace.title=g.expressCalendar ? "1週/秒に戻す":"さらに速く"
+                pace.toolTip=g.expressCalendar ? "1秒で1週間進める速度に戻します":"一刻ずつ計算しながら、処理できる速さで村の時間を進めます"
+            } else {message="家で使っている人を探しています　最長1日で停止"}
             primary.isEnabled=ready && live
         } else if now.days<focus.rawValue {
             primary.title="\(focus.rawValue+1)日目まで早送り"
-            message=live ? "今の村で時間が進みます　目標日に一時停止":"早送りは現在に戻ってから使えます"
-            primary.isEnabled=ready && live && !g.readonly
+            message = !live ? "早送りは現在に戻ってから使えます":g.readonly ? "読み取り専用の村です":g.hasUnappliedAbsence ? "留守の間のできごとを反映しています":
+                focus.rawValue-now.days>7 ? "今の村が進みます　開始後に「さらに速く」を選べます":"今の村で時間が進みます　目標日に一時停止"
+            primary.isEnabled=ready && live && !g.readonly && !g.hasUnappliedAbsence
         } else if !now.industry {
             primary.title="産業の発達を待っています";primary.isEnabled=false
             message="人口12人、畑2面以上が工業化の目安です"
@@ -404,9 +446,9 @@ final class HorizonPanel:NSView {
         if g.targetEra==nil,entry==nil,destination != nil {
             message="\(focus.rawValue+1)日目の村を再生　実際の普及時期は村ごとに異なります"
         }
-        label(note,y+82,11.5,.medium,message)
+        label(note,y+(progress.isHidden ? 82:75),11.5,.medium,message)
         let monitor=focus == .street && now.streetCamera
-        let find=live && !g.readonly && focus.handheld(now) != nil
+        let find=live && !g.readonly && !g.hasUnappliedAbsence && focus.handheld(now) != nil
         usage.isHidden = !(ready && g.targetEra==nil && g.canVisitRoom && (monitor || find))
         note.isHidden = !usage.isHidden
         if !usage.isHidden {
@@ -420,8 +462,9 @@ final class HorizonPanel:NSView {
         secondary.toolTip=entry?.title ?? "時代の目安となる日を、この村の記録から再生します"
         secondary.isHidden=destination==nil || g.targetEra != nil
         secondary.isEnabled=ready && destination != nil && destination != g.replay?.world.tick
-        primary.frame=NSRect(x:pad-4*k,y:footer+108*k,width:bw+8*k-(secondary.isHidden ? 0:second+6*k),height:38*k)
+        primary.frame=NSRect(x:pad-4*k,y:footer+108*k,width:bw+8*k-(secondary.isHidden && pace.isHidden ? 0:second+6*k),height:38*k)
         secondary.frame=NSRect(x:w-pad-second+4*k,y:footer+108*k,width:second-6*k,height:38*k)
-        for b in [secondary,primary] {b.font = .systemFont(ofSize:13*k,weight:.medium)}
+        pace.frame=secondary.frame
+        for b in [secondary,primary,pace] {b.font = .systemFont(ofSize:13*k,weight:.medium)}
     }
 }

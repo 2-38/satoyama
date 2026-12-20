@@ -55,6 +55,8 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "viewpoints" { try viewpointStudy(renderer); return }
     if mode == "life-panel" { try lifePanelStudy(renderer); return }
     if mode == "street-talk" { try streetTalkStudy(renderer); return }
+    if mode == "field-trip" {try fieldTripStudy(renderer);return}
+    if mode == "decade" { try decadeStudy(renderer); return }
     if mode == "voyage" { try voyageStudy(renderer); return }
     if mode == "lookout" { try lookoutStudy(renderer); return }
     if mode == "home-tech" { try eveningStudy(renderer); return }

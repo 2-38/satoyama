@@ -118,7 +118,7 @@ extension Game {
     }
 
     func seekUse(_ chapter:Horizons.Chapter) {
-        guard !readonly,replay==nil,canVisitRoom,targetEra==nil,
+        guard !readonly,!hasUnappliedAbsence,replay==nil,canVisitRoom,targetEra==nil,
               let time=world.season,let kind=chapter.handheld(world.horizons) else {return}
         chooseSpeed(Season.rates.count-2)
         targetEra=chapter

@@ -50,6 +50,22 @@ func horizonStudy(_ r:Renderer)throws {
     Study.press(g,"z")
     try show("01-before")
     choose(.steam)
+    // An absence already in progress must finish at 1x. After the player
+    // starts a journey, a newly covered window pauses at the requested day.
+    let wall=Study.value(a.lastWall)
+    g.returnThrough=wall+10
+    g.refresh()
+    Study.require(!panel.primary.isEnabled && g.hasUnappliedAbsence)
+    g.driveCalendar(to:.steam)
+    Study.require(g.targetEra==nil)
+    g.advanceClock(0.001,now:Double(wall+10),cursor:wall)
+    Study.require(!g.hasUnappliedAbsence && g.world.season?.elapsed==258*Season.day-7228)
+    g.refresh()
+    panel.primary.performClick(nil)
+    g.advanceClock(0.1,now:Double(wall+Season.day),cursor:wall+10)
+    Study.require(g.targetEra==nil && g.frozen && g.world.season?.elapsed==258*Season.day)
+    Study.require(g.archive.lastWall==wall+Season.day)
+    g.install(a);Study.press(g,"z");choose(.steam)
     let before=g.world.tick
     panel.primary.performClick(nil)
     Study.require(g.targetEra == .steam && !g.frozen)
@@ -61,6 +77,34 @@ func horizonStudy(_ r:Renderer)throws {
     try show("03-active",900,560)
     g.advance(0.125)
     Study.require(!g.frozen && g.targetEra == .orbit && g.world.horizons.days<265)
+    Study.require(!panel.pace.isHidden && !panel.progress.isHidden)
+    panel.pace.performClick(nil)
+    Study.require(g.expressCalendar)
+    let tick=g.world.tick
+    g.advance(0.03)
+    // Edit the same slot at the same tick while a batch is pending. Advancing
+    // must continue from the edited village with the updated wall clock.
+    let marker="暦の確認"
+    g.archive.rename(marker)
+    let revision=UUID()
+    g.archive.revision=revision
+    var rounds=0
+    while g.world.tick==tick && rounds<2000 {
+        usleep(2_000)
+        let cursor=Study.value(g.archive.lastWall)
+        g.advanceClock(0.03,now:Double(cursor+1),cursor:cursor)
+        Study.require(g.archive.lastWall==cursor+1)
+        rounds+=1
+    }
+    Study.require(g.world.tick>tick && g.archive.revision==revision && g.archive.commands.contains{$0.name==marker})
+    try show("03-express")
+    Study.require(panel.progress.doubleValue>0 && !panel.progress.frame.intersects(panel.pace.frame))
+    Study.require(!panel.pace.frame.intersects(panel.primary.frame))
+    panel.pace.performClick(nil)
+    Study.require(!g.expressCalendar && g.targetEra == .orbit)
+    let back=Study.value(g.world.season).elapsed
+    g.advance(0.125)
+    Study.require(g.world.season?.elapsed==back+70*Season.pulse)
     g.command(6)
     Study.require(g.frozen && g.targetEra==nil && g.effectiveRate==1)
     g.advance(0.25)
@@ -70,16 +114,23 @@ func horizonStudy(_ r:Renderer)throws {
         choose(.orbit)
         panel.primary.performClick(nil)
         Study.require(g.targetEra == .orbit && !g.frozen)
+        panel.pace.performClick(nil);g.advance(0.02)
+        Study.require(g.expressCalendar)
         let prior=g.world.tick
         if key=="escape" {Study.press(g,"\u{1b}",code:53)}
         else {Study.press(g,key)}
         g.advance(0.4)
         Study.require(g.world.tick==prior && !g.showHorizons && g.frozen && g.targetEra==nil &&
-                      g.lastUseSearch==nil && g.effectiveRate==1,"closing calendar: "+key)
+                      g.lastUseSearch==nil && !g.expressCalendar && g.effectiveRate==1,"closing calendar: "+key)
         if g.journal {g.back()}
     }
+    if !g.showHorizons {Study.press(g,"z")}
+    choose(.orbit);panel.primary.performClick(nil);panel.pace.performClick(nil)
+    g.advance(0.04)
     g.install(a)
-    Study.require(!g.showHorizons && g.targetEra==nil)
+    g.frozen=true
+    g.advance(0.15)
+    Study.require(!g.showHorizons && g.targetEra==nil && g.world.tick==a.world.tick && !g.expressCalendar)
     a.advanceCalendar(107*Season.day+7238)
     g.install(a)
     let stored=try encoder.encode(g.archive)

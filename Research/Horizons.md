@@ -49,3 +49,20 @@ Z の「時代と交通」で表示する年は、日本の各地で起きた出
 [民間宇宙飛行の記録](https://www.nasa.gov/news-release/axiom-private-astronauts-headed-to-international-space-station/)と[NASAの観測窓](https://www.nasa.gov/international-space-station/cupola/)を調べた。ゲームでは架空の機体に乗って、発射台、分離、船窓、展開した太陽電池パネルと地球を順に眺められる。飛行時計は一時停止や見たい段階への移動に使える。見学で村の時代や乗客の履歴が変わることはない。
 
 [宇宙船の飛行時計](../Sources/SpaceVoyage.swift)では上昇を約50秒に圧縮する。周回開始時に選択した地域が眼下に来るように合わせる。以後は高度約400 km、[JAXAが説明する一周約90分](https://humans-in-space.jaxa.jp/faq/detail/000467.html)、[地球の自転](https://science.nasa.gov/earth/facts/)を目安にして、船から見える陸地と明暗の境界を動かす。大気の縁は[NASAの大気光観測](https://science.nasa.gov/earth/earth-observatory/iconic-views-of-the-atmosphere-146079/)を参考にした。飛行経路や打ち上げの性能、当地の10年後を予測する用途には使えない。
+
+## 初日からの進行を確かめる
+
+[年表](../Sources/HorizonPanel.swift)の「さらに速く」は、1週/秒と同じ最長18分刻みで進む。相談や食事の途中など、細かい刻みが必要なときは本編と同じ箇所で分割する。[計算用のスレッド](../Sources/CalendarRun.swift)には村のコピーを渡す。進みすぎないよう数日分で待ち、描画側が受け取った時点を現在にする。中断、世界の切り替え、保存、名前の変更を含む別の書き込みがあれば、未反映の部分を破棄する。保存、通知、外の景色の共有は引き続き本編で行う。
+
+本編をビルドしてから実行できる。描画には Metal を使い、ゲームのウインドウは開かない。保存中の村を読み込む必要はない。
+
+```sh
+APP=Satoyama.app/Contents/MacOS/Satoyama
+"$APP" --report horizons --out /tmp/satoyama-chronology
+"$APP" --report decade --express
+"$APP" --report field-trip --small --sound --capture --out /tmp/satoyama-journey
+```
+
+- `horizons` は日付の直前の端数、早送り中の停止・復帰、同じ刻みでの編集、留守分の扱い、戦時を再生して現在へ戻るところを検査する。
+- `decade` は初日から満10年まで Z で進み、1週/秒と同じ刻みの参照計算と、村・記録・再生キャッシュを含む保存前の状態を照合する。`--express` は「さらに速く」を使う。`--draw` も指定すると進行中の各コマを非表示の画面へ描く。所要時間は環境により変わる。
+- `field-trip` は地球儀と村の操作を一つの村でたどる。撮影中の最初の年は早送りをさらに2倍または3倍に短縮し、2年目以降の長い区間は数日おきの状態を収める。操作の時点を `timeline.tsv` に残す。`--capture` を外すと操作と節目だけを確認する。

@@ -3,7 +3,7 @@ import MetalKit
 // Draw the real game controls over the real scene into memory, without
 // opening a window or reading the owner's desktop. Used by visual studies.
 func watchMovie(_ game:Game,to url:URL,width:Int=3840,height:Int=2160,frames:Int,
-                frameAt:(Int)throws->(World,Float))throws {
+                finished:()->Bool = {false},frameAt:(Int)throws->(World,Float))throws {
     Study.require(game.testing && game.window==nil && frames>0)
     let rate=30,dt=1/30.0,r=game.renderer
     let space = Study.value(CGColorSpace(name: CGColorSpace.sRGB))
@@ -32,6 +32,7 @@ func watchMovie(_ game:Game,to url:URL,width:Int=3840,height:Int=2160,frames:Int
     var pixels = Data(count: width * height * 4)
     let start = CACurrentMediaTime()
     for i in 0..<frames {
+        if i>0 && finished() {break}
         try autoreleasepool {
             let (w,fraction)=try frameAt(i)
             r.fraction = fraction

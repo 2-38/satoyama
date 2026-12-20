@@ -105,7 +105,7 @@ extension Game {
             say("自然から始まる新しい世界　⌘O で前の世界に戻れます",8)
         } catch {say("新しい世界を保存できませんでした。今の世界を続けます",8)}
     }
-    func beginWorld(){
+    func beginWorld(at date:Date?=nil,zone:TimeZone = .current){
         guard let g=creation,let r=regionPreview else{return}
         requestID=UUID()
         var setting=Setting()
@@ -114,7 +114,10 @@ extension Game {
         setting.terrain=r.name=="広島湾" ? 1:r.name=="函館湾" ? 2:0
         setting.latitude=r.lat;setting.climate=r.climate
         setting.altitude=Float(r.heights.reduce(0){$0+max($1,0)})/Float(r.heights.count)
-        let next=testing ? Archive(seed:g.seed,setting:setting,region:r):Archive.natural(seed:g.seed,setting:setting,region:r)
+        // Legacy glass and terrain fixtures intentionally use classic time.
+        // A dated study follows the same natural calendar as a new game.
+        let next=testing && date==nil ? Archive(seed:g.seed,setting:setting,region:r):
+            Archive.natural(seed:g.seed,setting:setting,region:r,at:date ?? Date(),zone:zone)
         do {try createSlot(next)}
         catch {regionMessage="作成先に保存できません";return}
         creatingAt=CACurrentMediaTime()

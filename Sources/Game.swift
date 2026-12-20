@@ -46,7 +46,14 @@ final class Game:MTKView,MTKViewDelegate {
     var watchFerry=false
     var genealogy:Selection?, watchBird=false, birdSlot=0, observedSparrow:Int?
     var wildlifeID:Int?,inspectedLot:Int?,census=false
-    var archive:Archive
+    // Any input, checkpoint or world switch invalidates speculative progress,
+    // including edits made at the very same tick. The two internal writes are
+    // confined to the main thread below (wall clock and accepted snapshot).
+    private var calendarWrite=false
+    private var ahead:CalendarRun?
+    var archive:Archive {
+        didSet {if !calendarWrite {ahead=nil}}
+    }
     var replay:Playback? {
         didSet {jump?.cancel();jump=nil}
     }
@@ -164,8 +171,15 @@ final class Game:MTKView,MTKViewDelegate {
     let horizonPanel=HorizonPanel()
     var showHorizons=false
     var lastUseSearch:Int?
+    var calendarOrigin:Int?
+    var expressCalendar=false {
+        didSet {if !expressCalendar {ahead=nil}}
+    }
     var targetEra:Horizons.Chapter? {
-        didSet {if targetEra==nil {lastUseSearch=nil}}
+        didSet {
+            if targetEra != oldValue {expressCalendar=false}
+            if targetEra==nil {lastUseSearch=nil;calendarOrigin=nil}
+        }
     }
     let waterBudgetPanel=WaterBudgetPanel()
     var showWaterBudget=false, waterworksViewIndex = -1
@@ -871,12 +885,12 @@ final class Game:MTKView,MTKViewDelegate {
         }
         let aiTitle=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
         if buttons[28]?.title != aiTitle {buttons[28]?.title=aiTitle}
-        let speedLabel=Season.speedLabel(effectiveRate,short:true)
+        let speedLabel=expressCalendar ? "最速":Season.speedLabel(effectiveRate,short:true)
         if buttons[7]?.title != speedLabel {
             buttons[7]?.title=speedLabel
-            buttons[7]?.setAccessibilityValue(Season.speedLabel(effectiveRate))
+            buttons[7]?.setAccessibilityValue(expressCalendar ? "年表の目的の日まで最速で進む":Season.speedLabel(effectiveRate))
         }
-        let speedTip=effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速・右クリックで速度選択":"倍率を切り替える（F）・右クリックで速度一覧"
+        let speedTip=expressCalendar ? "計算できる速さで進む　クリックで等速・右クリックで速度選択":effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速・右クリックで速度選択":"倍率を切り替える（F）・右クリックで速度一覧"
         if buttons[7]?.toolTip != speedTip {buttons[7]?.toolTip=speedTip}
         buttons[1]?.isEnabled=replay==nil;buttons[2]?.isEnabled=replay==nil
         let pastTitle=replay==nil ? "":" 現在へ"
@@ -1001,7 +1015,7 @@ final class Game:MTKView,MTKViewDelegate {
         if let view=outingCaption(w),until<=CACurrentMediaTime() {msg=view}
         if let target=targetEra,replay==nil {
             let purpose=lastUseSearch != nil ? "家で使う時に停止":"\(target.rawValue+1)日目で停止"
-            msg="早送り中　"+purpose+"　空白キーか Esc で中止"
+            msg=(expressCalendar ? "最速で早送り中　":"早送り中　")+purpose+"　空白キーか Esc で中止"
         }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
@@ -1059,8 +1073,34 @@ final class Game:MTKView,MTKViewDelegate {
         }
         return save()
     }
+    // Called once per draw. Only a delivered state can be seen or saved.
+    // Continuous rendering, menus and the pause key never wait on this worker.
+    private func advanceExpress(_ destination:Horizons.Chapter) {
+        guard let time=archive.world.season else {stopCalendar(arrived:false);return}
+        let end=destination.rawValue*Season.day
+        if time.elapsed>=end {stopCalendar(arrived:true);return}
+        if ahead==nil {ahead=CalendarRun(archive,to:destination.rawValue)}
+        guard let run=ahead,run.slot==archive.id,run.destination==end,
+              var next=run.take(),let clock=next.world.season,
+              clock.elapsed>time.elapsed,clock.elapsed<=end else {return}
+        let actor=follow.flatMap {world.people.indices.contains($0) ? world.people[$0].actorKey:nil}
+        next.lastWall=archive.lastWall
+        calendarWrite=true
+        archive=next
+        calendarWrite=false
+        if let actor {follow=world.people.firstIndex{$0.actorKey==actor}}
+        previous=world;carry=0;glance=nil
+        if clock.elapsed==end {stopCalendar(arrived:true)}
+    }
     func advance(_ dt:Double){
         guard !frozen && jump==nil else { return }
+        if let goal=targetEra,replay==nil {
+            guard !readonly else {stopCalendar(arrived:false);return}
+            if expressCalendar && lastUseSearch==nil {
+                if dt>0 {advanceExpress(goal)}
+                return
+            }
+        }
         let rate=effectiveRate
         let span=replay==nil && world.season != nil ? Season.span(at:rate):1
         carry+=dt*10*Double(rate)/Double(span)
@@ -1108,20 +1148,44 @@ final class Game:MTKView,MTKViewDelegate {
             if creation==nil && !stillUI {advance(dt)}
             return
         }
-        let now=Date().timeIntervalSince1970*10
+        advanceClock(dt,now:Date().timeIntervalSince1970*10,cursor:cursor)
+    }
+    var hasUnappliedAbsence:Bool {
+        guard let through=returnThrough,let last=archive.lastWall else {return false}
+        return through>last
+    }
+    func advanceClock(_ dt:Double,now:Double,cursor:Int) {
         let held=frozen || creation != nil || replay != nil || stillUI
         if let date=returnThrough,cursor>=date {returnThrough=nil}
         let plan=LiveClock.plan(now,cursor,effectiveRate,paused:held,opened:returnThrough)
         if case let .catchUp(limit)=plan {
             if talkTask != nil {stopTalk()}
             let actor=follow.flatMap { world.people.indices.contains($0) ? world.people[$0].actorKey:nil }
-            let elapsed=archive.resume(at:Int(now),limit:limit)
+            // A covered window may have missed the selected date. Pause at
+            // that date even when no frame was drawn. Never trim an absence
+            // that had already started before the player opened the village.
+            var budget=limit
+            let target=returnThrough==nil ? targetEra:nil
+            if let target,let time=world.season {
+                budget=min(budget,max(0,(lastUseSearch ?? target.rawValue*Season.day)-time.elapsed))
+            }
+            let elapsed=archive.resume(at:Int(now),limit:budget)
             follow=actor.flatMap { key in world.people.firstIndex{$0.actorKey==key} }
             previous=world;carry=0
             if elapsed>=600 {archive.lastRead=archive.serial;journalHeadline=JournalHeadline.resolve(in:archive,elapsed:elapsed);say(archive.returnMessage(elapsed),5)}
+            if let target,let time=world.season {
+                if let end=lastUseSearch {
+                    if checkedHomeUse(target,end) {archive.lastWall=Int(now)}
+                } else if time.elapsed>=target.rawValue*Season.day {
+                    stopCalendar(arrived:true)
+                    archive.lastWall=Int(now)
+                }
+            }
             return
         }
+        calendarWrite=true
         archive.lastWall=max(cursor,Int(now))
+        calendarWrite=false
         switch plan {
         case .paused: if replay != nil && !stillUI {advance(dt)}
         case let .real(steps,fraction):
