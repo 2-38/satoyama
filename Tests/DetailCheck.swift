@@ -7873,6 +7873,56 @@ extension DetailCheck {
         print("desktop poses",16)
     }
 
+    // A back vertex and a front vertex can both clear the shell while
+    // the edge between them cuts straight through a sheet of paper.
+    private static func palmEdges(_ mesh:Mesh,_ starts:[Int],_ count:Int)->[SIMD2<Int32>] {
+        var edges=Set<SIMD2<Int32>>()
+        for (hand,start) in starts.enumerated() {
+            let span=start..<(start+count),offset=hand*count-start
+            for i in stride(from:0,to:mesh.i.count,by:3) {
+                let a=Int(mesh.i[i])
+                if !span.contains(a) {continue}
+                let b=Int(mesh.i[i+1]),c=Int(mesh.i[i+2])
+                if !span.contains(b) || !span.contains(c) {continue}
+                func add(_ a:Int,_ b:Int) {
+                    if a==b {return}
+                    edges.insert(SIMD2(Int32(min(a,b)+offset),Int32(max(a,b)+offset)))
+                }
+                add(a,b);add(b,c);add(c,a)
+            }
+        }
+        Study.require(starts.count==2 && edges.count>count*4)
+        return Array(edges)
+    }
+
+    private static func palmCuts(_ panel:IndoorDevice.Panel,_ size:Float,_ hands:[V],
+                                 _ edges:[SIMD2<Int32>])->(Int,Float) {
+        let points=hands.map{panel.local($0/size)}
+        let cap=panel.t*0.5-0.00002
+        var hit=0,through:Float=0
+        for id in edges {
+            let a=points[Int(id.x)],b=points[Int(id.y)]
+            if max(a.z,b.z) <= -cap || min(a.z,b.z)>=cap {continue}
+            let delta=b-a
+            if abs(delta.z)<0.000001 {continue}
+            var depth:Float=0
+            func check(_ z:Float) {
+                let t=(z-a.z)/delta.z
+                if t>0 && t<1 {
+                    let p=a+delta*t
+                    let inset=min(panel.w*0.5-abs(p.x),panel.h*0.5-abs(p.y))
+                    depth=max(depth,inset*size)
+                }
+            }
+            check(-cap);check(0);check(cap)
+            if depth>0.00002 {
+                hit+=1
+                through=max(through,depth)
+            }
+        }
+        return (hit,through)
+    }
+
     static func domesticDevices(_ flags:[String]) {
         let full=flags.contains("--full"),trace=flags.contains("--trace")
         let subjects=full ? ["man","woman","elder","teen","eleven","junior","five","baby","dog","cat"]:
@@ -7895,9 +7945,18 @@ extension DetailCheck {
                 var depth:Float=0,step:Float=0,hand:Float=0,second:Float=0
                 var angle:Float=0,rounds=0,touches=0,nearest:Float=0
                 var upper:Float=0,mean:Float=0,holds=0,probeCount=0,steady=0
+                var edges=[SIMD2<Int32>](),rays=0,cuts=0,belowEdge:Float=0
                 var shortest=Float.infinity,furthest:Float=0,drape:Float=0,clear:Float=0
-                for k in 0...(n+(full ? 190:12)) {
-                    let u=sat(Float(k)/Float(n))
+                let close=n+(full ? 190:12)
+                let lastFrame=close+(full ? n:0)
+                let years=electronic ? 12:6
+                Study.require(IndoorDevice.minimumAge(activity)==years)
+                for (settled,resting) in [(Float(0),Float(0)),(0.715,0),(1,0.19),(1,1)] {
+                    let test=DomesticPose(data.world,index,1,settled,resting,activity:activity)
+                    Study.require(test.device==nil,"prop carried while walking or sleeping")
+                }
+                for k in 0...lastFrame {
+                    let u=sat(Float(k>close ? lastFrame-k:k)/Float(n))
                     let intensity=smooth(0,1,u)
                     let jumpTo = !full && k>n
                     let seconds=t+Double(k-n+(jumpTo ? 91:0))/30
@@ -7908,7 +7967,7 @@ extension DetailCheck {
                     m.householdMember(w,index,f,at:.zero,facing:0,resting:0,detail:detail,
                                       activity:activity,intensity:intensity)
                     validate(m)
-                    let active=d.species==0 && d.age>=IndoorDevice.minimumAge(activity) && k>0
+                    let active=d.species==0 && d.age>=years && u>0
                     frames+=1;vertices+=m.v.count
                     if !active {
                         Study.require(d.device==nil)
@@ -7933,8 +7992,10 @@ extension DetailCheck {
                     let touching=activity == .smartphone && device.motion.touch>0.986
                     let typing=activity == .notebook && device.motion.press>0.925
                     let pressing=typing ? device.motion.stroke:-device.side
+                    let handSize=detail ? 1669:190
+                    var starts=[Int]()
                     let target=device.touchPoint(pressing)
-                    let use=k>=n
+                    let use=k>=n && k<=close
                     for i in 0..<count {
                         let v=m.v[i]
                         let q=v.p.xyz-up*d.pad
@@ -7948,8 +8009,9 @@ extension DetailCheck {
                             // Index on the hand making the gesture. A thumb
                             // behind the phone cannot satisfy the contact.
                             let id=palms.count
-                            let handSize=detail ? 1669:190
                             let finger=id%handSize
+                            if finger==0 {starts.append(i)}
+                            Study.require(Study.value(starts.last)+finger==i)
                             let pointing=detail ? finger<192:(40..<70).contains(finger)
                             let sign:Float=id<handSize ? -1:1
                             if use && (touching || typing) && pointing && sign==pressing {
@@ -8021,6 +8083,17 @@ extension DetailCheck {
                     if use {
                         steady+=1
                         Study.require(palms.count==(detail ? 3338:380))
+                        if edges.isEmpty {edges=palmEdges(m,starts,handSize)}
+                        func inspect(_ p:IndoorDevice.Panel) {
+                            let (hit,inset)=palmCuts(p,d.size,palms,edges)
+                            rays+=edges.count;cuts+=hit;belowEdge=max(belowEdge,inset)
+                        }
+                        if let first=device.leftLeaf,let other=device.rightLeaf {
+                            inspect(first);inspect(other)
+                        } else {
+                            if let deck=device.base {inspect(deck)}
+                            inspect(device.canvas)
+                        }
                         hand=max(hand,front);second=max(second,back)
                         if lift.isFinite {touches+=1;nearest=max(nearest,lift)}
                         if k>n {step=max(step,diff)}
@@ -8044,7 +8117,22 @@ extension DetailCheck {
                           "peak",1000*jump,"active",1000*step,"grip",1000*hand,1000*second,
                           "depth",1000*depth,"still",holds,steady,1000*upper,"finger",1000*drape,
                           "knee",1000*ankle,1000*clear,"aim",angle,mean/Float(probeCount),
-                          "range",shortest,furthest,"touch",touches,1000*nearest)
+                          "range",shortest,furthest,"touch",touches,1000*nearest,
+                          "edges",rays,cuts,belowEdge*1000)
+                    let label="\(who) \(activity)"
+                    Study.require(widest<0.0002 && end<0.0002 && low > -0.006,"\(label) bedding bounds")
+                    Study.require(jump<0.159 && step<0.051,"\(label) discontinuity at 30 fps")
+                    Study.require(rays>0 && cuts==0 && drape==0,"\(label) finger through surface")
+                    Study.require(upper<0.00025,"\(label) garment through surface")
+                    Study.require(angle<8 && shortest>0.21 && furthest<0.52,"\(label) fixation")
+                    if activity == .notebook {
+                        Study.require(ankle<0.0001 && clear<(detail ? 0.0003:0.0025),"\(label) knee support")
+                    } else {
+                        Study.require(hand<0.0008 && second<0.0022,"\(label) floating grip")
+                    }
+                    if full && electronic {
+                        Study.require(touches>0 && nearest<(detail ? 0.001:0.003),"\(label) contact")
+                    }
                 }
             }
         }
@@ -8181,7 +8269,12 @@ extension DetailCheck {
                             center=dev.canvas.p
                             yaw=(activity == .notebook ? 2.687:2.635)*pose.handed
                             pitch=activity == .notebook ? 0.477:0.723
-                            distance=activity == .smartphone ? 0.238:activity == .notebook ? 0.392:0.327
+                            switch activity {
+                            case .smartphone:distance=0.238*sqrt(dev.unit)
+                            case .notebook:distance=0.407*dev.unit
+                            case .book:distance=0.371*min(1.31,dev.unit)
+                            default:distance=0.348*min(1.31,dev.unit)
+                            }
                         }
                     }
                     if subject=="desk" {

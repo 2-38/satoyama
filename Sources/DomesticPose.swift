@@ -104,7 +104,10 @@ struct DomesticPose {
         y+=(0.011+0.042*tilt-(small ? 0.017:0))*down
         let x=0.024*sin(walking)*effort+side*(0.021*brace+0.011*adjust*sitting)
         let z:Float = -0.129*lean-0.165*s*(1-smooth(0.18,0.78,lying))
-        self.seat=V(x,y,z)
+        // Move the weight onto the other hip while the wider object
+        // passes beside the waist, then centre it above the knees.
+        let transfer=smooth(0.234,0.383,progress)*smooth(0.617,0.483,progress)
+        self.seat=V(behind ? x-side*0.034*transfer:x,y,z)
         if amount>0 {
             let turn=twist*(1-progress)+side*retrieve*(behind ? 0.635:0.196)
             let reach=retrieve*(behind ? 0.263:0.081)

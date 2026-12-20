@@ -14,6 +14,7 @@ struct IndoorDevice {
     let lookAt,follow:V
     let motion:Motion
     let cursor:Bool
+    private let elbowHint:V?
 
     static func minimumAge(_ activity:DomesticActivity)->Int {
         switch activity {
@@ -116,7 +117,8 @@ struct IndoorDevice {
             // Each index moves to the next key while the other hand
             // strikes. Keep the old location throughout key travel.
             let beat=0.182+0.057*rhythm.value(22)
-            let cycle=time/Double(beat)+Double(rhythm.value(57)*13)+0.089*sin(time*4.313)
+            let pause=0.513*sin(time*0.697+Double(rhythm.value(14))*6)
+            let cycle=time/Double(beat)+Double(rhythm.value(57)*13)+0.089*sin(time*4.313)+pause
             let k=Int(floor(cycle)),tick=Float(cycle-Double(k))
             let step=((k%17)+17)%17
             stroke=k%2==0 ? 1:-1
@@ -142,6 +144,61 @@ struct IndoorDevice {
         }
     }
 
+    // A heavy case must turn edge on to pass between the ribs and the
+    // next bedding. The elbow goes behind the case, then under it. These
+    // are guide positions for a unit body, not baked joint positions. The
+    // wrists and both arm lengths are resolved for the actual panel below.
+    private struct Lift {
+        let p,angles,pole:V
+        init(_ center:V,_ yawPitchRoll:V,_ hint:V) {
+            p=center;angles=yawPitchRoll;pole=hint
+        }
+        static let computer=[
+            Lift(V(0.267,0.053,-0.671),V(-1.556,0.191,0),V(0.081,0.032,-0.294)),
+            Lift(V(0.320,0.190,-0.627),V(-1.546,1.183,-0.009),V(0.065,0.095,-0.277)),
+            Lift(V(0.245,0.289,-0.529),V(-0.676,1.754,-0.465),V(0.089,0.087,-0.271)),
+            Lift(V(0.351,0.271,-0.294),V(0.293,1.743,-0.962),V(0.009,-0.021,-0.269)),
+            Lift(V(0.297,0.399,-0.022),V(0.360,0.843,-0.642),V(-0.030,-0.131,-0.246)),
+            Lift(V(0.148,0.467,0.169),V(0.244,0.359,-0.298),V(0.008,-0.229,-0.215))
+        ]
+        static let book=[
+            Lift(V(0.265,0.054,-0.672),V(-1.560,0.233,0),V(0.073,0.048,-0.286)),
+            Lift(V(0.318,0.175,-0.592),V(-1.547,1.172,-0.004),V(0.074,0.095,-0.266)),
+            Lift(V(0.307,0.286,-0.381),V(-0.571,1.301,-0.194),V(0.074,0.036,-0.225)),
+            Lift(V(0.312,0.395,-0.098),V(-0.121,0.595,-0.103),V(0.048,-0.080,-0.235)),
+            Lift(V(0.235,0.499,0.147),V(0.023,-0.034,-0.042),V(0.042,-0.174,-0.219)),
+            Lift(V(0.110,0.580,0.319),V(0.002,-0.560,-0.067),V(0.090,-0.259,-0.210))
+        ]
+
+        static func at(_ u:Float,_ desk:Bool,_ side:Float,_ goal:V,_ angle:Float)->Lift {
+            let path=desk ? computer:book
+            let reflect=V(side,1,1),mirror=V(side,1,side)
+            let last=Lift(goal*reflect,V(0,angle,0),
+                          desk ? V(0.112,-0.265,-0.145):V(0.247,-0.238,-0.116))
+            let phase=sat((u-0.240)/0.432)*6
+            let row=min(Int(phase),5),t=phase-Float(row)
+            let a=path[row],b=row==5 ? last:path[row+1]
+            let before=path[max(0,row-1)],after=row>=4 ? last:path[row+2]
+            func arc(_ v:V,_ w:V,_ first:V,_ final:V)->V {
+                let start=(w-first)*(0.5*t*(1-t)*(1-t))
+                let end=(final-v)*(row==5 ? 0:0.5*t*t*(t-1))
+                return v+(w-v)*(t*t*(3-2*t))+start+end
+            }
+            // Slide the closed object out through the side before
+            // lifting. Keep the pillow and the mattress where they are.
+            let pick=smooth(0.137,0.240,u)
+            let lift=smooth(0.192,0.240,u)
+            let stored=V(0.082,0.013,-0.735)
+            let facing=V(-1.555,0,0)
+            let p=arc(a.p,b.p,before.p,after.p)
+            let angles=arc(a.angles,b.angles,before.angles,after.angles)
+            let pole=arc(a.pole,b.pole,before.pole,after.pole)
+            var position=stored+(p-stored)*pick
+            position.y=stored.y+(p.y-stored.y)*lift
+            return Lift(position*reflect,(facing+(angles-facing)*lift)*mirror,pole*reflect)
+        }
+    }
+
     init(_ d:DomesticPose,_ kind:DomesticActivity,_ u:Float,_ seconds:Double,_ female:Bool) {
         self.kind=kind
         let side=d.handed,unit=1/d.size
@@ -158,34 +215,29 @@ struct IndoorDevice {
 
         let desk=kind == .notebook
         let kL=d.knee(-1),kR=d.knee(1),support=(kL+kR)*0.5
-        let chest=V(0.014*side+moving.sway,0.619+0.004*d.inhale,0.382+0.051*d.youth)
-        let cradle=V(0.057*side+moving.sway,0.619+0.003*d.inhale,0.378+0.046*d.youth)
+        let out=0.114*d.youth+0.074*(1-d.size)
+        let chest=V(0.014*side+moving.sway,0.619+0.004*d.inhale,0.382+out)
+        let cradle=V(0.057*side+moving.sway,0.619+0.003*d.inhale,0.378+out)
         let lap=V(0,support.y+0.0845,support.z+0.050)
         let goal=desk ? lap:kind == .smartphone ? cradle:chest
         var center:V
         var x=east,y=south
         if behind {
-            // Keep the long edge beside the hip until it clears the knee.
-            // The near hand stays under this edge all the way to the lap.
-            let pick=smooth(0.178,0.267,u)
-            let pull=smooth(0.241,0.469,u)
-            let lift=smooth(0.311,0.559,u)
-            let carry=smooth(0.461,0.672,u)
-            let stow=V(0.082*side,0.013,-0.735)
-            let lip=V(0.146*side,0.059,-0.634)
-            let beside=V(0.258*side,0.097,-0.396)
-            let raised=V(0.282*side,0.497,-0.021)
-            center=stow+(lip-stow)*pick
-            center+=(beside-center)*pull
-            center+=(raised-center)*lift
-            center+=(goal-center)*carry
-            center.y+=0.075*sin(.pi*carry)
-            let yaw = -side*1.555*(1-smooth(0.442,0.677,u))
-            let sweep=0.791*smooth(0.32,0.479,u)*smooth(0.616,0.492,u)
-            let pitch:Float=desk ? sweep:sweep-(0.973+moving.tilt*active)*carry
-            let turn=QuadSolver.rotY(yaw)*QuadSolver.rotX(pitch)
+            let lift=Lift.at(u,desk,side,goal,desk ? 0:-0.973-moving.tilt*active)
+            let low=V(0.026*side,-0.184,-0.247)
+            elbowHint=low+(lift.pole-low)*smooth(0.199,0.294,u)
+            center=lift.p
+            if desk {
+                // The case is the same size for a smaller reader. Move
+                // it farther out while the shoulder passes the near edge.
+                let past=smooth(0.335,0.402,u)*smooth(0.533,0.461,u)
+                center.x+=side*max(0,unit-1.08)*0.081*past
+            }
+            let a=lift.angles
+            let turn=QuadSolver.rotY(a.x)*QuadSolver.rotX(a.y)*QuadSolver.rotZ(a.z)
             x=turn*east;y=turn*south
         } else {
+            elbowHint=nil
             let emerge=smooth(0.128,0.293,u)
             let outer=V(0.066+0.103*emerge,0.258,0.016+0.079*emerge)
             let pocket=d.seat+d.frame*V(side*outer.x,outer.y,outer.z)
@@ -253,7 +305,7 @@ struct IndoorDevice {
     fileprivate init?(_ kind:DomesticActivity,_ lid:Float,_ power:Bool,_ id:Int,_ seconds:Double) {
         guard kind == .notebook || kind == .smartphone else {return nil}
         let opening:Float=kind == .notebook ? sat(lid):1
-        self.kind=kind;side=1;phase=0;open=opening;unit=1
+        self.kind=kind;side=1;phase=0;open=opening;unit=1;elbowHint=nil
         palmScale=1;wide=1
         lit=power ? smooth(0.53,0.92,opening):0
         motion=Motion(id,0,false)
@@ -303,9 +355,11 @@ struct IndoorDevice {
         let horizontal=page.w*0.5-0.027*span
         let depth=page.t*0.5+0.019*span
         let offset:Float=kind == .smartphone ? 0.024:0.009
-        let along:Float=kind == .notebook ? 0.084*span:page.h*0.5+offset
+        let support=max(0.084*span,page.h*0.5-0.034*unit)
+        let along:Float=kind == .notebook ? support:page.h*0.5+offset
         let shift=kind == .notebook ? 0:0.0024*sin(motion.tilt*32+s)*open
-        let wrist=page.at(s*horizontal,-along+shift,-depth)
+        let lift:Float=kind == .book && s != side ? 0.045*(1-open):0
+        let wrist=page.at(s*horizontal,-along+shift+lift,-depth)
         return Hand(wrist,page.y-page.x*(0.089*s),page.n,0.179,1,s)
     }
 
@@ -323,6 +377,9 @@ struct IndoorDevice {
         h.wrist-=(h.palm*tip.x+h.toward*tip.y+lateral*tip.z)*(wide*palmScale)
         return h
     }
+    // The keyboard can only move once the hand has let go of the lid.
+    private var pressure:Float {motion.press*smooth(0.925,0.996,phase)}
+
     private func key(_ s:Float)->P {
         let q=s>0 ? motion.first:motion.second
         return P(s*q.x,q.y)
@@ -330,7 +387,7 @@ struct IndoorDevice {
     func touchPoint(_ s:Float)->V {
         if let deck=base {
             let p=key(s)
-            let press=motion.stroke==s ? motion.press:0
+            let press=motion.stroke==s ? pressure:0
             let z=deck.t*0.5+(0.00257-0.00091*press)*unit+0.0084*(1-press)
             return deck.at(p.x*deck.w,p.y*deck.h,z)
         }
@@ -367,8 +424,7 @@ struct IndoorDevice {
                 let edge=deck.at(s*(0.5*deck.w+0.102),-deck.h*0.322,-0.025)
                 let around=grip.wrist+(edge-grip.wrist)*away+deck.n*(0.119*raise)
                 h.wrist=around+(final.wrist-around)*resume
-                let low=V(0.036*s,-0.184,-0.268)
-                h.pole=low+(h.pole-low)*smooth(0.293,0.653,u)
+                if let elbowHint {h.pole=elbowHint}
             } else {
                 weight=smooth(0.506,0.649,u)
                 let corner=canvas.at(s*(canvas.w*0.5-0.064*unit),canvas.h*0.5)
@@ -376,7 +432,7 @@ struct IndoorDevice {
                 let raise=fingertip(corner+deck.n*0.003,direction,-deck.n,s,false)
                 let release=smooth(0.82,1,u)
                 h=raise.blended(tap(s),release)
-                h.wrist+=V(s*0.037,0.041,0)*sin(.pi*release)
+                h.wrist+=V(s*0.037,0.053,-0.009)*sin(.pi*release)
                 let low=V(s*0.104,-0.224,-0.119)
                 h.pole=low+(h.pole-low)*release
             }
@@ -390,12 +446,9 @@ struct IndoorDevice {
             let out:Float=kind == .smartphone ? 0.304:0.247
             let high=V(s*out,-0.238,-0.116)
             h.pole+=(high-h.pole)*smooth(0.43,0.7,u)
-            if main && behind {
-                let low=V(0.028*s,-0.184,-0.233)
-                h.pole=low+(h.pole-low)*smooth(0.449,0.744,u)
-            }
+            if main,let elbowHint {h.pole=elbowHint}
         }
-        h.arc=main ? V((behind ? 0.122:0.075)*s,0.047,0):V(0.073*s,0.068,0.108)
+        h.arc=main ? V((behind ? 0.091:0.075)*s,0.047,0):V(0.073*s,0.068,0.108)
         if !main && (kind == .book || kind == .letter) {h.arc=V(0.057*s,0.087,-0.074)}
         h.weight=weight
         return h
@@ -505,12 +558,18 @@ struct IndoorDevice {
             let v=m.v[j].p
             let point=d.bed(v.xyz)
             let a=panel.local(point)
-            if a.y < -y-0.006 || a.y>0.043 || abs(a.x)>x+0.024 || abs(a.z)>z+0.036 {continue}
+            if abs(a.x)>x+0.024 || abs(a.z)>z+0.036 || a.y < -y-0.006 {continue}
             let vertical=smooth(z+0.036,z+0.005,abs(a.z))
             let across=smooth(x+0.024,x+0.002,abs(a.x))
             let band=smooth(0.043,-y*0.55,a.y)
             let shift=max(0,a.y+y+0.0025)*vertical*across*band*strength
-            if shift>0 {m.v[j].p=F(d.local(point-panel.y*shift),v.w)}
+            var changed=point-panel.y*shift
+            if base != nil && phase>0.803 {
+                let near=smooth(0.010,0,abs(a.y-shift)-y)
+                let clear=smooth(-0.006,0.001,a.z)*smooth(0.803,0.941,phase)
+                changed+=panel.n*(max(0,z+0.003-a.z)*across*near*clear)
+            }
+            if point != changed {m.v[j].p=F(d.local(changed),v.w)}
         }
     }
 
@@ -522,11 +581,12 @@ struct IndoorDevice {
         let grip=kind != .notebook && (kind != .smartphone || support)
         let holding:Float,tapping:Float,opening:Float
         if base != nil {
-            holding=support ? smooth(0.196,0.287,phase)*smooth(0.717,0.661,phase):0
+            holding=support ? smooth(0.158,0.242,phase)*smooth(0.717,0.661,phase):0
             tapping=smooth(support ? 0.748:0.797,support ? 0.831:0.906,phase)
-            opening=support ? 0:smooth(0.571,0.641,phase)*smooth(0.907,0.834,phase)
+            opening=support ? 0:smooth(0.571,0.641,phase)*smooth(0.941,0.899,phase)
         } else if grip {
-            holding=support ? smooth(0.158,0.242,phase):smooth(0.538,0.655,phase)
+            let close=kind == .book ? smooth(0.502,0.59,phase):smooth(0.538,0.655,phase)
+            holding=support ? smooth(0.158,0.242,phase):close
             tapping=0;opening=0
         } else {
             holding=0;opening=0;tapping=smooth(0.79,0.993,hand(side).weight)
@@ -536,8 +596,14 @@ struct IndoorDevice {
         let limit=panel.t*0.5,edge=panel.w*0.5,end=panel.h*0.5
         let angle=key(side)
         let back = -limit-(kind == .book ? 0.00157:0.00012)
-        let layer=kind == .notebook ? 0.0089*unit:panel.t+0.0017
+        let layer=kind == .notebook ? 0.0089*unit:panel.t+panel.w*0.019
         let front=limit+0.00031+layer*(1-smooth(0.035,0.46,open))
+        let pinch=0.0063*smooth(0.00845,0.00082,panel.t)
+        let unfold=kind == .book ? smooth(0.567,0.629,phase)*smooth(0.412,0.121,open):0
+        let root=d.local(hand(side).wrist)
+        let axis=simd_float3x3(columns:(panel.x*side,panel.y,panel.n))
+        let into=axis.transpose*d.frame
+        let compact=m.v.count-first==8*5+5*6*5
         for i in first..<m.v.count {
             let p=m.v[i].p
             let before=d.bed(p.xyz)
@@ -550,23 +616,61 @@ struct IndoorDevice {
                 after+=canvas.y*(max(0,height+0.0001-a.y)*opening*rim*high*on)
             }
             var q=panel.local(after)
-            let mask=smooth(edge+0.013,edge,abs(q.x))*smooth(end+0.018,end,abs(q.y))
+            // While the free hand approaches, a distant finger may
+            // already project over the leaf. Start compressing it only
+            // within a fingertip's length of actual contact.
+            let close=smooth(0.061,0.019,abs(q.z)-limit)
+            let mask=holding>0 ?
+                close*smooth(edge+0.028,edge+0.015,abs(q.x))*smooth(end+0.038,end+0.022,abs(q.y)):
+                smooth(edge+0.013,edge,abs(q.x))*smooth(end+0.018,end,abs(q.y))
             if mask>0 {
                 if holding>0 {
-                    let tip=side*q.x
-                    let lift=max(0,q.z-back)
-                    let allow=smooth(edge-0.022,edge-0.013,tip)*smooth(0.002,0.006,lift)
-                    q.z=min(q.z,back)+lift*allow
-                    let lip=smooth(0,0.002,lift)*smooth(front+0.004,front,q.z)
-                    let wrap=smooth(edge-0.029,edge-0.022,tip)
-                    q.x+=side*max(0,edge+0.00051-tip)*lip*wrap
+                    // The base of the thumb flares first, then the pad
+                    // crosses the edge. Moving a broad web prevents a
+                    // long triangle bridging two sides of a thin sheet.
+                    let local=into*(p.xyz-root)/palmScale
+                    let x=local.x-0.027,y=local.y,z=local.z-0.019
+                    let lateral=smooth(-0.038,-0.006,z)*smooth(-0.054,-0.019,x)
+                    let along=smooth(0.093,0.052,y)*smooth(0.009,0.041,y)
+                    let web=lateral*along*smooth(0.049,-0.009,x)
+                    q.x+=side*(0.0138*palmScale*web)
+                    let pad=smooth(0.047,0.084,y)*smooth(0.127,0.103,y)
+                    let curl=pad*smooth(-0.010,0.002,z)*smooth(-0.035,-0.015,x)
+                    let arc=smooth(0.005,0.386,curl)*smooth(1,0.654,curl)
+                    let height=q.z,outside=min(q.z,back)
+                    q.z=outside+(max(q.z-pinch,front)-outside)*smooth(0.24,0.825,curl)
+                    q.x+=side*max(0,edge+0.0031-side*q.x)*arc
+                    let free=smooth(0.004,0.013,side*q.x-edge)*smooth(0.037,0.048,y)
+                    q.z+=(height-q.z)*free
+                    if compact {
+                        // At distance the thumb has just five six-sided
+                        // rings. Keep both ends of the middle link outside
+                        // the rim. Otherwise the chord can cut a page even
+                        // when every vertex lies beyond its surface.
+                        let vertex=i-first-(8*5+4*6*5)
+                        if (6..<18).contains(vertex) {
+                            let gap=max(0,edge+0.00038-side*q.x)
+                            q.x+=side*min(gap,0.034)
+                        }
+                        if vertex<12 {
+                            q.z=min(back,q.z)
+                        } else {
+                            q.z=max(front,q.z)
+                        }
+                    }
+                    if unfold>0 {
+                        // Lift each thumb off the cover while the far leaf
+                        // swings between the hands, then settle on the page.
+                        let rim=min(0.029,max(0,edge+0.0031-side*q.x))
+                        q.x+=side*rim*unfold*smooth(0.051,0.205,curl)
+                    }
                     after+=(panel.at(q.x,q.y,q.z)-after)*(holding*mask)
                 } else if tapping>0 {
                     let height:Float
                     if base != nil {
                         let close=abs(q.x-panel.w*angle.x)<panel.w*0.026 &&
                                   abs(q.y-panel.h*angle.y)<panel.h*0.035
-                        let travel=close && motion.stroke==side ? motion.press:0
+                        let travel=close && motion.stroke==side ? pressure:0
                         height=limit+(0.00258-0.00091*travel)*unit
                     } else {height=limit+0.00081}
                     after+=panel.n*(max(0,height-q.z)*tapping*mask)
@@ -865,7 +969,7 @@ extension IndoorDevice {
                 let width=stride*(space ? 5.86:0.862)
                 let height:Float=h*(row==5 ? 0.049:0.069)
                 let near=abs(x-press.x*w)<stride*0.492 && abs(y-press.y*h)<h*0.031
-                let depth=(near && phase>0 ? 0.00091*motion.press*unit:0)
+                let depth=(near ? 0.00091*pressure*unit:0)
                 let key=rgb(row==5 ? 0x373e42:0x283034)
                 if g.detail {
                     g.block(x,y,z+0.0013*unit-depth,width,height,0.0022*unit,key)
