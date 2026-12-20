@@ -8,6 +8,7 @@ enum Railway {
     static let track:Float=45.25
     static let top:Float=5.15
     static let stop:Float = -23
+    static let hall=P(-37.75,55.12)
     static let mouth:Float=50
     static let lining:Float=67
     static let bridge:ClosedRange<Float> = -3...17
@@ -145,6 +146,10 @@ enum Railway {
             return smooth(0.56,1.42,dwell)*(1-smooth(line.dwell-1.76,line.dwell-0.87,dwell))
         }
         var distance:Float {x*direction+service.end}
+        var light:F {
+            if line.closed {return .zero}
+            return F(x,active ? direction:0,Float(line.kind.rawValue),door)
+        }
         var active:Bool {!line.closed && abs(x)<mouth+line.half+0.1}
         func world(_ local:V)->V {
             V(x+direction*local.x,top+local.y,track+direction*local.z)
@@ -224,14 +229,18 @@ enum Railway {
         let portal:Float=smooth(34,49,abs(x+d*follow))
         let target:Float=max(-47.5,min(47.5,near))-station*0.342
         let facing:Float=target<0 ? 1:-1
-        let trackAngle=(line.express ? Float(0.996):line.steam ? 0.681:0.757)*d
+        let trackAngle=(line.express ? Float(0.996):line.steam ? 0.726:0.757)*d
         let running:Float=trackAngle*(1-station*0.81)
-        let angle:Float=running+(facing*0.93-running)*portal
-        let speed:Float=line.express ? 10.21:line.steam ? 7.83:8.177
+        // The last cars still need time to pass after the cab is inside.
+        // Let the follow shot turn through that interval. A short
+        // high-speed pan just before the mouth would reverse too abruptly.
+        let leaving:Float=line.express && d*target>0 ? smooth(24,60,abs(x+d*follow)):portal
+        let angle:Float=(running+(facing*0.93-running)*leaving)*(reduced ? 0.801:1)
+        let speed:Float=line.express ? 10.21:line.steam ? 9.321:8.177
         let pull:Float=station*(speed-6.21)
         let radius:Float=speed-pull+portal*(8.75-speed)+(reduced ? 0.62:0)
-        let pitch:Float=0.136+0.322*station+portal*0.089+(reduced ? 0.048:0)
-        let moving:Float=line.steam ? 2.36:line.express ? 2.211:2.432
+        let pitch:Float=0.121+0.383*station+portal*0.104+(reduced ? 0.048:0)
+        let moving:Float=line.steam ? 2.541:line.express ? 2.211:2.432
         let aimY:Float=top+moving+(1.468-moving)*station+0.312*portal
         let air:Float=station*1.723
         let center=V(target,aimY,track+air)

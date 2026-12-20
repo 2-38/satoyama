@@ -18,6 +18,48 @@ extension Railway {
         }
     }
 
+    static func look(_ actor:Traveller,_ run:Run,_ neighbours:[Traveller])->ConversationPose {
+        var result=ConversationPose()
+        func aim(_ bearing:Float,_ amount:Float) {
+            let a=bearing-actor.heading
+            let yaw=atan2(sin(a),cos(a))
+            result.yaw=max(-0.809,min(0.809,yaw))*amount
+            result.gaze.x=result.yaw*0.0027
+            result.looking=amount>0
+        }
+        switch actor.role {
+        case .driver:
+            // The cab faces forward. Look down the platform briefly after
+            // boarding, then attend to the signal before pulling away.
+            let until=run.line.dwell-run.dwell
+            let check=smooth(0.43,1.58,until)*(1-smooth(2.09,3.36,until))
+            aim(0,check)
+            result.pitch = -0.071*check
+            result.gesture=0.409+0.176*smooth(0.13,run.line.cruise,run.speed)
+        case .alight,.board:
+            if let next=neighbours.first(where:{ $0.id==(actor.id^1) }) {
+                let delta=next.foot-actor.foot
+                let near=1-smooth(1.18,2.62,simd_length(delta))
+                let adjusting=smooth(0.23,0.84,abs(delta.z))
+                let amount=near*adjusting*(actor.role == .board ? 1:0.51)
+                aim(atan2(delta.x,delta.z),amount)
+            }
+            let edge=abs(actor.foot.z-track-run.line.halfWidth)
+            let down=(1-smooth(0.12,0.84,edge))*sat(actor.pace)
+            result.pitch = -0.153*down
+            result.gaze.y = -0.0021*down
+            if down>0 {result.looking=true}
+        case .rider:
+            let delay=0.23*Float(actor.id%4)
+            let glance=smooth(0.84,2.11,run.dwell-delay)*(1-smooth(3.097,5.461,run.dwell-delay))
+            if !run.pass && actor.foot.z<track {
+                let x=run.x-actor.foot.x
+                aim(atan2(x,3.41),glance*0.73)
+            }
+        }
+        return result
+    }
+
     // Walk the concourse at a measured pace, slow down for corners and
     // take the last step to a halt. Round the turn over its actual footprint.
     private struct Walk {
@@ -116,9 +158,9 @@ extension Railway {
                 let leaving=incoming+1
                 let wait=P(x-1.193,track+3.61)
                 let indoors=P(x,track+0.47)
-                let approach=Walk([P(-40.151,54.066),P(-38.22,54.066),P(-38.22,wait.y),wait],sign>0 ? 1.347:1.221)
+                let approach=Walk([P(hall.x-2.401,hall.y-0.724),P(-38.22,hall.y-0.724),P(-38.22,wait.y),wait],sign>0 ? 1.347:1.221)
                 let board=Walk([wait,P(x,wait.y),indoors],1.318)
-                let exit=Walk([indoors,P(x,track+4.531),P(-37.258,track+4.531),P(-37.258,55.507),P(-35.167,55.507)],1.213)
+                let exit=Walk([indoors,P(x,track+4.531),P(-37.258,track+4.531),P(-37.258,hall.y+0.717),P(hall.x+2.583,hall.y+0.717)],1.213)
                 let enter:Float=sign>0 ? 5.116:4.846
                 let away:Float=sign>0 ? 1.734:1.538
                 if age<enter {
@@ -184,7 +226,9 @@ extension Mesh {
             person.pace=traveller.pace
             // Keep personal identities and portrait focus with the village
             // residents. A traveller only supplies pose, stride and clothing.
-            human(person,traveller.id,modern || crew,time,nearby && !sitting,seated:sitting,levelGround:true)
+            let head=Railway.look(traveller,run,people)
+            human(person,traveller.id,modern || crew,time,nearby && !sitting,nil,0,nil,head,
+                  seated:sitting,levelGround:true)
         }
         pose()
     }

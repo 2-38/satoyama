@@ -186,6 +186,14 @@ extension Mesh {
                 box(V(x-0.33*s,7.06,z+side*5.08),V(0.61,10.8,0.72),wall,228)
                 box(V(x-0.35*s,crown+0.46,z+side*5.08),V(0.83,0.3,0.94),limestone,228)
             }
+            // Close the exposed face between the arch cap and the ridge.
+            for row in 0..<15 {
+                let a:Float=41.5+Float(row)*0.5,b=a+0.5
+                let lo=V(x,crown,a),hi=V(x,crown,b)
+                let l=V(x,Railway.elevation(P(x,a)),a)
+                let h=V(x,Railway.elevation(P(x,b)),b)
+                quad(lo,hi,h,l,V(0,0.83,0.335),1,-east*s)
+            }
             box(V(x-0.13*s,crown, z),V(0.67,0.26,11.72),limestone,228)
             box(V(rear-0.63*s,8.08,z),V(0.14,7.14,5.74),rgb(0x08090a))
         }
@@ -452,7 +460,7 @@ extension Mesh {
         }
         // A narrow veranda below the station facade, set back clear of the
         // village-facing camera. Keep the centre free for the stair landing.
-        box(V(-37.73,y-0.18,53.91),V(12.53,0.36,6.19),deck,line.steam ? 2:7)
+        box(V(Railway.hall.x,y-0.18,54.09),V(12.53,0.36,6.55),deck,line.steam ? 2:7)
         for a:Float in [-43.73,-39.98,-36.06,-31.86] {
             for b:Float in [51.36,56.34] {
                 let height=y-Railway.elevation(P(a,b))
@@ -470,6 +478,30 @@ extension Mesh {
                 box(V((i+j)*0.5,y+h,50.69),V(j-i,0.072,0.077),paint,7)
             }
         }
+        // The station stands on a raised foundation. Guard the rear
+        // veranda and stair landing, but keep both boarding aisles open.
+        func fence(_ a:P,_ b:P) {
+            let delta=b-a
+            let n=max(1,Int(ceil(length(delta)/1.671)))
+            let p=V(a.x,y,a.y),q=V(b.x,y,b.y)
+            for j in 0...n {
+                let foot=p+(q-p)*(Float(j)/Float(n))
+                box(foot+up*0.509,V(0.063,1.086,0.064),paint,7)
+            }
+            for h:Float in [0.422,1.022] {
+                rod(p+up*h,q+up*h,0.038,0.038,paint,7,7)
+            }
+        }
+        for x:Float in [-43.926,-4.074] {
+            fence(P(x,z+0.574),P(x,50.676))
+        }
+        for x:Float in [-43.926,-31.591] {
+            fence(P(x,50.778),P(x,57.276))
+        }
+        fence(P(-43.926,57.276),P(-31.591,57.276))
+        fence(P(-17.899,50.727),P(-17.899,52.976))
+        fence(P(-14.731,50.727),P(-14.731,55.539))
+        fence(P(-17.901,55.539),P(-14.731,55.539))
         railwayHouse(y,line)
         railwayFurnishings(y,line)
     }
@@ -478,7 +510,7 @@ extension Mesh {
         let wood=rgb(0x865232),frame=rgb(0x553827),plaster=rgb(0xe1d6b5)
         let glass=rgb(0x384d52),door=rgb(0x2f5048),ridge=rgb(0x384340)
         let black=rgb(0x291c15),cream=rgb(0xeee6cf)
-        let x:Float = -37.75,z:Float=54.79
+        let x=Railway.hall.x,z=Railway.hall.y
         let level=y+1.55
         let roofY=y+3.02
         // The ticket hall is open front-to-back in the centre. Shutter
@@ -561,41 +593,18 @@ extension Mesh {
         }
     }
 
-    // Cut the station lettering from a monochrome run of the system font.
-    // Merge each horizontal stroke into one pair of triangles. No bitmap
-    // font, texture allocation, window or font file is required at runtime.
-    private func railwayLabel(_ text:String,_ at:V,_ size:P,_ side:Float,_ color:V) {
-        let font=CTFontCreateWithName("HiraginoSans-W6" as CFString,44,nil)
-        let attr=NSAttributedString(string:text,attributes:[
-            NSAttributedString.Key(kCTFontAttributeName as String):font,
-            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true])
-        let line=CTLineCreateWithAttributedString(attr)
-        let rect=CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
-        guard !rect.isEmpty && rect.width<800 else {return}
-        let width=Int(ceil(rect.width))+4,height=Int(ceil(rect.height))+4
-        guard let raster=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
-                                   space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else {return}
-        raster.setFillColor(gray:0,alpha:1)
-        raster.fill(CGRect(x:0,y:0,width:width,height:height))
-        raster.setFillColor(gray:1,alpha:1)
-        raster.setShouldAntialias(false)
-        raster.textPosition=CGPoint(x:2-rect.minX,y:2-rect.minY)
-        CTLineDraw(line,raster)
-        guard let pixels=raster.data?.assumingMemoryBound(to:UInt8.self) else {return}
-        let spacing=min(size.x/Float(width),size.y/Float(height))
-        let start=at+up*(Float(height)*0.5*spacing)-east*(side*Float(width)*0.5*spacing)
-        let along=east*(side*spacing),down=up*(-spacing)
-        for row in 0..<height {
-            var a=0
-            while a<width {
-                if pixels[raster.bytesPerRow*row+a]<128 {a+=1;continue}
-                var b=a+1
-                while b<width && pixels[raster.bytesPerRow*row+b]>=128 {b+=1}
-                let p=start+down*Float(row)
-                let left=p+along*Float(a),right=p+along*Float(b)
-                quad(left,left+down,right+down,right,color,0,south*side)
-                a=b
-            }
+    func railwayLabel(_ text:String,_ at:V,_ size:P,_ side:Float,_ color:V,_ material:Float=0) {
+        railLettering(text,at,size,south*side,color,material)
+    }
+    func railLettering(_ text:String,_ at:V,_ size:P,_ normal:V,_ color:V,_ material:Float=0) {
+        guard let letters=railInk[text] else {return}
+        let spacing=min(size.x/letters.size.x,size.y/letters.size.y)
+        let along=cross(up,normal)*spacing,down=up*(-spacing)
+        let start=at-(along*letters.size.x+down*letters.size.y)*0.5
+        for s in letters.spans {
+            let left=start+along*s.x+down*s.z
+            let right=left+along*(s.y-s.x)
+            quad(left,left+down,right+down,right,color,material,normal)
         }
     }
 
@@ -639,6 +648,27 @@ extension Mesh {
             let light=rgb(line.express ? 0xe5f1e6:0xfbdca2)
             rod(lantern-up*0.129,lantern+up*0.18,0.112,0.163,line.closed ? shade:light,line.closed ? 7:110,10)
             rod(lantern-up*0.151,lantern-up*0.106,0.143,0.151,metal,7,12)
+        }
+        // Keep the shades ahead of the rear handrail and above the
+        // landing, with a clear view between the station and the train.
+        for j in -2...2 {
+            let x=Float(j)*9-24
+            let lamp=V(x,y+4.456,49.71)
+            let pole=V(x,y+5.359,52.981)
+            let ground=V(x,min(y,Railway.elevation(P(x,pole.z))-0.14),pole.z)
+            let paint=line.express ? handrail:body
+            let foot=line.express ? railBlack:timber
+            let edge=V(x,pole.y,49.598)
+            rod(ground,pole+up*0.142,0.104,0.072,foot,line.express ? 7:2,10)
+            rod(pole-up*0.097,pole+up*0.081,0.113,0.103,paint,7,9)
+            rod(pole,edge,0.073,0.043,paint,7,9)
+            rod(pole-up*0.954,pole-south*1.89,0.041,0.038,paint,7,8)
+            rod(pole-up*1.038,pole-up*0.938,0.091,0.093,paint,7,9)
+            rod(lamp+up*0.181,lamp+up*0.923,0.042,0.041,paint,7,8)
+            rod(lamp+up*0.081,lamp+up*0.264,0.324,0.093,body,7,15)
+            let light=line.express ? rgb(0xf2f1e7):rgb(0xfddea2)
+            oval(lamp,V(0.158,0.18,0.158),line.closed ? shade:light,line.closed ? 7:110,12)
+            rod(lamp-up*0.177,lamp-up*0.142,0.088,0.103,paint,7,9)
         }
         for x:Float in [-40.14,-9.4] {
             let bench=V(x,y,49.85)
@@ -779,3 +809,48 @@ extension Mesh {
         }
     }
 }
+
+// Cut small horizontal runs once from the system face. The fixed station
+// and the moving stock share them. No per-frame typesetting or textures.
+private struct RailType {
+    let size:P
+    let spans:[V]
+    init?(_ text:String,_ dots:CGFloat) {
+        let font=CTFontCreateWithName("HiraginoSans-W6" as CFString,dots,nil)
+        let attr=NSAttributedString(string:text,attributes:[
+            NSAttributedString.Key(kCTFontAttributeName as String):font,
+            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true])
+        let line=CTLineCreateWithAttributedString(attr)
+        let rect=CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
+        guard !rect.isEmpty && rect.width<800 else {return nil}
+        let width=Int(ceil(rect.width))+4,height=Int(ceil(rect.height))+4
+        guard let raster=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
+                                   space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else {return nil}
+        raster.setFillColor(gray:0,alpha:1)
+        raster.fill(CGRect(x:0,y:0,width:width,height:height))
+        raster.setFillColor(gray:1,alpha:1)
+        raster.setShouldAntialias(false)
+        raster.textPosition=CGPoint(x:2-rect.minX,y:2-rect.minY)
+        CTLineDraw(line,raster)
+        guard let pixels=raster.data?.assumingMemoryBound(to:UInt8.self) else {return nil}
+        var ink=[V]()
+        for row in 0..<height {
+            var a=0
+            while a<width {
+                if pixels[raster.bytesPerRow*row+a]<128 {a+=1;continue}
+                var b=a+1
+                while b<width && pixels[raster.bytesPerRow*row+b]>=128 {b+=1}
+                ink.append(V(Float(a),Float(b),Float(row)))
+                a=b
+            }
+        }
+        size=P(Float(width),Float(height))
+        spans=ink
+    }
+}
+private let railInk:[String:RailType]={
+    var ink=[String:RailType]()
+    for s in ["山あい駅","山あい","YAMAAI","旅客運休","徐行"] {ink[s]=RailType(s,44)}
+    for s in ["17","山あい線","普通","急行","01","02"] {ink[s]=RailType(s,23)}
+    return ink
+}()

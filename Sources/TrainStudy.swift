@@ -8,12 +8,13 @@ func trainStudy(_ r:Renderer)throws {
     if let out {try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)}
     let small=args.contains("--small"),north=args.contains("--north")
     var a=civicVillage(north)
+    let late=args.contains("--night") ? 8*36000:0
     let g=Study.observationGame(r,a)
     let command=TownLens.railway.rawValue
     let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
     var clips=[(Archive,Int,Int)]()
     func at(_ step:Int,_ next:(Railway.Run)->Bool) {
-        a.advanceCalendar(step*Season.day-Study.value(a.world.season).elapsed)
+        a.advanceCalendar(step*Season.day+late-Study.value(a.world.season).elapsed)
         for _ in 0..<1500 {
             if let service=Railway.run(a.world,1),next(service) {return}
             a.forward()

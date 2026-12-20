@@ -249,7 +249,7 @@ struct RoomPlan {
         // as there is a clear place in a side bay.
         let doorPoint=s.upper ? s.landingPoint:s.entry
         let door=P(doorPoint.x,doorPoint.z)
-        func spare(_ i:Int)->RoomMat? {
+        func spare(_ i:Int,clear:Bool=false)->RoomMat? {
             let original=DomesticPose.footprint(w,i)
             var best:RoomMat?,cost=Float.infinity
             for turned in [false,true] {
@@ -261,12 +261,18 @@ struct RoomPlan {
                     xs.append(contentsOf:[p.point.x-gap.x,p.point.x+gap.x])
                     zs.append(contentsOf:[p.point.z-gap.y,p.point.z+gap.y])
                 }
+                if clear {
+                    let gap=size*0.5+P(repeating:0.226)
+                    xs.append(contentsOf:[door.x-gap.x,door.x+gap.x])
+                    zs.append(contentsOf:[door.y-gap.y,door.y+gap.y])
+                }
                 for x in xs {
                     for z in zs {
                         let p=V(x,0,z)
                         guard fits(p,size) else {continue}
                         let rect=max(abs(P(x,z)-door)-size/2,P.zero)
                         let m=RoomMat(index:i,point:p,size:size,yaw:turned ? (x>0 ? -.pi/2:.pi/2):0)
+                        if clear && m.covers(door,pad:0.21) {continue}
                         let lane=abs(z-door.y)<size.y/2+0.28
                         let bench=side*x+size.x/2>width-(station != nil ? 0.84:0.51) && z-size.y/2<0.62
                         let hutch=z+size.y/2>depth-0.48 && side*x+size.x/2>width-1.52
@@ -280,8 +286,33 @@ struct RoomPlan {
             return best
         }
         var waiting=[Int]()
-        for i in unplaced+companions {
+        let fixed=places
+        let extras=unplaced+companions
+        for i in extras {
             if let m=spare(i) {places.append(m)} else {waiting.append(i)}
+        }
+        // In a small thatched room a large dog may be last home. Make
+        // room on the far side of the genkan before using its threshold.
+        if !waiting.isEmpty || places.contains(where:{$0.covers(door,pad:0.21)}) {
+            var best=places
+            var missed=waiting
+            let large=companions.sorted {
+                let a=DomesticPose.footprint(w,$0),b=DomesticPose.footprint(w,$1)
+                if a==b {return $0<$1}
+                return a.x*a.y>b.x*b.y
+            }
+            for order in [large,Array(large.reversed()),companions] {
+                places=fixed
+                var left=[Int]()
+                for j in unplaced+order {
+                    if let m=spare(j,clear:true) {places.append(m)} else {left.append(j)}
+                }
+                if left.count<=missed.count {
+                    best=places;missed=left
+                    if left.isEmpty {break}
+                }
+            }
+            places=best;waiting=missed
         }
         // Stow furniture before claiming space needed by a resident. A
         // two-storey house keeps the large common desk downstairs.

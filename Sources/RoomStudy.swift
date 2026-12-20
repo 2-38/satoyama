@@ -13,7 +13,7 @@ private func checkRoomFields(_ r:Renderer)throws {
         out[0]=u.wAux;out[1]=u.room[0];out[2]=u.room[8];
         out[3]=u.sectionOrigin;out[4]=u.sectionWall;out[5]=u.sectionLamp;
         out[6]=u.sectionFinish;out[7]=u.sectionCase;
-        out[8]=u.sectionBed[0];out[9]=u.sectionBed[11];out[10]=u.survey;
+        out[8]=u.sectionBed[0];out[9]=u.sectionBed[11];out[10]=u.survey;out[11]=u.rail;
     }
     """
     let lib=try r.device.makeLibrary(source:shader,options:nil)
@@ -29,7 +29,8 @@ private func checkRoomFields(_ r:Renderer)throws {
         MemoryLayout<Uniforms>.offset(of:\.sectionCase),
         MemoryLayout<Uniforms>.offset(of:\.sectionBed),
         MemoryLayout<Uniforms>.offset(of:\.sectionBed).map{$0+11*16},
-        MemoryLayout<Uniforms>.offset(of:\.survey)
+        MemoryLayout<Uniforms>.offset(of:\.survey),
+        MemoryLayout<Uniforms>.offset(of:\.rail)
     ]
     let length=MemoryLayout<Uniforms>.stride
     let buffer=Study.value(r.device.makeBuffer(length:length,options:.storageModeShared))
@@ -57,6 +58,7 @@ private func checkRoomFields(_ r:Renderer)throws {
 func roomStudy(_ r:Renderer)throws {
     try checkRoomFields(r)
     let args=CommandLine.arguments
+    if args.contains("--survey") {roomCensus(args.contains("--many"));return}
     let out=args.firstIndex(of:"--out").flatMap{args.dropFirst($0+1).first}.map{URL(fileURLWithPath:$0)}
     if let out {try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)}
     let bay=Region.japan(true)
@@ -232,4 +234,70 @@ private func roomArrival(_ r:Renderer,_ out:URL,_ small:Bool)throws {
     }
     Study.require(seen>250 && g.excursion?.home==place && g.world.people[person].passage?.inside==true)
     print("ROOM_ARRIVAL_OK",who,site,crossed,frames,seen)
+}
+
+// Run against occupied dwellings in the live simulation. Count every resident
+// and companion only once even in a multi-storey home. Entry routes through
+// shared space do not allocate a second sleeping place.
+func roomCensus(_ many:Bool) {
+    var occupied=0,guests=0,missing=0,stair=0,gate=0,duplicates=0,total=0
+    var fails=Set<String>()
+    var examples=[String:Int]()
+    let seeds:[UInt64]=many ? [81,13,37,2,44,67,89,127]:[81]
+    for north in [false,true] {
+        for seed in seeds {
+            var a=civicVillage(north,seed)
+            a.setInterval(Season.pulse)
+            for day in 1...(many ? 750:380) {
+                for h in 0..<80 {
+                    a.forward()
+                    guard h==40 || h==0 || h==27 else {continue}
+                    let w=a.world
+                    for j in w.lots.indices where w.builtDoor(j) {
+                        total+=1
+                        let wanted=w.people.indices.filter {w.people[$0].passage?.lot==j && w.people[$0].passage?.inside==true}
+                        if wanted.isEmpty {continue}
+                        let home=Study.value(HouseLayout(w,j))
+                        occupied+=1;guests+=wanted.count
+                        let use=w.lots[j].use
+                        let form=use == .home ? String(describing:w.visibleHomeStyle(at:j)):String(describing:use)
+                        var beds=Set<Int>()
+                        for level in Set(wanted.compactMap{home.floor(for:$0)}).sorted() {
+                            let plan=Study.value(RoomPlan(w,HouseVisit(lot:j,floor:level)))
+                            let s=plan.shell
+                            Study.require(!s.lobby)
+                            if s.stairs && !s.upper {Study.require(!RoomCut(plan,s.center).pantry)}
+                            for (k,mat) in plan.mats.enumerated() {
+                                let p=P(mat.point.x,mat.point.z)
+                                let h=mat.half
+                                Study.require(abs(p.x)+h.x<s.width && abs(p.y)+h.y<s.depth)
+                                if plan.computer?.overlaps(mat)==true {Study.fail("desk over bedding")}
+                                for next in plan.mats.dropFirst(k+1) {
+                                    let spacing=abs(p-P(next.point.x,next.point.z))-h-next.half
+                                    Study.require(max(spacing.x,spacing.y)>0.014)
+                                }
+                                if !wanted.contains(mat.index) {continue}
+                                if !beds.insert(mat.index).inserted {duplicates+=1}
+                                if s.stairs && !s.upper && p.x*s.hand+h.x>s.width-0.83 {stair+=1}
+                                if mat.covers(P(plan.entry.x,plan.entry.z),pad:0.196) {
+                                    gate+=1
+                                    examples[form,default:0]+=1
+                                    if fails.insert("gate-"+form).inserted {print("entry",form,north,seed,day,w.tick,j,level,p,h,plan.entry)}
+                                }
+                            }
+                        }
+                        let absent=Set(wanted).subtracting(beds)
+                        if !absent.isEmpty {
+                            missing+=absent.count
+                            if fails.insert("miss-"+form).inserted {print("overflow",form,north,seed,day,w.tick,j,wanted,absent.sorted())}
+                        }
+                    }
+                }
+            }
+            print("survey",north,seed,total,occupied,guests,"missing",missing,"stairs",stair,"entry",gate,"duplicate",duplicates)
+            fflush(stdout)
+        }
+    }
+    print("occupied",occupied,"visits",guests,"missing",missing,"duplicates",duplicates,"stairs",stair,"doors",gate,examples)
+    Study.require(guests>0 && duplicates==0 && stair==0 && missing==0 && gate==0,"lost, overlapping or obstructed beds")
 }

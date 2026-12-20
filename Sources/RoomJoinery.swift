@@ -20,8 +20,8 @@ struct RoomCut: Equatable {
         let w=shell.width,d=shell.depth
         let x=side*(w-0.815)
         cupboard=plan.free(P(x,d-0.24),P(1.50,0.49)) && !shell.lobby && (!shell.upper || !shell.stairs)
-        bookcase=computer==nil && plan.free(P(side*(w-0.20),-d+0.74),P(0.41,1.41))
-        pantry=plan.free(P(-side*(w-0.2),-d+0.74),P(0.41,1.41)) && !shell.old && !shell.lobby
+        bookcase = !shell.lobby && computer==nil && plan.free(P(side*(w-0.20),-d+0.74),P(0.41,1.41))
+        pantry=plan.free(P(-side*(w-0.2),-d+0.74),P(0.41,1.41)) && !shell.old && !shell.lobby && !(shell.stairs && !shell.upper)
     }
     var lamp:V {
         V(side*min(1.56,shell.width-0.38),shell.height-0.28,-0.39)

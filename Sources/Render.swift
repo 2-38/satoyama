@@ -39,6 +39,7 @@ struct Uniforms {
     var sectionFinish=F.zero,sectionCase=F.zero
     var sectionBed=(F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero)
     var survey=F.zero
+    var rail=F.zero
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -1020,6 +1021,7 @@ class Renderer {
         #if !SAVER
         if let cut=openRoom?.0 {interior?.light(&u,cut,world.roomLight)}
         #endif
+        if let train=Railway.run(world,fraction) {u.rail=train.light}
         if let paving {u.lights=paving.lights}
         if u.survey.y>=1 {u.lights = .zero}
         if world.era==4 && compareLineage==nil {

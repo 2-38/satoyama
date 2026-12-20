@@ -247,7 +247,11 @@ extension Mesh {
         box(p-axis*0.071,V(0.416,0.162,0.148),iron,7)
         if level>0 {
             box(p+axis*0.089,V(0.183,0.216,0.242),oxide,7)
-            box(p+axis*0.186,V(0.042,0.126,0.131),rubber,7)
+            // Stagger the opposing hooks so they meet both the tank
+            // and the coach draft gear without an open air gap.
+            let hook=p+axis*0.201+south*(side*0.036)
+            box(hook,V(0.123,0.126,0.072),rubber,7)
+            box(hook+axis*0.043-south*(side*0.057),V(0.042,0.125,0.09),oxide,7)
             if modern {return}
             for s:Float in [-1,1] {
                 let pin=p+south*(0.737*s)
@@ -412,6 +416,10 @@ extension Mesh {
             extrusion(sideTank,south*0.179,east*1.866,up*0.503,0.082,bottle,105,level>0 ? 3:1)
             let board=sideTank+side*0.185
             if level>0 {
+                let number=board+side*0.015
+                extrusion(number,side*0.019,east*0.269,up*0.14,0.031,brass,112,2)
+                extrusion(number+side*0.021,side*0.004,east*0.247,up*0.119,0.018,rubber,105,2)
+                railwayLabel("17",number+side*0.027,P(0.415,0.226),s,brass)
                 for a:Float in [-1,1] {
                     box(board+up*(a*0.408),V(3.526,0.021,0.013),brass,112)
                     box(board+east*(a*1.758),V(0.02,0.82,0.011),brass,112)
@@ -545,10 +553,11 @@ extension Mesh {
             let p=V(x+vx,Railway.top+4.066+vy,Railway.track+vz)
             let r:Float=0.208+age*(0.249+0.081*sin(id*2.6))+draw*(0.16+0.271*force)
             let edge=(1-smooth(0.64,2.46,age))*smooth(0,0.067,age)
-            let pulse:Float=flow*0.048+force*0.126+0.016
+            let pulse:Float=flow*0.061+force*0.139+0.018
             let a=min(0.27,pulse*edge*(detail==0 ? 2.15:1))
             if a>0.003 {
-                let color=rgb(0xf4f5f3)*(0.88+0.27*beat+0.102*sin(id*0.599))
+                let base:Float=0.699+0.431*smooth(0.047,0.841,age)
+                let color=rgb(0xf4f5f3)*(base+0.185*beat+0.08*sin(id*0.599))
                 clouds.append((distance_squared(p,eye),p,r,a,color,id))
             }
             if detail>0 && age<0.765 && t>run.service.inbound.time+run.line.dwell && motion.y<1.475 {
@@ -695,6 +704,10 @@ extension Mesh {
             let glass=rgb(0x6f563a)
             box(at+up*0.849+side*0.038,V(span,0.039,0.037),pine,7)
             if n>1 {
+                let badge=at+up*0.458+side*0.059
+                box(badge,V(1.239,0.341,0.023),ivory,105)
+                box(badge+side*0.014,V(1.194,0.304,0.009),line.steam ? maroon:bottle,105)
+                railwayLabel("山あい線",badge+side*0.022,P(1.071,0.276),s,rgb(0xf5dfb6))
                 let handle=at+up*1.857-side*0.443
                 let stretch=east*(span*0.47)
                 rod(handle-stretch,handle+stretch,0.018,0.018,brass,7,7)
@@ -761,6 +774,9 @@ extension Mesh {
                 headlamp(p+up*0.564+end*0.169,end,0.162,s>0,level)
                 box(p+V(0,-0.244,0),V(0.089,0.282,w*1.915),bottle,105)
                 if level>0 {
+                    let sign=p+end*0.052+up*1.942
+                    box(sign,V(0.04,0.295,0.726),bottle,105)
+                    railLettering(line.recovery ? "徐行":"普通",sign+end*0.024,P(0.626,0.258),end,ivory)
                     let guardBar=p+V(0,-0.672,0)+end*0.126
                     box(guardBar,V(0.074,0.097,w*1.791),oxide,7)
                     for j in 0...12 {
@@ -961,9 +977,26 @@ extension Mesh {
             func line(_ u:Float,_ lo:Float,_ hi:Float,_ h:Float)->(V,V) {
                 let x=10.71+5.751*u
                 let bend=sin(Float.pi*u)
-                let center:Float=12.63+6.27*u+1.378*bend
-                let width:Float=0.394+1.492*sqrt(max(0,bend))
-                return (accessory(x,center+width*lo,h),accessory(x,center+width*hi,h))
+                let center:Float=0.786+0.137*u-0.081*bend
+                let width:Float=0.011+0.074*sqrt(max(0,bend))
+                // Express the LED ribbon in fractions of the body height.
+                // The material changes are independent of the windscreen.
+                func at(_ edge:Float)->V {
+                    let i=Int(x)
+                    let target=center+width*edge
+                    var low:Float=0.47
+                    for j in 12...25 {
+                        let a=contour(i,j).y,b=contour(i+1,j).y
+                        let high=a+(b-a)*(x-Float(i))
+                        if high>=target {
+                            let p=Float(j-1)+sat((target-low)/(high-low))
+                            return accessory(x,p,h)
+                        }
+                        low=high
+                    }
+                    return accessory(x,25,h)
+                }
+                return (at(lo),at(hi))
             }
             let lens=facing>0 ? ice:rgb(0xee3b2a)
             for (startU,endU,lo,hi,height,color,kind):(Float,Float,Float,Float,Float,V,Float) in [
@@ -1067,11 +1100,10 @@ extension Mesh {
                 if level>0 {
                     let marker=p+up*2.537+side*0.042
                     extrusion(marker,side*0.014,east*0.448,up*0.139,0.042,rubber,7,2)
-                    for j in 0..<6 {
-                        let text=marker+V((Float(j)-2.5)*0.12,0,0)+side*0.017
-                        let h:Float=j%3==0 ? 0.093:j%2==0 ? 0.044:0.077
-                        box(text,V(0.074,h,0.009),j<2 ? jade:rgb(0xe6a348),110)
-                    }
+                    let face=marker+side*0.019
+                    let gold=rgb(0xf1c26c)
+                    railwayLabel(run.pass ? "急行":"普通",face+east*(0.156*s),P(0.469,0.197),s,gold,110)
+                    railwayLabel(d>0 ? "01":"02",face-east*(0.237*s),P(0.251,0.194),s,rgb(0x88c9cb),110)
                 }
                 continue
             }

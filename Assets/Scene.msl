@@ -16,6 +16,7 @@ struct U {
     float4 sectionOrigin,sectionWall,sectionLamp,sectionFinish,sectionCase;
     float4 sectionBed[12];
     float4 survey;
+    float4 rail;
 };
 // Same order as lotCenter. Local site offsets and walls are smaller
 // than half the pitch. This also covers instanced window furnishings.
@@ -1971,7 +1972,12 @@ float roomOcclusion(float3 q,float3 n,constant U& u) {
         float2 a=float2(q.x*u.sectionFinish.z,q.z);
         float3 fit=u.sectionCase.xyz;
         float jac=99.;
-        if(fit.x>.5)jac=min(jac,max(extent.x-a.x-.40,abs(a.y+extent.y-.766)-.678));
+        if(fit.x>1.5) {
+            float2 at=abs(float2(extent.x-a.x-.417,a.y+extent.y-.843));
+            float2 foot=at-float2(.286,.603);
+            occl*=1.-.64*exp(-dot(foot,foot)*330.);
+            occl*=1.-.25*exp(-6.*max(0.,max(at.x-.325,at.y-.613)));
+        } else if(fit.x>.5)jac=min(jac,max(extent.x-a.x-.40,abs(a.y+extent.y-.766)-.678));
         if(fit.y>.5)jac=min(jac,max(extent.x+a.x-.40,abs(a.y+extent.y-.766)-.678));
         if(fit.z>.5)jac=min(jac,max(abs(a.x-extent.x+.81)-.716,extent.y-a.y-.47));
         occl*=1.-.64*exp(-max(0.,jac)*16.);
@@ -6194,6 +6200,49 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(day<1. && (m==141 || m==142))nocturnal*=.42;
     color+=albedo*float3(.084,.139,.266)*(1.-day)*nocturnal+emission;
+    // Railway lighting. The two carriage types with overhead collection
+    // share the same platform. No running or passenger lights in a closure.
+    if(u.rail.z>.5 && day<1. && p.z>37. && p.z<58. && p.y>3.6 && p.y<12.) {
+        bool steam=u.rail.z<1.5,fast=u.rail.z>2.5;
+        float width=steam ? 1.28:fast ? 1.465:1.165;
+        float floorY=steam ? 1.04:fast ? 1.12:.93;
+        float3 tint=fast ? float3(1.,.961,.821):float3(1.,.671,.359);
+        float3 q=p-float3(u.rail.x,5.15,45.25);
+        float x=q.x*u.rail.y;
+        // Pools under the five visible shades. The reflector cuts off
+        // the upper hemisphere. Keep stray light off the far embankment.
+        float dx=p.x+24.;
+        float3 toLamp=float3(9.*clamp(round(dx/9.),-2.,2.)-dx,4.437+floorY-q.y,49.71-p.z);
+        float r2=1.31+dot(toLamp,toLamp);
+        float pool=(1.-smoothstep(31.,67.,r2))*smoothstep(.06,.79,toLamp.y);
+        pool*=smoothstep(-.39,.71,q.z)*(1.-smoothstep(52.24,54.61,p.z));
+        float3 localRail=tint*pool*(.17+.83*saturate(dot(n,toLamp)*rsqrt(r2)))*(10.46/r2);
+        if(u.rail.y!=0.) {
+            // Cabin ceiling and the moving aperture onto the platform.
+            float bodyX=steam ? min(abs(x),abs(x+8.52)):abs(x);
+            float span=steam ? 3.984:fast ? 12.84:4.612;
+            float cabin=1.-smoothstep(span-.23,span,bodyX);
+            if(steam)cabin=max(cabin,.62*(1.-smoothstep(.84,1.13,abs(x-5.78))));
+            cabin*=smoothstep(floorY-.05,floorY+.1,q.y)*(1.-smoothstep(1.957,2.191,q.y-floorY));
+            cabin*=1.-smoothstep(width-.211,width-.071,abs(q.z));
+            float z=q.z-width;
+            float door=abs(abs(x)-(steam ? 2.51:fast ? 2.69:3.33));
+            float slit=(fast ? .636:steam ? .445:.51)*u.rail.w+.171*max(0.,z);
+            float spill=u.rail.w*(1.-smoothstep(.48*slit,slit+.126,door));
+            spill*=smoothstep(-.28,.027,z)*(1.-smoothstep(.09,2.38,z))*(1.-smoothstep(1.56,2.13,q.y-floorY));
+            localRail+=tint*(.35+.34*saturate(n.y+.29))*(cabin+spill);
+            // Swept headlight cone over rails and tunnel lining.
+            float ahead=x-(steam ? 11.94:fast ? 18.882:4.766);
+            float rise=q.y-(steam ? 3.07:fast ? 1.866:1.497)+ahead*(steam ? .258:.158);
+            float side=fast ? max(abs(q.z)-.784,0.):q.z;
+            float beam=.25+.213*max(0.,ahead);
+            float cone=(1.-smoothstep(.16,1.28,(rise*rise+.873*side*side)/(beam*beam)))
+                *smoothstep(.08,1.12,ahead)*(1.-smoothstep(12.,25.,ahead));
+            float reflectance=saturate(.247+.519*n.y-.668*n.x*u.rail.y);
+            localRail+=tint*cone*reflectance*(96./(9.+ahead*ahead));
+        }
+        color+=albedo*localRail*(1.-day);
+    }
     if(u.saver.w>0. && day<1.) {
         // Without occupied houses there is no lamplight. Keep a cool diffuse
         // skylight and graze the grass, fur and canopy from the moonward side.
