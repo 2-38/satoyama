@@ -65,64 +65,7 @@ func monitorStudy(_ r:Renderer)throws {
                                                format:.RGBA8,colorSpace:space)
         }
     }
-    func pixels(_ texture:MTLTexture)throws->[UInt8] {
-        let width=texture.width,height=texture.height,stride=4*width
-        let b=Study.value(r.device.makeBuffer(length:stride*height,options:.storageModeShared))
-        let cmd=Study.value(r.queue.makeCommandBuffer())
-        let blit=Study.value(cmd.makeBlitCommandEncoder())
-        blit.copy(from:texture,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(),
-                  sourceSize:MTLSize(width:width,height:height,depth:1),to:b,destinationOffset:0,
-                  destinationBytesPerRow:stride,destinationBytesPerImage:stride*height)
-        blit.endEncoding()
-        cmd.commit();cmd.waitUntilCompleted()
-        if let error=cmd.error {throw error}
-        return Array(UnsafeBufferPointer(start:b.contents().assumingMemoryBound(to:UInt8.self),count:b.length))
-    }
-    func parity(_ post:Lookout)throws {
-        let smallImage=Study.value(r.monitorTexture)
-        let a=try pixels(smallImage),b=try pixels(image)
-        let cols=smallImage.width,rows=smallImage.height
-        var n=0.0,s=0.0,t=0.0,x2=0.0,y2=0.0,xy=0.0
-        for j in 1..<36 {
-            let v=Float(j)/36
-            for i in 1..<64 {
-                let u=Float(i)/64
-                let target=display.center+(2*u-1)*display.x+(1-2*(0.013+0.925*v))*display.y
-                let p=r.matrix*F(target,1)
-                let x=Int((1+p.x/p.w)*0.5*Float(w))
-                let y=Int((1-p.y/p.w)*0.5*Float(h))
-                Study.require(x>=0 && x<w && y>=0 && y<h)
-                let q=4*(Int(v*Float(rows))*cols+Int(u*Float(cols)))+1
-                let f=4*(y*w+x)+1
-                let l=Double(a[q]),m=Double(b[f])
-                n+=1;s+=l;t+=m;x2+=l*l;y2+=m*m;xy+=l*m
-            }
-        }
-        // Index through the active list, not an enum value. The station
-        // is the fourth channel in a bay, but the third one inland.
-        let available=Lookout.stations(g.world)
-        var lights=[Int]()
-        for index in available.indices {
-            let u:Float=0.5+0.04*(Float(index)-0.5*Float(available.count-1))
-            let q=display.center+(2*u-1)*display.x+(1-2*0.968)*display.y
-            let p=r.matrix*F(q,1)
-            let x=Int((1+p.x/p.w)*0.5*Float(w)),y=Int((1-p.y/p.w)*0.5*Float(h))
-            Study.require(x>1 && x<w-2 && y>1 && y<h-2)
-            var bright=0
-            for j in -1...1 {
-                for i in -1...1 {
-                    let base=4*((y+j)*w+x+i)
-                    bright=max(bright,Int(b[base+1])-Int(b[base+2]))
-                }
-            }
-            lights.append(bright)
-        }
-        print("SCREEN_INDICATOR",post.title,lights)
-        Study.require(lights.firstIndex(of:lights.max() ?? 0)==available.firstIndex(of:post))
-        let rho=(n*xy-s*t)/sqrt(max(0.001,(n*x2-s*s)*(n*y2-t*t)))
-        print("SCREEN_MATCH",post.title,"projected pixels",Int(n),"correlation",rho)
-        Study.require(rho>0.80,"projected street view does not match \(rho)")
-    }
+    func parity(_ post:Lookout)throws {try confirmFeed(g,image,display,post)}
     func click() {
         let p=r.matrix*F(display.center,1)
         let local=NSPoint(x:g.bounds.midX*CGFloat(1+p.x/p.w),y:g.bounds.midY*CGFloat(1+p.y/p.w))
@@ -174,10 +117,10 @@ func monitorStudy(_ r:Renderer)throws {
         try Study.frame(g)
         Study.require(g.excursion?.monitor?.channel == .terminal)
     }
-    let start=try pixels(Study.value(r.monitorTexture))
+    let start=try screenPixels(r,Study.value(r.monitorTexture))
     for _ in 0..<60 {g.advance(1/30)}
     try Study.frame(g)
-    let end=try pixels(Study.value(r.monitorTexture))
+    let end=try screenPixels(r,Study.value(r.monitorTexture))
     let changed=zip(start,end).lazy.filter{abs(Int($0.0)-Int($0.1))>3}.count
     print("SCREEN_MOVES",north,changed)
     Study.require(r.monitorFrames==(terminal ? 3:2) && changed>100)
@@ -201,4 +144,95 @@ func monitorStudy(_ r:Renderer)throws {
         }
     }
     print("MONITOR_OK",north,place,"paused, replay, live, return")
+}
+
+private func screenPixels(_ r:Renderer,_ texture:MTLTexture)throws->[UInt8] {
+    let width=texture.width,height=texture.height,stride=4*width
+    let b=Study.value(r.device.makeBuffer(length:stride*height,options:.storageModeShared))
+    let cmd=Study.value(r.queue.makeCommandBuffer())
+    let blit=Study.value(cmd.makeBlitCommandEncoder())
+    blit.copy(from:texture,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(),
+              sourceSize:MTLSize(width:width,height:height,depth:1),to:b,destinationOffset:0,
+              destinationBytesPerRow:stride,destinationBytesPerImage:stride*height)
+    blit.endEncoding()
+    cmd.commit();cmd.waitUntilCompleted()
+    if let error=cmd.error {throw error}
+    return Array(UnsafeBufferPointer(start:b.contents().assumingMemoryBound(to:UInt8.self),count:b.length))
+}
+
+// Both physical screens show the same village texture. Sample in screen
+// coordinates after projecting the receiving panel, including any insets.
+func confirmFeed(_ g:Game,_ image:MTLTexture,_ display:DeskScreen,_ post:Lookout,
+                 phone:Bool=false)throws {
+    let r=g.renderer,w=image.width,h=image.height
+    let smallImage=Study.value(r.monitorTexture)
+    let a=try screenPixels(r,smallImage),b=try screenPixels(r,image)
+    let cols=smallImage.width,rows=smallImage.height
+    let inverse=r.matrix.inverse
+    func projected(_ x:Int,_ y:Int)->Double {
+        // A texel of a distant phone covers several pixels in the
+        // original view. Intersect the *actual* receiving pixel centre
+        // with the LCD plane and sample in the same space as Metal.
+        let nx=2*(Float(x)+0.5)/Float(w)-1,ny=1-2*(Float(y)+0.5)/Float(h)
+        let far=inverse*F(nx,ny,0.5,1)
+        let direction=normalize(far.xyz/far.w-r.opticalEye)
+        let off=display.normal*0.00004
+        let uv=Study.value(display.point(r.opticalEye-off,direction))*VillagePhone.size
+        let rect=VillagePhone.movie
+        let col=(uv.x-Float(rect.minX))/Float(rect.width)*Float(cols)-0.5
+        let row=(uv.y-Float(rect.minY))/Float(rect.height)*Float(rows)-0.5
+        let x0=Int(floor(col)),y0=Int(floor(row))
+        Study.require(x0>=0 && y0>=0 && x0+1<cols && y0+1<rows)
+        let k=Double(col-Float(x0)),m=Double(row-Float(y0))
+        func horizontal(_ j:Int)->Double {
+            let i=4*(j*cols+x0)+1
+            return Double(a[i])*(1-k)+Double(a[i+4])*k
+        }
+        return horizontal(y0)*(1-m)+horizontal(y0+1)*m
+    }
+    var n=0.0,s=0.0,t=0.0,x2=0.0,y2=0.0,xy=0.0
+    for j in 1..<36 {
+        let v=Float(j)/36
+        for i in 1..<64 {
+            let u=Float(i)/64
+            let rect=VillagePhone.movie
+            let aU=phone ? (Float(rect.minX)+u*Float(rect.width))/VillagePhone.size.x:u
+            let aV=phone ? (Float(rect.minY)+v*Float(rect.height))/VillagePhone.size.y:(0.013+0.925*v)
+            let target=display.center+(2*aU-1)*display.x+(1-2*aV)*display.y
+            let p=r.matrix*F(target,1)
+            let x=Int((1+p.x/p.w)*0.5*Float(w))
+            let y=Int((1-p.y/p.w)*0.5*Float(h))
+            Study.require(x>=0 && x<w && y>=0 && y<h)
+            let q=4*(Int(v*Float(rows))*cols+Int(u*Float(cols)))+1
+            let f=4*(y*w+x)+1
+            let l=phone ? projected(x,y):Double(a[q]),m=Double(b[f])
+            n+=1;s+=l;t+=m;x2+=l*l;y2+=m*m;xy+=l*m
+        }
+    }
+    if !phone {
+        // Index through the active list, not an enum value. The station
+        // is the fourth channel in a bay, but the third one inland.
+        let available=Lookout.stations(g.world)
+        var lights=[Int]()
+        for index in available.indices {
+            let u:Float=0.5+0.04*(Float(index)-0.5*Float(available.count-1))
+            let q=display.center+(2*u-1)*display.x+(1-2*0.968)*display.y
+            let p=r.matrix*F(q,1)
+            let x=Int((1+p.x/p.w)*0.5*Float(w)),y=Int((1-p.y/p.w)*0.5*Float(h))
+            Study.require(x>1 && x<w-2 && y>1 && y<h-2)
+            var bright=0
+            for j in -1...1 {
+                for i in -1...1 {
+                    let base=4*((y+j)*w+x+i)
+                    bright=max(bright,Int(b[base+1])-Int(b[base+2]))
+                }
+            }
+            lights.append(bright)
+        }
+        print("SCREEN_INDICATOR",post.title,lights)
+        Study.require(lights.firstIndex(of:lights.max() ?? 0)==available.firstIndex(of:post))
+    }
+    let rho=(n*xy-s*t)/sqrt(max(0.001,(n*x2-s*s)*(n*y2-t*t)))
+    print(phone ? "PHONE_MATCH":"SCREEN_MATCH",post.title,"projected pixels",Int(n),"correlation",rho)
+    Study.require(rho>0.80,"projected street view does not match \(rho)")
 }

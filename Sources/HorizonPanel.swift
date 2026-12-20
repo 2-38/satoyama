@@ -356,6 +356,7 @@ final class HorizonPanel:NSView {
         } else if g.world.horizons.reached(selected) {
             if selected == .stationPower {g.showTown(.railway,4)}
             else if let subject=selected.subject {g.command(subject.rawValue)}
+            else if selected == .phone {g.findPhone()}
             else if selected.objectName != nil {g.homeObject(selected)}
             else {g.enterRoom()}
         }
@@ -455,7 +456,7 @@ final class HorizonPanel:NSView {
             primary.title="産業の発達を待っています";primary.isEnabled=false
             message="人口12人、畑2面以上が工業化の目安です"
         } else {
-            primary.title=focus == .stationPower ? "発電するホームの屋根を見る":focus.subject?.action ?? focus.objectName.map{"今の"+$0+"を見る"} ?? "家の中を見る"
+            primary.title=focus == .phone ? "スマホで村の今を見る":focus == .stationPower ? "発電するホームの屋根を見る":focus.subject?.action ?? focus.objectName.map{"今の"+$0+"を見る"} ?? "家の中を見る"
             primary.isEnabled=ready && (focus.subject != nil || g.canVisitRoom)
             message=entry?.day.map{"\($0)日目のできごと　記録から当時へ"} ?? "今の風景で観察できます"
         }

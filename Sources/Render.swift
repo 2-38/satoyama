@@ -222,6 +222,8 @@ class Renderer {
     // sequential actor assembly without touching a game preference.
     var directJoinery=true
     var monitorChannel:Lookout?
+    var phone:VillagePhone?
+    private var phoneDisplay=PhoneDisplay()
     private var outdoor:Renderer?
     private var received:(post:Lookout,tick:Int)?
     private(set) var monitorTexture:MTLTexture?
@@ -607,15 +609,21 @@ class Renderer {
     }
     func endMonitor() {
         monitorChannel=nil;received=nil;monitorTexture=nil;outdoor=nil;monitorFrames=0
+        phone=nil;phoneDisplay=PhoneDisplay()
     }
 
     // At most one image per simulated tick (10 Hz at 1x). A paused image
     // can be inspected from any desk angle without another outdoor draw.
     private func receive(_ world:World,_ room:RoomPlan?)->DeskScreen? {
-        guard let post=monitorChannel,let room,let desk=room.computer,desk.model == .notebook,
-              Lookout.stations(world).contains(post) else {return nil}
-        let screen=DeskScreen(desk,room.shell)
+        guard phone != nil || monitorChannel != nil,
+              let room,let desk=room.computer,desk.model == .notebook else {return nil}
+        let screen=phone != nil ? DeskScreen(phone:desk,room.shell):DeskScreen(desk,room.shell)
         guard dot(camera.eye-screen.center,screen.normal)>0.007 else {return nil}
+        if let phone {
+            guard desk.phone,phoneDisplay.load(device,phone,world,fraction) else {return nil}
+            if phone.channel==nil {return screen}
+        }
+        guard let post=monitorChannel,Lookout.stations(world).contains(post) else {return nil}
         if outdoor==nil {
             outdoor=Renderer(monitoring:self)
             monitorTexture=texture(960,540,.bgra8Unorm)
@@ -639,13 +647,27 @@ class Renderer {
     }
 
     private func display(_ panel:DeskScreen,_ e:MTLRenderCommandEncoder,_ world:World) {
-        guard let frame=monitorTexture,let post=monitorChannel else {return}
         let p=panel.center,x=panel.x,y=panel.y
-        var corners=M(matrix*F(p-x-y,1),matrix*F(p+x-y,1),matrix*F(p-x+y,1),matrix*F(p+x+y,1))
         let facing=max(0,min(1,dot(normalize(camera.eye-p),panel.normal)))
+        if let phone,let surface=phoneDisplay.image {
+            pixels(e,surface,p,x,y,F(0,0,facing,1))
+            guard phone.channel != nil,let frame=monitorTexture else {return}
+            let rect=VillagePhone.movie,size=VillagePhone.size
+            let dx=Float(rect.midX)*2/size.x-1,dy=1-Float(rect.midY)*2/size.y
+            let window=p+x*dx+y*dy+panel.normal*0.00004
+            let w=Float(rect.width)/size.x,h=Float(rect.height)/size.y
+            pixels(e,frame,window,x*w,y*h,F(0,0,facing,2))
+            return
+        }
+        guard let frame=monitorTexture,let post=monitorChannel else {return}
         let posts=Lookout.stations(world)
         guard let active=posts.firstIndex(of:post) else {return}
-        var light=F(Float(active),Float(posts.count),facing,0)
+        pixels(e,frame,p,x,y,F(Float(active),Float(posts.count),facing,0))
+    }
+
+    private func pixels(_ e:MTLRenderCommandEncoder,_ frame:MTLTexture,_ p:V,_ x:V,_ y:V,_ indicator:F) {
+        var corners=M(matrix*F(p-x-y,1),matrix*F(p+x-y,1),matrix*F(p-x+y,1),matrix*F(p+x+y,1))
+        var light=indicator
         e.setDepthStencilState(less)
         e.setRenderPipelineState(monitorPipe)
         e.setVertexBytes(&corners,length:MemoryLayout<M>.stride,index:0)

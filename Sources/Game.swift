@@ -553,6 +553,8 @@ final class Game:MTKView,MTKViewDelegate {
             if pendingMoment != nil {cancelMomentJump()}
             closeDetails()
         }
+        else if let origin=excursion?.phoneOrigin {reopenPhone(origin)}
+        else if excursion?.phone != nil {leavePhone()}
         else if excursion?.monitor != nil {monitorBack()}
         else if excursion != nil {finishExcursion()}
         else if viewpointTour.isRunning {stopViewpointTour(keepResume:true)}
@@ -1340,7 +1342,8 @@ final class Game:MTKView,MTKViewDelegate {
             } else {
                 renderer.camera=shot.lens
                 renderer.visiting=shot.home
-                renderer.monitorChannel=shot.monitor?.channel
+                renderer.phone=shot.phone
+                renderer.monitorChannel=shot.phone?.channel ?? shot.monitor?.channel
             }
             renderer.voyage=shot.trip
             renderer.airborne=shot.town == .drone || shot.town == .aircraft || shot.town == .railway || shot.town == .shuttle
@@ -1434,6 +1437,7 @@ final class Game:MTKView,MTKViewDelegate {
         lastView = renderer.portraitView ?? renderer.camera
         renderer.visiting=nil
         renderer.monitorChannel=nil
+        renderer.phone=nil
         renderer.voyage=nil
         renderer.airborne=false
         renderer.glance=nil

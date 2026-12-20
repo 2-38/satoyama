@@ -27,17 +27,33 @@ struct DeskScreen {
         y=map(panel.y)*(0.432*panel.h)
         normal=map(panel.n)
     }
+    init(phone desk:HomeDesk,_ room:RoomShell) {
+        let along=dir(desk.heading),side=cross(up,along)
+        let offset=HomeDesk.phoneOffset
+        let origin=room.map(desk.spot)+up*HomeDesk.surface+side*offset.x+along*offset.z
+        let front=dir(desk.heading+Float.pi+HomeDesk.phoneAngle)
+        let lateral=cross(up,front)
+        func map(_ p:V)->V {p.x*lateral+p.y*up+p.z*front}
+        let panel=IndoorDevice.dockedPhone
+        center=origin+map(panel.at(0,0,panel.t*0.5+0.0011))
+        x=map(-panel.x)*(0.464*panel.w)
+        y=map(panel.y)*(0.473*panel.h)
+        normal=map(panel.n)
+    }
     func lens(_ desk:HomeDesk,aspect:Float)->Camera {
         let radius=max(0.316,0.391/max(0.43,aspect))
         return Camera(center:center-up*0.024,yaw:desk.heading+0.154,pitch:0.442,radius:radius)
     }
-    func hit(_ eye:V,_ ray:V)->Bool {
+    func point(_ eye:V,_ ray:V)->P? {
         let f=dot(ray,normal)
-        guard f < -0.01 else {return false}
+        guard f < -0.01 else {return nil}
         let t=dot(center-eye,normal)/f
         let q=eye+t*ray-center
-        return t>0 && abs(dot(q,x))<=dot(x,x) && abs(dot(q,y))<=dot(y,y)
+        let u=dot(q,x)/dot(x,x),v=dot(q,y)/dot(y,y)
+        guard t>0 && abs(u)<=1 && abs(v)<=1 else {return nil}
+        return P((u+1)*0.5,(1-v)*0.5)
     }
+    func hit(_ eye:V,_ ray:V)->Bool {point(eye,ray) != nil}
 }
 
 extension Game {

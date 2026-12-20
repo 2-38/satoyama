@@ -15,7 +15,12 @@ fragment half4 monitorFS(MonitorVarying p [[stage_in]],texture2d<float> frame [[
     // The active matrix has a 1.65:1 aspect. Fit the 16:9 street view
     // without squeezing it. The unused strip is the channel selector.
     float2 st=p.uv;
-    float2 coord=float2(st.x,(st.y-.013)/.925);
+    float2 coord=indicator.w>0. ? st:float2(st.x,(st.y-.013)/.925);
+    if(indicator.w==1.) {
+        // Match the radius of the charging phone's active glass.
+        float2 d=abs(st-.5)*float2(400.,840.)-float2(161.,381.);
+        if(length(max(d,0.))>39.) discard_fragment();
+    }
     float3 c=frame.sample(monitorSampler,coord).rgb;
     // Resolve the incoming display curve back to scene radiance before
     // the main lens. Limit white to a small luminous indoor display.
@@ -25,6 +30,13 @@ fragment half4 monitorFS(MonitorVarying p [[stage_in]],texture2d<float> frame [[
     float3 glass=float3(.003,.0048,.006);
     float facing=indicator.z;
     rgb=glass+rgb*(.64+.26*facing);
+    // Keep the phone below the scene's specular bloom threshold (.89).
+    // Small characters should not be repeated around each of the taps in
+    // the outdoor glare filter. Roll off bright whites without clipping.
+    if(indicator.w>0.) {
+        float3 delta=max(rgb-.47,0.);
+        rgb=min(rgb,.47)+delta/(1.+delta/.405);
+    }
     if(coord.y<0. || coord.y>1.) {
         rgb=glass;
         for(int j=0;j<int(indicator.y);j++) {

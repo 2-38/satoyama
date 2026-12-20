@@ -134,6 +134,14 @@ extension Game {
             if !event.isARepeat {watchShoal()}
             return
         }
+        if excursion?.phone?.channel != nil && (event.keyCode==123 || event.keyCode==124) {
+            if !event.isARepeat {changePost(event.keyCode==123 ? -1:1)}
+            return
+        }
+        if excursion?.phone != nil && (event.keyCode==36 || event.keyCode==76) {
+            if !event.isARepeat {fromPhone()}
+            return
+        }
         if excursion?.home != nil && (event.keyCode==36 || event.keyCode==76) {
             if !event.isARepeat {toggleMonitor()}
             return
@@ -365,6 +373,7 @@ extension Game {
         panCamera(dx:Float(event.deltaX),dy:Float(event.deltaY))
     }
     override func rightMouseUp(with event:NSEvent) {
+        if !rightDragMoved && (excursion?.phone != nil || excursion?.phoneOrigin != nil) {back();return}
         if !rightDragMoved && excursion?.monitor != nil {monitorBack();return}
         if !rightDragMoved && excursion != nil {finishExcursion();refresh();return}
         if !rightDragMoved && tool != 0 && creation==nil {

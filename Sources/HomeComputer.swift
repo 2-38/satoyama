@@ -13,6 +13,8 @@ struct HomeDesk:Equatable {
     let code:Int
     static let surface:Float=0.726
     static let terminalOffset=P(-0.053,0.081)
+    static let phoneOffset=V(0.334,0,0.113)
+    static let phoneAngle:Float=0.155
     static let extent=P(0.81,1.397)
 
     init?(_ w:World,_ shell:RoomShell,_ layout:HouseLayout,_ side:Float) {
@@ -42,13 +44,13 @@ struct HomeDesk:Equatable {
     func lens(_ shell:RoomShell,_ chapter:Horizons.Chapter)->Camera {
         let narrow=chapter == .phone && phone
         let bulky=model == .crt
-        let delta=narrow ? V(0.334,0.019,0.113):
+        let delta=narrow ? Self.phoneOffset+dir(Self.phoneAngle)*0.015+up*0.010:
             bulky ? V(-0.062,0.162,0.065):V(-0.058,0.079,0.023)
         let forward=dir(heading),right=cross(up,forward)
         let center=shell.map(spot)+up*(Self.surface+delta.y)+forward*delta.z+right*delta.x
-        let radius:Float=narrow ? 0.244:bulky ? 0.729:0.524
-        let tilt:Float=narrow ? 1.186:bulky ? 0.309:0.483
-        return Camera(center:center,yaw:heading+(narrow ? -0.229:0.314),pitch:tilt,radius:radius)
+        let radius:Float=narrow ? 0.218:bulky ? 0.729:0.524
+        let tilt:Float=narrow ? 1.351:bulky ? 0.309:0.483
+        return Camera(center:center,yaw:heading+(narrow ? Self.phoneAngle:0.314),pitch:tilt,radius:radius)
     }
 }
 
@@ -317,7 +319,7 @@ extension Joinery {
         let computer=base+x*HomeDesk.terminalOffset.x+z*HomeDesk.terminalOffset.y
         m.householdTerminal(.notebook,at:computer,facing:angle,open:1,powered:desk.on,id:desk.code,detail:true)
         guard desk.phone else {return}
-        let at=V(0.334,0,0.113),caseAngle:Float=0.155
+        let at=HomeDesk.phoneOffset,caseAngle=HomeDesk.phoneAngle
         let phone=base+x*at.x+z*at.z
         let power=rgb(0xe0dfd7)
         m.householdTerminal(.smartphone,at:phone,facing:angle+caseAngle,powered:true,id:desk.code,detail:true)

@@ -63,6 +63,7 @@ func report(_ renderer:Renderer,_ mode:String) throws {
     if mode == "home-tech" { try eveningStudy(renderer); return }
     if mode == "journey-sound" { journeySoundStudy(); return }
     if mode == "landscape" { try landscapeStudy(renderer); return }
+    if mode == "phone" { try phoneStudy(renderer); return }
     if mode == "monitor" { try monitorStudy(renderer); return }
     if mode == "carriages" { try carriageStudy(renderer); return }
     if mode == "trains" { try trainStudy(renderer); return }

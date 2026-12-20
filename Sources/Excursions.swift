@@ -18,6 +18,8 @@ struct Excursion {
     var trainSeat:RailWindow?
     var trip:SpaceVoyage?
     var monitor:MonitorVisit?
+    var phone:VillagePhone?
+    var phoneOrigin:VillagePhone.Origin?
     var holdingTrip=false
     var angle:Float=0,tilt:Float=0,magnification:Float=1
     var river:RiverView? {
@@ -131,6 +133,7 @@ extension Game {
         case let .town(lens,index):
             return townCaption(lens,index,w)
         case .home(let place):
+            if let phone=view.phone {return phoneCaption(phone)}
             if let feed=view.monitor {return monitorCaption(feed,w)}
             guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
             let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
@@ -183,6 +186,13 @@ extension Game {
         case .home(let place):
             guard RoomShell(w,place) != nil else {
                 finishExcursion();say("この住まいに入れなくなったため外に戻りました");return nil
+            }
+            if var phone=view.phone {
+                guard RoomPlan(w,place)?.computer?.phone==true else {
+                    finishExcursion();say("この時点の家にはスマホがありません");return nil
+                }
+                phone.reconcile(w)
+                view.phone=phone
             }
             if let feed=view.monitor {
                 if !Lookout.stations(w).contains(feed.channel) || RoomPlan(w,place)?.computer?.model != .notebook {
@@ -276,6 +286,11 @@ extension Game {
             return
         }
         let (o,d)=ray(e)
+        if view.phone != nil {
+            if let desk=room.computer,desk.phone,e.clickCount==1,
+               let hit=DeskScreen(phone:desk,room.shell).point(o,d) {phoneTouch(hit)}
+            return
+        }
         if let desk=room.computer,desk.model == .notebook,DeskScreen(desk,room.shell).hit(o,d) {
             if e.clickCount==1 {toggleMonitor()}
             return
@@ -293,6 +308,7 @@ extension Game {
                 let along=dot(lens.center-o,d)
                 let width:Float=chapter == .phone ? 0.106:0.263
                 if along>0 && length(lens.center-o-d*along)<width {
+                    if chapter == .phone {pickPhone(lens);return}
                     view.lens=lens;view.manual=true;excursion=view;refresh()
                     return
                 }
@@ -341,7 +357,9 @@ extension Game {
         let step=backwards ? -1:1
         switch trip.destination {
         case .home:
-            if trip.monitor != nil {nextChannel(step)} else {nextRoom(backwards:backwards)}
+            if trip.phone != nil {stepPhone(step)}
+            else if trip.monitor != nil {nextChannel(step)}
+            else {nextRoom(backwards:backwards)}
         case .river:
             if trip.shoal != nil {watchShoal(step)} else {openRiver(step)}
         case .town(let mode,let index):
@@ -371,7 +389,9 @@ extension Game {
         let riding=excursion?.town == .spacecraft && mode == .spacecraft
         let elapsed=riding ? excursion?.age ?? 0:0
         let holding=riding ? excursion?.holdingTrip ?? false:reduceMotion
+        let origin=excursion?.town==mode ? excursion?.phoneOrigin:nil
         beginExcursion(.town(mode,index),lens)
+        excursion?.phoneOrigin=origin
         if mode == .spacecraft {
             excursion?.age=elapsed
             excursion?.holdingTrip=holding

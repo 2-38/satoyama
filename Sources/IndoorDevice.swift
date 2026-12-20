@@ -304,6 +304,12 @@ struct IndoorDevice {
     // version. A key cannot descend on its own, nor can a document advance.
     private static var deskBase:Panel {Panel(up*0.005,east,south,0.302,0.211,0.010)}
     static var deskDisplay:Panel {lid(deskBase,1,1)}
+    static var dockedPhone:Panel {
+        // Rest on the lower rim and the slight raised camera bezel.
+        let angle:Float=0.00994
+        let center=up*(0.004+0.073*sin(angle))
+        return Panel(center,east,south*cos(angle)+up*sin(angle),0.071,0.146,0.008)
+    }
     fileprivate init?(_ kind:DomesticActivity,_ lid:Float,_ power:Bool,_ id:Int,_ seconds:Double) {
         guard kind == .notebook || kind == .smartphone else {return nil}
         let opening:Float=kind == .notebook ? sat(lid):1
@@ -316,11 +322,7 @@ struct IndoorDevice {
             let deck=Self.deskBase
             base=deck;canvas=Self.lid(deck,1,opening)
         } else {
-            // Rest on the lower rim and the slight raised camera bezel.
-            let angle:Float=0.00994
-            let center=up*(0.004+0.073*sin(angle))
-            base=nil
-            canvas=Panel(center,east,south*cos(angle)+up*sin(angle),0.071,0.146,0.008)
+            base=nil;canvas=Self.dockedPhone
         }
         lookAt=canvas.p;follow=canvas.p
         cursor=seconds.truncatingRemainder(dividingBy:1)<0.59
