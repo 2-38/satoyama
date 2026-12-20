@@ -168,6 +168,10 @@ struct Doorway: Codable, Equatable {
     var lot:Int,step:Int
     var leaving=false
     var arrived:Int?
+    // The clock above starts on the street. Only an observed crossing
+    // continues with a walk inside. Newborns and a whole evening folded
+    // into a single calendar step are already in their room.
+    var indoorsSince:Int?
     var inside:Bool {step==Self.frames}
 }
 // A building faces the street on the village-centre side. A house
@@ -332,10 +336,13 @@ extension World {
                 guard let outside=pathOutside(a,lot) else {return true}
                 a.p=outside;a.goal=outside
             }
+            passage.indoorsSince=nil
             passage.leaving=true
         }
+        let entering = !passage.inside && !passage.leaving
         let delta=(season?.span ?? 1)>=600 ? Doorway.frames:1
         passage.step=min(Doorway.frames,passage.step+(passage.leaving ? -delta:delta))
+        if entering && passage.inside && delta==1 {passage.indoorsSince=season?.elapsed}
         if passage.step<=0 {
             a.passage=nil;a.next=tick
             a.heading=threshold(at:lot).angle

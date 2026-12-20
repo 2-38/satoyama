@@ -767,7 +767,7 @@ class Renderer {
                     openRoom=(view,Batch(slice,device))
                 }
                 if let openRoom {batches.append(openRoom.1)}
-                if !room.shell.upper && (view.walls & 1)==0 {entries.append(j)}
+                if room.shell.upper || (view.walls & 1)==0 {entries.append(j)}
                 continue
             }
             #endif

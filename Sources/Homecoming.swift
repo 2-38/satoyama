@@ -212,7 +212,7 @@ extension Mesh {
         i=output
     }
 
-    func entranceHall(_ door:Threshold,_ traditional:Bool) {
+    func entranceHall(_ door:Threshold,_ traditional:Bool,openBack:Bool=false) {
         recess(door)
         pose(door.sill,door.angle)
         defer {pose()}
@@ -224,20 +224,25 @@ extension Mesh {
         let wall=traditional ? rgb(0x5f4a35):rgb(0x565047)
         let finish:Float=traditional ? 2:64
         // A shallow genkan, with a step up to the inside living area.
-        box(V(0,h*0.5,-1.39),V(w*2+0.15,h+0.12,0.077),wall*0.43,finish)
-        box(V(0,h,-0.65),V(w*2+0.12,0.052,1.53),wall*0.53,finish)
-        for sign:Float in [-1,1] {
-            box(V(sign*(w+0.03),h*0.5,-0.646),V(0.065,h,1.55),wall*(sign<0 ? 0.8:0.66),finish)
-            box(V(sign*(w+0.046),h*0.5,0.071),V(0.088,h+0.091,0.101),frame,metal)
-        }
-        box(V(0,h+0.021,0.125),V(2*w+0.15,0.098,0.183),frame,metal)
-        for side:Float in [-1,1] {
-            box(V(side*0.177,1.31,-1.341),V(0.327,0.584,0.015),rgb(0x8e7550),5)
-            for k in -2...2 {
-                box(V(side*0.177+Float(k)*0.055,1.31,-1.323),V(0.013,0.586,0.018),frame,metal)
+        // For a continuous stairwell, leave the back open. The false
+        // ceiling of the exterior-only genkan would cover two treads.
+        if !openBack {
+            box(V(0,h*0.5,-1.39),V(w*2+0.15,h+0.12,0.077),wall*0.43,finish)
+            box(V(0,h,-0.65),V(w*2+0.12,0.052,1.53),wall*0.53,finish)
+            for sign:Float in [-1,1] {
+                box(V(sign*(w+0.03),h*0.5,-0.646),V(0.065,h,1.55),wall*(sign<0 ? 0.8:0.66),finish)
+                box(V(sign*(w+0.046),h*0.5,0.071),V(0.088,h+0.091,0.101),frame,metal)
+            }
+            box(V(0,h+0.021,0.125),V(2*w+0.15,0.098,0.183),frame,metal)
+            for side:Float in [-1,1] {
+                box(V(side*0.177,1.31,-1.341),V(0.327,0.584,0.015),rgb(0x8e7550),5)
+                for k in -2...2 {
+                    box(V(side*0.177+Float(k)*0.055,1.31,-1.323),V(0.013,0.586,0.018),frame,metal)
+                }
             }
         }
-        box(V(0,-0.05,(depth-1.42)*0.5),V(2*w+0.09,0.10,depth+1.42),floor,finish)
+        let run:Float=openBack ? 0.67:1.42
+        box(V(0,-0.05,(depth-run)*0.5),V(2*w+0.09,0.10,depth+run),floor,finish)
         box(V(0,0.009,0.138),V(2*w+0.12,0.018,0.146),frame,metal)
         let rise=door.height-0.56
         let tread=door.lowerStep-depth

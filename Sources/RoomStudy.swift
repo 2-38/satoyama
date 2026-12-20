@@ -79,6 +79,7 @@ func roomStudy(_ r:Renderer)throws {
     print("house",night.day,night.hour,lot,home.guests.count,"present")
     Study.require(!home.guests.isEmpty)
     let small=args.contains("--small")
+    if args.contains("--climb"),let out {try roomArrival(r,out,small,stairs:true);return}
     let aspect:Float=16/9
     func still(_ w:World,_ name:String,_ floor:Int=0,_ custom:Camera?=nil,_ outside:Bool=false)throws {
         let place=HouseVisit(lot:lot,floor:floor)
@@ -106,6 +107,7 @@ func roomStudy(_ r:Renderer)throws {
     print("daytime",daylight.day,daylight.hour,lot)
     try still(daylight,"04-day")
     try still(daylight,"05-window",0,Camera(center:liveShell.map(V(-0.24,0.96,-0.69)),yaw:liveShell.angle+0.82,pitch:0.29,radius:2.31))
+    if args.contains("--stairs-only") {verifyStairs(daylight);return}
     for (j,style) in [HomeStyle.thatch,.tile,.modern,.twoStorey,.tile,.tile].enumerated() {
         var source=daylight
         source.lots[lot].renewal=nil
@@ -117,6 +119,7 @@ func roomStudy(_ r:Renderer)throws {
         if h.levels>1 {try still(source,"style-\(j)-upper",min(h.levels-1,2))}
         r.studySunHour=nil
     }
+    verifyStairs(daylight)
     try roomControls(r,sample,lot,out,small)
     if args.contains("--capture"),let out {try roomArrival(r,out,small)}
     print("ROOM_STUDY_OK")
@@ -178,22 +181,23 @@ private func roomControls(_ r:Renderer,_ a:Archive,_ lot:Int,_ out:URL?,_ small:
 
 // Use a natural approach recorded on the same main simulation. Continue at
 // 1x after the jamb, long enough to see the walk inward and the first rest.
-private func roomArrival(_ r:Renderer,_ out:URL,_ small:Bool)throws {
+private func roomArrival(_ r:Renderer,_ out:URL,_ small:Bool,stairs:Bool=false)throws {
     let bay=Region.japan(false)
     var s=Setting()
     s.coastline=true;s.terrain=1;s.latitude=bay.lat;s.climate=bay.climate
     s.altitude=Float(bay.heights.reduce(0){$0+max($1,0)})/Float(bay.heights.count)
     var village=Archive.natural(seed:81,setting:s,region:bay,
             at:Date(timeIntervalSince1970:1_797_224_400),zone:TimeZone(secondsFromGMT:32400)!)
-    village.advanceCalendar(48*Season.day)
+    village.advanceCalendar((stairs ? 180:48)*Season.day)
     var start:Archive?,who=0,site=0,crossed=0
-    search:for _ in 0..<(80*90) {
+    search:for _ in 0..<(80*(stairs ? 430:90)) {
         village.advanceCalendar(Season.pulse)
         let w=village.world
         guard w.hour>=18,w.hour<24,!w.rain,!w.activeHazard else {continue}
         for p in w.people where p.intent=="帰宅" && p.crossing==nil && p.detour==nil {
             guard let m=w.resident(p),w.builtDoor(m.home),m.age(w.familyTime)>=18,
                   distance(p.p,w.nightDestination(m,m.home))<3.8 else {continue}
+            if stairs && (w.lots[m.home].use != .home || w.visibleHomeStyle(at:m.home) != .twoStorey) {continue}
             var probe=village
             for step in 1...(60+Doorway.frames) {
                 probe.forward()
@@ -207,18 +211,54 @@ private func roomArrival(_ r:Renderer,_ out:URL,_ small:Bool)throws {
     }
     let g=Study.observationGame(r,Study.value(start,"no resident returned home"))
     let person=Study.value(g.world.people.firstIndex{$0.identity==who})
+    if stairs {
+        print("STAIR_GUEST",who,site,g.world.day,g.world.hour,crossed)
+        fflush(stdout)
+        var test=g.archive,observed=0,alreadyHome=0
+        for i in 0...360 {
+            let w=test.world
+            let layout=Study.value(HouseLayout(w,site))
+            var travelers=[Float]()
+            for j in layout.guests where layout.floor(for:j)==1 {
+                let p=w.people[j]
+                let age=RoomActivity.time(p,w,1)
+                if i==0 && age>=900 {alreadyHome+=1}
+                if age<RoomActivity.corridorTime(1) {travelers.append(age)}
+            }
+            for age in travelers {
+                observed+=1
+                Study.require(travelers.filter{abs($0-age)<3}.count==1,"concurrent stair traffic")
+            }
+            test.forward()
+        }
+        Study.require(observed>=60 && alreadyHome>0)
+        print("STAIR_TRANSFER_OK",observed,"moving samples,",alreadyHome,"settled on fast calendar")
+        if CommandLine.arguments.contains("--seek") {return}
+    }
     g.follow=person;g.frozen=false
     let place=HouseVisit(lot:site,floor:Study.value(HouseLayout(g.world,site)).bestFloor(g.world,for:person))
-    let shell=Study.value(RoomShell(g.world,place))
+    let door=HouseVisit(lot:site,floor:0)
+    let shell=Study.value(RoomShell(g.world,door))
+    if stairs {Study.require(place.floor==1 && shell.stairs)}
     r.camera=Camera(center:shell.map(V(shell.gate,0.83,shell.depth)),yaw:shell.angle+0.24,pitch:0.29,radius:4.82)
     let cutFrame=max(6,crossed*3-6)
-    let frames=crossed*3+450
+    let frames=crossed*3+(stairs ? 516:450)
     var seen=0
-    let path=out.appendingPathComponent("return.mp4")
+    let path=out.appendingPathComponent(stairs ? "stairs.mp4":"return.mp4")
     try watchMovie(g,to:path,width:small ? 1600:3840,height:small ? 900:2160,frames:frames) { i in
         if i==cutFrame {
             g.inspectedLot=site
             Study.press(g,"e")
+            Study.require(g.excursion?.home==place)
+            if stairs {
+                Study.press(g,"e",shift:true)
+                Study.require(g.excursion?.home==door)
+                g.excursion?.lens=Camera(center:shell.map(V(0.66*shell.hand,1.26,0)),
+                    yaw:shell.angle+shell.hand*0.996,pitch:0.347,radius:5.62)
+            }
+        }
+        if stairs && i==crossed*3+150 {
+            Study.press(g,"e",shift:true)
             Study.require(g.excursion?.home==place)
         }
         g.advance(1/30)
@@ -262,11 +302,17 @@ func roomCensus(_ many:Bool) {
                         let use=w.lots[j].use
                         let form=use == .home ? String(describing:w.visibleHomeStyle(at:j)):String(describing:use)
                         var beds=Set<Int>()
+                        if form=="twoStorey" && wanted.count>=7 && fails.insert("crowded").inserted {
+                            let residents=wanted.filter{w.people[$0].species==0}.count
+                            let downstairs=wanted.filter{home.floor(for:$0)==0}.count
+                            print("STAIR_FAMILY",north,seed,day,w.tick,j,"people",residents,
+                                  "pets",wanted.count-residents,"down",downstairs,"up",wanted.count-downstairs)
+                        }
                         for level in Set(wanted.compactMap{home.floor(for:$0)}).sorted() {
                             let plan=Study.value(RoomPlan(w,HouseVisit(lot:j,floor:level)))
                             let s=plan.shell
                             Study.require(!s.lobby)
-                            if s.stairs && !s.upper {Study.require(!RoomCut(plan,s.center).pantry)}
+                            if s.stairs {Study.require(!RoomCut(plan,s.center).pantry)}
                             for (k,mat) in plan.mats.enumerated() {
                                 let p=P(mat.point.x,mat.point.z)
                                 let h=mat.half
@@ -278,7 +324,7 @@ func roomCensus(_ many:Bool) {
                                 }
                                 if !wanted.contains(mat.index) {continue}
                                 if !beds.insert(mat.index).inserted {duplicates+=1}
-                                if s.stairs && !s.upper && p.x*s.hand+h.x>s.width-0.83 {stair+=1}
+                                if s.stairs && !HouseStair(s).clear(mat.point,mat.size) {stair+=1}
                                 if mat.covers(P(plan.entry.x,plan.entry.z),pad:0.196) {
                                     gate+=1
                                     examples[form,default:0]+=1
@@ -289,7 +335,8 @@ func roomCensus(_ many:Bool) {
                         let absent=Set(wanted).subtracting(beds)
                         if !absent.isEmpty {
                             missing+=absent.count
-                            if fails.insert("miss-"+form).inserted {print("overflow",form,north,seed,day,w.tick,j,wanted,absent.sorted())}
+                            if fails.insert("miss-"+form).inserted {print("overflow",form,north,seed,day,w.tick,j,wanted,
+                          absent.sorted(),wanted.map{(w.people[$0].species,home.floor(for:$0) ?? -1)})}
                         }
                     }
                 }
@@ -300,4 +347,85 @@ func roomCensus(_ many:Bool) {
     }
     print("occupied",occupied,"visits",guests,"missing",missing,"duplicates",duplicates,"stairs",stair,"doors",gate,examples)
     Study.require(guests>0 && duplicates==0 && stair==0 && missing==0 && gate==0,"lost, overlapping or obstructed beds")
+}
+
+// Ray-test the actual housing mesh through the upper opening as well as
+// from the exposed lower room. A misplaced slab cannot pass this check
+// simply by agreeing with a separate floor-plan approximation.
+private func verifyStairs(_ world:World) {
+    var sample=world,signs=Set<Int>(),hits=0
+    var error:Float=0
+    for j in world.lots.indices where world.builtDoor(j) {
+        sample.lots[j].renewal=nil
+        sample.lots[j].use = .home;sample.lots[j].homeStyle = .twoStorey
+        let ground=Study.value(RoomPlan(sample,HouseVisit(lot:j,floor:0)))
+        let lower=ground.shell
+        if !signs.insert(Int(lower.hand)).inserted {continue}
+        let upper=Study.value(RoomPlan(sample,HouseVisit(lot:j,floor:1)))
+        let a=HouseStair(lower),b=HouseStair(upper.shell)
+        let top=lower.map(a.top)
+        Study.require(distance(top,upper.shell.map(upper.entry))<0.00001 && distance(lower.entry,a.entry)<0.00001)
+        for plan in [ground,upper] {
+            let shell=plan.shell
+            let mesh=Mesh(instanced:true)
+            let cut=RoomCut(plan,shell.view(aspect:1.78).eye)
+            Joinery(m:mesh,cut:cut).shell(sample)
+            let points=mesh.v.map{lower.local($0.p.xyz)}
+            func hit(_ p:V)->Float {
+                let q=P(p.x,p.z)
+                var high:Float = -100
+                for k in stride(from:0,to:mesh.i.count,by:3) {
+                    let va=points[Int(mesh.i[k])],vb=points[Int(mesh.i[k+1])],vc=points[Int(mesh.i[k+2])]
+                    let A=P(va.x,va.z),B=P(vb.x,vb.z),C=P(vc.x,vc.z)
+                    let v=B-A,w=C-A,d=q-A
+                    let det=v.x*w.y-w.x*v.y
+                    if abs(det)<0.0000001 {continue}
+                    let s=(d.x*w.y-w.x*d.y)/det,t=(v.x*d.y-d.x*v.y)/det
+                    if s>=0 && t>=0 && s+t<=1 {
+                        let y=va.y+(vb.y-va.y)*s+(vc.y-va.y)*t
+                        if y>p.y+0.01 {print("STAIR_HIT",j,p,y,mesh.v[Int(mesh.i[k])].n.w,va,vb,vc)}
+                        high=max(high,y)
+                    }
+                }
+                return high
+            }
+            for k in 1...HouseStair.steps {
+                for shift:Float in [-0.193,0.017,0.222] {
+                    let o=a.edge(k)+east*shift-south*0.079
+                    if k==HouseStair.steps && !shell.upper {continue}
+                    let d=abs(hit(o)-o.y)
+                    Study.require(d<0.001,"tread \(k), floor \(shell.visit.floor), \(d) m")
+                    error=max(error,d)
+                    hits+=1
+                }
+            }
+        }
+        for leaving in [false,true] {
+            var prior=lower.entry
+            for step in 0...1420 {
+                let t=Float(step)/200
+                let gait=a.motion(t,leaving:leaving)
+                let under=b.motion(t,leaving:leaving)
+                let gap=distance(lower.map(gait.center),upper.shell.map(under.center))
+                Study.require(gap<0.00001 && distance(prior,gait.center)<0.02)
+                error=max(error,gap)
+                for sole in [gait.feet.left,gait.feet.right] {
+                    let z=gait.center.z+(leaving ? sole.x:-sole.x)
+                    let y=sole.y+gait.center.y
+                    let extent:Float=leaving ? 0.066:0.175
+                    for k in 1...HouseStair.steps {
+                        let edge=a.edge(k)
+                        if z-extent<=edge.z+HouseStair.nosing {
+                            Study.require(y>=edge.y-0.001,"step \(k) \(t) \(y) \(z)")
+                        }
+                    }
+                }
+                prior=gait.center
+            }
+            Study.require(distance(prior,a.top)<0.00001)
+        }
+        if signs.count==2 {break}
+    }
+    Study.require(!signs.isEmpty && hits==75*signs.count)
+    print("HOUSE_STAIR_OK",signs.sorted(),hits,"rays, max gap mm",error*1000)
 }

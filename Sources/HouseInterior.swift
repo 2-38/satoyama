@@ -73,7 +73,7 @@ struct RoomShell:Equatable {
     var entry:V {V(gate,0,depth+0.073-0.92)}
     // At the head of the stairs or just outside the lift.
     var landingPoint:V {
-        apartments ? V(-2.42,0,depth-1.1):V(hand*(width-0.39),0,depth-0.37)
+        apartments ? V(-2.42,0,depth-1.1):HouseStair(self).head
     }
     func title(_ world:World)->String {
         let house=style?.label ?? (kind == .flat ? "集合住宅":"高層住宅")
@@ -96,7 +96,8 @@ struct RoomShell:Equatable {
         if q.y>height-0.32 || mask != 0 {mask|=16}
         return mask
     }
-    func view(aspect:Float,angle yaw:Float=0.28,tilt:Float=0.78)->Camera {
+    func view(aspect:Float,angle:Float?=nil,tilt:Float=0.78)->Camera {
+        let yaw=angle ?? (stairs ? hand*0.532:0.28)
         let target=center+up*0.63
         var r:Float=0
         let sight=axis*cos(yaw)+across*sin(yaw)
@@ -113,7 +114,7 @@ struct RoomShell:Equatable {
                 }
             }
         }
-        return Camera(center:target,yaw:angle+yaw,pitch:tilt,radius:r)
+        return Camera(center:target,yaw:self.angle+yaw,pitch:tilt,radius:r)
     }
 }
 
@@ -160,12 +161,23 @@ struct HouseLayout {
             var f=order.first{free[$0]>=group.count} ?? order.max{free[$0]<free[$1]} ?? 0
             for a in group {
                 if free[f]<=0 {f=order.max{free[$0]<free[$1]} ?? f}
-                number[a]=base+f;free[f]-=1
-                if let id=w.people[a].identity {hosts[id]=base+f}
+                let room=shell.stairs && free[f]<=0 ? 0:base+f
+                number[a]=room;free[f]-=1
+                if let id=w.people[a].identity {hosts[id]=room}
             }
             next=(f+1)%count
         }
-        for a in pets {number[a]=w.people[a].pet?.keeper.flatMap{hosts[$0]} ?? base}
+        // Leave the stair landing clear in a busy household. Beyond
+        // four futons the common room is used for sleeping too. Keep
+        // a pet with its keeper whenever the bedroom can hold both.
+        var shared=max(0,5-people.count)
+        for a in pets {
+            var level=w.people[a].pet?.keeper.flatMap{hosts[$0]} ?? base
+            if shell.stairs && level>0 {
+                if shared>0 {shared-=1} else {level=0}
+            }
+            number[a]=level
+        }
         addresses=number
     }
 
@@ -217,7 +229,7 @@ struct RoomPlan {
         let present=people.filter{w.people[$0].passage?.lot==place.lot}
         let sleepers=present.filter{w.people[$0].species==0}
         let companions=present.filter{w.people[$0].species != 0}
-        traffic=floor==0 && layout.levels>1 ? layout.guests:[]
+        traffic=(floor==0 && layout.levels>1 || s.stairs) ? layout.guests:[]
         let width=s.width,depth=s.depth
         var places=[RoomMat](),unplaced=[Int]()
         let station=HomeDesk(w,s,layout,side)
@@ -225,11 +237,13 @@ struct RoomPlan {
         // Assign columns in household order, not arrival order. One more
         // person coming home must not slide everyone else out of bed.
         let assigned=people.filter{w.people[$0].species==0}
-        let pitch:Float=0.935
+        let upstairs=s.stairs && s.upper
+        let pitch:Float=upstairs ? 0.921:0.935
         let total=Float(assigned.count)*pitch
         let span=min(total,2*width-0.128)
-        let center:Float = -side*0.5*min(max(0,2*width-span-0.16),shelf)
+        let center:Float = upstairs ? -s.hand*0.394:-side*0.5*min(max(0,2*width-span-0.16),shelf)
         func fits(_ o:V,_ size:P,_ pad:Float=0.016)->Bool {
+            if s.stairs && !HouseStair(s).clear(o,size) {return false}
             guard width-abs(o.x)>=size.x/2+0.035,depth-abs(o.z)>=size.y/2+0.035 else {return false}
             return !places.contains{a in
                 abs(a.point.x-o.x)<(a.size.x+size.x)*0.5+pad &&
@@ -238,10 +252,10 @@ struct RoomPlan {
         }
         for (slot,j) in assigned.enumerated() where sleepers.contains(j) {
             let x=center-span/2+(Float(slot)+0.5)*pitch
-            let z:Float = -depth+1.124
+            let z:Float = upstairs ? depth-1.124:-depth+1.124
             let p=V(x,0,z)
             let size=DomesticPose.footprint(w,j)
-            if fits(p,size) {places.append(RoomMat(index:j,point:p,size:size,yaw:0))}
+            if fits(p,size) {places.append(RoomMat(index:j,point:p,size:size,yaw:upstairs ? .pi:0))}
             else {unplaced.append(j)}
         }
         // In a crowded home extra occupants may have to unfold a mat
@@ -256,6 +270,11 @@ struct RoomPlan {
                 let size=turned ? P(original.y,original.x):original
                 var xs=[width-size.x/2-0.085,-width+size.x/2+0.085]
                 var zs=[depth-size.y/2-0.079,-depth+size.y/2+0.076]
+                if s.stairs {
+                    let flight=HouseStair(s)
+                    xs.append(flight.well.x-s.hand*(HouseStair.clearance/2+size.x/2+0.018))
+                    zs.append(contentsOf:[flight.back-size.y/2-0.06,flight.front+size.y/2+0.06])
+                }
                 for p in places {
                     let gap=(size+p.size)/2+P(repeating:0.034)
                     xs.append(contentsOf:[p.point.x-gap.x,p.point.x+gap.x])
@@ -342,13 +361,29 @@ struct RoomActivity {
     // DoorMotion ends exactly 92 cm behind the jamb. The elapsed time
     // measures simulation time, not time spent with this view open.
     static func time(_ a:Person,_ w:World,_ fraction:Float)->Float {
-        guard let elapsed=w.season?.elapsed,let arrived=a.passage?.arrived else {return 1000}
-        return max(0,(Float(elapsed-arrived-(Doorway.frames-1))+sat(fraction)-1)/10)
+        guard let elapsed=w.season?.elapsed,let arrived=a.passage?.indoorsSince else {return 1000}
+        return max(0,(Float(elapsed-arrived)+sat(fraction)-1)/10)
     }
     static func leave(_ a:Person,_ w:World,_ fraction:Float)->Float {
         guard a.species==0,let m=w.resident(a),let (schedule,minute)=w.night(m),
               let t=w.localTenths else {return 1000}
-        return max(0,(Float((schedule.wake-minute)*600-t%600)+1-sat(fraction))/10)
+        let due=(schedule.wake-minute)*600-t%600
+        if due>300 {return 1000}
+        // When schedules coincide, pathOutside serves the household in
+        // people order. Show those still in bed waiting their turn, including
+        // the part of the queue already crossing the threshold outside.
+        guard let lot=a.passage?.lot else {return 1000}
+        var wait=max(0,due),ahead=0
+        for p in w.people where p.passage?.lot==lot {
+            if p.identity==a.identity {break}
+            guard let door=p.passage else {continue}
+            if !door.inside {
+                wait=max(wait,door.leaving ? door.step:Doorway.frames-door.step)
+            } else if let other=w.resident(p),let n=w.night(other),n.schedule.wake==schedule.wake {
+                ahead+=1
+            }
+        }
+        return (Float(wait+ahead*(Doorway.frames-1))+1-sat(fraction))/10
     }
     static func corridorTime(_ floor:Int)->Float {floor==0 ? 0:Float(floor)*3.7+3.4}
     init?(_ plan:RoomPlan,_ w:World,_ seat:RoomMat,_ fraction:Float) {
@@ -376,7 +411,7 @@ struct RoomActivity {
         let wallAngle:Float=seat.point.z>start.z ? 0:.pi
         let sideAngle:Float=d<0.08 ? wallAngle:(a.x<start.x ? -.pi/2:.pi/2)
         func turn(_ a:Float,_ b:Float,_ f:Float)->Float {a+atan2(sin(b-a),cos(b-a))*f}
-        let entryAngle:Float=section.upper ? sideAngle:.pi
+        let entryAngle:Float=section.upper && !section.stairs ? sideAngle:.pi
         var facing=turn(entryAngle,sideAngle,smooth(0,0.38,age))
         facing=turn(facing,wallAngle,smooth(crossing-0.08,crossing+0.35,t))
         if reverse {facing += .pi}
@@ -442,20 +477,21 @@ extension RoomPlan {
             let wake=RoomActivity.leave(person,w,f)
             let remaining=min(t,wake)
             guard remaining < RoomActivity.corridorTime(to) else {continue}
-            let a=shell.entry
-            let b=shell.lobby ? V(-1.75,0,-shell.depth+1.03):
-                V(shell.hand*(shell.width-0.424),0,-shell.depth+0.17)
+            if shell.stairs {
+                let pose=HouseStair(shell).motion(remaining,leaving:t>wake)
+                if shell.upper && pose.center.y < -2.02 {continue}
+                let at=shell.map(pose.center),angle=shell.angle+(t>wake ? 0:.pi)
+                m.householdWalker(w,j,f,at:at,facing:angle,gait:pose.gait,pace:pose.pace,
+                                  detail:distance(eye,at)<7,stairs:pose.feet)
+                continue
+            }
+            let a=shell.entry,b=V(-1.75,0,-shell.depth+1.03)
             let trip=distance(a,b)/1.03
+            if remaining>0.45+trip {continue}
             let phase=sat((remaining-0.2)/trip)
-            let travel=max(0,remaining-0.2-trip)
             let xz=b-a
-            var at=a+xz*phase
-            var turn:Float=atan2(xz.x,xz.z)
-            if travel>0 && shell.stairs {
-                let stairStep=min(14,travel*4.26)
-                at+=south*(stairStep*(2*shell.depth-0.65)/14)+up*((stairStep+1)*2.70/14)
-                turn=turn*(1-smooth(0,0.38,travel))
-            } else if travel>0.25 {continue}
+            let at=a+xz*phase
+            let turn:Float=atan2(xz.x,xz.z)
             let angle=shell.angle+turn+(t>wake ? .pi:0)
             let step=length(at-a)*(t>wake ? -5.26:5.26)
             m.householdWalker(w,j,f,at:shell.map(at),facing:angle,gait:person.gait+step,

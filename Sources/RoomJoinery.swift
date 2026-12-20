@@ -21,7 +21,7 @@ struct RoomCut: Equatable {
         let x=side*(w-0.815)
         cupboard=plan.free(P(x,d-0.24),P(1.50,0.49)) && !shell.lobby && (!shell.upper || !shell.stairs)
         bookcase = !shell.lobby && computer==nil && plan.free(P(side*(w-0.20),-d+0.74),P(0.41,1.41))
-        pantry=plan.free(P(-side*(w-0.2),-d+0.74),P(0.41,1.41)) && !shell.old && !shell.lobby && !(shell.stairs && !shell.upper)
+        pantry=plan.free(P(-side*(w-0.2),-d+0.74),P(0.41,1.41)) && !shell.old && !shell.lobby && !shell.stairs
     }
     var lamp:V {
         V(side*min(1.56,shell.width-0.38),shell.height-0.28,-0.39)
@@ -63,25 +63,39 @@ struct Joinery {
             let j=s.visit.lot
             m.accessibleEntry=true
             m.build(j,w)
-            m.entranceHall(w.threshold(at:j),false)
+            m.entranceHall(w.threshold(at:j),false,openBack:s.stairs)
             var triangles=[UInt32]()
             let limit=s.center.y-0.011
             for k in stride(from:0,to:m.i.count,by:3) {
                 let a=m.i[k],b=m.i[k+1],c=m.i[k+2]
+                if s.stairs {
+                    // Replace the uncut horizontal roof and ceiling of
+                    // the lower prefab with the real, perforated slab.
+                    let va=m.v[Int(a)],vb=m.v[Int(b)],vc=m.v[Int(c)]
+                    let y=va.p.y-s.center.y
+                    if y > -0.37 && abs(va.n.y)>0.99 && abs(vb.n.y)>0.99 &&
+                        abs(vc.n.y)>0.99 && length(va.p.xyz-vc.p.xyz)>3.5 {continue}
+                }
                 if max(m.v[Int(a)].p.y,m.v[Int(b)].p.y,m.v[Int(c)].p.y)<=limit {
                     triangles.append(a);triangles.append(b);triangles.append(c)
                 }
             }
             m.i=triangles
-            m.parts.removeAll{$0.transform.anchor.y>=limit-0.19}
+            m.parts.removeAll{$0.transform.anchor.y>=limit-0.19 || s.stairs && $0.shape == .sitting}
+            if s.stairs {
+                let drop=HouseStair(s).shift
+                m.pose(s.center,s.angle)
+                floorMember(drop+up*2.569,V(6.17,0.205,4.113),pale*0.76,313)
+                floorMember(drop+up*2.656,V(6.22,0.065,4.157),rgb(0x575854),320)
+            }
         }
         m.pose(s.center,s.angle)
         let rise=s.center.y-0.56
         let height=s.upper ? 0.19:max(0.18,rise+0.09)
         let toe=s.upper ? 0.17:0.13
         let baseSpan=V(b*2+Float(toe)*2,height,2*d+Float(toe)*2)
-        m.box(-up*(height*0.5+0.032),baseSpan,s.old ? rgb(0x53493e):rgb(0xa09e96),322)
-        m.box(-up*0.039,V(2*b+0.15,0.028,2*d+0.15),dark,310)
+        floorMember(-up*(height*0.5+0.032),baseSpan,s.old ? rgb(0x53493e):rgb(0xa09e96),322)
+        floorMember(-up*0.039,V(2*b+0.15,0.028,2*d+0.15),dark,310)
         if !s.upper {
             let z=d+0.073
             let ends=s.landing
@@ -175,7 +189,7 @@ struct Joinery {
         }
         m.pose(s.center,s.angle)
         if cut.walls & 16==0 {
-            m.box(V(0,h+0.071,0),V(2*b+0.18,0.136,2*d+0.18),s.old ? oak:pale,s.old ? 310:313)
+            floorMember(V(0,h+0.071,0),V(2*b+0.18,0.136,2*d+0.18),s.old ? oak:pale,s.old ? 310:313)
             if s.old {
                 for i in -3...3 {
                     m.box(V(Float(i)*b/3,h-0.047,0),V(0.093,0.12,d*2),dark,312)
@@ -203,7 +217,7 @@ struct Joinery {
                 end=min(b+0.08,end)
                 let color=tone*rng.r(0.89,1.04)
                 if end-x>0.003 {
-                    m.box(V((x+end)/2,-0.018,z),V(end-x-0.002,0.036,pitch-0.0018),color,s.lobby ? 322:310)
+                    floorMember(V((x+end)/2,-0.018,z),V(end-x-0.002,0.036,pitch-0.0018),color,s.lobby ? 322:310)
                 }
                 x=end;end+=run
             }
@@ -218,13 +232,14 @@ struct Joinery {
             m.box(V(s.gate,0.008,d-0.695),V(w*2+0.053,0.016,0.047),oak,310)
         }
         if s.old || s.upper && !s.apartments {
-            let w=min(1.045,(b-0.114)*0.5)
-            let edge=0.036-d
+            let w=min(1.045,(b-0.114-(s.stairs ? HouseStair.clearance/2:0))*0.5)
+            let offset:Float=s.stairs ? -s.hand*0.399:0
+            let edge=s.stairs ? 0.754-d:0.036-d
             let unit=min(1.04,(d*2-0.79)/3)
             let col=rgb(s.old ? 0xc6b577:0xc7bc83)
             func mat(_ x:Int,_ z:Int,_ along:Bool) {
                 let dx:Float=along ? w*2:w,dz:Float=along ? unit:2*unit
-                let center=V((Float(x)-2)*w+dx/2,0.005,edge+Float(z)*unit+dz/2)
+                let center=V(offset+(Float(x)-2)*w+dx/2,0.005,edge+Float(z)*unit+dz/2)
                 m.box(center,V(dx-0.006,0.009,dz-0.006),col*rng.r(0.94,1.03),along ? 314:315)
                 for k:Float in [-1,1] {
                     let delta=along ? south: east
@@ -430,7 +445,6 @@ private extension Joinery {
 
 private extension Joinery {
     func contents() {
-        let b=s.width,d=s.depth
         if s.lobby {
             landing()
             return
@@ -442,21 +456,7 @@ private extension Joinery {
         if cut.tea {
             if s.style == .thatch {hearth()} else {table()}
         }
-        if s.stairs && !s.upper {
-            let sign=s.hand
-            let a=V(sign*(b-0.423),0,-d+0.19)
-            let step:Float=(2*d-0.65)/14
-            for j in 0..<14 {
-                let y=Float(j+1)*2.70/14,o=a+up*y+south*(step*Float(j))
-                m.box(o-up*0.031,V(0.77,0.060,step+0.031),oak,310)
-                m.box(o-up*0.121+south*(step*0.417),V(0.718,0.16,0.022),wood,310)
-                if j%2==0 && j<9 {
-                    m.rod(o-east*(sign*0.36),o-east*(sign*0.36)+up*0.74,0.014,0.014,iron,320)
-                }
-            }
-            let rail=a-east*(sign*0.36)+up*0.925
-            m.rod(rail,rail+up*Float(8*2.70/14)+south*(8*step),0.027,0.027,dark,310,14)
-        }
+        if s.stairs {staircase()}
     }
     func landing() {
         let d=s.depth
@@ -636,5 +636,76 @@ private extension Joinery {
         }
         kettle(top-east*0.32)
         flower(top+V(-0.057,0,-0.197),0.72,seed:318)
+    }
+}
+
+private extension Joinery {
+    // Slabs and strips are split around the same opening, even with
+    // the camera looking up at the ceiling from below the stairs.
+    func floorMember(_ at:V,_ size:V,_ color:V,_ material:Float) {
+        if !s.stairs || !s.upper && at.y<1 {m.box(at,size,color,material);return}
+        let a=at-size/2,b=at+size/2
+        let stairs=HouseStair(s)
+        let x=max(a.x,stairs.well.x-HouseStair.clearance/2)
+        let y=min(b.x,stairs.well.x+HouseStair.clearance/2)
+        let z=max(a.z,stairs.back),w=min(b.z,stairs.front)
+        if y<=x || w<=z {m.box(at,size,color,material);return}
+        func board(_ x0:Float,_ x1:Float,_ z0:Float,_ z1:Float) {
+            if x1-x0<0.001 || z1-z0<0.001 {return}
+            m.box(V((x0+x1)/2,at.y,(z0+z1)/2),V(x1-x0,size.y,z1-z0),color,material)
+        }
+        board(a.x,x,a.z,b.z)
+        board(y,b.x,a.z,b.z)
+        board(x,y,a.z,z)
+        board(x,y,w,b.z)
+    }
+
+    func staircase() {
+        let flight=HouseStair(s),n=HouseStair.steps
+        let step=HouseStair.going,height=HouseStair.riser,half=HouseStair.half
+        func edge(_ j:Int)->V {flight.local(flight.edge(j))}
+        let run=edge(n)-edge(1)
+        let line=normalize(run)
+        let divisor=normalize(cross(east,line))
+        let far:Float=s.hand
+        let railOffset=east*(far*(half-0.017))
+        // The stringers carry each tread, including the one that meets
+        // the upstairs floor. Their bottom edge meets the lower floor.
+        for sign:Float in [-1,1] {
+            let center=(edge(n)+edge(1))/2+east*(half-0.014)*sign-up*0.115
+            m.block(center,east*0.018,divisor*0.074,line*(length(run)/2+0.087),wood,312)
+        }
+        for k in 1...n {
+            let o=edge(k),lip=HouseStair.nosing
+            let tint:Float=k%2==0 ? 1.0:0.953
+            m.box(o-up*(0.5*height),V(half*2-0.027,height-0.005,0.019),wood*0.89,310)
+            if k<n {
+                m.box(o-up*0.017-south*((step-lip)*0.5),V(half*2,0.034,step+lip),oak*tint,310)
+            } else {
+                m.box(o-up*0.013+south*0.010,V(half*2,0.026,0.021),oak,310)
+            }
+            m.rod(o+V(-half,-0.011,lip),o+V(half,-0.011,lip),0.009,0.009,oak*1.04,310,8)
+        }
+        func rail(_ begin:V,_ end:V,_ parts:Int,_ lift:Float) {
+            for i in 0...parts {
+                let at=begin+(end-begin)*(Float(i)/Float(parts))
+                let main=i==0 || i==parts
+                let width:Float=main ? 0.044:0.017
+                m.box(at+up*(lift/2-0.007),V(width,lift+0.014,width),main ? dark:iron,main ? 311:320)
+            }
+            m.rod(begin+up*lift,end+up*lift,0.031,0.031,dark,310,12)
+        }
+        rail(edge(1)-railOffset,edge(n)-railOffset,n-1,0.786)
+        if s.upper {
+            let head=edge(n)-railOffset
+            let post=V(head.x,0,flight.front)
+            // Protect the long open edge and the short return by the
+            // window. The rear remains clear for the landing.
+            m.box((head+post)/2-up*0.027,V(0.05,0.064,post.z-head.z+0.03),dark,312)
+            m.box(flight.well+south*(flight.front-flight.well.z)-up*0.014,
+                  V(half*2,0.05,0.059),dark,310)
+            rail(head,post,19,0.894)
+            rail(post,post+railOffset*2,7,0.894)
+        }
     }
 }

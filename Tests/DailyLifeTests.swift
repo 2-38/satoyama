@@ -339,8 +339,11 @@ private func entryStates(_ live:World)throws {
         Study.require(p.passage?.step==i)
         w.people[0]=p
     }
-    Study.require(p.passage?.inside==true)
+    Study.require(p.passage?.inside==true && p.passage?.indoorsSince==w.season?.elapsed)
     var bad=w
+    bad.people[0].passage?.indoorsSince=0;Study.require(!bad.validSocialPositions)
+    bad=w;bad.people[0].passage?.indoorsSince=Int.max;Study.require(!bad.validSocialPositions)
+    bad=w
     bad.people[0].passage?.step=Doorway.frames+1;Study.require(!bad.validSocialPositions)
     bad=w;bad.people[0].passage?.leaving=true;Study.require(!bad.validSocialPositions)
     bad=w;bad.people[0].passage?.arrived=nil;Study.require(!bad.validSocialPositions)

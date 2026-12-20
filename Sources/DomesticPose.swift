@@ -1,6 +1,12 @@
 import Foundation
 import simd
 
+// Horizontal distance in the direction of travel and height in metres
+// relative to a walker's anchor. This is transient drawing state.
+struct StairSupport {
+    let left,right:P
+}
+
 // All positions used by the pose solver are in the bedding frame. +z runs
 // from the pillow to the feet. A person's solver uses their unscaled metres,
 // y = 0 at the top of the pad. The room owns the anchor and the approach.
@@ -15,6 +21,7 @@ struct DomesticPose {
     let pad:Float
     let kneesIn:Float
     private(set) var device:IndoorDevice?
+    private let stairs:StairSupport?
 
     static func footprint(_ w:World,_ index:Int) -> P {
         let a=w.people[index]
@@ -58,7 +65,9 @@ struct DomesticPose {
     }
 
     init(_ w:World,_ index:Int,_ fraction:Float,_ settled:Float,_ resting:Float,
-         _ walking:Float=0,_ speed:Float=0,activity:DomesticActivity = .idle,intensity:Float=1) {
+         _ walking:Float=0,_ speed:Float=0,activity:DomesticActivity = .idle,intensity:Float=1,
+         stairs:StairSupport?=nil) {
+        self.stairs=stairs
         let a=w.people[index],resident=w.resident(a)
         let j=a.identity ?? a.pet?.id ?? index
         let years=resident?.age(w.familyTime) ?? 30
@@ -97,7 +106,7 @@ struct DomesticPose {
         let twist=turn*turnIn+braced+side*(0.059+0.081*adjust)*sitting
         let tilt=pow(sin(twist),2)
         let down=smooth(0.245,0.885,lying)
-        let pitch:Float=0.435*lean+0.103*s+0.175*brace-0.041*adjust*sitting
+        let pitch:Float=0.435*lean+0.103*s+0.175*brace-0.041*adjust*sitting+(stairs==nil ? 0:0.108*effort)
         let incline:Float=small ? -1.491:-1.536+0.056*young+0.081*tilt
         var y=0.913-0.1395*young+(0.017*cos(walking*2-0.26)-0.018)*effort
         y+=(0.145-y)*smooth(0.09,0.87,s)
@@ -107,6 +116,14 @@ struct DomesticPose {
         // Move the weight onto the other hip while the wider object
         // passes beside the waist, then centre it above the knees.
         let transfer=smooth(0.234,0.383,progress)*smooth(0.617,0.483,progress)
+        if let stairs {
+            let reach=0.827*(1-0.155*young)
+            for foot in [stairs.left,stairs.right] {
+                let along=foot.x/height
+                let bound=sqrt(max(0.005,reach*reach-along*along-x*x))
+                y=min(y,bound+0.084+foot.y/height)
+            }
+        }
         self.seat=V(behind ? x-side*0.034*transfer:x,y,z)
         if amount>0 {
             let turn=twist*(1-progress)+side*retrieve*(behind ? 0.635:0.196)
@@ -205,6 +222,14 @@ struct DomesticPose {
     func knee(_ side:Float)->V {lower(side).knee}
     private func lower(_ side:Float)->Leg {
         let s=settled,r=rest
+        if let stairs {
+            let root=seat+east*(side*0.088*wide)
+            let contact=(side<0 ? stairs.left:stairs.right)/size
+            let ankle=V(side*0.088*wide,contact.y+0.084,contact.x)
+            let normal=normalize(cross(east,root-ankle))
+            let bend=sqrt(max(0.0012,0.417*0.417*reach*reach-length_squared(root-ankle)*0.25))
+            return Leg(root:root,knee:(root+ankle)*0.5+normal*bend,ankle:ankle,sole:matrix_identity_float3x3)
+        }
         let step=ShoeStep(.zero,east,south,nil,modern,size,youth,.zero,side,gait,sat(pace*1.25),false,true)
         let push=smooth(0.58,0.97,s)
         let stretch=smooth(0.098,0.755,r)
@@ -446,8 +471,8 @@ extension Mesh {
         Bedding(pose,detail).draw(self)
     }
     func householdWalker(_ w:World,_ index:Int,_ fraction:Float,at point:V,facing yaw:Float,
-                         gait:Float,pace:Float,detail:Bool) {
-        let d=DomesticPose(w,index,fraction,0,0,gait,pace)
+                         gait:Float,pace:Float,detail:Bool,stairs:StairSupport?=nil) {
+        let d=DomesticPose(w,index,fraction,0,0,gait,pace,stairs:stairs)
         indoorFigure(w,index,d,point,yaw,detail,nil)
     }
     func householdMember(_ w:World,_ index:Int,_ fraction:Float,at anchor:V,facing yaw:Float,

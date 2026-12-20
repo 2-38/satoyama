@@ -250,6 +250,10 @@ extension World {
                       p.crossing==nil,p.atCup==nil else {return false}
             }
             if let trip=p.passage {
+                if let entry=trip.indoorsSince {
+                    guard trip.inside,let started=trip.arrived,let until=season?.elapsed,
+                          started>=0,entry>=started,entry<=until,entry-started>=Doorway.frames-1 else {return false}
+                }
                 guard builtDoor(trip.lot),(1...Doorway.frames).contains(trip.step),
                       let at=trip.arrived,at>=0,let until=season?.elapsed,at<=until,
                       (p.species==0 ? p.identity != nil:p.pet != nil),p.intent=="夜の休息",p.visitID==nil,
