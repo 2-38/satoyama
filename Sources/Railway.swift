@@ -90,6 +90,8 @@ enum Railway {
         var focus:Float {steam ? 8.52:express ? 13.45:1.66}
         var entrance:Float {steam ? 2.51:express ? 2.69:3.33}
         var opening:Float {steam ? 0.89:express ? 1.27:1.02}
+        var centralPanes:Int {steam ? 5:7}
+        var sashPitch:Float {(2*entrance-opening)/Float(centralPanes)}
         var dwell:Float {steam ? 14.6:recovery ? 16.8:express ? 10.8:12.6}
         var interval:Float {recovery ? 4.8:2.3}
         var cruise:Float {steam ? 5.82:recovery ? 3.52:express ? 11.6:6.38}

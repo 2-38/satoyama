@@ -339,7 +339,11 @@ final class HorizonPanel:NSView {
         }
     }
     @objc func watchUse(_ sender:NSButton) {
-        if last == .street {game?.findMonitor()}
+        if let g=game,let era=last,era.subject == .railway,
+           g.world.horizons.reached(era),g.canGoOut,g.targetEra==nil,!g.world.horizons.wartime {
+            g.showTown(.railway,1)
+            g.toggleRailWindow()
+        } else if last == .street {game?.findMonitor()}
         else if let era=last {game?.seekUse(era)}
     }
     @objc func activate(_ sender:NSButton) {
@@ -461,11 +465,14 @@ final class HorizonPanel:NSView {
         label(note,y+(progress.isHidden ? 82:75),11.5,.medium,message)
         let monitor=focus == .street && now.streetCamera
         let find=live && !g.readonly && !g.hasUnappliedAbsence && focus.handheld(now) != nil
-        usage.isHidden = !(ready && g.targetEra==nil && g.canVisitRoom && (monitor || find))
+        let window=focus.subject == .railway && focus != .stationPower && focus != .war &&
+            now.reached(focus) && !now.wartime && g.canGoOut
+        usage.isHidden = !(ready && g.targetEra==nil && (window || (g.canVisitRoom && (monitor || find))))
         note.isHidden = !usage.isHidden
         if !usage.isHidden {
-            usage.title=monitor ? "家のパソコンで見る":"使う人を探して早送り（最長1日）"
-            usage.toolTip=monitor ? "村の机に移り、Tab で街頭カメラを切り替えます":
+            usage.title=window ? "列車の中から見る":monitor ? "家のパソコンで見る":"使う人を探して早送り（最長1日）"
+            usage.toolTip=window ? "Tab で反対の窓、Return でホームに戻ります。列車がいない間は駅の全景に切り替わります":
+                monitor ? "村の机に移り、Tab で街頭カメラを切り替えます":
                 "今の村を最長1日進めて、家で使っている人が見つかったら一時停止します"
             usage.font = .systemFont(ofSize:12.5*k,weight:.medium)
             usage.frame=NSRect(x:pad-3*k,y:footer+74*k,width:bw+6*k,height:31*k)

@@ -114,6 +114,99 @@ extension Mesh {
         }
     }
 
+    // Sash, meeting rail and lift. All the hardware lies on the cabin
+    // side of the pane. Avoid adding the back of the next window twice
+    // along each shared mullion.
+    private func railJoinery(_ p:V,_ half:Float,_ s:Float,_ line:Railway.Line,_ close:Bool) {
+        let side=south*s
+        let ash=rgb(line.steam ? 0x9c6138:0x945c36)
+        let heart=rgb(line.steam ? 0x59311d:0x482619)
+        let trim=rgb(line.steam ? 0xe0a857:0xc59a62)
+        let sill=p-side*0.068-up*0.421
+        let cap=p-side*0.039+up*0.221
+        let grip=cap-side*0.023-up*0.009
+        let rim=half-0.054
+        box(sill,V(half*2-0.006,0.051,0.082),ash,336)
+        box(cap,V(half*2-0.124,0.035,0.037),ash,336)
+        for edge:Float in [-1,1] {
+            let jamb=p+east*((rim+0.021)*edge)-side*0.047
+            box(jamb,V(0.064,0.883,0.028),ash,337)
+            box(jamb-east*(edge*0.028)-side*0.013,V(0.013,0.813,0.018),heart,337)
+            if close {
+                let trimLine=jamb-side*0.017+east*(0.009*edge)
+                extrusion(trimLine,up*0.409,east*0.011,side*0.008,0.006,ash*1.11,337,2)
+                box(jamb+east*(0.025*edge)-side*0.018,V(0.008,0.818,0.011),heart,337)
+            }
+        }
+        guard close else {return}
+        extrusion(sill-side*0.043,east*(half-0.004),up*0.021,side*0.009,0.007,ash,336,3)
+        box(sill+up*0.026-side*0.004,V(half*2-0.009,0.004,0.005),heart,336)
+        box(sill+up*0.026-side*0.021,V(half*2-0.009,0.003,0.003),trim,112)
+        // Brass finger lift, slotted screws and lower travel stops.
+        for edge:Float in [-1,1] {
+            let socket=grip+east*(edge*0.064)
+            let pin=socket-side*0.026
+            box(socket,V(0.039,0.027,0.012),trim,112)
+            rod(socket,pin,0.009,0.006,trim,112,9)
+            let stop=sill+east*(edge*(rim-0.006))+up*0.049
+            extrusion(stop,side*0.017,east*0.023,up*0.024,0.007,trim,112,2)
+            for y:Float in [-0.012,0.012] {
+                let q=stop-side*0.017+up*y
+                rod(q,q-side*0.003,0.0057,0.0047,heart,7,10)
+                rod(q-side*0.003-up*0.0029,q-side*0.003+up*0.0029,0.0007,0.0007,iron,7,4)
+            }
+        }
+        rod(grip-side*0.026-east*0.066,grip-side*0.026+east*0.066,0.007,0.007,trim,112,12)
+    }
+
+    // The express has a continuous soft gasket, a rolled shade, and a
+    // radiused window reveal. Keep the same clear opening as the outer
+    // rubber, with a second narrow lip inset into the jamb.
+    private func expressReveal(_ pane:V,_ half:Float,_ s:Float) {
+        let inward=south*(-s)
+        let gasket=rgb(0x25343c),satin=rgb(0xb7c3c3),lining=rgb(0xdddacc)
+        let center=pane+inward*0.043
+        let radius:Float=0.123
+        let width=half-0.045,height:Float=0.373
+        var ring=[V](),normals=[V]()
+        for k in 0..<4 {
+            let a=(Float(k)+0.5)*Float.pi/2
+            let offset=east*((width-radius)*(cos(a)>0 ? 1:-1))+up*((height-radius)*(sin(a)>0 ? 1:-1))
+            for j in 0...7 {
+                let q=(Float(k)+Float(j)/7)*Float.pi/2
+                let n=east*cos(q)+up*sin(q)
+                ring.append(center+offset+n*radius);normals.append(n)
+            }
+        }
+        func strip(_ a:P,_ b:P,_ color:V,_ material:Float) {
+            let d=b-a
+            let first=start
+            for j in ring.indices {
+                let local=ring[j],n=normals[j]
+                let normal=normalize(n*(-d.y)+inward*d.x)
+                for v in [a,b] {add(local+n*v.x+inward*v.y,normal,color,material)}
+            }
+            for j in ring.indices {
+                let i=first+UInt32(2*j),k=first+UInt32(2*((j+1)%ring.count))
+                face(i,i+1,k+1,k)
+            }
+        }
+        strip(P(0,-0.037),P(0,0.008),gasket,7)
+        strip(P(0,0.008),P(0.009,0.013),gasket,7)
+        strip(P(0.009,0.013),P(0.042,0.043),lining,105)
+        strip(P(0.042,0.043),P(0.052,0.046),satin,63)
+        strip(P(0.052,0.046),P(0.079,0.04),lining,105)
+        strip(P(0.079,0.04),P(0.084,-0.008),lining,105)
+        let ledge=center-up*0.445+inward*0.066
+        extrusion(ledge,east*(half+0.087),up*0.022,inward*0.067,0.015,lining,105,3)
+        box(ledge+inward*0.066,V(2*half+0.161,0.009,0.004),satin,63)
+        let shade=center+up*0.425+inward*0.056
+        extrusion(shade,east*(half+0.016),up*0.032,inward*0.024,0.017,lining,105,3)
+        extrusion(shade-up*0.058,east*(half-0.035),up*0.014,inward*0.015,0.007,satin,63,2)
+        box(shade-up*0.039,V(2*half-0.072,0.028,0.003),lining,105)
+        extrusion(shade-up*0.073,east*0.074,up*0.016,inward*0.016,0.009,gasket,7,3)
+    }
+
     private func railGlass(_ center:V,_ h:V,_ v:V,_ n:V,_ level:Int,_ smoke:Bool=false) {
         let pigment=smoke ? rgb(0x456376):rgb(0x7996a0)
         if level==0 {
@@ -127,7 +220,7 @@ extension Mesh {
         let side=abs(dot(n,south))
         let alpha:Float=(smoke ? 0.141:0.081)+(1-side)*0.044
         for p in [center-h-v,center+h-v,center+h+v,center-h+v] {
-            g.add(p,n,pigment,98,0,alpha)
+            g.add(p,n,pigment,335,0,alpha)
         }
         g.face(first,first+1,first+2,first+3)
     }
@@ -697,6 +790,9 @@ extension Mesh {
                 }
             } else {
                 railGlass(p,east*(half-stile*0.5),up*0.423,side,level)
+                if level>1 && span>3 && n>1 {
+                    railJoinery(p,half,s,line,plumageView.map{distance(base+rotate(p),$0.eye)<3.7} ?? true)
+                }
                 box(p+up*0.219,V(width-stile,0.043,0.048),pine,7)
             }
         }
@@ -747,7 +843,7 @@ extension Mesh {
             let p=V(c*s,floor,0)
             coupling((c+0.071)*s,s,false,level)
             box(V(0,floor-0.132,s*(w-0.117)),V(c*2-0.086,0.216,0.144),iron,7)
-            timberWindows(run,-a,a,line.steam ? 5:7,s,level)
+            timberWindows(run,-a,a,line.centralPanes,s,level)
             timberWindows(run,b,c,1,s,level)
             timberWindows(run,-c,-b,1,s,level)
             for sign:Float in [-1,1] {
@@ -1128,6 +1224,9 @@ extension Mesh {
                     }
                 }
                 railGlass(pane,east*(half+0.002),up*0.406,side,level,true)
+                if level>1 && (plumageView.map{distance(base+rotate(pane),$0.eye)<5.92} ?? true) {
+                    expressReveal(pane,half,s)
+                }
                 if level>0 {
                     // Seat pairs, an aisle through the middle, and a small
                     // white headrest cover visible through the tinted glass.

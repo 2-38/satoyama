@@ -237,22 +237,25 @@ func shuttleStudy(_ r:Renderer)throws {
     print("SHUTTLE_OK",north,g.world.tick)
 }
 
-private struct Airspace {
-    private struct Face {
-        let p,d,e:V
-        let district:Int
-        func cuts(_ origin:V,_ ray:V)->Bool {
-            let h=cross(ray,e),s=dot(d,h)
-            if abs(s)<1e-8 {return false}
-            let f=1/s,t=origin-p
-            let u=dot(t,h)*f
-            if u<0 || u>1 {return false}
-            let q=cross(t,d),v=f*dot(ray,q)
-            if v<0 || v+u>1 {return false}
-            let time=f*dot(e,q)
-            return time>0.0001 && time<0.9999
-        }
+// Use the same open segment test inside a carriage and out in the valley.
+struct SightTriangle {
+    let p,d,e:V
+    let district:Int
+    func cuts(_ origin:V,_ ray:V)->Bool {
+        let h=cross(ray,e),s=dot(d,h)
+        if abs(s)<1e-8 {return false}
+        let f=1/s,t=origin-p
+        let u=dot(t,h)*f
+        if u<0 || u>1 {return false}
+        let q=cross(t,d),v=f*dot(ray,q)
+        if v<0 || v+u>1 {return false}
+        let time=f*dot(e,q)
+        return time>0.0001 && time<0.9999
     }
+}
+
+private struct Airspace {
+    private typealias Face=SightTriangle
     private var cells=[Int:[Face]]()
     private static func tile(_ x:Float)->Int {Int(floor(x/4))}
     private static func key(_ x:Int,_ z:Int)->Int {x+z*2048}

@@ -259,6 +259,14 @@ Out projectScene(V a,constant U& u){
         if(wm<.92)p.y=mix(u.stage.z-.35,p.y,smoothstep(.55,.92,wm));
     }
     float2 st=float2(a.p.w,a.c.w);
+    if(a.n.w==336. || a.n.w==337.) {
+        // Share the wooden material with the buildings while keeping
+        // the grain in coach space on the rails and stiles. Offset by
+        // an integral period outside the ordinary wind/occlusion range.
+        float2 q=float2((p.x-u.rail.x)*u.rail.y,p.y-5.15);
+        st=(a.n.w==336.?q:q.yx)*float2(.72,1.33)+float2(24.,0.);
+        a.n.w=2.;
+    }
     if((a.n.w>=41. && a.n.w<42.5) || (a.n.w>=53. && a.n.w<54.5) || (a.n.w>=220.5 && a.n.w<221.5)) {
         uint angles=uint(a.c.z);
         a.c.zw=(float2(angles&4095u,angles>>12)/2047.5-1.)*float2(3.14159265,1.57079633);
@@ -2158,6 +2166,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         uv*=m==2 ? .51:m==23 ? .63:m==24 ? .72:.39;
         if((m==2 || m==23) && axis.y<.65)uv=uv.yx;
         if(m==1)uv=forestUV(p.xz);
+        if(m==2 && in.local.x>8.)uv=in.local;
         float freq=m==2 ? .51:m==23 ? .63:m==24 ? .72:.39;
         Span2 box=footprint(n,view,pixel);
         if((m==2 || m==23) && axis.y<.65){box.a=box.a.yx;box.b=box.b.yx;}
@@ -7228,6 +7237,53 @@ fragment half4 gauzeFS(Out in [[stage_in]],half4 bottom [[color(0)]],constant U&
                        texture2d<float> bed [[texture(35)]]) {
     if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    if(abs(in.m-335.)<.5) {
+        // Passenger glazing. Both the residue on the pane and the cabin
+        // opposite it use train coordinates. Retain the actual scenery,
+        // including the moving platform, through the clear part.
+        float nv=dot(eye,n),day=u.sun.w;
+        float3 d=reflect(-eye,n);
+        float incidence=1.-saturate(abs(nv));
+        float schlick=incidence*incidence;
+        schlick*=schlick*incidence;
+        bool smoked=in.c.w>.126;
+        float3 tint=smoked ? float3(.853,.931,.947):float3(.957,.981,.974);
+        float3 scene=float3(bottom.rgb);
+        float3 glass=scene*tint;
+        float2 q=float2(abs(n.z)>.5?(in.p.x-u.rail.x)*u.rail.y:in.p.z,in.p.y-5.15);
+        if(nv>=0.) {
+            float3 ground=float3(.12,.123,.089)*(.073+.927*day);
+            float3 env=mix(ground,sky(d,u),smoothstep(-.18,.18,d.y));
+            float r=(smoked?.166:.094)+.58*schlick;
+            return half4(half3(mix(glass,env,r)),bottom.a);
+        }
+        float3 cabin=float3(.149,.097,.061)*(.25+.75*day);
+        if(abs(n.z)>.5) {
+            float z=abs(d.z);
+            float top=1.-day;
+            float3 warmth=float3(.98,.741,.42);
+            float x=q.x+d.x*u.rail.y*2.3/max(.069,z);
+            float y=q.y+d.y*2.3/max(.069,z);
+            float freq=u.rail.z>2.5?.736:u.rail.z<1.5?1.211:1.241;
+            float pane=1.-smoothstep(.415,.451,abs(fract(x*freq+.5)-.5));
+            pane*=smoothstep(1.936,2.048,y)*(1.-smoothstep(2.753,2.825,y));
+            float band=(1.-smoothstep(.023,.139,abs(y-3.148)))*(.3+.7*top);
+            cabin=mix(cabin,float3(.252,.328,.369)*(.035+.63*day),pane);
+            cabin+=warmth*(.18+.67*top)*band;
+            float wet=saturate(u.time.y);
+            if(wet>.001 && distance(in.p,u.eye.xyz)<1.62) {
+                float2 cell=q*float2(42.,33.);
+                float2 stem=floor(cell);
+                float pick=hash(stem+7.);
+                float2 drop=fract(cell)-(.32+.36*float2(hash(stem),hash(stem+32.)));
+                float bead=1.-smoothstep(.074,.13,length(drop*float2(1.,1.1)));
+                float on=smoothstep(1.-wet*.39,1.,pick);
+                glass=mix(glass,glass*.39+(.13+day*.29)*saturate(.32-6.8*drop.x+5.7*drop.y),bead*on);
+            }
+        }
+        float reflection=(smoked?.046:.031)+.51*schlick;
+        return half4(half3(mix(glass,cabin,reflection)),bottom.a);
+    }
     if(abs(in.m-333.)<.5) {
         // Both sides of the canopy are drawn. From the seat the reflected
         // hemisphere is the cabin, from outside it is the passing sky.

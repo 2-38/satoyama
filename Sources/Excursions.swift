@@ -15,6 +15,7 @@ struct Excursion {
     var age:Float=0
     var manual=false
     var shoal:ShoalWatch?
+    var trainSeat:RailWindow?
     var trip:SpaceVoyage?
     var monitor:MonitorVisit?
     var holdingTrip=false
@@ -54,6 +55,7 @@ extension Game {
     func finishExcursion() {
         guard excursion != nil else {return}
         renderer.endMonitor()
+        if excursion?.trainSeat != nil {renderer.outgoing=nil}
         excursion=nil
         lastView=nil
         heldCameraKeys.removeAll()
@@ -161,6 +163,18 @@ extension Game {
                 let frame=sightseeing(w,index,view)
                 view.lens=frame.camera
                 view.trip=frame
+            } else if lens == .railway,var seat=view.trainSeat,let run=Railway.run(w,fraction) {
+                if run.line.closed {
+                    renderer.outgoing=nil
+                    view.trainSeat=nil
+                    view.lens=Railway.camera(run)
+                    say("旅客列車が運休したので駅に戻りました")
+                } else {
+                    seat.step(run,dt)
+                    view.trainSeat=seat
+                    view.lens=seat.lens(run,reduced:reduceMotion,angle:view.angle,
+                                        tilt:view.tilt,zoom:view.magnification)
+                }
             } else if lens == .railway && index==0,
                       let camera=Railway.view(w,fraction,after:view.lens,elapsed:Float(dt),reduced:reduceMotion) {
                 view.lens=camera
@@ -201,6 +215,11 @@ extension Game {
                 view.tilt=max(-limit,min(limit,view.tilt+pitch+pan.y*0.003))
                 view.magnification=max(cabin ? 0.44:0.56,min(cabin ? 1.38:3,view.magnification*zoom))
                 c=sightseeing(world,index,view).camera
+            } else if kind == .railway,let seat=view.trainSeat,let run=Railway.run(world,renderer.fraction) {
+                view.angle=max(-0.424,min(0.424,view.angle+yaw+pan.x*0.003))
+                view.tilt=max(-0.298,min(0.358,view.tilt+pitch+pan.y*0.003))
+                view.magnification=max(0.82,min(1.42,view.magnification*zoom))
+                c=seat.lens(run,reduced:reduceMotion,angle:view.angle,tilt:view.tilt,zoom:view.magnification)
             } else if kind == .shuttle && (index==0 || index==1) {
                 let inside=index==1
                 let yawLimit:Float=inside ? 1.13:1.26
@@ -326,6 +345,7 @@ extension Game {
         case .river:
             if trip.shoal != nil {watchShoal(step)} else {openRiver(step)}
         case .town(let mode,let index):
+            if trip.trainSeat != nil {crossCarriage();return}
             let n=townScenes(mode)
             if n>0 {showTown(mode,(index+n+step)%n)}
         }
@@ -378,13 +398,19 @@ extension Game {
             }
             return aircraft+(index==0 ? "　並走":"　遠景")+page
         case .railway:
+            if let seat=excursion?.trainSeat,let r=Railway.run(w,renderer.fraction),!r.line.closed {
+                let first=seat.riding(r) ? r.line.designation+"　車窓": "次の車窓を待つ"
+                let pause=frozen ? "　空白で再開":""
+                return first+"　"+seat.title+pause+"　Tab 反対側　↵ 車外　Esc 戻る"
+            }
             if index==4 {
                 let light=StationPower.sunlight(w)
                 let title=light<0.005 ? "日没・発電休止":"受ける日差しの目安 "+String(Int((100*light).rounded()))+"%"
                 return "山あい駅　"+title+"　"+w.clockLabel+page
             }
             let status=Railway.status(w) ?? mode.title
-            return ["追跡","ホーム","鉄橋","全景"][index]+"　"+status+page
+            let seat=w.horizons.wartime ? "":"　↵ 車窓"
+            return ["追跡","ホーム","鉄橋","全景"][index]+"　"+status+seat+page
         case .shuttle:
             let flight=AirShuttle(w,renderer.fraction)
             let hint=frozen ? "　空白で再開":""

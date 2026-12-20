@@ -697,10 +697,9 @@ extension Mesh {
         let spacing=min(size.x/letters.size.x,size.y/letters.size.y)
         let along=cross(up,normal)*spacing,down=up*(-spacing)
         let start=at-(along*letters.size.x+down*letters.size.y)*0.5
+        func xy(_ point:P)->V {start+along*point.x+down*point.y}
         for s in letters.spans {
-            let left=start+along*s.x+down*s.z
-            let right=left+along*(s.y-s.x)
-            quad(left,left+down,right+down,right,color,material,normal)
+            quad(xy(s.a),xy(s.b),xy(s.c),xy(s.d),color,material,normal)
         }
     }
 
@@ -906,41 +905,104 @@ extension Mesh {
     }
 }
 
-// Cut small horizontal runs once from the system face. The fixed station
-// and the moving stock share them. No per-frame typesetting or textures.
+// Tessellate the original outlines once, separately for each letter. A
+// station board can occupy the entire window, so a mask sampled at sign-
+// making scale would show stairsteps on the kana. Intersect each horizontal
+// band with the flattened outline using the nonzero winding rule. Horizontal
+// edges only terminate bands; the two end points of every cut are retained.
 private struct RailType {
+    struct Strip {
+        let a,b,c,d:P
+    }
+    struct Edge {
+        let a,b:P
+        var wind:Int {a.y<b.y ? 1:-1}
+        func x(_ y:Float)->Float {
+            if y==a.y {return a.x}
+            if y==b.y {return b.x}
+            return a.x+(b.x-a.x)*((y-a.y)/(b.y-a.y))
+        }
+    }
     let size:P
-    let spans:[V]
+    let spans:[Strip]
+
+    private static func glyph(_ path:CGPath,_ origin:P,_ tolerance:Float)->[Strip] {
+        var edges=[Edge]()
+        var cursor=P.zero,first=P.zero
+        func draw(_ p:P) {
+            if cursor.y != p.y {edges.append(Edge(a:cursor,b:p))}
+            cursor=p
+        }
+        func curve(_ a:P,_ b:P,_ c:P,_ d:P,_ level:Int=0) {
+            let u=b-(a*2+d)/3,v=c-(a+d*2)/3
+            if level>=9 || max(dot(u,u),dot(v,v))<=tolerance*tolerance {
+                draw(d)
+                return
+            }
+            let ab=(a+b)*0.5,bc=(b+c)*0.5,cd=(c+d)*0.5
+            let s=(ab+bc)*0.5,t=(bc+cd)*0.5,m=(s+t)*0.5
+            curve(a,ab,s,m,level+1)
+            curve(m,t,cd,d,level+1)
+        }
+        path.applyWithBlock { e in
+            let op=e.pointee
+            func p(_ k:Int)->P {
+                let v=op.points[k]
+                return origin+P(Float(v.x),-Float(v.y))
+            }
+            switch op.type {
+            case .moveToPoint:cursor=p(0);first=cursor
+            case .addLineToPoint:draw(p(0))
+            case .addQuadCurveToPoint:
+                let a=cursor,b=p(0),c=p(1)
+                curve(a,(a+b*2)/3,(c+b*2)/3,c)
+            case .addCurveToPoint:curve(cursor,p(0),p(1),p(2))
+            case .closeSubpath:draw(first)
+            @unknown default:break
+            }
+        }
+        let levels=Set(edges.flatMap{[$0.a.y,$0.b.y]}).sorted()
+        var result=[Strip]()
+        for (y,z) in zip(levels,levels.dropFirst()) where z-y>0.00001 {
+            let mid=(y+z)*0.5
+            var visible=edges.filter{min($0.a.y,$0.b.y)<=y && max($0.a.y,$0.b.y)>=z}
+            visible.sort{$0.x(mid)<$1.x(mid)}
+            var n=0
+            var left:P = .zero
+            for edge in visible {
+                if n==0 {left=P(edge.x(y),edge.x(z))}
+                n+=edge.wind
+                if n==0 {
+                    result.append(Strip(a:P(left.x,y),b:P(left.y,z),c:P(edge.x(z),z),d:P(edge.x(y),y)))
+                }
+            }
+        }
+        return result
+    }
+
     init?(_ text:String,_ dots:CGFloat) {
         let font=CTFontCreateWithName("HiraginoSans-W6" as CFString,dots,nil)
-        let attr=NSAttributedString(string:text,attributes:[
-            NSAttributedString.Key(kCTFontAttributeName as String):font,
-            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true])
+        let attr=NSAttributedString(string:text,attributes:[NSAttributedString.Key(kCTFontAttributeName as String):font])
         let line=CTLineCreateWithAttributedString(attr)
         let rect=CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
         guard !rect.isEmpty && rect.width<800 else {return nil}
-        let width=Int(ceil(rect.width))+4,height=Int(ceil(rect.height))+4
-        guard let raster=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
-                                   space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else {return nil}
-        raster.setFillColor(gray:0,alpha:1)
-        raster.fill(CGRect(x:0,y:0,width:width,height:height))
-        raster.setFillColor(gray:1,alpha:1)
-        raster.setShouldAntialias(false)
-        raster.textPosition=CGPoint(x:2-rect.minX,y:2-rect.minY)
-        CTLineDraw(line,raster)
-        guard let pixels=raster.data?.assumingMemoryBound(to:UInt8.self) else {return nil}
-        var ink=[V]()
-        for row in 0..<height {
-            var a=0
-            while a<width {
-                if pixels[raster.bytesPerRow*row+a]<128 {a+=1;continue}
-                var b=a+1
-                while b<width && pixels[raster.bytesPerRow*row+b]>=128 {b+=1}
-                ink.append(V(Float(a),Float(b),Float(row)))
-                a=b
+        size=P(Float(ceil(rect.width)+4),Float(ceil(rect.height)+4))
+        let base=P(2-Float(rect.minX),size.y-2+Float(rect.minY))
+        var ink=[Strip]()
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let attributes=CTRunGetAttributes(run) as NSDictionary
+            let face=attributes[kCTFontAttributeName] as! CTFont
+            for i in 0..<CTRunGetGlyphCount(run) {
+                let range=CFRange(location:i,length:1)
+                var index=CGGlyph(),position=CGPoint.zero
+                CTRunGetGlyphs(run,range,&index)
+                CTRunGetPositions(run,range,&position)
+                guard let outline=CTFontCreatePathForGlyph(face,index,nil) else {continue}
+                let offset=P(Float(position.x),-Float(position.y))
+                ink+=Self.glyph(outline,base+offset,dots>30 ? 0.031:0.13)
             }
         }
-        size=P(Float(width),Float(height))
+        guard !ink.isEmpty else {return nil}
         spans=ink
     }
 }

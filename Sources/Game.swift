@@ -1417,7 +1417,19 @@ final class Game:MTKView,MTKViewDelegate {
         renderer.portraitLens.elapsed=Float(dt)
         renderer.portraitLens.reduced=reduceMotion
         let weatherStep:Float=(!frozen && !testing && creation==nil && jump==nil && cameraTransition==nil) ? Float(dt):0
+        // Retain the previous resolved, linear image until the train has
+        // cleared a portal. Tours and other cameras never inherit this mix.
+        let seat=shot?.trainSeat
+        if let seat {
+            renderer.saver=F(-1,0,smooth(0,1,seat.blend),0)
+            renderer.captureTransition=seat.capture
+            if seat.blend>=1 {renderer.outgoing=nil}
+        }
         let cmd=renderer.draw(w,texture,portrait:watchTalk ? nil:follow,weatherFadeStep:weatherStep)
+        if seat != nil {
+            renderer.saver = .zero
+            renderer.captureTransition=false
+        }
         viewpointTour.markRenderedFrame()
         lastView = renderer.portraitView ?? renderer.camera
         renderer.visiting=nil

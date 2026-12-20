@@ -139,7 +139,9 @@ extension Railway {
             } else if line.steam {
                 seats=[P(-1.271,0.917),P(1.246,-0.917),P(-9.664,0.917)]
             } else {
-                seats=[P(-1.318,-0.811),P(0.327,0.811),P(1.589,-0.811)]
+                // Centre a rider under the next sash. Their hat needs
+                // its own space when the middle seat turns to the river.
+                seats=[P(-1.318,-0.811),P(line.sashPitch,0.811),P(1.589,-0.811)]
             }
             for (j,p) in seats.enumerated() {
                 let heading:Float=line.express ? d*1.571:p.y*d>0 ? .pi:0

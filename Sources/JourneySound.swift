@@ -176,6 +176,22 @@ struct JourneySound {
             else {self=Self(shuttle:AirShuttle(w,fraction),lens:v.lens,cabin:index==1)}
             return
         }
+        if let seat=v.trainSeat,let r=Railway.run(w,fraction),seat.riding(r) {
+            // The frame and the carriage damp outside air and exhaust.
+            // Keep the rumble under the seat even when the locomotive
+            // enters a portal with this car still on the bridge.
+            if !paused && rate<=4 {
+                self=Self(train:r,lens:v.lens)
+                placement=P(repeating:0.92)
+                rolling*=r.line.express ? 0.66:0.93
+                air*=0.28
+                tone*=0.49
+                second*=0.58
+                bass*=0.73
+            }
+            outside=r.line.express ? 0.13:0.24
+            return
+        }
         if v.town == .aircraft || v.town == .drone {outside=0.21}
         guard !paused,rate<=4 else {return}
         switch v.town {
