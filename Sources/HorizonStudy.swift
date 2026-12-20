@@ -108,13 +108,13 @@ func lookoutStudy(_ r:Renderer)throws {
     encoder.outputFormatting = .sortedKeys
     let saved=try encoder.encode(g.archive)
     let scene=try encoder.encode(Scenery(g.world,g.archive.region))
-    func shot(_ name:String,_ c:Camera)throws {
+    func shot(_ name:String,_ c:Camera,_ sample:World?=nil)throws {
         guard let out else {return}
         let original=r.camera
         defer {r.camera=original;r.airborne=false}
         r.airborne=g.excursion?.town == .drone || g.excursion?.town == .aircraft
         r.camera=c;r.fraction=1
-        try capture(r,g.world,out.appendingPathComponent(name+".png").path,small ? 1536:3840,small ? 864:2160)
+        try capture(r,sample ?? g.world,out.appendingPathComponent(name+".png").path,small ? 1536:3840,small ? 864:2160)
     }
     func still(_ name:String)throws {
         try Study.frame(g)
@@ -151,6 +151,15 @@ func lookoutStudy(_ r:Renderer)throws {
     Study.require(g.excursion?.lens.viewpointPose==stops[0].camera.viewpointPose)
     g.command(TownLens.drone.rawValue)
     for i in 0..<3 {try still("quadcopter-\(i)");Study.press(g,"\t",code:48)}
+    if args.contains("--sweep") {
+        var flight=g.archive
+        for i in 0..<16 {
+            for _ in 0..<60 {flight.forward()}
+            Study.require(flight.world.tick==g.world.tick+(i+1)*60)
+            let position=SurveyFlight(flight.world,1)
+            try shot(String(format:"flight-%02d",i),position.camera,flight.world)
+        }
+    }
     g.back()
     g.chooseSpeed(4)
     g.command(TownLens.drone.rawValue)

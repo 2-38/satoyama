@@ -670,8 +670,21 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float d=distance(q,u.preview.xz);
         color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
-    float4 haze=aerialHaze(p,view,dist,sea>.1 ? 1114:0,u,vw);
-    return half4(half3(mix(color,haze.rgb,haze.a)),.38h);
+    float4 haze=aerialHaze(p,view,dist,sea>=1. ? 1114:0,u,vw);
+    // The estuary cannot change to a whole column of maritime haze
+    // across a single pixel. Follow the freshwater/saltwater mix.
+    if(sea>0. && sea<1. && u.stage.w>0.)
+        haze=mix(haze,aerialHaze(p,view,dist,1114,u,vw),sea);
+    float3 waterOut=mix(color,haze.rgb,haze.a);
+    if(u.survey.x>0. && sea>.98 && u.stage.w>0.) {
+        float edge=min(36.-abs(q.x),84.+q.y);
+        if(edge<5.) {
+            float3 ocean=aerialOcean(-view,vw,u);
+            float reach=5.-3.9*max(shoal,lip);
+            waterOut=mix(ocean,waterOut,smoothstep(0.,reach,edge));
+        }
+    }
+    return half4(half3(waterOut),.38h);
 }
 
 

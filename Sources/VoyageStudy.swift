@@ -121,5 +121,33 @@ func voyageStudy(_ r:Renderer)throws {
         let final=try encoder.encode(g.archive)
         Study.require(final==before)
     }
+    // Exercise the full journal independently of the number of actual
+    // announcements in this seed. These test records never go into a save.
+    let base=g.archive
+    var busy=base
+    print("AFTER_TEN_YEARS",base.history.count,"actual entries")
+    for i in 1...200 {busy.record(4,"観察試験 \(i)")}
+    g.install(busy)
+    let busyBefore=try encoder.encode(g.archive)
+    Study.press(g,"z")
+    for chapter:Horizons.Chapter in [.steam,.war,.desktop,.phone] {
+        Study.require(g.showHorizons && !g.archive.history.contains{$0.title==chapter.announcement})
+        let point=Study.value(doc.subviews.compactMap{$0 as? NSButton}.first{$0.tag==chapter.rawValue})
+        point.performClick(nil)
+        let tick=Study.value(g.eraTick(chapter))
+        Study.require(panel.secondary.title=="その日へ" && panel.secondary.isEnabled && !panel.secondary.isHidden)
+        panel.secondary.performClick(nil)
+        Study.require(g.pollMomentReplay(wait:true) && g.frozen)
+        Study.require(g.world.tick==tick && g.world.horizons.days==chapter.rawValue)
+        Study.require(g.world.horizons.wartime == (chapter == .war))
+        Study.require(g.eraTick(.orbit)==nil)
+        panel.back.performClick(nil)
+        Study.require(g.replay==nil && g.world.horizons.spaceTravel && g.showHorizons)
+        print("ERA_AFTER_TRIM",chapter,tick)
+    }
+    g.back()
+    let unchanged=try encoder.encode(g.archive)
+    Study.require(unchanged==busyBefore)
+    g.install(base)
     print("VOYAGE_OK",north,"gate, pause, sight lines, replay and return")
 }

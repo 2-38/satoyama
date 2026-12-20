@@ -2,6 +2,42 @@ import Metal
 import simd
 import Foundation
 
+// Cut complete branches and their leaves together when looking through
+// an open section. Their trunks still cast shadows. Use local slab tests
+// so an upper room or a rotated cottage does not lose its far background.
+struct SectionSight {
+    let origin:V
+    let right,axis:V
+    let reach:V
+    let eye:V
+    init?(_ u:Uniforms,_ lens:V) {
+        guard u.sectionOrigin.w>0 else {return nil}
+        let h=u.sectionWall.w*0.5
+        let p=u.sectionOrigin.xyz+up*h
+        let a=V(u.sectionWall.x,0,u.sectionWall.y)
+        let b=cross(up,a)
+        let vector=lens-p
+        origin=p;axis=a;right=b
+        reach=V(u.sectionOrigin.w,h,u.sectionWall.z)
+        eye=V(dot(vector,b),vector.y,dot(vector,a))
+    }
+    func obscures(_ point:V,_ radius:Float)->Bool {
+        let p=point-origin
+        let here=V(dot(p,right),p.y,dot(p,axis))
+        let extent=reach+V(repeating:min(radius,1.39))
+        // A ray continuing away from the lens must still meet the box.
+        let ray=here-eye
+        let a=extent-abs(here)
+        if a.x<0 && ray.x*here.x>=0 || a.y<0 && ray.y*here.y>=0 || a.z<0 && ray.z*here.z>=0 {return false}
+        var lo:Float=0,hi:Float=Float.greatestFiniteMagnitude
+        for k in 0..<3 {
+            if abs(ray[k])<0.00001 {if a[k]<0 {return false};continue}
+            let x = -here[k]/ray[k],d=extent[k]/abs(ray[k])
+            lo=max(lo,x-d);hi=min(hi,x+d)
+        }
+        return lo<hi
+    }
+}
 // Local axes include physical scale. The camera never moves a root to
 // obtain a cheaper model. All levels retain the same placement and seed.
 struct Placement {
@@ -885,7 +921,7 @@ final class DetailLibrary {
         default:return false
         }
     }
-    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil,outerShore:Bool=true) {
+    func prepare(_ batches:[Batch],_ view:ViewCone,shelf:Float?,urban:Bool=false,plan:Paving.Plan?=nil,outerShore:Bool=true,section:SectionSight?=nil) {
         hasShelf=shelf != nil
         mirror.removeAll(keepingCapacity:true)
         for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
@@ -961,6 +997,13 @@ final class DetailLibrary {
                     let d=item.transform.anchor.xyz-view.eye
                     let z=dot(d,view.direction)
                     if !view.sees(d,z,item.radius) {continue}
+                    if let section {
+                        switch item.shape {
+                        case .bough,.sugi,.spray,.twig,.trunk,.bole,.limb:
+                            if section.obscures(item.transform.anchor.xyz,item.radius) {continue}
+                        default:break
+                        }
+                    }
                     // Millimetre gravel merges with the textured floor
                     // beyond the close stream lens. Submerged rosettes
                     // retain a small silhouette from above.

@@ -777,6 +777,9 @@ inline float4 aerialHaze(float3 p,float3 view,float dist,int m,constant U& u,Vis
             fog=mix(tableFog,vistaFog,wm);
         }
     }
+    // Aerial observation looks through the top of the damp layer.
+    // Keep rain, the distant mist and the original table camera intact.
+    if(u.survey.x>0.)fog*=mix(.39+.32*w.rain,1.,smoothstep(76.,306.,dist));
     // A thin layer of spray hangs under the canopy downstream. Integrate
     // through a finite stretch of air, including the reflected sightline.
     if(u.stage.y==0. && u.cave.x==0. && abs(u.eye.y)<2.21 && dist>1.24 &&
@@ -837,8 +840,30 @@ inline float3 shadeDistantRidge(float3 d,float az,float h,float dh,float distM,f
     float fog=saturate((1.-exp(-distM*k))+footMist*(1.-smoothstep(.045,.11,depthBelow)));
     return mix(lit,air,fog);
 }
+// From above, align the same wave packet on the three sides of the bay:
+// the horizon, the shore and the simulated waves. Avoid evaluating the
+// entire sky model for fragments of the submerged terrain.
+inline float3 aerialOcean(float3 d,VistaWeather w,constant U& u) {
+    float lengthM=max(0.,(u.stage.z-u.eye.y)/min(-.0005,d.y));
+    float2 q=u.eye.xz+d.xz*lengthM;
+    float haze=saturate(1.-exp(-pow(max(0.,lengthM-14.)*
+        (.0036+.0036*w.overcast+.0074*w.rain+.0022*w.wetAir),1.16)));
+    haze*=mix(.39+.32*w.rain,1.,smoothstep(76.,306.,lengthM));
+    float3 air=horizonAirFast(d,w,u);
+    if(haze>.995)return air;
+    float2 wave=float2(noise(q*.87+.31*u.time.x),noise(q.yx*.67-.41*u.time.x))-.5;
+    float2 slope=wave*(.13+.055*w.rain)/(1.+.020*lengthM);
+    float3 n=normalize(float3(slope.x,1.,slope.y));
+    float c=saturate(dot(n,-d));
+    float3 deep=float3(.026,.090,.102)*(.31+.69*w.directClear)*(.095+w.day);
+    float3 surface=mix(deep,air*mix(.46,1.,1.-c),.061+.88*pow(1.-c,3.74));
+    float light=pow(saturate(dot(n,normalize(-d+u.sun.xyz))),mix(285.,138.,w.rain));
+    surface+=light*mix(float3(2.4,2.05,1.65),float3(2.8,1.35,.65),w.lowSun)*w.directClear*w.day;
+    return mix(surface,air,haze);
+}
 inline float3 openSeaColor(float3 d,VistaWeather w,constant U& u,texture3d<half> lut) {
     float horFade=smoothstep(-.024,0.,d.y);
+    if(u.survey.x>0. && horFade==0.)return aerialOcean(d,w,u);
     float3 horizSky=horFade>.001 ? horizonSkyBase(lut,normalize(float3(d.x,.006,d.z)),w,u):float3(0.);
     if(horFade>=.999)return horizSky;
     float seaT=max(0.,(u.stage.z-u.eye.y)/min(-.0005,d.y));
@@ -1827,6 +1852,22 @@ float3 roomVector(float3 r,constant U& u) {
     float2 v=u.sectionWall.xy;
     return float3(dot(r.xz,float2(v.y,-v.x)),r.y,dot(r.xz,v));
 }
+// Continue the cut through a foreground roof or canopy only along
+// rays that enter this room. Everything behind the room, including the
+// same tree as seen through the glass, stays in the outside world.
+inline bool inFrontOfRoom(float3 p,float3 view,constant U& u) {
+    float3 q=roomVector(p-u.sectionOrigin.xyz,u);
+    float h=.5*u.sectionWall.w;
+    q.y-=h;
+    float3 halfSize=float3(u.sectionOrigin.w,h,u.sectionWall.z);
+    if(q.y< -h-.16 || all(abs(q)<halfSize+.28))return false;
+    float3 dir=roomVector(-view,u);
+    float3 invDir=copysign(1./max(abs(dir),float3(1e-5)),dir);
+    float3 center=-q*invDir;
+    float3 ext=(halfSize+float3(.24,.15,.24))*abs(invDir);
+    float3 near=center-ext,far=center+ext;
+    return min(far.x,min(far.y,far.z))>max(.0,max(near.x,max(near.y,near.z)));
+}
 float2 roomFace(float3 v,float3 n) {
     if(abs(n.y)>.61)return v.xz;
     return abs(n.x)>.67 ? v.zy:v.xy;
@@ -2040,6 +2081,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(fixedKind==0 || fixedKind == -2 || fixedKind == -3 || fixedKind == -8 ||
        fixedKind == -10 || fixedKind == -11 || fixedKind == -12 || fixedKind == -14 || fixedKind == -15) {
         if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
+        if(fixedKind == -2 && u.eye.w>0. && u.sectionOrigin.w>0. && inFrontOfRoom(p,view,u))discard_fragment();
         if(u.eye.w==-1. && (u.dive.x>0. ? p.y>meanLevel(p.z,u)+.002:p.y<meanLevel(p.z,u)-.012)) discard_fragment();
         if(u.eye.w==-3. && dot(p.xz,u.pane.xz)<=u.pane.w+.001)discard_fragment();
         if(u.eye.w==-2.) {
@@ -2202,7 +2244,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==166 || m==167) {
         float lens=saturate(dot(n,view));
-        float on=1.-smoothstep(.06,.654,day-.24*rain);
+        float on=(1.-smoothstep(.06,.654,day-.24*rain))*(1.-u.survey.y);
         emission=float3(1.0,.759,.47)*(m==167 ? 15.4:3.11)*on*(.341+lens*.659);
         rough=.158;
         base*=.714+.357*lens;
@@ -2334,6 +2376,27 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         rough=.86;
         ao=1.;
         emission=.21*day*base*max(0.,-dot(n,l))*(1.-.55*edge-.34*seam);
+    }
+    if(m==332) {
+        // Tea hedges and earthen terraces follow the valley. Filter out
+        // individual rows beyond the resolving power of the aerial lens.
+        float2 bend=p.xz+2.6*noise(p.xz*.074)+.69*noise(p.xz*.218);
+        float2 grid=bend*float2(.092,.156);
+        float2 f=abs(fract(grid)-.5);
+        float rim=max(f.x,f.y);
+        float cover=smoothstep(.35,.91,p.y)*(1.-smoothstep(1.1,3.7,p.y))*smoothstep(.76,.99,n.y);
+        float field=hash(floor(grid));
+        float line=mix(bend.x,bend.y,step(.56,field))*1.17;
+        float leaves=smoothstep(.06,.38,abs(fract(line)-.5));
+        float details=.85+.27*noise(p.xz*5.12)+.092*noise(p.zx*12.22);
+        float beds=1.-smoothstep(.37,.475,rim);
+        float lane=smoothstep(.46,.492,rim);
+        float3 hedge=mix(float3(.041,.093,.015),float3(.21,.211,.046),field);
+        hedge*=.73+.31*mix(.56,leaves,1.-smoothstep(.17,.38,grainPitch));
+        base=mix(base,hedge,cover*beds*.83);
+        base=mix(base,float3(.172,.154,.081),cover*lane*.52);
+        base*=details;
+        rough=.91;
     }
     if(m==109) {rough=.216;ao=.94;}
     if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}
@@ -2701,6 +2764,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==5 || m==6) {
         emission=base*float3(1,.56,.21)*(1.-day*.94)*(m==6 ? 4.:1.78);
+        if(m==6)emission*=1.-.998*u.survey.y*(1.-day);
         if(m==5) {
             float residential=householdLight(u,p);
             if(residential>=0.)emission*=mix(residential,1.,day);
@@ -3016,7 +3080,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float height=1.-smoothstep(.23,.58,abs(q.y-.54));
         base*=paper*(.98-.49*frame);
         rough=.81;ao=.81+.19*height;
-        emission=base*float3(1.,.435,.103)*(.097+.905*(1.-day))*(.31+.719*height);
+        emission=base*float3(1.,.435,.103)*(.097+.905*(1.-day))*(.31+.719*height)*(1.-u.survey.y);
     }
     if(m==59 || m==60) {
         float2 q=in.local;
@@ -6247,7 +6311,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float e=dot(gain,float3(2.23,1.45,.802));
         float leak=(1.-smoothstep(2.4,3.41,p.y))*(1.-smoothstep(3.1,4.95,abs(p.x+11.)))
                          *smoothstep(-51.2,-49.8,p.z)*(1.-smoothstep(-44.,-38.,p.z));
-        color+=albedo*float3(1.,.56,.25)*((1.-day)*ao*e*leak);
+        color+=albedo*float3(1.,.56,.25)*((1.-day)*ao*e*leak*(1.-u.survey.y));
     }
     // Kasa and teeth use the instanced pipeline. Include them
     // with the skin and clothes lit by the same source.
@@ -6319,7 +6383,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             }
             sum+=lamp.light*ao*(albedo*diffuse+shine);
         }
-        color+=sum*((1.-day)*nearPorch);
+        color+=sum*((1.-day)*nearPorch*(1.-u.survey.y));
     }
     if(day<1. && m!=8)color+=albedo*paperBounce(p,n,nearPorch,u);
     if(m==164 || m==165 || m==167) {
@@ -6416,7 +6480,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
                 }
                 incident+=irradiance*b;
             }
-            color+=float3(1.06,.814,.546)*incident*(1.-day)*(1.-smoothstep(6.,7.6,best));
+            color+=float3(1.06,.814,.546)*incident*(1.-day)*(1.-smoothstep(6.,7.6,best))*(1.-u.survey.y);
         }
     }
     if((u.lens.w==0. || u.screen.w>=2.) && u.stage.y>0. && m!=8 && day<1.){
@@ -6472,7 +6536,16 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float4 haze=aerialHaze(p,view,dist,m,u,vw);
     float fog=haze.a;
     float3 air=haze.rgb;
-    if(m==297 && (abs(p.x)>36.001 || p.z< -84.001) && u.dive.x==0. && u.eye.w>0.) {
+    // The shelf mesh ends at finite depth. From altitude the water seen
+    // beyond it, over it and above the outside rim shares a single wave field.
+    if((m==297 || m==332 || m==2) && u.survey.x>0. && u.stage.w>0. && u.eye.w>0. &&
+       (abs(p.x)>36. || p.z< -84.) && p.y<u.stage.z-.10) {
+        float fade=smoothstep(.10,.31,u.stage.z-p.y);
+        float3 ocean=aerialOcean(-view,vw,u);
+        air=mix(air,ocean,fade);
+        fog=mix(fog,1.,fade);
+    }
+    if(((m==297 && (abs(p.x)>36.001 || p.z< -84.001)) || (m==332 && u.stage.w>0.)) && u.dive.x==0. && u.eye.w>0.) {
         float sub=u.stage.z-p.y;
         if(sub>-.045) {
             float3 ray=-view;

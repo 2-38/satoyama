@@ -123,6 +123,18 @@ extension Game {
         say(arrived ? (ready ? destination.title+"の時代　空白キーで再開":"目標の日に到達　産業の発達を待っています"):
                 "早送りを止めました　空白キーで再開",5)
     }
+    // Once J has trimmed the announcement, the actual village at the
+    // calendar threshold remains addressable. This is not a claim that
+    // the industry (or even the settlement) existed on that particular day.
+    func eraTick(_ chapter:Horizons.Chapter)->Int? {
+        let day=chapter.rawValue
+        guard world.horizons.eligible,world.horizons.days>=day,
+              let clock=SeasonTimeline(archive.world,archive.commands) else {return nil}
+        let tick=clock.frame(at:day*Season.day)
+        guard tick<=journalHorizonTick,clock.day(tick)==day+1,
+              JournalCatalog.replayability(forTick:tick,in:archive,timeline:clock).isReplayable else {return nil}
+        return tick
+    }
     func visitEra(_ record:News) {
         guard let n=archive.history.first(where:{$0.number==record.number && $0.title==record.title}),
               n.tick<=journalHorizonTick,pendingMoment==nil else {return}
@@ -281,9 +293,14 @@ final class HorizonPanel:NSView {
         g.archive.history.first{$0.category==1 && $0.title==selected.announcement && $0.tick<=g.journalHorizonTick}
     }
     @objc func rewind(_ sender:NSButton) {
-        guard let g=game,let era=last,let entry=news(g,era) else {return}
+        guard let g=game,let era=last,g.pendingMoment==nil,g.jump==nil,g.targetEra==nil else {return}
         pinned=nil;reveal=true;stamp=""
-        g.visitEra(entry)
+        if let entry=news(g,era) {g.visitEra(entry)}
+        else if let tick=g.eraTick(era) {
+            let label="\(era.rawValue+1)日目の村"
+            _=g.replayMoment(MomentReplayRequest(tick:tick,label:label,origin:.moment(label:label),
+                                                   camera:.keepCurrent,keepJournalOpen:false))
+        }
     }
     @objc func activate(_ sender:NSButton) {
         guard let g=game,let selected=last else {return}
@@ -309,8 +326,9 @@ final class HorizonPanel:NSView {
         let ready=g.jump==nil && g.pendingMoment==nil
         let old=last
         last=focus
-        let key="\(w) \(h) \(k) \(focus.rawValue) \(now.days) \(now.industry) \(live) \(ready) \(g.archive.serial) \(entry?.tick ?? -1) \(g.targetEra?.rawValue ?? -1) \(g.readonly)"
+        let key="\(w) \(h) \(k) \(focus.rawValue) \(now.days) \(now.industry) \(live) \(ready) \(g.archive.serial) \(entry?.tick ?? -1) \(g.targetEra?.rawValue ?? -1) \(g.readonly) \(g.replay?.world.tick ?? -1)"
         if key==stamp {return};stamp=key
+        let destination=entry?.tick ?? g.eraTick(focus)
         let small=h<500*k
         let top:CGFloat=small ? 45:95
         let pad=18*k,bw=w-2*pad,second:CGFloat=106*k
@@ -376,9 +394,14 @@ final class HorizonPanel:NSView {
             primary.isEnabled=ready && (focus.subject != nil || g.canVisitRoom)
             message=entry?.day.map{"\($0)日目のできごと　記録から当時へ"} ?? "今の風景で観察できます"
         }
+        if g.targetEra==nil,entry==nil,destination != nil {
+            message="\(focus.rawValue+1)日目の村を再生　実際の普及時期は村ごとに異なります"
+        }
         label(note,y+82,11.5,.medium,message)
-        secondary.title="当時へ";secondary.isHidden=entry==nil || g.targetEra != nil
-        secondary.isEnabled=ready && entry != nil && entry?.tick != g.replay?.world.tick
+        secondary.title=entry==nil ? "その日へ":"当時へ"
+        secondary.toolTip=entry?.title ?? "時代の目安となる日を、この村の記録から再生します"
+        secondary.isHidden=destination==nil || g.targetEra != nil
+        secondary.isEnabled=ready && destination != nil && destination != g.replay?.world.tick
         primary.frame=NSRect(x:pad-4*k,y:footer+108*k,width:bw+8*k-(secondary.isHidden ? 0:second+6*k),height:38*k)
         secondary.frame=NSRect(x:w-pad-second+4*k,y:footer+108*k,width:second-6*k,height:38*k)
         for b in [secondary,primary] {b.font = .systemFont(ofSize:13*k,weight:.medium)}

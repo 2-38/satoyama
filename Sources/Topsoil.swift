@@ -67,7 +67,9 @@ final class Topsoil {
         // Individual patch edges below use odd segments up to 63.
         desc.maxTessellationFactor=64
         pipeline=try device.makeRenderPipelineState(descriptor:desc)
-        kind=0
+        // soilVS emits only material 1. Reuse the clipped soil
+        // specialization for the cave as well as the flat grid.
+        kind = -3
         constants.setConstantValue(&kind,type:.int,index:1)
         desc.fragmentFunction=try lib.makeFunction(name:"sceneFS",constantValues:constants)
         atCave=try device.makeRenderPipelineState(descriptor:desc)

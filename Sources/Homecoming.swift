@@ -4,7 +4,11 @@ import simd
 // Values sent to the renderer and the saver. No list of occupants, sleep
 // schedules, elapsed times or links between a figure and a household.
 extension World {
-    var windowLight:[UInt8]? {
+    var windowLight:[UInt8]? {householdLights(transmission:windowTransmission)}
+    // A blackout cloth suppresses light reaching the road. Inside the
+    // occupants can read by a dim lamp even while the sash is covered.
+    var roomLight:[UInt8]? {householdLights(transmission:blackout ? 0.36:1)}
+    private func householdLights(transmission:Float)->[UInt8]? {
         guard socialStart != nil,let s=season,let line=lineage else {return nil}
         var brightest=[Float](repeating:0,count:lots.count)
         var total=brightest,count=brightest
@@ -26,7 +30,6 @@ extension World {
             if p.flee>tick {light*=0.2}
             count[i]+=1;total[i]+=light;brightest[i]=max(brightest[i],light)
         }
-        let transmission=windowTransmission
         return lots.indices.map{ j in
             guard count[j]>0 else {return UInt8(0)}
             let group=total[j]/count[j],large=lots[j].use != .home

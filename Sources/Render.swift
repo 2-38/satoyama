@@ -214,6 +214,7 @@ class Renderer {
     var voyage:SpaceVoyage?
     private let orbital:OrbitalRenderer
     private var openRoom:(RoomCut,Batch)?
+    private var distantFields:(Hinterland,Batch)?
     #endif
     var tiles=[Int:(Int,Batch)]()
     private var parcelRoots=[Int:[P]]()
@@ -454,7 +455,11 @@ class Renderer {
                 p.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
             }
             if frag != "portraitFS" && frag != "postFS" && frag != "planetFS" && frag != "separateFS" && frag != "apertureFS" { p.depthAttachmentPixelFormat = .depth32Float }
-            return try d.makeRenderPipelineState(descriptor:p)
+            do {return try d.makeRenderPipelineState(descriptor:p)}
+            catch {
+                fputs("Metal pipeline failed \(vertex)/\(frag ?? "-"), material \(kind), figures \(characters)\n",stderr)
+                throw error
+            }
         }
         topsoil=try Topsoil(d,lib,url)
         #if DETAIL_STUDY
@@ -631,6 +636,15 @@ class Renderer {
         let interior=picture==nil && compareLineage==nil && underground.mode==0 && globe==nil ?
             visiting.flatMap{RoomPlan(world,$0)}:nil
         if interior==nil {openRoom=nil}
+        if airborne && !world.setting.volcano && underground.mode==0 {
+            let key=Hinterland(world,coastal:coast != nil)
+            if distantFields?.0 != key {
+                let slopes=Mesh(instanced:true)
+                key.build(slopes)
+                distantFields=(key,Batch(slopes,device))
+            }
+            if let distantFields {batches.append(distantFields.1)}
+        } else {distantFields=nil}
         #endif
         var entries=[Int]()
         for j in world.lots.indices {
@@ -924,7 +938,12 @@ class Renderer {
             u.wTopSun=F(wTop1-wTop0,wLowSun)
             u.wAux=F(sunXZ.x,sunXZ.y,dappleStrength,skyLutZ)
         }
-        if u.sun.w<1 && radius<14 {
+        // The saver receives only the public light level. The inside
+        // camera still uses the shaded household lamp independently.
+        if lights != nil {
+            u.survey.y=world.blackout ? 1:world.horizons.recovery ? 0.52:0
+        }
+        if u.sun.w<1 && radius<14 && u.survey.y<1 {
             var paper=Lanterns()
             for batch in batches {
                 if let parts=batch.parts {paper.collect(parts,camera.center)}
@@ -985,9 +1004,10 @@ class Renderer {
             u.room=(group(0),group(4),group(8),group(12),group(16),group(20),group(24),group(28),group(32))
         }
         #if !SAVER
-        if let cut=openRoom?.0 {interior?.light(&u,cut,lights)}
+        if let cut=openRoom?.0 {interior?.light(&u,cut,world.roomLight)}
         #endif
         if let paving {u.lights=paving.lights}
+        if u.survey.y>=1 {u.lights = .zero}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {
                 u.cars[i/4,i%4]=MotorPose(i,u.time.x).p.x
@@ -1108,7 +1128,7 @@ class Renderer {
         }
         let outerApron = !world.setting.volcano && underground.mode==0 &&
             (airborne || (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55)
-        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron)
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron,section:SectionSight(u,camera.eye))
         if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
             u.pane=fittings.windowPlane(lensView)
             u.pane.y*=1-smooth(9,14,camera.radius)
@@ -1286,7 +1306,12 @@ class Renderer {
                 case .soil:state=masked ? soilClip:soil
                 case .coast:state=masked ? coastClip:coastPipe
                 case .mountain:state=masked ? mountainClip:mountainPipe
-                case .general:state=people ? (masked ? figures:actors):(masked ? scene:opaque)
+                case .general:
+                    // The unclipped specialization omits the interior BRDF.
+                    // Even a fully visible room and the family inside it must
+                    // use the same lighting as a partly clipped parcel.
+                    let complete=masked || (main && u.sectionOrigin.w>0)
+                    state=people ? (complete ? figures:actors):(complete ? scene:opaque)
                 }
                 if current !== state {e.setRenderPipelineState(state);current=state}
             }
@@ -1386,7 +1411,7 @@ class Renderer {
             #endif
             let lens=trimInstances ? MirrorLens(u,tide,crop,
                                                 basin ? max(1,w/3):ref.width,basin ? max(1,h/3):ref.height):nil
-            fittings.encode(e,primary:main,cut:u.cave.x==1,dive:!main && u.dive.x>0,reflection:lens)
+            fittings.encode(e,primary:main,cut:u.cave.x==1 || (main && u.sectionOrigin.w>0),dive:!main && u.dive.x>0,reflection:lens)
             if !diveClear {
                 e.setDepthStencilState(backgroundDepth)
                 e.setRenderPipelineState(main ? sky:skyReflect)
