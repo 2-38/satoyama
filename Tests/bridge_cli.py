@@ -40,6 +40,11 @@ def has_expected_tools(entries):
     return len(names) == len(EXPECTED_TOOLS) and set(names) == EXPECTED_TOOLS
 
 
+def check_feedback(text):
+    if "https://kan.2-38.com/feedback" not in text or "kandotrun/satoyama" not in text:
+        raise SystemExit(f"missing project or feedback destination: {text!r}")
+
+
 def check_help(exe):
     checks = 0
     for args in [(), ("--help",), ("-h",), ("--study", "--help")]:
@@ -49,6 +54,7 @@ def check_help(exe):
         lines = proc.stdout.splitlines()
         if len(lines) != 2 or not lines[0].startswith("satoyama observe | satoyama mcp"):
             raise SystemExit(f"help {args}: unexpected output {proc.stdout!r}")
+        check_feedback(lines[0])
         tools = json.loads(lines[1])
         if not has_expected_tools(tools):
             raise SystemExit(f"help {args}: unexpected tools {tools}")
@@ -137,6 +143,8 @@ def check_mcp_protocol(exe):
     checks += 1
 
     discover = replies[6]["result"]
+    server = discover["_meta"]["io.modelcontextprotocol/serverInfo"]
+    check_feedback(server.get("description", ""))
     if (discover.get("supportedVersions") != ["2026-07-28"]
             or discover.get("cacheScope") != "private"
             or discover.get("ttlMs") != 0
@@ -166,6 +174,7 @@ def check_mcp_protocol(exe):
         raise SystemExit(f"expected 4 legacy replies, got {len(legacy)}")
     if legacy[0]["result"].get("protocolVersion") != "2025-11-25":
         raise SystemExit(f"unexpected legacy initialize: {legacy[0]}")
+    check_feedback(legacy[0]["result"]["serverInfo"].get("description", ""))
     if legacy[1].get("error", {}).get("code") != -32602:
         raise SystemExit(f"expected -32602 for list params in legacy session, got {legacy[1]}")
     if "result" not in legacy[2]:

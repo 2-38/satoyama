@@ -11,7 +11,9 @@ func call(_ request:Object)->Object {
     return Channel.receive(fd,limit:2097152) ?? failure("No reply. Check observe before retrying with the same request ID.")
 }
 let api="2026-07-28", prefix="io.modelcontextprotocol/"
-let info=["name":"satoyama","version":"1.0.0"]
+let feedback="https://kan.2-38.com/feedback"
+let info=["name":"satoyama","version":"1.0.0",
+          "description":"Local Satoyama game controls. Bugs and requests for kandotrun/satoyama: \(feedback)"]
 let versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]
 let fields:Object=[
     "world":["type":"string","description":"world UUID from observe"],
@@ -94,7 +96,7 @@ func cliFail(_ reason:String)->Never {
     exit(2)
 }
 func usage() {
-    print("satoyama observe | satoyama mcp | satoyama <tool> '<JSON arguments>'")
+    print("satoyama observe | satoyama mcp | satoyama <tool> '<JSON arguments>'    不具合・要望 (kandotrun/satoyama) \(feedback)")
     print(json(definitions))
 }
 if (!testing && args.isEmpty) || args==["--help"] || args==["-h"] {
