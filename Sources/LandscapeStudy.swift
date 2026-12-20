@@ -37,6 +37,24 @@ func landscapeStudy(_ r:Renderer)throws {
         let w=archive.world
         Study.require(r.northernShore == northern)
         landscapeSeams(w,coast:!inland,north:northern)
+        if day>0 && args.contains("--seasons") {
+            // Same saved land, camera and clock for four material probes.
+            // Month-dependent shading follows the local copy.
+            r.showLandscape=true
+            let before=r.steadyDaylight
+            r.steadyDaylight=true
+            r.camera=Camera.watch(from:V(35,36,-7),to:V(58,0,6))
+            var copy=w
+            for month in [5,7,9,12] {
+                copy.season?.month=month-1
+                if let out {
+                    let name=out.appendingPathComponent("fields-\(month).png").path
+                    try capture(r,copy,name,small ? 1536:3840,small ? 864:2160)
+                }
+            }
+            r.steadyDaylight=before
+            Study.require(w.month==archive.world.month)
+        }
         for extended in [false,true] {
             r.showLandscape=extended
             if !extended && args.contains("--open") {continue}
@@ -122,9 +140,26 @@ private func landscapeSeams(_ w:World,coast:Bool,north:Bool) {
     Study.require(!hills.rail || fitted>600)
     Study.require(edgeError<0.00001,"Unmatched ground seam \(edgeError)")
     Study.require(mesh.i.allSatisfy{$0<mesh.v.count})
+    var shade=Hinterland.Shelter()
     for tree in mesh.parts {
+        let t=tree.transform
+        shade.plant(P(t.anchor.x,t.anchor.z),crown:length(t.x.xyz))
         let p=P(tree.transform.anchor.x,tree.transform.anchor.z)
         Study.require(hills.baseLevel(p).1>=1.54 && hills.rise(p)>=0.62)
     }
+    var sheltered=0
+    for tree in mesh.parts {
+        let t=tree.transform
+        let p=P(t.anchor.x,t.anchor.z)
+        Study.require(shade.light(p)<0.084,"field through a trunk")
+    }
+    for a in mesh.v {
+        Study.require((0...1).contains(a.c.w))
+        let expected=shade.light(P(a.p.x,a.p.z))
+        Study.require(abs(expected-a.c.w)<0.00001)
+        if a.c.w<0.31 {sheltered+=1}
+    }
+    Study.require(sheltered>100)
+    print("WOODLAND_GAPS",sheltered,"vertices")
     print("SEAMS_OK",coast,hills.rail,"seams",points.count,"rail",fitted,"max",edgeError,"trees",mesh.parts.count)
 }

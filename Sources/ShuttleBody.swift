@@ -478,37 +478,72 @@ extension AirShuttle {
             }
         }
     }
-    // The route progress and altitude tapes are part of the physical
-    // dashboard. Active segments stay on the correct side in both legs.
+    struct Dial {
+        let n,x,y,pivot,foot:V
+        let fraction:Float
+        init(_ f:AirShuttle,_ side:Float) {
+            n=normalize(f.axis*0.44-f.nose*0.74-f.right*(0.503*side))
+            x=normalize(cross(f.axis,n));y=normalize(cross(n,x))
+            // Mount the two cases inside the curve of the windshield.
+            pivot=f.world(V(side*0.458,1.172,-1.634))
+            foot=f.world(V(side*0.471,0.696,-1.765))
+            fraction=side<0 ? sat(f.base.y/50):f.thrust
+        }
+    }
+    // Negative slack would put the case outside the windscreen.
+    func glassMargin(_ point:V)->Float {
+        let q=simd_transpose(orientation)*(point-base)
+        let s=PodProfile.shape
+        guard let j=s.indices.dropFirst().first(where:{s[$0].y>=q.y}) else {return -1}
+        let a=s[j-1],b=s[j],k=sat((q.y-a.y)/(b.y-a.y))
+        let width=a.width+(b.width-a.width)*k
+        let reach=a.front+(b.front-a.front)*k
+        let r=abs(q.x)/width
+        return q.z-PodProfile.leading+reach*sqrt(max(0,1-r*r))
+    }
+    // Keep the central glazing unobstructed. Two small analogue gauges
+    // with independent needles flank the forward passenger's line of sight.
     private func panel(_ m:Mesh) {
-        let screen=V(0,0.875,-1.894)
-        let n=axis*0.633-nose*0.774
-        let v=normalize(cross(n,right))
-        let origin=world(screen)
-        let dark=rgb(0x0e262c),sky=rgb(0x79cebf),gold=rgb(0xe9b571)
-        let glass=rgb(0x19383b)
-        m.block(origin,right*0.386,v*0.082,n*0.023,dark,7)
-        m.block(origin+n*0.021,right*0.373,v*0.072,n*0.005,glass,7)
+        let surround=rgb(0x192629),trim=rgb(0x917d54),casework=rgb(0x303935)
+        let jade=rgb(0x80dfc1),amber=rgb(0xffbe71)
         for side:Float in [-1,1] {
-            let anchor=origin+right*(0.305*side)
-            m.rod(anchor-axis*0.225+n*0.046,anchor,0.012,0.019,dark,7,8)
-            for j in 0...3 {
-                let x=anchor+right*side*0.036+v*(Float(j)*0.027-0.04)+n*0.029
-                let lit=(side<0 ? base.y/Self.cruise:thrust)>0.23*Float(j)
-                m.block(x,right*0.018,v*0.009,n*0.002,lit ? sky:dark,lit ? 110:7)
+            let d=Dial(self,side),n=d.n,x=d.x,y=d.y,pivot=d.pivot,foot=d.foot
+            m.rod(foot,pivot,0.032,0.025,casework,7,8)
+            m.rod(foot+axis*0.086,foot+axis*0.117,0.036,0.036,trim,63,10)
+            m.rod(pivot-n*0.069,pivot-n*0.025,0.041,0.107,casework,7,32)
+            m.rod(pivot-n*0.026,pivot+n*0.009,0.107,0.104,surround,7,36)
+            m.rod(pivot+n*0.001,pivot+n*0.013,0.102,0.102,trim,63,36)
+            m.rod(pivot+n*0.012,pivot+n*0.014,0.096,0.096,surround,7,36)
+            let origin=pivot+n*0.016
+            let color=side<0 ? jade:amber
+            let fraction=d.fraction
+            func mark(_ f:Float)->V {
+                let a=(f-0.5)*4.59
+                return x*sin(a)+y*cos(a)
+            }
+            for j in 0...20 {
+                let long=j%4==0
+                let ray=mark(Float(j)/20)
+                m.block(origin+ray*(long ? 0.076:0.082),ray*(long ? 0.011:0.006),
+                        normalize(cross(n,ray))*(long ? 0.0025:0.001),n*0.001,color,110)
+            }
+            let aim=mark(fraction)
+            let width=cross(n,aim)*0.004
+            let o=origin+n*0.005
+            m.block(o+aim*0.026,aim*0.047,width,n*0.0015,rgb(0xff702b),110)
+            m.rod(o-n*0.003,o+n*0.006,0.012,0.009,trim,63,12)
+            // Rotor symbol or altimeter chevron.
+            let q=origin-y*0.053
+            if side<0 {
+                for u:Float in [-1,1] {
+                    m.rod(q+x*(u*0.016)-y*0.007,q+y*0.007,0.0026,0.0026,color,110,6)
+                }
+            } else {
+                for j in 0..<3 {
+                    let ray=mark(0.5+Float(j)*tau/(3*4.59))
+                    m.rod(q+ray*0.005,q+ray*0.018,0.0043,0.0026,color,110,6)
+                }
             }
         }
-        let leg=smooth(12.5,67,seconds)
-        let x=returning ? 1-leg:leg
-        let q=origin+n*0.031
-        for j in 0...24 {
-            let gap=Float(j)/24
-            let pt=q+right*((gap-0.5)*0.518)
-            let h:Float=j%6==0 ? 0.023:0.005
-            m.block(pt,right*0.0073,v*h,n*0.002,gap<=x ? sky:rgb(0x448082),110)
-        }
-        let marker=q+right*((x-0.5)*0.518)+n*0.008
-        m.rod(marker-n*0.004,marker+n*0.004,0.015,0.015,gold,110,12)
-        m.block(marker+v*0.027,right*0.016,v*0.004,n*0.003,gold,110)
     }
 }

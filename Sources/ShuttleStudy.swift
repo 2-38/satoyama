@@ -17,7 +17,7 @@ private func auditShuttlePath(_ village:World) {
         let end=coast ? AirShuttle.harbour:AirShuttle.overlook
         var v=AirShuttle(0,coast:coast,night:0)
         var speed:Float=0,angle:Float=0,drone=Float.infinity,plane=Float.infinity
-        var low=Float.infinity
+        var low=Float.infinity,edge=Float.infinity,floor=Float.infinity,glass=Float.infinity,hud=Float.infinity
         var probe=village
         probe.setting.coastline=coast
         let start=probe.tick
@@ -51,9 +51,34 @@ private func auditShuttlePath(_ village:World) {
                 let camera=f.camera(1,aspect:16/9)
                 let point=simd_transpose(f.orientation)*(camera.eye-f.base)
                 Study.require(abs(point.x)<0.01 && point.z > -1.17 && point.z < -0.842 && point.y<1.64)
+                for aspect:Float in [16/9,16/10] {
+                    let lens=f.camera(1,aspect:aspect)
+                    let clip=lens.vp(aspect)*look(lens.eye,lens.center)
+                    for side:Float in [-1,1] {
+                        let dial=AirShuttle.Dial(f,side)
+                        for j in 0..<24 {
+                            let angle=tau*Float(j)/24
+                            let ray=dial.x*cos(angle)+dial.y*sin(angle)
+                            let p=dial.pivot+dial.n*0.012+ray*0.104
+                            let rim=clip*F(p,1)
+                            edge=min(edge,1-abs(rim.x)/rim.w)
+                            floor=min(floor,1-abs(rim.y)/rim.w)
+                            hud=min(hud,max(abs(rim.x)/rim.w-0.95/aspect,0.814+rim.y/rim.w))
+                            if i==0 {
+                                glass=min(glass,f.glassMargin(p),
+                                          f.glassMargin(dial.pivot-dial.n*0.026+ray*0.107),
+                                          f.glassMargin(dial.foot+ray*0.032))
+                            }
+                        }
+                    }
+                }
             }
             v=f
         }
+        // Both gauges must clear the curved glass and remain visible over
+        // both legs at the standard and 16:10 window proportions.
+        Study.require(glass>0.04 && edge>0.025 && floor>0.04 && hud>0.02)
+        print("SHUTTLE_DIALS",coast,"case",glass,"edge",edge,"low",floor,"overlays",hud)
         print("SHUTTLE_PATH coast",coast,"max speed",speed,"yaw step",angle,"low",low,"drone",drone,"plane",plane)
         Study.require(speed<7.2 && angle<0.011 && low>36 && drone>3.8 && plane>13)
     }

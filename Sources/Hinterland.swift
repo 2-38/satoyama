@@ -91,7 +91,45 @@ struct Hinterland:Equatable {
         return (land+(dune-land)*(1-smooth(-0.04,0.54,y)))*l
     }
 
-    private func patch(_ m:Mesh,_ xs:[Float],_ zs:[Float]) {
+    // A single, transient half-metre lattice registers the actual forest
+    // against all terrain patches. Stamp the same trunks the renderer uses.
+    // Even where rows change spacing the shades agree at a shared vertex.
+    struct Shelter {
+        private static let r=384,n=2*r+1
+        private var value=[Float](repeating:1,count:n*n)
+        mutating func plant(_ p:P,crown:Float) {
+            let x=p.x*2,z=p.y*2
+            let diameter=max(3.5,2.5*crown)
+            let k=1/(diameter*diameter)
+            let a=max(-Self.r,Int(floor(x-diameter)))
+            let b=min(Self.r,Int(ceil(x+diameter)))
+            let c=max(-Self.r,Int(floor(z-diameter)))
+            let d=min(Self.r,Int(ceil(z+diameter)))
+            if a>b || c>d {return}
+            for j in c...d {
+                let dz=Float(j)-z,offset=(j+Self.r)*Self.n+Self.r
+                for i in a...b {
+                    let dx=Float(i)-x
+                    let distance=(dz*dz+dx*dx)*k
+                    value[offset+i]=min(value[offset+i],distance)
+                }
+            }
+        }
+        func light(_ p:P)->Float {
+            let x=p.x*2,z=p.y*2
+            let r=Float(Self.r)
+            if abs(x)>=r || abs(z)>=r {return 1}
+            let i=Int(floor(x)),j=Int(floor(z))
+            let f=x-Float(i),g=z-Float(j)
+            let t=(j+Self.r)*Self.n+(i+Self.r)
+            let u=t+Self.n
+            let front=value[t]+(value[t+1]-value[t])*f
+            let back=value[u]+(value[u+1]-value[u])*f
+            return front+(back-front)*g
+        }
+    }
+
+    private func patch(_ m:Mesh,_ shelter:Shelter,_ xs:[Float],_ zs:[Float]) {
         let columns=xs.count,rows=zs.count
         var heights=[Float]()
         heights.reserveCapacity(columns*rows)
@@ -108,7 +146,7 @@ struct Hinterland:Equatable {
                 let p=P(xs[i],zs[j])
                 let vertex=m.start
                 let y=h(i,j)
-                m.add(V(p.x,y,p.y),normalize(V(-slope,1,-grade)),tint(p,y),332)
+                m.add(V(p.x,y,p.y),normalize(V(-slope,1,-grade)),tint(p,y),332,0,shelter.light(p))
                 if i>0 && j>0 {
                     if coastal && max(y,h(i-1,j),h(i-1,j-1),h(i,j-1)) < -0.43 {continue}
                     let pitch=UInt32(columns)
@@ -129,19 +167,7 @@ struct Hinterland:Equatable {
         let back=points(58,98,0.75)+points(98,188,1.5)+points(188,388,4)+points(388,920,14)+[920]
         let track=points(36,58,0.5)+[58]
         let z=(coastal ? points(-68,-36,0.5):[])+near
-        patch(m,side,z)
-        patch(m,side.reversed().map{-$0},z)
-        let outer=far.reversed().map{-$0}
-        // Share vertices with the 20 cm soil grid (and with the
-        // railway board). A quarter-metre row leaves thin pinholes.
-        let edges=points(36.5,72,0.5)
-        let across=outer+edges.reversed().map{-$0}+near+edges+far
-        if rail {
-            patch(m,far,track)
-            patch(m,outer,track)
-        } else {patch(m,across,track)}
-        patch(m,across,back)
-        if !coastal {patch(m,across,side.reversed().map{-$0})}
+        var shelter=Shelter()
         var rng=RNG(seed:seed ^ 0x7450_2094)
         for z in -25...83 {
             for x in -78...78 {
@@ -160,11 +186,25 @@ struct Hinterland:Equatable {
                 let dark=rgb(0x29452f),sunny=rgb(0x87a14e)
                 let shade=(dark+(sunny-dark)*green)*(conifer ? V(0.71,0.85,0.92):V(1.02,0.96,0.91))
                 let piece:Piece=conifer ? .valleyCedar:.valleyOak
+                shelter.plant(p,crown:radius)
                 m.fit(piece,V(p.x,y-0.23,p.y),
                       cross(up,d)*radius,up*height,d*radius,shade,
                       size:height*0.74,bounds:height*1.38,phase:rng.r(0,tau),wind:0.012,offset:0.007)
             }
         }
+        patch(m,shelter,side,z)
+        patch(m,shelter,side.reversed().map{-$0},z)
+        let outer=far.reversed().map{-$0}
+        // Share vertices with the 20 cm soil grid (and with the
+        // railway board). A quarter-metre row leaves thin pinholes.
+        let edges=points(36.5,72,0.5)
+        let across=outer+edges.reversed().map{-$0}+near+edges+far
+        if rail {
+            patch(m,shelter,far,track)
+            patch(m,shelter,outer,track)
+        } else {patch(m,shelter,across,track)}
+        patch(m,shelter,across,back)
+        if !coastal {patch(m,shelter,across,side.reversed().map{-$0})}
     }
 }
 
@@ -179,7 +219,7 @@ extension Mesh {
         // Submit alpha-tested foliage independently. Otherwise a single
         // leaf would make every trunk fragment take the full discard path.
         let cards=Mesh()
-        if level>1 {gauze=cards}
+        if level>0 {gauze=cards}
         func shoot(_ base:V,_ axis:V,_ half:V,_ normal:V,_ color:V) {
             let k=cards.start
             let kind:Float=cedar ? 18:14
@@ -249,8 +289,8 @@ extension Mesh {
                 let mid=root+off
                 if level>0 {rod(root,mid,0.025,0.008,bark,117,3)}
                 let envelope=rng.r(0.30,0.495)*(1.13-0.362*t)
-                let radius=envelope*(level>=2 ? 0.654:0.943)
-                let h:Float=level>=2 ? 0.109:0.158
+                let radius=envelope*(level>0 ? 0.648:0.908)
+                let h:Float=level>0 ? 0.101:0.142
                 let q=[5,7,9,13][level]
                 let startColor=V(1.035,1,0.928)*gain
                 let k=start
@@ -267,7 +307,7 @@ extension Mesh {
                     let x=k+UInt32(2+n),z=k+UInt32(2+(n+1)%q)
                     i += [x,k+1,z,k,x,z]
                 }
-                let fans=[0,3,9,16][level]
+                let fans=[0,5,9,16][level]
                 for n in 0..<fans {
                     let f=(Float(n)+0.5)/Float(fans)
                     let a=angle+Float(n)*2.399963
@@ -276,20 +316,9 @@ extension Mesh {
                     let p=mid+up*h*(1-1.51*f)+d*radius*w*0.73
                     let norm=normalize(d+up*(0.48-0.49*f))
                     let c=startColor*(0.999+0.195*sin(3*a))
-                    let fin=cross(up,d)*radius*(0.31+0.15*cos(6*a))
-                    let reach=d*radius*(0.48+0.24*cos(5*a))
-                    if level>=2 {
-                        let tip=d*(envelope*0.874)+up*(0.112-0.12*f)
-                        let half=cross(up,d)*(0.61*envelope)+up*(0.072*sin(2.41*a))
-                        shoot(p-tip*0.249,tip,half,norm,c)
-                        continue
-                    }
-                    let fan=start
-                    add(p-reach*0.63-up*0.067,norm,c*0.67,115,0,0.53)
-                    add(p-fin,norm,c*0.89,115,0,0.72)
-                    add(p+reach+up*0.034,norm,c*1.089,115,0,1)
-                    add(p+fin+up*0.051,normalize(norm+up*0.41),c,115,0,0.94)
-                    face(fan,fan+1,fan+2,fan+3)
+                    let tip=d*(envelope*0.874)+up*(0.112-0.12*f)
+                    let half=cross(up,d)*(0.61*envelope)+up*(0.072*sin(2.41*a))
+                    shoot(p-tip*0.249,tip,half,norm,c)
                 }
             }
         }

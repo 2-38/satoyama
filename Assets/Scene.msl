@@ -2406,28 +2406,62 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         ao=1.;
         emission=.21*day*base*max(0.,-dot(n,l))*(1.-.55*edge-.34*seam);
     }
-    if(m==332) {
-        // Tea hedges and earthen terraces follow the valley. Filter out
-        // individual rows beyond the resolving power of the aerial lens.
-        float2 bend=p.xz+2.6*noise(p.xz*.074)+.69*noise(p.xz*.218);
-        float2 grid=bend*float2(.092,.156);
-        float2 f=abs(fract(grid)-.5);
-        float rim=max(f.x,f.y);
-        float cover=smoothstep(.35,.91,p.y)*(1.-smoothstep(1.1,3.7,p.y))*smoothstep(.76,.99,n.y);
-        float field=hash(floor(grid));
-        // No rows before settlement. Extend terraces patch by patch as
-        // nearby farms open, leaving wooded ridges uncultivated.
-        if(fixedKind==332)cover*=smoothstep(0.,.18,u.survey.z-.82*hash(floor(grid)+31.));
-        float line=mix(bend.x,bend.y,step(.56,field))*1.17;
-        float leaves=smoothstep(.06,.38,abs(fract(line)-.5));
-        float details=.85+.27*noise(p.xz*5.12)+.092*noise(p.zx*12.22);
-        float beds=1.-smoothstep(.37,.475,rim);
-        float lane=smoothstep(.46,.492,rim);
-        float3 hedge=mix(float3(.041,.093,.015),float3(.21,.211,.046),field);
-        hedge*=.73+.31*mix(.56,leaves,1.-smoothstep(.17,.38,grainPitch));
-        base=mix(base,hedge,cover*beds*.83);
-        base=mix(base,float3(.172,.154,.081),cover*lane*.52);
-        base*=details;
+    if(fixedKind==332) {
+        // Irregular strips on the lower hills. One band bends along the
+        // slope; its cross-banks drift independently between two valleys.
+        // Leave steep faces, high ridges, dunes and unsettled land alone.
+        rough=.91;
+        float cover=smoothstep(.27,.71,p.y)*(1.-smoothstep(1.12,3.35,p.y))
+                    *smoothstep(.938,.994,n.y)*(1.-smoothstep(.37,.96,grainPitch));
+        float grain=noise(p.xz*1.72)*.12+noise(p.zx*6.4)*.17;
+        // The grove mask is baked from the same trunk locations as the
+        // instanced woodland. Leave uncultivated grass around each tree.
+        float sunlit=smoothstep(.055,.937,in.c.w);
+        cover*=smoothstep(.31,.82,in.c.w);
+        ao=.61+.39*sunlit;
+        base*=(.69+.31*sunlit)*(.862+grain);
+        if(cover>.001 && u.survey.z>0.) {
+            float2 valley=float2(dot(float2(.922,.387),p.xz),dot(float2(-.387,.922),p.xz));
+            float2 bend=valley+float2(5.4*noise(.045*valley+2.),6.85*noise(.05*valley.yx-3.));
+            float band=bend.y*.119+.65*p.y+.089*noise(.196*valley);
+            float span=bend.x*.061+.45*hash(float2(floor(band),17.));
+            float2 grid=float2(span,band);
+            float2 patch=floor(grid);
+            float cultivar=hash(patch+11.);
+            float pasture=hash(patch+7.);
+            float2 f=abs(fract(grid)-.5);
+            float rim=length(max(float2(0.),(f-.414)*float2(1.13,1.)));
+            float blur=clamp(.004+grainPitch*.094,.005,.061);
+            float bed=1.-smoothstep(.053-blur,.073+blur,rim);
+            float bund=smoothstep(.048-blur,.064+blur,rim)*(1.-smoothstep(.069,.089+blur,rim));
+            float clump=smoothstep(.19,.67,noise(.054*p.xz+.986));
+            float active=smoothstep(0.,.23,u.survey.z-.87*hash(patch+31.));
+            float managed=cover*active*(.21+.79*clump);
+            float row=valley.y*1.67+noise(valley*.14)+3.*cultivar;
+            float relief=cos(row*6.283)*(1.-smoothstep(.082,.34,grainPitch));
+            float phase=u.survey.w+.86*(pasture-.5);
+            float flooded=smoothstep(2.63,3.95,phase)*(1.-smoothstep(4.,5.62,phase));
+            float green=smoothstep(3.84,5.96,phase)*(1.-smoothstep(7.,8.34,phase));
+            float gold=smoothstep(7.05,8.11,phase)*(1.-smoothstep(8.3,9.49,phase));
+            // Winter stubble, a spring film of water on level parcels,
+            // fresh rice, then amber ears before the autumn harvest.
+            float3 crop=mix(float3(.297,.244,.167),float3(.572,.489,.303),pasture);
+            crop=mix(crop,float3(.43,.566,.209),green);
+            crop=mix(crop,float3(.746,.597,.24),gold);
+            float wet=flooded*smoothstep(.982,.999,n.y);
+            float3 bright=mix(float3(.209,.303,.283),float3(.414,.576,.604),
+                              1.-saturate(dot(n,view)));
+            crop=mix(crop,bright,wet);
+            // A neighbouring orchard or tea garden keeps its winter green.
+            float tea=smoothstep(.44,.66,cultivar);
+            float3 woody=mix(float3(.173,.283,.117),float3(.341,.428,.147),pasture);
+            crop=mix(crop,woody,tea);
+            crop*=mix(.98,1.04,pasture)+(.039+.064*tea)*relief+grain-.13;
+            float3 earth=mix(float3(.281,.259,.146),float3(.445,.422,.203),clump);
+            base=mix(base,crop,managed*bed);
+            base=mix(base,earth,managed*bund*.67);
+            rough=mix(.91,.34,wet*(1.-tea)*bed*managed);
+        }
         // Carry the grass along the playable rim into the adjoining fields.
         float edge=max(abs(p.x),abs(p.z))-36.;
         if(edge<8.) {
@@ -2437,7 +2471,6 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
             float shade=.88+.12*sin(p.x*1.8+p.z)*cos(p.z);
             base=mix(grass*float3(.83,1.,.74)*shade,base,smoothstep(.07,8.,edge));
         }
-        rough=.91;
     }
     if(m==109) {rough=.216;ao=.94;}
     if(m==110) {rough=.18;emission=base*(.13+(1.-day)*2.361);ao=1.;}

@@ -1035,6 +1035,7 @@ class Renderer {
             let wDirectClear=(1-0.60*wCloudMass*wCloudMass)*(1-0.85*rain)*wSunVis
             u.survey.x=extended ? 1:0
             u.survey.z=extended ? Hinterland.cultivation(world):0
+            u.survey.w=Float(world.month)
             let wVista:Float=underground.mode>0 ? 0:u.survey.x==1 ? 1:
                 (world.setting.volcano ? (1-smooth(420,1100,apparentRadius)):
                  (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y))))

@@ -108,8 +108,12 @@ struct AirShuttle {
                 zoom:Float=1,reduced:Bool=false)->Camera {
         if index==1 {
             let high=smooth(13,39,base.y)
-            let eye=world(V(0,1.589+0.047*high,-0.843-0.324*high+0.381*(zoom-1)))
-            let down:Float=0.207+0.337*high+tilt
+            // In a 16:10 window the passenger sits slightly farther back.
+            // At more extreme portrait ratios the side gauges leave the
+            // framing rather than pulling the eye through the second seat.
+            let inset=min(0.105,max(0,0.86*(1.778/aspect-1)))
+            let eye=world(V(0,1.589+0.038*high,-0.897-0.041*high+inset+0.381*(zoom-1)))
+            let down:Float=0.271+0.167*high+tilt
             let heading=atan2(nose.x,nose.z)-angle
             let ray=dir(heading)*cos(down)-up*sin(down)
             return Camera.watch(from:eye,to:eye+ray*8.1)
