@@ -196,7 +196,7 @@ extension Game {
             guard let s=RoomShell(world,place) else {finishExcursion();return true}
             c.yaw+=yaw
             c.pitch=min(1.53,max(-0.30,c.pitch+pitch))
-            c.radius=max(0.33,min(s.view(aspect:frameAspect).radius*1.36,c.radius*zoom))
+            c.radius=max(0.151,min(s.view(aspect:frameAspect).radius*1.36,c.radius*zoom))
             let size=2*c.radius/(2.14*max(1,Float(bounds.height)))
             let normal=dir(c.yaw)
             let delta=pan.x*cross(up,normal)+pan.y*(normal*sin(c.pitch)-up*cos(c.pitch))
@@ -214,6 +214,18 @@ extension Game {
         let (o,d)=ray(e)
         var score=Float.infinity
         var focus:V?
+        var target:RoomMat?
+        if let desk=room.computer {
+            for chapter in (desk.phone ? [Horizons.Chapter.phone,.desktop]:[.desktop]) {
+                let lens=desk.lens(room.shell,chapter)
+                let along=dot(lens.center-o,d)
+                let width:Float=chapter == .phone ? 0.106:0.263
+                if along>0 && length(lens.center-o-d*along)<width {
+                    view.lens=lens;view.manual=true;excursion=view;refresh()
+                    return
+                }
+            }
+        }
         for mat in room.mats where world.people[mat.index].passage?.inside==true {
             let bed=room.shell.map(mat.point)
             let person=world.people[mat.index]
@@ -225,9 +237,11 @@ extension Game {
             let subject=point+up*h-(laid && person.species==0 ? normal*0.42:V.zero)
             let along=dot(subject-o,d)
             let cost=length(subject-o-along*d)
-            if along>0 && cost<0.68 && cost<score {focus=subject;score=cost}
+            if along>0 && cost<0.68 && cost<score {focus=subject;score=cost;target=mat}
         }
-        if let focus {
+        if let chosen=target,let detail=room.observing(world,chosen,close:true,fraction:renderer.fraction) {
+            view.lens=detail.lens
+        } else if let focus {
             view.lens=Camera(center:focus,yaw:view.lens.yaw,pitch:0.40,radius:2.70)
         } else if e.clickCount>=2 {
             view.lens=room.shell.view(aspect:frameAspect)

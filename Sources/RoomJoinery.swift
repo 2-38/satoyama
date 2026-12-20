@@ -9,16 +9,18 @@ struct RoomCut: Equatable {
     let walls:Int
     let tea, cupboard, pantry, bookcase, blackout:Bool
     let side:Float
+    let computer:HomeDesk?
     init(_ plan:RoomPlan,_ eye:V) {
         shell=plan.shell
         walls=shell.cut(eye)
         tea=plan.tea
         blackout=plan.blackout
         side=plan.furnitureSide
+        computer=plan.computer
         let w=shell.width,d=shell.depth
         let x=side*(w-0.815)
         cupboard=plan.free(P(x,d-0.24),P(1.50,0.49)) && !shell.lobby && (!shell.upper || !shell.stairs)
-        bookcase=plan.free(P(side*(w-0.20),-d+0.74),P(0.41,1.41))
+        bookcase=computer==nil && plan.free(P(side*(w-0.20),-d+0.74),P(0.41,1.41))
         pantry=plan.free(P(-side*(w-0.2),-d+0.74),P(0.41,1.41)) && !shell.old && !shell.lobby
     }
     var lamp:V {
@@ -433,6 +435,7 @@ private extension Joinery {
             landing()
             return
         }
+        if let desk=cut.computer {homeComputer(desk)}
         if cut.bookcase {cabinet(side,true)}
         if cut.pantry {cabinet(-side,false)}
         if cut.cupboard {kitchen()}

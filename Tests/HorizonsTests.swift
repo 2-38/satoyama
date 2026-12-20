@@ -39,7 +39,7 @@ func horizonsTests(long:Bool=false)throws {
         let clock=Horizons(days:d,era:4)
         let uses=(0..<12).map{clock.indoorActivity(p,at:$0*Horizons.session)}
         Study.require(uses.contains(.smartphone)==clock.smartphone)
-        Study.require(uses.contains(.notebook)==(clock.computer == .notebook))
+        Study.require(uses.contains(.notebook)==clock.streetCamera)
         Study.require(clock.activityWeight(at:Horizons.session)==0 && clock.activityWeight(at:30)==1)
     }
     if long {

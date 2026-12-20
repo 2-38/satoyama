@@ -13,6 +13,8 @@ struct DomesticPose {
     let roll,hipTurn,shift,glance,fidget,gait,pace:Float
     let span:P
     let pad:Float
+    let kneesIn:Float
+    private(set) var device:IndoorDevice?
 
     static func footprint(_ w:World,_ index:Int) -> P {
         let a=w.people[index]
@@ -56,7 +58,7 @@ struct DomesticPose {
     }
 
     init(_ w:World,_ index:Int,_ fraction:Float,_ settled:Float,_ resting:Float,
-         _ walking:Float=0,_ speed:Float=0) {
+         _ walking:Float=0,_ speed:Float=0,activity:DomesticActivity = .idle,intensity:Float=1) {
         let a=w.people[index],resident=w.resident(a)
         let j=a.identity ?? a.pet?.id ?? index
         let years=resident?.age(w.familyTime) ?? 30
@@ -71,6 +73,12 @@ struct DomesticPose {
         let side:Float=habit.value(8)<0.5 ? -1:1
         let s=sat(settled),r=sat(resting)*smooth(0.45,1,s)
         let lying=small ? smooth(0.58,1,s):r
+        let activity=human && years>=IndoorDevice.minimumAge(activity) ? activity:DomesticActivity.idle
+        let amount=activity == .idle ? 0:sat(intensity)*smooth(0.715,1,s)*smooth(0.189,0,r)
+        let progress=IndoorDevice.progress(amount)
+        let retrieve=IndoorDevice.collect(progress)
+        let behind=activity == .notebook || activity == .book
+        self.kneesIn=smooth(0.052,0.714,progress)*(activity == .notebook ? 1:0.855)
         let effort=sat(speed*1.25)
         let idle=habit.pulse(now*0.55,4)
         let adjust=habit.pulse(now*0.443,9)
@@ -97,7 +105,14 @@ struct DomesticPose {
         let x=0.024*sin(walking)*effort+side*(0.021*brace+0.011*adjust*sitting)
         let z:Float = -0.129*lean-0.165*s*(1-smooth(0.18,0.78,lying))
         self.seat=V(x,y,z)
-        self.frame=QuadSolver.rotX(pitch+(incline-pitch)*down)*QuadSolver.rotY(twist)
+        if amount>0 {
+            let turn=twist*(1-progress)+side*retrieve*(behind ? 0.635:0.196)
+            let reach=retrieve*(behind ? 0.263:0.081)
+            let lean=pitch+(activity == .notebook ? 0.139:0.112)*progress+(behind ? -0.384:0.042)*retrieve
+            self.frame=QuadSolver.rotX(lean)*QuadSolver.rotZ(-reach*side)*QuadSolver.rotY(turn)
+        } else {
+            self.frame=QuadSolver.rotX(pitch+(incline-pitch)*down)*QuadSolver.rotY(twist)
+        }
         self.roll=twist
         self.hipTurn=pelvis*turnIn+0.53*braced
         self.shift=abs(turn-pelvis)
@@ -121,6 +136,10 @@ struct DomesticPose {
         self.pad=Self.support(w,index)
         self.gait=walking
         self.pace=speed
+        self.device=nil
+        if amount>0 {
+            self.device=IndoorDevice(self,activity,progress,seconds,resident?.female ?? (j%3==1))
+        }
     }
 
     var baby:Bool {species==0 && age<1}
@@ -161,16 +180,17 @@ struct DomesticPose {
         f.pitch = -0.064-0.177*watch-0.216*reaching+0.019*glance*(1-rest)
         f.gaze=P(0.00158*turn,-0.00179*watch)
         f.targetDistance=1.9-1.34*watch
+        device?.look(&f,self)
         return f
     }
 
     // The ordinary wardrobe applies the growth adjustment once, after
     // dressing. Invert that adjustment when feeding the posed joints back.
-    private func local(_ p:V)->V {
+    func local(_ p:V)->V {
         let q=frame.transpose*(p-seat)+hip
         return V(q.x/wide,min(q.y/reach,q.y+0.1395*youth),q.z/wide)
     }
-    private func bed(_ p:V)->V {
+    func bed(_ p:V)->V {
         let q=V(p.x*wide,p.y-min(0.9,p.y)*0.155*youth,p.z*wide)
         return seat+frame*(q-hip)
     }
@@ -179,6 +199,7 @@ struct DomesticPose {
         let root,knee,ankle:V
         let sole:simd_float3x3
     }
+    func knee(_ side:Float)->V {lower(side).knee}
     private func lower(_ side:Float)->Leg {
         let s=settled,r=rest
         let step=ShoeStep(.zero,east,south,nil,modern,size,youth,.zero,side,gait,sat(pace*1.25),false,true)
@@ -186,7 +207,8 @@ struct DomesticPose {
         let stretch=smooth(0.098,0.755,r)
         let turn=sin(hipTurn),curl=abs(turn)
         let tuck:Float=baby ? 0.31:0.18*curl+0.067*shift
-        let heel:Float=(0.409-0.071*side*handed)*reach
+        let loose:Float=0.409-0.071*side*handed
+        let heel=(loose+(0.545-loose)*kneesIn)*reach
         let long:Float=(0.805-0.013*handed*side-tuck)*reach
         let yaw=side*(0.039+0.195*push)
         let flex:Float=baby ? 0.742:1.29-0.097*side*handed
@@ -199,11 +221,11 @@ struct DomesticPose {
         let floor=heelHeight(sole,side)+lift+fold*stretch
         let hipX=0.088*side*wide
         let root=seat+V(hipX*cos(hipTurn),-hipX*sin(hipTurn),0)
-        let x:Float=side*(0.088+0.032*push)-turn*0.092
+        let x:Float=side*(0.088+0.032*push*(1-kneesIn))-turn*0.092
         let ankle=V(x,floor,step.ankle.z*wide+heel*push+(long-heel)*stretch)
         let direction=normalize(root-ankle)
         let front=normalize(cross(east,direction)),lateral=cross(direction,front)
-        let spread:Float=side*push*(baby ? 0.584:0.177+0.102*side*handed*(1-stretch))+hipTurn*0.866
+        let spread:Float=side*push*(baby ? 0.584:(0.177+0.102*side*handed*(1-stretch))*(1-kneesIn))+hipTurn*0.866
         let bend=sqrt(max(0.0012,0.417*0.417*reach*reach-length_squared(root-ankle)*0.25))
         let knee=(root+ankle)*0.5+(front*cos(spread)+lateral*sin(spread))*bend
         return Leg(root:root,knee:knee,ankle:ankle,sole:sole)
@@ -347,6 +369,12 @@ struct DomesticPose {
         let drop=V(0.223*side,-0.94,-0.427)*0.29
         var pole=loose+(drop-loose)*settle
         if lead {pole+=(V(side*0.058,-0.023,-0.232)-pole)*brace}
+        let object=device?.hand(side)
+        if let object {
+            target+=(object.wrist-target)*object.weight
+            target+=object.arc*sin(.pi*object.weight)
+            pole+=(object.pole-pole)*object.weight
+        }
         let ik=QuadSolver.solve2BoneIK(root:from,target:target,l1:0.296,l2:0.268,pole:pole)
 
         // As the shoulders turn, the lower arm folds forward along the
@@ -389,8 +417,15 @@ struct DomesticPose {
             let palmDown=normalize(V(-side,-0.012,0.15))
             fingers+=(palmDown-fingers)*(release*(1-under)*(1-over))
         }
-        let palm=V(-side*(1-0.873*settle+(lead ? 0:0.53)*drape),-settle,0)
-        let curve=0.68-(lead ? 0.346:0.231)*drape-0.55*contact-0.259*r+0.138*thumb
+        var palm=V(-side*(1-0.873*settle+(lead ? 0:0.53)*drape),-settle,0)
+        var curve=0.68-(lead ? 0.346:0.231)*drape-0.55*contact-0.259*r+0.138*thumb
+        if let object {
+            let draped=IndoorDevice.Hand(target,fingers,palm,curve,1,side)
+            let moving=draped.blended(object,object.weight)
+            fingers=moving.toward
+            palm=moving.palm
+            curve=moving.curl
+        }
         return Arm(elbow:local(joint),wrist:local(end),
                    fingers:normalize(frame.transpose*fingers),palm:frame.transpose*palm,bend:max(0.04,curve))
     }
@@ -413,8 +448,9 @@ extension Mesh {
         indoorFigure(w,index,d,point,yaw,detail,nil)
     }
     func householdMember(_ w:World,_ index:Int,_ fraction:Float,at anchor:V,facing yaw:Float,
-                         resting:Float,detail:Bool,settled:Float=1) {
-        let d=DomesticPose(w,index,fraction,settled,resting)
+                         resting:Float,detail:Bool,settled:Float=1,
+                         activity:DomesticActivity = .idle,intensity:Float=1) {
+        let d=DomesticPose(w,index,fraction,settled,resting,activity:activity,intensity:intensity)
         assembleHousehold(w,index,d,anchor,yaw,detail,Bedding(d,detail))
     }
     func assembleHousehold(_ w:World,_ index:Int,_ d:DomesticPose,_ anchor:V,
@@ -467,10 +503,32 @@ extension Mesh {
                     // The loose coat hem folds against the sitting surface.
                     local.y = -0.0035*tanh(-local.y/0.0035)
                 }
+                if material==33,let item=d.device,let deck=item.base,item.phase>0.591 {
+                    // Yield at the trouser knees under the flat base. The
+                    // computer keeps its shape and touches both legs.
+                    let gap=deck.local(local/d.size)
+                    let x=smooth(0.012,0,abs(gap.x)-deck.w*0.5)
+                    let z=smooth(0.012,0,abs(gap.y)-deck.h*0.5)
+                    let force=x*z*smooth(0.591,0.661,item.phase)
+                    local-=deck.n*(max(0,gap.z+deck.t*0.5+0.000075)*force*d.size)
+                }
                 if let bedding {bedding.sample(local,material)}
                 points[i].p=F(point+room*local,v.p.w)
                 points[i].n=axis(v.n)
                 if material==30 {points[i].c=axis(v.c)}
+                if let item=d.device,abs(material-31)<0.08 || (cloth && q.y>0) {
+                    let to=item.canvas.p-local/d.size
+                    let range=length_squared(to)
+                    if item.lit>0 && range>0.00016 && range<0.49 {
+                        // Skin and cloth have a pigment colour. The hand
+                        // and iris channels carry coordinates instead.
+                        let ray=to/sqrt(range)
+                        let source=sat(-dot(ray,item.canvas.n))
+                        let receive=sat(dot(d.frame*v.n.xyz,ray))
+                        let gain=item.lit*source*receive*smooth(0.49,0.042,range)
+                        points[i].c+=F(0.012,0.038,0.057,0)*gain
+                    }
+                }
                 if d.baby && (cloth || material==9) {
                     // A continuous dye across the sleeves, body and feet.
                     let row=0.5+0.5*cos(77*q.y)
@@ -479,6 +537,7 @@ extension Mesh {
                 }
             }
         }
+        d.device?.draw(self,d,detail)
         let origin=point+room*seat-orientation*waist
         for k in fittings..<parts.count {
             let part=parts[k]

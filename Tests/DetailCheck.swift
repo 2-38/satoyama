@@ -7519,7 +7519,7 @@ private struct DomesticStudy {
         w.pets()
         w.era=modern ? 3:0
         let species=["dog","pup"].contains(name) ? 1:["cat","kitten"].contains(name) ? 2:0
-        let female=name=="woman" || name=="kid"
+        let female=name=="woman" || name=="kid" || name=="teen" || name=="junior"
         let index=w.people.firstIndex{a in
             a.species==species && (species != 0 || w.resident(a)?.female==female)
         } ?? Study.value(w.people.firstIndex{$0.species==species})
@@ -7533,7 +7533,9 @@ private struct DomesticStudy {
         let tick=Int(tenths.rounded(.up))
         world.tick=tick
         if let i=world.people[index].identity {
-            let years=subject=="baby" ? 0:subject=="kid" ? 7:subject=="elder" ? 78:32
+            let years=subject=="baby" ? 0:subject=="kid" ? 7:subject=="teen" ? 12:
+                      subject=="junior" ? 6:subject=="elder" ? 78:subject=="five" ? 5:
+                      subject=="eleven" ? 11:32
             world.lineage?.members[i].born=tick-years*yearTicks
         } else {
             let juvenile=subject=="pup" || subject=="kitten"
@@ -7562,8 +7564,9 @@ private struct DomesticStudy {
 
 extension DetailCheck {
     static func domesticFit(_ flags:[String]) {
+        if flags.contains("--bench") {domesticCost(flags.contains("--devices"));return}
+        if flags.contains("--devices") {domesticDevices(flags);return}
         if flags.contains("--motion") {domesticContinuity(flags);return}
-        if flags.contains("--bench") {domesticCost();return}
         let full=flags.contains("--full")
         let trace=flags.contains("--trace")
         let subjects=full ? ["man","woman","elder","kid","baby","dog","cat","pup","kitten"]:
@@ -7711,12 +7714,17 @@ extension DetailCheck {
     }
 
     // Mesh construction only. No GPU, no scene, no presentation wait.
-    static func domesticCost() {
-        for subject in ["man","dog","cat"] {
+    static func domesticCost(_ devices:Bool=false) {
+        let tasks:[String:DomesticActivity]=["book":.book,"letter":.letter,
+                                              "smartphone":.smartphone,"notebook":.notebook]
+        let cases=devices ? ["seat","book","letter","smartphone","notebook"]:["empty","walk","seat","rest"]
+        let subjects=devices ? ["man"]:["man","dog","cat"]
+        for subject in subjects {
             for detail in [false,true] {
                 var data=DomesticStudy(subject)
                 let t=DomesticPose.change(data.id,2)
-                for state in ["empty","walk","seat","rest"] {
+                for state in cases {
+                    let task=tasks[state] ?? .idle
                     var times=[Double]()
                     var vertices=0
                     for frame in 0..<35 {
@@ -7730,7 +7738,8 @@ extension DetailCheck {
                         case "walk":
                             mesh.householdWalker(w,index,f,at:.zero,facing:0,gait:f,pace:0.66,detail:detail)
                         default:
-                            mesh.householdMember(w,index,f,at:.zero,facing:0,resting:state=="rest" ? 1:0,detail:detail)
+                            mesh.householdMember(w,index,f,at:.zero,facing:0,resting:state=="rest" ? 1:0,
+                                                 detail:detail,activity:task)
                         }
                         vertices=mesh.v.count
                         let duration=DispatchTime.now().uptimeNanoseconds-start
@@ -7834,6 +7843,215 @@ extension DetailCheck {
         }
     }
 
+    private static func deskDevices(_ detail:Bool) {
+        let anchor=V(15.3,1.8,-3.2),yaw:Float = -0.831
+        let across=cross(up,dir(yaw))
+        for kind in [DomesticActivity.notebook,.smartphone] {
+            for on in [false,true] {
+                for angle:Float in [0,0.283,0.627,1] {
+                    let m=Mesh(instanced:true,strands:detail)
+                    m.pose(V(1.3,0.4,-0.25),0.971)
+                    let old=(m.base,m.right,m.forward)
+                    m.householdTerminal(kind,at:anchor,facing:yaw,open:angle,powered:on,
+                                        id:1,seconds:0.652,detail:detail)
+                    validate(m)
+                    Study.require(!m.v.isEmpty && m.base==old.0 && m.right==old.1 && m.forward==old.2)
+                    let span:Float=kind == .smartphone ? 0.0365:0.1515
+                    var light:Float=0,low=Float.infinity
+                    for v in m.v {
+                        let p=v.p.xyz-anchor
+                        Study.require(abs(dot(p,across))<span)
+                        low=min(low,p.y)
+                        if v.n.w==330 {light=max(light,length_squared(v.c.xyz))}
+                    }
+                    Study.require(abs(low)<0.00032)
+                    if !on {Study.require(light==0)}
+                    if on && angle==1 {Study.require(light>1)}
+                }
+            }
+        }
+        print("desktop poses",16)
+    }
+
+    static func domesticDevices(_ flags:[String]) {
+        let full=flags.contains("--full"),trace=flags.contains("--trace")
+        let subjects=full ? ["man","woman","elder","teen","eleven","junior","five","baby","dog","cat"]:
+                            ["man","woman"]
+        let detail = !flags.contains("--far")
+        let n=45
+        deskDevices(detail)
+        var frames=0,vertices=0
+        for who in subjects {
+            for activity in [DomesticActivity.smartphone,.notebook,.book,.letter] {
+                let electronic=activity == .smartphone || activity == .notebook
+                var data=DomesticStudy(who,electronic)
+                let t=DomesticPose.change(data.id,2)-9
+                _=data.moment(t)
+                let idle=Mesh(instanced:true,strands:detail)
+                let index=data.index
+                idle.householdBedding(data.world,index,at:.zero,facing:0,detail:detail)
+                var last=[V]()
+                var widest:Float=0,end:Float=0,low:Float=0,jump:Float=0,ankle:Float=0
+                var depth:Float=0,step:Float=0,hand:Float=0,second:Float=0
+                var angle:Float=0,rounds=0,touches=0,nearest:Float=0
+                var upper:Float=0,mean:Float=0,holds=0,probeCount=0,steady=0
+                var shortest=Float.infinity,furthest:Float=0,drape:Float=0,clear:Float=0
+                for k in 0...(n+(full ? 190:12)) {
+                    let u=sat(Float(k)/Float(n))
+                    let intensity=smooth(0,1,u)
+                    let jumpTo = !full && k>n
+                    let seconds=t+Double(k-n+(jumpTo ? 91:0))/30
+                    let f=data.moment(seconds)
+                    let w=data.world
+                    let d=DomesticPose(w,index,f,1,0,activity:activity,intensity:intensity)
+                    let m=Mesh(instanced:true,strands:detail)
+                    m.householdMember(w,index,f,at:.zero,facing:0,resting:0,detail:detail,
+                                      activity:activity,intensity:intensity)
+                    validate(m)
+                    let active=d.species==0 && d.age>=IndoorDevice.minimumAge(activity) && k>0
+                    frames+=1;vertices+=m.v.count
+                    if !active {
+                        Study.require(d.device==nil)
+                        let check=Mesh(instanced:true,strands:detail)
+                        check.householdMember(w,index,f,at:.zero,facing:0,resting:0,detail:detail)
+                        Study.require(check.v.count==m.v.count && check.i==m.i)
+                        for (a,b) in zip(check.v,m.v) {Study.require(a.p==b.p && a.n==b.n && a.c==b.c)}
+                        if k>0 {break}
+                        continue
+                    }
+                    let device=Study.value(d.device)
+                    let object=Mesh()
+                    device.draw(object,d,detail)
+                    let count=m.v.count-idle.v.count
+                    let figure=count-object.v.count
+                    let display=object.v.contains{$0.n.w==330}
+                    Study.require(display==electronic && figure>0)
+                    var palms=[V](),front=Float.infinity,back=Float.infinity,corners=Float.infinity
+                    var hit=0,thru:Float=0,hole:Float=0,lift=Float.infinity
+                    var kind:Float=0,diff:Float=0,eyes=0,eye:Float=0,excess:Float=0
+                    var left=Float.infinity,right=Float.infinity,contact:Float=0
+                    let touching=activity == .smartphone && device.motion.touch>0.986
+                    let typing=activity == .notebook && device.motion.press>0.925
+                    let pressing=typing ? device.motion.stroke:-device.side
+                    let target=device.touchPoint(pressing)
+                    let use=k>=n
+                    for i in 0..<count {
+                        let v=m.v[i]
+                        let q=v.p.xyz-up*d.pad
+                        excess=max(excess,abs(q.x)-0.5*d.span.x)
+                        end=max(end,abs(q.z)-0.5*d.span.y)
+                        low=min(low,q.y)
+                        guard i<figure else {continue}
+                        let handSkin=detail ? abs(v.n.w-118)<0.12:v.n.w==20 && palms.count<380
+                        let fabric=v.n.w>=33 && v.n.w<33.5
+                        if handSkin {
+                            // Index on the hand making the gesture. A thumb
+                            // behind the phone cannot satisfy the contact.
+                            let id=palms.count
+                            let handSize=detail ? 1669:190
+                            let finger=id%handSize
+                            let pointing=detail ? finger<192:(40..<70).contains(finger)
+                            let sign:Float=id<handSize ? -1:1
+                            if use && (touching || typing) && pointing && sign==pressing {
+                                lift=min(lift,distance(q,target*d.size))
+                            }
+                            palms.append(q)
+                        }
+                        if v.n.w==30 && use {
+                            // The axis carries the head rotation. The actual
+                            // fixation is in the two pigment coordinates at
+                            // the pole, including opposite convergence.
+                            if eyes%(detail ? Eyelid.vertices:112)==0 {
+                                let forward=normalize(v.c.xyz)
+                                let axis=normalize(cross(d.frame*up,forward))
+                                let vertical=cross(forward,axis)
+                                let x=v.p.w-16*(v.p.w/16).rounded()
+                                let y=v.c.w-16*(v.c.w/16).rounded()
+                                let uv=P(x,y)*(-0.00555/0.014)
+                                let along=sqrt(max(0,1-length_squared(uv)))
+                                let gaze=forward*along+axis*uv.x+vertical*uv.y
+                                let globe=q-forward*(0.014*d.size)
+                                let to=device.lookAt*d.size-globe
+                                let deviation=acos(min(1,max(-1,dot(gaze,normalize(to)))))*180/Float.pi
+                                eye=max(eye,deviation)
+                                mean+=deviation;probeCount+=1
+                                shortest=min(shortest,length(to));furthest=max(furthest,length(to))
+                            }
+                            eyes+=1
+                        }
+                        guard handSkin || fabric else {continue}
+                        let point=q/d.size
+                        func test(_ p:IndoorDevice.Panel,_ slab:Bool) {
+                            let a=p.local(point)
+                            let x=abs(a.x)-0.5*p.w,y=abs(a.y)-0.5*p.h
+                            let cap=(abs(a.z)-p.t*0.5)*d.size
+                            if handSkin {
+                                let along=length(P(max(0,x),max(0,y)))*d.size
+                                let dist=length(P(along,max(0,cap)))
+                                corners=min(corners,dist)
+                                if along<0.002 {
+                                    if a.z>=0 {front=min(front,abs(cap))} else {back=min(back,abs(cap))}
+                                }
+                            }
+                            if x < -0.003 && y < -0.003 {
+                                if cap<0 {
+                                    hit+=1
+                                    if -cap>thru {thru = -cap;kind=v.n.w}
+                                    if use && handSkin {contact=max(contact,-cap)}
+                                }
+                                if use && slab && v.n.w==33 {
+                                    let height=(a.z+p.t*0.5)*d.size
+                                    hole=max(hole,height)
+                                    if point.x<0 {left=min(left,-height)} else {right=min(right,-height)}
+                                }
+                            }
+                        }
+                        if let left=device.leftLeaf,let right=device.rightLeaf {
+                            test(left,false);test(right,false)
+                        } else {
+                            if let base=device.base {test(base,true)}
+                            test(device.canvas,false)
+                        }
+                    }
+                    if palms.count==last.count && (!jumpTo || k>n+1) {
+                        for (a,b) in zip(palms,last) {diff=max(diff,distance(a,b))}
+                    }
+                    last=palms;jump=max(jump,diff)
+                    widest=max(widest,excess);depth=max(depth,thru);ankle=max(ankle,hole)
+                    if use {
+                        steady+=1
+                        Study.require(palms.count==(detail ? 3338:380))
+                        hand=max(hand,front);second=max(second,back)
+                        if lift.isFinite {touches+=1;nearest=max(nearest,lift)}
+                        if k>n {step=max(step,diff)}
+                        angle=max(angle,eye)
+                        upper=max(upper,thru)
+                        if hit>0 {holds+=1}
+                        if activity == .notebook {clear=max(clear,left,right)}
+                        drape=max(drape,contact)
+                        Study.require(eyes==2*(detail ? Eyelid.vertices:112))
+                    }
+                    if trace {
+                        print("item",who,activity,k,"u",u,"edge",1000*corners,"front",1000*front,
+                              "back",1000*back,"through",hit,"mm",1000*thru,"mat",kind,
+                              "knee",1000*left,1000*right,"step",1000*diff,"aim",eye,
+                              "target",1000*lift,"excess",1000*excess)
+                    }
+                    rounds+=1
+                }
+                if rounds>0 {
+                    print("device",who,activity,rounds,"excess mm",1000*widest,1000*end,1000*low,
+                          "peak",1000*jump,"active",1000*step,"grip",1000*hand,1000*second,
+                          "depth",1000*depth,"still",holds,steady,1000*upper,"finger",1000*drape,
+                          "knee",1000*ankle,1000*clear,"aim",angle,mean/Float(probeCount),
+                          "range",shortest,furthest,"touch",touches,1000*nearest)
+                }
+            }
+        }
+        print("devices checked",frames,"vertices",vertices)
+    }
+
+
     static func domesticStudy(_ flags:[String]) throws {
         let quick=flags.contains("--quick"),hd=flags.contains("--hd")
         let movie=flags.contains("--movie")
@@ -7852,6 +8070,9 @@ extension DetailCheck {
             let words=name.split(separator:"_").map(String.init)
             Study.require(words.count>=2 && !name.contains("/") && !name.contains("."))
             let subject=words[0],action=words[1]
+            let objects:[String:DomesticActivity]=["book":.book,"letter":.letter,
+                                                   "smartphone":.smartphone,"notebook":.notebook]
+            let activity=objects[action] ?? .idle
             var data=DomesticStudy(subject,!words.contains("old"))
             let turn=DomesticPose.change(data.id,2)
             let detail = !words.contains("far")
@@ -7880,11 +8101,24 @@ extension DetailCheck {
                     let u=Float(frame)/30
                     let t=turn+Double(u)
                     var seconds=t-9
-                    var s:Float=1,r:Float=1
+                    var s:Float=1,r:Float=1,intensity:Float=1
+                    if let value=words.first(where:{$0.hasPrefix("p") && Int($0.dropFirst()) != nil}),
+                       let percent=Int(value.dropFirst()) {
+                        intensity=smooth(0,100,Float(percent))
+                    }
+                    if let value=words.first(where:{$0.hasPrefix("f") && Int($0.dropFirst()) != nil}),
+                       let frames=Int(value.dropFirst()) {
+                        seconds+=Double(frames)/30
+                    }
                     switch action {
                     case "stand":s=0;r=0
                     case "squat":s=0.535;r=0
                     case "seat":r=0
+                    case "book","letter","notebook","smartphone":
+                        r=0
+                        if movie && !words.contains("steady") {
+                            intensity=smooth(0.136,1.636,u)*smooth(6.35,4.85,u)
+                        }
                     case "reach":r=0.32
                     case "pull":r=0.425
                     case "lower":r=0.55
@@ -7899,19 +8133,25 @@ extension DetailCheck {
                     default:Study.fail("unknown domestic pose \(name)")
                     }
                     let f=data.moment(seconds),w=data.world,index=data.index
-                    let pose=DomesticPose(w,index,f,s,r)
+                    let pose=DomesticPose(w,index,f,s,r,activity:activity,intensity:intensity)
                     let m=Mesh(instanced:true,strands:renderer.groom != nil)
                     m.fineRoots=renderer.groom?.brows != nil && renderer.groom?.portrait != nil
                     data.floor(m)
                     let o=data.anchor
-                    if action=="vacant" {
+                    if subject=="desk" {
+                        let location=o+up*0.276
+                        m.box(location-up*0.017,V(0.937,0.034,0.576),rgb(0x806953),2)
+                        m.householdTerminal(activity,at:location,facing:0,open:IndoorDevice.progress(intensity),
+                                            powered:words.contains("on"),id:pose.id,seconds:seconds,detail:detail)
+                    } else if action=="vacant" {
                         m.householdBedding(w,index,at:o,facing:0,detail:detail)
                     } else if action=="step" {
                         m.householdWalker(w,index,f,at:o,facing:0,gait:u*5.2,pace:0.66,detail:detail)
                     } else if action=="plain" {
                         m.uncovered(w,index,pose,o+up*pose.pad,0,detail)
                     } else {
-                        m.householdMember(w,index,f,at:o,facing:0,resting:r,detail:detail,settled:s)
+                        m.householdMember(w,index,f,at:o,facing:0,resting:r,detail:detail,settled:s,
+                                          activity:activity,intensity:intensity)
                     }
                     let human=pose.species==0,size=pose.size
                     var center=V(0,0.166,0),yaw:Float=1.361,pitch:Float=0.584
@@ -7929,6 +8169,25 @@ extension DetailCheck {
                     } else if r<0.93 {
                         center=V(0,0.23+pose.seat.y*0.67,0.088)
                         yaw=0.906;pitch=0.579;distance=s<0.84 ? 2.98:max(2.47,1.16*length)
+                    }
+                    if activity != .idle {
+                        center=V(0,0.493,0.073)
+                        yaw=1.116*pose.handed;pitch=0.508;distance=1.504
+                        if words.contains("over") {
+                            center=V(0,0.578,0.211)
+                            yaw=2.44*pose.handed;pitch=0.536;distance=0.947
+                        }
+                        if words.contains("screen"),let dev=pose.device {
+                            center=dev.canvas.p
+                            yaw=(activity == .notebook ? 2.687:2.635)*pose.handed
+                            pitch=activity == .notebook ? 0.477:0.723
+                            distance=activity == .smartphone ? 0.238:activity == .notebook ? 0.392:0.327
+                        }
+                    }
+                    if subject=="desk" {
+                        let laptop=activity == .notebook
+                        center=V(0,0.276-pose.pad+(laptop ? 0.064:0.006),laptop ? 0.043:0)/size
+                        yaw=2.637;pitch=laptop ? 0.631:0.951;distance=(laptop ? 0.593:0.284)/size
                     }
                     if words.contains("high") {yaw=1.57;pitch=1.46;distance=max(1.78,0.895*length)}
                     if words.contains("profile") {yaw=1.57;pitch=0.106}
@@ -7964,7 +8223,7 @@ extension DetailCheck {
                     renderer.camera=Camera(center:o+up*pose.pad+center*size,yaw:yaw,pitch:pitch,radius:distance*size)
                     renderer.isolate=m
                     var scene=w
-                    scene.tick=389
+                    scene.tick=words.contains("night") ? (activity == .idle ? 978:1244):389
                     let command=renderer.draw(scene,out)
                     command.commit();command.waitUntilCompleted()
                     Study.require(command.status == .completed)

@@ -200,6 +200,7 @@ struct RoomPlan {
     let blackout:Bool
     let tea:Bool
     let furnitureSide:Float
+    let computer:HomeDesk?
     var entry:V {shell.upper ? shell.landingPoint:shell.entry}
 
     init?(_ w:World,_ place:HouseVisit) {
@@ -219,7 +220,8 @@ struct RoomPlan {
         traffic=floor==0 && layout.levels>1 ? layout.guests:[]
         let width=s.width,depth=s.depth
         var places=[RoomMat](),unplaced=[Int]()
-        let shelf:Float=s.apartments ? 0.63:width>=2.65 ? 0.61:0.096
+        let station=HomeDesk(w,s,layout,side)
+        let shelf:Float=station != nil ? 0.85:s.apartments ? 0.63:width>=2.65 ? 0.61:0.096
         // Assign columns in household order, not arrival order. One more
         // person coming home must not slide everyone else out of bed.
         let assigned=people.filter{w.people[$0].species==0}
@@ -266,7 +268,7 @@ struct RoomPlan {
                         let rect=max(abs(P(x,z)-door)-size/2,P.zero)
                         let m=RoomMat(index:i,point:p,size:size,yaw:turned ? (x>0 ? -.pi/2:.pi/2):0)
                         let lane=abs(z-door.y)<size.y/2+0.28
-                        let bench=side*x+size.x/2>width-0.51 && z-size.y/2<0.62
+                        let bench=side*x+size.x/2>width-(station != nil ? 0.84:0.51) && z-size.y/2<0.62
                         let hutch=z+size.y/2>depth-0.48 && side*x+size.x/2>width-1.52
                         var t:Float=(bench || hutch ? 7:0)+(lane ? 3:0)
                         t+=length(rect)<0.34 ? 30:0
@@ -280,6 +282,11 @@ struct RoomPlan {
         var waiting=[Int]()
         for i in unplaced+companions {
             if let m=spare(i) {places.append(m)} else {waiting.append(i)}
+        }
+        // Stow furniture before claiming space needed by a resident. A
+        // two-storey house keeps the large common desk downstairs.
+        computer=station.flatMap {desk in
+            places.contains{desk.overlaps($0)} ? nil:desk
         }
         mats=places;overflow=waiting
         tea = !s.lobby && sleepers.isEmpty &&
@@ -298,6 +305,8 @@ struct RoomActivity {
     let position:V
     let yaw,gait,pace,settled,resting:Float
     let arriving:Bool
+    let choice:DomesticActivity
+    let interest:Float
 
     // DoorMotion ends exactly 92 cm behind the jamb. The elapsed time
     // measures simulation time, not time spent with this view open.
@@ -349,10 +358,21 @@ struct RoomActivity {
         pace=advance*0.84
         settled=smooth(finish,finish+1.52,t)
         var repose:Float=1
+        var action=DomesticActivity.idle,reading:Float=0
         if p.species==0,let m=w.resident(p),let (clock,minute)=w.night(m),let local=w.localTenths {
             let onset=Float((minute-clock.bed)*600+local%600)/10
             repose=smooth(-0.05,2.8,onset)
+            if let now=w.season?.elapsed,onset<0,t>finish+1.52 {
+                let era=w.horizons
+                let wanted=era.indoorActivity(p,at:now,goal:m.life?.goal)
+                if wanted != .idle,m.age(w.familyTime)>=IndoorDevice.minimumAge(wanted) {
+                    action=wanted
+                    reading=smooth(finish+1.52,finish+3.02,t)*smooth(-0.05,-1.55,onset)
+                    reading*=era.activityWeight(at:now,fraction:fraction)
+                }
+            }
         }
+        interest=reading;choice=reading>0 ? action:.idle
         resting=repose*smooth(finish+2.23,finish+5.32,t)
         arriving=t<finish
         mat=seat
@@ -377,7 +397,8 @@ extension RoomPlan {
                                       gait:a.gait,pace:a.pace,detail:detailed)
                 } else {
                     m.householdMember(w,seat.index,f,at:anchor,facing:facing,
-                                      resting:a.resting,detail:detailed,settled:a.settled)
+                                      resting:a.resting,detail:detailed,settled:a.settled,
+                                      activity:a.choice,intensity:a.interest)
                 }
             } else {
                 m.householdBedding(w,seat.index,at:anchor,facing:facing,detail:detailed)
@@ -417,7 +438,7 @@ extension RoomPlan {
         u.sectionWall=F(shell.axis.x,shell.axis.z,shell.depth,shell.height)
         u.sectionLamp=F(cut.lamp,glow)
         u.sectionFinish=F(shell.old ? 1:0,cut.tea ? 1:0,cut.side,Float(mats.count))
-        u.sectionCase=F(cut.bookcase ? 1:0,cut.pantry ? 1:0,cut.cupboard ? 1:0,shell.lobby ? 1:0)
+        u.sectionCase=F(cut.computer != nil ? 2:cut.bookcase ? 1:0,cut.pantry ? 1:0,cut.cupboard ? 1:0,shell.lobby ? 1:0)
         func rectangle(_ j:Int)->F {
             guard j<mats.count else {return .zero}
             let a=mats[j]

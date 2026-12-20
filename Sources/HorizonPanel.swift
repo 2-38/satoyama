@@ -232,6 +232,7 @@ final class HorizonPanel:NSView {
     private let note=NSTextField(labelWithString:"")
     let primary=NSButton()
     let secondary=NSButton()
+    let usage=NSButton()
     let back=NSButton()
     override var isFlipped:Bool {true}
     override func mouseDown(with event:NSEvent) {}
@@ -262,7 +263,7 @@ final class HorizonPanel:NSView {
             doc.addSubview(row)
             row.target=self;row.action=#selector(selectEra(_:))
         }
-        for b in routes+[primary,secondary,back] {
+        for b in routes+[primary,secondary,back,usage] {
             b.target=self;b.bezelStyle = .rounded;b.controlSize = .regular
             b.setButtonType(.momentaryPushIn)
             addSubview(b)
@@ -274,6 +275,8 @@ final class HorizonPanel:NSView {
             b.isBordered=false;b.title=mode.title
             b.setAccessibilityLabel(mode.action)
         }
+        usage.action=#selector(watchUse(_:))
+        usage.toolTip="今の村を最長1日進めて、家で使っている人が見つかったら一時停止します"
         primary.action=#selector(activate(_:));secondary.action=#selector(rewind(_:))
         back.action=#selector(toLive(_:));back.title="現在へ"
     }
@@ -302,6 +305,9 @@ final class HorizonPanel:NSView {
                                                    camera:.keepCurrent,keepJournalOpen:false))
         }
     }
+    @objc func watchUse(_ sender:NSButton) {
+        if let era=last {game?.seekUse(era)}
+    }
     @objc func activate(_ sender:NSButton) {
         guard let g=game,let selected=last else {return}
         if g.targetEra != nil {
@@ -311,6 +317,7 @@ final class HorizonPanel:NSView {
             g.driveCalendar(to:selected)
         } else if g.world.horizons.reached(selected) {
             if let subject=selected.subject {g.command(subject.rawValue)}
+            else if selected.objectName != nil {g.homeObject(selected)}
             else {g.enterRoom()}
         }
     }
@@ -380,7 +387,7 @@ final class HorizonPanel:NSView {
         var message=""
         if let target=g.targetEra {
             primary.title="早送りを止める"
-            message="\(target.rawValue+1)日目で一時停止　村の時間が進みます"
+            message=g.lastUseSearch != nil ? "家で使っている人を探しています　最長1日で停止":"\(target.rawValue+1)日目で一時停止　村の時間が進みます"
             primary.isEnabled=ready && live
         } else if now.days<focus.rawValue {
             primary.title="\(focus.rawValue+1)日目まで早送り"
@@ -390,7 +397,7 @@ final class HorizonPanel:NSView {
             primary.title="産業の発達を待っています";primary.isEnabled=false
             message="人口12人、畑2面以上が工業化の目安です"
         } else {
-            primary.title=focus.subject?.action ?? "家の中を見る"
+            primary.title=focus.subject?.action ?? focus.objectName.map{"今の"+$0+"を見る"} ?? "家の中を見る"
             primary.isEnabled=ready && (focus.subject != nil || g.canVisitRoom)
             message=entry?.day.map{"\($0)日目のできごと　記録から当時へ"} ?? "今の風景で観察できます"
         }
@@ -398,6 +405,14 @@ final class HorizonPanel:NSView {
             message="\(focus.rawValue+1)日目の村を再生　実際の普及時期は村ごとに異なります"
         }
         label(note,y+82,11.5,.medium,message)
+        usage.isHidden = !(ready && live && !g.readonly && g.targetEra==nil &&
+            focus.handheld(now) != nil && g.canVisitRoom)
+        note.isHidden = !usage.isHidden
+        if !usage.isHidden {
+            usage.title="使う人を探して早送り（最長1日）"
+            usage.font = .systemFont(ofSize:12.5*k,weight:.medium)
+            usage.frame=NSRect(x:pad-3*k,y:footer+74*k,width:bw+6*k,height:31*k)
+        }
         secondary.title=entry==nil ? "その日へ":"当時へ"
         secondary.toolTip=entry?.title ?? "時代の目安となる日を、この村の記録から再生します"
         secondary.isHidden=destination==nil || g.targetEra != nil

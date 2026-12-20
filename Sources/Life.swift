@@ -372,9 +372,13 @@ extension Mesh {
             let holdsCup=s>0 && (vessel != nil || portion?.meal==false)
             // Roll the cuff back from the heel of the hand. The skin
             // continues 34 mm into the sleeve on the same forearm axis.
-            let cuff=holdsCup && detail ? wrist-hand*0.016:wrist
+            var cuff=holdsCup && detail ? wrist-hand*0.016:wrist
+            if let item=domestic?.device {
+                cuff-=hand*((detail ? 0.021:0.013)*item.hand(s).weight)
+            }
             let sleeveStart=v.count
             sleeve(shoulder,elbow,cuff,clothes,detail,false,s,holdsCup,carrySeam:domestic != nil)
+            if let domestic {domestic.device?.cuff(self,sleeveStart,domestic,s)}
             if detail,holdsCup,let center=plate ?? vessel {
                 let angle=portion?.tilt ?? tilt
                 let scale:Float=portion==nil ? 1:relative
@@ -384,7 +388,8 @@ extension Mesh {
             let carry=portion != nil
             let finger=v.count,fingerStart=i.count
             if detail,let floorArm {
-                relaxedHand(name,wrist,floorArm.fingers,s,floorArm.bend,false,normal:floorArm.palm)
+                relaxedHand(name,wrist,floorArm.fingers,s,floorArm.bend,false,
+                            normal:floorArm.palm,flex:domestic?.device?.flex(s))
             } else if detail && atSource && a.intent=="水飲み" && s>0 {
                 grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand,arm:hand,vessel:vessel,rim:crouch)
             } else if detail,let portion,!portion.meal {
@@ -407,6 +412,9 @@ extension Mesh {
                     relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
                 }
             }
+            else if let floorArm,let device=domestic?.device {
+                device.compact(self,floorArm,s,skin)
+            }
             else if let floorArm {
                 let axis=floorArm.fingers
                 sweep([(wrist,0.026,0.027),(wrist+axis*0.052,0.031,0.038),
@@ -414,6 +422,7 @@ extension Mesh {
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
             if detail {seatWrist(finger,wrist,hand)}
+            if let domestic {domestic.device?.seat(self,finger,domestic,s)}
             if reach>0,detail {
                 // The last millimetres of pad compression are in world
                 // units even on a small hand. Correct in the pre-growth

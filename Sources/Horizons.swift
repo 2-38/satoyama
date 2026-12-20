@@ -62,20 +62,25 @@ struct Horizons:Equatable {
     // Hash identity with the elapsed block, so late arrivals can pick up
     // the same activity and replay at any speed shows the same object.
     static let session=12*600
-    func indoorActivity(_ person:Person,at elapsed:Int)->DomesticActivity {
+    func indoorActivity(_ person:Person,at elapsed:Int,goal:LifeGoal?=nil)->DomesticActivity {
         guard eligible,person.species==0,let id=person.identity else {return .idle}
         let i=UInt(truncatingIfNeeded:id)
         let block=UInt(max(0,elapsed) / Self.session)
-        let n=Int((i &* 7 &+ (block &* 11)) % 12)
+        // Shift the pattern each day. A craftsperson may settle at
+        // the keyboard more often, someone who values companionship
+        // may pick up a phone or a letter.
+        let day=UInt(max(0,elapsed)/Season.day)
+        let n=Int((i &* 7 &+ (block &* 5) &+ (day &* 11)) % 12)
         if wartime || recovery {return n<6 ? .letter:n<8 ? .book:.idle}
-        if smartphone && n<5 {return .smartphone}
-        if computer == .notebook && (5...7).contains(n) {return .notebook}
+        if smartphone && (n<4 || (goal == .friends && n==9)) {return .smartphone}
+        if streetCamera && ((5...7).contains(n) || (goal == .craft && n==10)) {return .notebook}
+        if goal == .family && n==10 {return .letter}
         return n%4==0 ? .book:n%4==1 ? .letter:.idle
     }
 
-    func activityWeight(at elapsed:Int)->Float {
-        let t=max(0,elapsed)%Self.session
-        let fade=min(Float(min(t,Self.session-t))/15,1)
+    func activityWeight(at elapsed:Int,fraction:Float=1)->Float {
+        let t=max(0,Float(max(0,elapsed)%Self.session)+sat(fraction)-1)
+        let fade=min(min(t,Float(Self.session)-t)/15,1)
         return fade*fade*(3-2*fade)
     }
 }

@@ -163,7 +163,10 @@ final class Game:MTKView,MTKViewDelegate {
     var journalHeadline:JournalHeadline?
     let horizonPanel=HorizonPanel()
     var showHorizons=false
-    var targetEra:Horizons.Chapter?
+    var lastUseSearch:Int?
+    var targetEra:Horizons.Chapter? {
+        didSet {if targetEra==nil {lastUseSearch=nil}}
+    }
     let waterBudgetPanel=WaterBudgetPanel()
     var showWaterBudget=false, waterworksViewIndex = -1
     var selectedLineageID:Int?
@@ -985,7 +988,10 @@ final class Game:MTKView,MTKViewDelegate {
             } else {msg=Watch.title(w,birdSlot)+"　O 次の鳥　Esc 解除"}
         }
         if let view=outingCaption(w),until<=CACurrentMediaTime() {msg=view}
-        if let target=targetEra,replay==nil {msg="早送り中　\(target.rawValue+1)日目で停止　空白キーで中止"}
+        if let target=targetEra,replay==nil {
+            let purpose=lastUseSearch != nil ? "家で使う時に停止":"\(target.rawValue+1)日目で停止"
+            msg="早送り中　"+purpose+"　空白キーで中止"
+        }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         if let j=follow,w.people.indices.contains(j),let key=w.people[j].actorKey,
@@ -1062,7 +1068,7 @@ final class Game:MTKView,MTKViewDelegate {
                 if let g=glance, !g.clear(world) || !useTalk || speed>1 ||
                     talkTask==nil || (archive.commands.last?.tick ?? -1)>=g.start {glance=nil}
                 if let goal=targetEra,let time=archive.world.season {
-                    let remaining=goal.rawValue*Season.day-time.elapsed
+                    let remaining=(lastUseSearch ?? goal.rawValue*Season.day)-time.elapsed
                     if remaining>0 {archive.advanceCalendar(min(span,remaining),reset:false)}
                 } else if span==1 {archive.forward()} else {archive.advanceCalendar(span,reset:false)}
                 if archive.world.setting.sparrowVersion == nil { archive.upgradeSparrows() }
@@ -1071,8 +1077,12 @@ final class Game:MTKView,MTKViewDelegate {
                 follow=world.people.firstIndex{$0.actorKey==key}
             }
             if let destination=targetEra,replay==nil,world.horizons.days>=destination.rawValue {
-                stopCalendar(arrived:true)
-                break
+                if let limit=lastUseSearch {
+                    if checkedHomeUse(destination,limit) {break}
+                } else {
+                    stopCalendar(arrived:true)
+                    break
+                }
             }
         }
     }
