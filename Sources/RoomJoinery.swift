@@ -709,3 +709,34 @@ private extension Joinery {
         }
     }
 }
+
+// Use the shorter fragment program strictly inside the section. Split
+// existing ranges in place so shadow and mirror passes draw the exact
+// same triangles, in order. The lower façade, threshold and anything
+// crossing the cut retain the full scene shader.
+extension RoomCut {
+    func classified(_ mesh:Mesh,_ ranges:[DrawRange])->[DrawRange] {
+        let s=shell
+        let keep=mesh.v.map { v -> Bool in
+            guard v.n.w>=310 && v.n.w<=328 else {return false}
+            let q=s.local(v.p.xyz)
+            return q.y > -0.20 && q.y<s.height+0.07 && abs(q.x)<s.width+0.17 && abs(q.z)<s.depth+0.17
+        }
+        func local(_ k:Int)->Bool {
+            keep[Int(mesh.i[k])] && keep[Int(mesh.i[k+1])] && keep[Int(mesh.i[k+2])]
+        }
+        var pieces=[DrawRange]()
+        for r in ranges {
+            var first=r.start,inside=local(first)
+            func finish(_ end:Int) {
+                pieces.append(DrawRange(start:first,end:end,low:r.low,high:r.high,masked:r.masked,
+                                         basin:r.basin,soil:r.soil,surface:inside ? .millwork:r.surface))
+            }
+            for k in stride(from:first+3,to:r.end,by:3) where local(k) != inside {
+                finish(k);inside.toggle();first=k
+            }
+            finish(r.end)
+        }
+        return pieces
+    }
+}

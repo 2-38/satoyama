@@ -98,6 +98,27 @@ private extension Mesh {
 }
 
 extension Mesh {
+    // As with street scenes, pose inputs are immutable on the workers.
+    // Bedding deforms against its own sleeper. Join in the original order
+    // so equal-depth fibres and the skin and eyelash ranges never change.
+    func occupants(_ count:Int,parallel:Bool,_ draw:@escaping @Sendable (Mesh,Int)->Void) {
+        guard parallel,count>1,poseHistory != nil,handTrace==nil else {
+            for j in 0..<count {draw(self,j)}
+            return
+        }
+        var cast=[ActorDraw]()
+        for j in 0..<count {
+            let sheet=Mesh(instanced:instanced,strands:strands)
+            sheet.fineRoots=fineRoots;sheet.paving=paving
+            poseHistory?.buffers.take(sheet,true)
+            cast.append(ActorDraw(sheet:sheet,near:true,pet:nil,build:{draw($0,j)}))
+        }
+        ActorDraw.render(cast)
+        for actor in cast {
+            attach(actor.sheet)
+            poseHistory?.buffers.recover(actor.sheet,true)
+        }
+    }
     // A heading can point at the full well for several seconds while the
     // walker only advances a few millimetres. Match the stride to progress
     // through the crowd, leaving the archive's intention and speed intact.

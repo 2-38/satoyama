@@ -448,10 +448,10 @@ struct RoomActivity {
 private func clampStep(_ x:Float,_ limit:Float)->Float {min(limit,max(0,x))}
 
 extension RoomPlan {
-    func drawResidents(_ m:Mesh,_ w:World,_ f:Float,_ eye:V) {
-        for seat in mats {
-            let p=w.people[seat.index]
-            guard p.passage?.inside==true else {continue}
+    func drawResidents(_ m:Mesh,_ w:World,_ f:Float,_ eye:V,parallel:Bool=true) {
+        let present=mats.filter{w.people[$0.index].passage?.inside==true}
+        m.occupants(present.count,parallel:parallel) {m,k in
+            let seat=present[k]
             let facing=seat.yaw+shell.angle
             let anchor=shell.map(seat.point)+up*(shell.old || shell.stairs && shell.upper ? 0.010:0.001)
             let detailed=distance(eye,anchor)<8.25

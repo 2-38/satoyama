@@ -133,8 +133,10 @@ struct Batch {
     }
 }
 class Renderer {
-    #if DETAIL_STUDY
+    #if DETAIL_STUDY || !SAVER
     var stageClock:StageClock?
+    #endif
+    #if DETAIL_STUDY
     var isolate:Mesh?
     var rasterPhase=P.zero
     var farShadowsOnly=false,allCasters=false
@@ -215,7 +217,10 @@ class Renderer {
     var visiting:HouseVisit?
     var voyage:SpaceVoyage?
     private let orbital:OrbitalRenderer
-    private let monitorPipe:MTLRenderPipelineState
+    private let monitorPipe,joineryPipe:MTLRenderPipelineState
+    // The offscreen comparison can replay the general program and
+    // sequential actor assembly without touching a game preference.
+    var directJoinery=true
     var monitorChannel:Lookout?
     private var outdoor:Renderer?
     private var received:(post:Lookout,tick:Int)?
@@ -478,6 +483,7 @@ class Renderer {
         }
         #if !SAVER
         monitorPipe=try pipeline("monitorVS","monitorFS")
+        joineryPipe=try pipeline("sceneVS","joineryFS")
         #endif
         topsoil=try Topsoil(d,lib,url)
         #if DETAIL_STUDY
@@ -588,7 +594,7 @@ class Renderer {
         worldBatch=r.worldBatch;fittings=r.fittings;groom=r.groom;topsoil=r.topsoil
         meadow=r.meadow;patches=r.patches;water=r.water;currents=r.currents;gauze=r.gauze
         awns=r.awns;dewdrop=r.dewdrop;fin=r.fin;windshield=r.windshield
-        pool=r.pool;film=r.film;splash=r.splash;orbital=r.orbital;monitorPipe=r.monitorPipe
+        pool=r.pool;film=r.film;splash=r.splash;orbital=r.orbital;monitorPipe=r.monitorPipe;joineryPipe=r.joineryPipe
         coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter;northernShore=r.northernShore
         coastalPerimeter=r.coastalPerimeter;seafloor=r.seafloor;tile=r.tile
         baySpan=r.baySpan;bayCenter=r.bayCenter;maps=r.maps
@@ -764,7 +770,9 @@ class Renderer {
                 if openRoom?.0 != view {
                     let slice=Mesh(instanced:true)
                     Joinery(m:slice,cut:view).shell(world)
-                    openRoom=(view,Batch(slice,device))
+                    var batch=Batch(slice,device)
+                    batch.parcels=view.classified(slice,batch.parcels)
+                    openRoom=(view,batch)
                 }
                 if let openRoom {batches.append(openRoom.1)}
                 if room.shell.upper || (view.walls & 1)==0 {entries.append(j)}
@@ -843,7 +851,7 @@ class Renderer {
                 swap(&dynamic.v,&points);swap(&dynamic.i,&order)
             }
         }
-        #if DETAIL_STUDY
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("land")
         #endif
         dynamic.fineRoots=groom?.brows != nil && groom?.portrait != nil
@@ -861,8 +869,10 @@ class Renderer {
         dynamic.plumageView=ViewCone(camera,w,h,.zero)
         dynamic.paving=paving
         blast=dynamic.effects(world,fraction,camera.eye)
-        #if DETAIL_STUDY
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("fx")
+        #endif
+        #if DETAIL_STUDY
         dynamic.lifeClock=stageClock
         #endif
         if !entries.isEmpty {
@@ -881,7 +891,9 @@ class Renderer {
         }
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
         #if !SAVER
-        interior?.drawResidents(dynamic,world,fraction,camera.eye)
+        stageClock?.lap("outside")
+        interior?.drawResidents(dynamic,world,fraction,camera.eye,parallel:directJoinery)
+        stageClock?.lap("home")
         #endif
         if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
             // Keep the operator's zoom and viewing direction. At close range
@@ -905,7 +917,11 @@ class Renderer {
         let sweptEnd=dynamic.gauze?.i.count ?? 0
         #if DETAIL_STUDY
         stageClock?.actor("marine")
+        #endif
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("pose")
+        #endif
+        #if DETAIL_STUDY
         if isolate != nil {batches.removeAll()}
         let actorsMesh=isolate ?? dynamic
         #else
@@ -915,7 +931,7 @@ class Renderer {
             let (vb,ib)=uploadMesh(actorsMesh,&actorVerts,&actorIndices)
             batches.append(Batch(actorsMesh,device,dynamic:true,reusedVerts:vb,reusedIndices:ib))
         }
-        #if DETAIL_STUDY
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("upload")
         #endif
         if let id=compareLineage {
@@ -1131,7 +1147,7 @@ class Renderer {
         }
         let cmd=queue.makeCommandBuffer()!
         if let p=patches.pass(device,camera.eye,&u) {
-            #if DETAIL_STUDY
+            #if DETAIL_STUDY || !SAVER
             stageClock?.mark("sunpatch",p)
             #endif
             if let pass=cmd.makeRenderCommandEncoder(descriptor:p) {
@@ -1179,7 +1195,7 @@ class Renderer {
             if let z {
                 p.depthAttachment.texture=z; p.depthAttachment.loadAction = resume ? .load:.clear; p.depthAttachment.storeAction = .store
             }
-            #if DETAIL_STUDY
+            #if DETAIL_STUDY || !SAVER
             if let clock=stageClock {
                 let name:String
                 switch target {
@@ -1244,7 +1260,8 @@ class Renderer {
         }
         let outerApron = !world.setting.volcano && underground.mode==0 &&
             (extended || (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55)
-        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron,section:SectionSight(u,camera.eye))
+        let roomLight=SectionSight(u,camera.eye)
+        fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron,section:roomLight)
         if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
             u.pane=fittings.windowPlane(lensView)
             u.pane.y*=1-smooth(9,14,camera.radius)
@@ -1260,7 +1277,7 @@ class Renderer {
         } else if waterMirror != nil {
             waterMirror=nil;waterDepth=nil
         }
-        #if DETAIL_STUDY
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("placement")
         #endif
         let s=encoder(nil,shade)
@@ -1282,7 +1299,7 @@ class Renderer {
         }
         fittings.encode(s,primary:false,depth:true,shadowCenter:focus,shadowReach:reach)
         s.endEncoding()
-        #if DETAIL_STUDY
+        #if DETAIL_STUDY || !SAVER
         stageClock?.lap("shadow")
         #endif
         var outdoor=underground.mode==0 && compareLineage==nil
@@ -1331,6 +1348,8 @@ class Renderer {
             local.endEncoding()
             #if DETAIL_STUDY
             currentWindow=frame.settings
+            #endif
+            #if DETAIL_STUDY || !SAVER
             stageClock?.lap("detail")
             #endif
         }
@@ -1427,11 +1446,18 @@ class Renderer {
                 case .soil:state=masked ? soilClip:soil
                 case .coast:state=masked ? coastClip:coastPipe
                 case .mountain:state=masked ? mountainClip:mountainPipe
-                case .general:
+                case .general,.millwork:
+                    #if !SAVER
+                    if surface == .millwork && directJoinery && main && u.sectionOrigin.w>0 &&
+                       u.cave.x==0 && u.dive.x==0 && u.dive.w==0 {
+                        if current !== joineryPipe {e.setRenderPipelineState(joineryPipe);current=joineryPipe}
+                        return
+                    }
+                    #endif
                     // The unclipped specialization omits the interior BRDF.
                     // Even a fully visible room and the family inside it must
                     // use the same lighting as a partly clipped parcel.
-                    let complete=masked || (main && u.sectionOrigin.w>0)
+                    let complete=masked || (main && surface == .millwork)
                     state=people ? (complete ? figures:actors):(complete ? scene:opaque)
                 }
                 if current !== state {e.setRenderPipelineState(state);current=state}
@@ -1460,7 +1486,7 @@ class Renderer {
                     else {batch.draw(e,range)}
                 }
                 if batch.parcels.isEmpty || full {
-                    setShader(batch.figures,full || !main || batch.masked)
+                    setShader(batch.figures,full || !main || batch.masked || roomLight != nil)
                     if main,!batch.patches.isEmpty,let groom {
                         e.setMeshTexture(dermis,index:0)
                         groom.faces(e,batch,&u,lensView,current)
@@ -1512,7 +1538,13 @@ class Renderer {
                         } else {
                             planeClip=part.low.y<max(tide,0)+0.002
                         }
-                        clip=part.masked || planeClip
+                        #if !SAVER
+                        let local=main && part.surface == .general &&
+                            roomLight.map{!directJoinery || $0.lights(part.low,part.high)}==true
+                        #else
+                        let local=false
+                        #endif
+                        clip=part.masked || planeClip || local
                     }
                     if part.start != last || masked != clip || surface != part.surface {
                         issue();first=part.start;masked=clip;surface=part.surface
@@ -1533,7 +1565,11 @@ class Renderer {
             #endif
             let lens=trimInstances ? MirrorLens(u,tide,crop,
                                                 basin ? max(1,w/3):ref.width,basin ? max(1,h/3):ref.height):nil
-            fittings.encode(e,primary:main,cut:u.cave.x==1 || (main && u.sectionOrigin.w>0),dive:!main && u.dive.x>0,reflection:lens)
+            var cut=u.cave.x==1
+            #if !SAVER
+            if !directJoinery && main && roomLight != nil {cut=true}
+            #endif
+            fittings.encode(e,primary:main,cut:cut,dive:!main && u.dive.x>0,reflection:lens)
             if !diveClear {
                 e.setDepthStencilState(backgroundDepth)
                 e.setRenderPipelineState(main ? sky:skyReflect)
@@ -1636,7 +1672,7 @@ class Renderer {
                 }
             }
             e.endEncoding()
-            #if DETAIL_STUDY
+            #if DETAIL_STUDY || !SAVER
             stageClock?.lap(main ? "primary":basin ? "basin":"mirror")
             #endif
         }

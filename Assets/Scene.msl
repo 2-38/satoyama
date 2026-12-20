@@ -2078,6 +2078,24 @@ float3 roomLighting(int m,float3 base,float3 n,float3 p,float3 v,float2 uv,
     return result*roomOcclusion(q,norm,u)*clamp(ao,.48,1.);
 }
 
+// The classifier checks all three corners against a strict inset of
+// the convex volume used by roomLighting. Only dry opaque millwork can
+// use this path. Preserve the same shadow taps, haze, and AO response.
+fragment float4 joineryFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+        depth2d<float> shadow [[texture(0)]],depth2d<float> fineShade [[texture(31)]]) {
+    float3 p=in.p,n=normalize(in.n),view=normalize(u.eye.xyz-p);
+    int m=int(in.m+.5);
+    float dist=distance(p,u.eye.xyz);
+    float pitch=dist/(u.screen.y*1.07*u.optics.x)*rsqrt(max(.21,abs(dot(view,n))));
+    float sun=sunlight(p,n,.018,shadow,fineShade,u);
+    VistaWeather vw=vistaWeather(u);
+    sun*=cloudDapple(p,u,vw);
+    float3 color=roomLighting(m,in.c.rgb,n,p,view,in.local,float3(0.),sun,in.c.w,pitch,u);
+    float4 haze=aerialHaze(p,view,dist,m,u,vw);
+    float response=1.-.48*sun*max(0.,dot(n,u.sun.xyz))*u.sun.w*(1.-u.time.y);
+    return float4(mix(color,haze.rgb,haze.a),response*(1.-haze.a));
+}
+
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],

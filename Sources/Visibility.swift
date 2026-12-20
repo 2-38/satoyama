@@ -6,7 +6,7 @@ import simd
 // triangle, including coplanar faces. A partition never crosses a dynamic
 // relief patch. Instance templates have their own placement bounds.
 enum SurfaceKind:UInt8 {
-    case general,soil,coast,mountain
+    case general,soil,coast,mountain,millwork
 }
 struct DrawRange {
     let start,end:Int

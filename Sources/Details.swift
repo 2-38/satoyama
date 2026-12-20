@@ -9,6 +9,7 @@ struct SectionSight {
     let origin:V
     let right,axis:V
     let reach:V
+    private let lightReach:V
     let eye:V
     init?(_ u:Uniforms,_ lens:V) {
         guard u.sectionOrigin.w>0 else {return nil}
@@ -19,7 +20,15 @@ struct SectionSight {
         let vector=lens-p
         origin=p;axis=a;right=b
         reach=V(u.sectionOrigin.w,h,u.sectionWall.z)
+        // Conservative world-space bounds of the lamp, including the
+        // reveal, floor boards and sill margins of roomLighting.
+        let extent=reach+V(0.21,0.23,0.21)
+        lightReach=abs(b)*extent.x+up*extent.y+abs(a)*extent.z
         eye=V(dot(vector,b),vector.y,dot(vector,a))
+    }
+    func lights(_ low:V,_ high:V)->Bool {
+        let edge=max(low-origin,origin-high)
+        return edge.x<=lightReach.x && edge.y<=lightReach.y && edge.z<=lightReach.z
     }
     func obscures(_ point:V,_ radius:Float)->Bool {
         let p=point-origin
@@ -701,6 +710,8 @@ final class DetailLibrary {
     private var fringes=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
+    private var litByRoom=Set<Int>()
+    private var visitingRoom=false
     private var directL0=[(MTLBuffer,Int,Int,Int,Bool)]()
     private var backdrop=[Parts]()
     private var mirror=[(Batch,MTLBuffer,Int,Int)]()
@@ -929,6 +940,8 @@ final class DetailLibrary {
         mirror.removeAll(keepingCapacity:true)
         for j in reflected.indices {reflected[j].removeAll(keepingCapacity:true)}
         main.removeAll(keepingCapacity:true)
+        visitingRoom=section != nil
+        litByRoom.removeAll(keepingCapacity:true)
         directL0.removeAll(keepingCapacity:true)
         backdrop.removeAll(keepingCapacity:true)
         for j in close.indices {close[j].removeAll(keepingCapacity:true);submitted[j]=0}
@@ -1025,6 +1038,10 @@ final class DetailLibrary {
                     let lod=item.shape.limits
                     let level=pixels<lod.x ? 0:pixels<lod.y ? 1:pixels<lod.z ? 2:3
                     let j=item.shape.rawValue*4+level
+                    if let section,!litByRoom.contains(j) {
+                        let p=item.transform.anchor.xyz,d=V(repeating:item.radius*1.5+0.18)
+                        if section.lights(p-d,p+d) {litByRoom.insert(j)}
+                    }
                     close[j].append(item.transform)
                 }
             }
@@ -1133,14 +1150,14 @@ final class DetailLibrary {
         if primary {
             var current=surface
             for (model,buffer,n,index) in main where !Piece.allCases[index/4].glazing {
-                let state=leafDraws.contains(index) ? foliage:cut || !solidDraws.contains(index) ? surface:
+                let state=leafDraws.contains(index) ? foliage:cut || litByRoom.contains(index) || !solidDraws.contains(index) ? surface:
                           forestDraws.contains(index) ? forest:
                           headlandDraws.contains(index) ? headland:
                           coastDraws.contains(index) ? coast:
                           pebbleDraws.contains(index) ? pebble:
                           weedDraws.contains(index) ? weed:
                           growthDraws.contains(index) ? growth:roofDraws.contains(index) ? roof:
-                          submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
+                          visitingRoom ? surface:submergedDraws.contains(index) ? submerged:(index/4==Piece.kasa.rawValue ? straw:solid)
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 setCull(closedDraws.contains(index) ? .back : .none)
                 e.setVertexBuffer(buffer,offset:0,index:3)

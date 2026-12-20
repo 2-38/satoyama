@@ -79,6 +79,7 @@ func roomStudy(_ r:Renderer)throws {
     print("house",night.day,night.hour,lot,home.guests.count,"present")
     Study.require(!home.guests.isEmpty)
     let small=args.contains("--small")
+    if args.contains("--timing") {try benchmarkRooms(r,night,lot,small);return}
     if args.contains("--climb"),let out {try roomArrival(r,out,small,stairs:true);return}
     let aspect:Float=16/9
     func still(_ w:World,_ name:String,_ floor:Int=0,_ custom:Camera?=nil,_ outside:Bool=false)throws {
@@ -428,4 +429,87 @@ private func verifyStairs(_ world:World) {
     }
     Study.require(!signs.isEmpty && hits==75*signs.count)
     print("HOUSE_STAIR_OK",signs.sorted(),hits,"rays, max gap mm",error*1000)
+}
+
+// A/B/B/A the same village clock and lens. Compare complete 8-bit output,
+// including sun shadows, glasses, dynamic characters and camera exposure.
+private func benchmarkRooms(_ r:Renderer,_ w:World,_ lot:Int,_ small:Bool)throws {
+    let width=small ? 1920:3840,height=width*9/16
+    let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+    d.storageMode = .shared;d.usage=[.shaderRead,.renderTarget]
+    let frame=Study.value(r.device.makeTexture(descriptor:d))
+    var arch=civicVillage(false)
+    arch.advanceCalendar(365*Season.day+147)
+    let previous=r.showLandscape
+    r.showLandscape=true
+    defer {r.showLandscape=previous;r.directJoinery=true;r.visiting=nil}
+    let place=HouseVisit(lot:lot,floor:0)
+    let shell=Study.value(RoomShell(w,place))
+    let stages=CommandLine.arguments.contains("--stages")
+    let check=CommandLine.arguments.contains("--light-check")
+    if stages {r.stageClock=try StageClock(r.device)}
+    defer {r.stageClock=nil}
+    var worst:Double=0,highest=0
+    for name in ["night","day","close","upper","desk"] {
+        var village=w
+        var view=place
+        r.studySunHour=name=="night" ? 2:11.78
+        var look=shell.view(aspect:16.0/9.0)
+        if name=="close" {
+            look=Camera(center:shell.map(V(-0.24,0.96,-0.69)),yaw:shell.angle+0.82,pitch:0.29,radius:2.31)
+        }
+        if name=="upper" {
+            village.lots[lot].use = .home;village.lots[lot].homeStyle = .twoStorey
+            village.lots[lot].renewal=nil
+            view.floor=1
+            look=Study.value(RoomShell(village,view)).view(aspect:16.0/9.0)
+        }
+        if name=="desk" {
+            r.region(arch.region,arch.origin)
+            village=arch.world
+            let table=Study.value(HomeObservation.tabletop(village,.notebook))
+            view=table.place;look=table.lens;r.studySunHour=nil
+        }
+        r.camera=look;r.visiting=view
+        var prior=[UInt8]()
+        for direct in (stages ? [true]:check ? [false,true]:[false,true,true,false]) {
+            r.directJoinery=direct
+            var gpu=[Double](),cpu=[Double]()
+            for i in 0..<(check ? 4:14) {
+                try autoreleasepool {
+                    if i>=3 {r.stageClock?.begin()}
+                    let t=CACurrentMediaTime()
+                    let cmd=r.draw(village,frame)
+                    let submit=1000*(CACurrentMediaTime()-t)
+                    cmd.commit()
+                    cmd.waitUntilCompleted()
+                    if let error=cmd.error {throw error}
+                    if i>=3 {
+                        try r.stageClock?.finish()
+                        gpu.append(1000*(cmd.gpuEndTime-cmd.gpuStartTime))
+                        cpu.append(submit)
+                    }
+                }
+            }
+            var data=[UInt8](repeating:0,count:width*height*4)
+            data.withUnsafeMutableBytes{
+                frame.getBytes($0.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
+            }
+            var sum=0,peak=0,deltas=0
+            if prior.isEmpty {prior=data}
+            for i in data.indices {
+                let delta=abs(Int(data[i])-Int(prior[i]))
+                peak=max(delta,peak)
+                if delta>1 {deltas+=1}
+                sum+=delta
+            }
+            let mae=Double(sum)/Double(width*height*3)
+            highest=max(highest,peak);worst=max(worst,mae)
+            r.stageClock?.report(name)
+            print("ROOM_AB",name,width,direct,"cpu",String(format:"%.2f",cpu.sorted()[cpu.count/2]),
+                  "gpu",String(format:"%.2f",gpu.sorted()[gpu.count/2]),"max",peak,"over1",deltas,"mae",mae)
+            fflush(stdout)
+        }
+    }
+    Study.require(worst<0.0001 && highest<=2,"changed room lighting")
 }
