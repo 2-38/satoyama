@@ -23,12 +23,26 @@ REQUIRED_BIRD_FORMS = (
 )
 
 
+FLOAT32_MAX = 3.4028234663852886e38
+INT64_MIN = -(1 << 63)
+INT64_MAX = (1 << 63) - 1
+
+
 def is_finite_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
+def is_float32_number(value: object) -> bool:
+    return is_finite_number(value) and abs(float(value)) <= FLOAT32_MAX
 
 
 def is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    return isinstance(value, int) and not isinstance(value, bool) and INT64_MIN <= value <= INT64_MAX
 
 
 class AssetsContractTests(unittest.TestCase):
@@ -49,7 +63,7 @@ class AssetsContractTests(unittest.TestCase):
                     values = entry.get(field)
                     self.assertIsInstance(values, list)
                     self.assertEqual(len(values), 12, f"{region}.{field} must have 12 monthly values")
-                    self.assertTrue(all(is_finite_number(v) for v in values))
+                    self.assertTrue(all(is_float32_number(v) for v in values))
                 for month in range(12):
                     self.assertGreaterEqual(entry["tmax"][month], entry["tmin"][month])
                     self.assertGreaterEqual(entry["ppt"][month], 0)
@@ -93,7 +107,7 @@ class AssetsContractTests(unittest.TestCase):
                 for row in rows:
                     self.assertIsInstance(row, list)
                     self.assertEqual(len(row), 12)
-                    self.assertTrue(all(is_finite_number(weight) for weight in row))
+                    self.assertTrue(all(is_float32_number(weight) for weight in row))
 
     def test_bird_forms_include_all_required_species_with_positive_dimensions(self) -> None:
         forms = self.load_asset("BirdForm.json")
@@ -109,12 +123,12 @@ class AssetsContractTests(unittest.TestCase):
                 self.assertTrue(entry["ja"].strip())
                 for field in ("lengthMM", "tailMM", "culmenMM", "billWidthMM", "billDepthMM", "tarsusMM"):
                     value = entry.get(field)
-                    self.assertTrue(is_finite_number(value) and value > 0, f"{species}.{field}={value!r}")
+                    self.assertTrue(is_float32_number(value) and value > 0, f"{species}.{field}={value!r}")
                 for optional_field in ("spanMM", "naresMM"):
                     value = entry.get(optional_field)
                     if value is not None:
                         self.assertTrue(
-                            is_finite_number(value) and value > 0,
+                            is_float32_number(value) and value > 0,
                             f"{species}.{optional_field}={value!r}",
                         )
 
@@ -153,10 +167,10 @@ class AssetsContractTests(unittest.TestCase):
                 for vertex in vertices:
                     self.assertIsInstance(vertex, list)
                     self.assertEqual(len(vertex), 9)
-                    self.assertTrue(all(is_finite_number(v) for v in vertex))
-                vertex_count = len(vertices)
+                    self.assertTrue(all(is_float32_number(v) for v in vertex))
+                vertex_limit = min(len(vertices), 1 << 32)
                 for idx in indices:
-                    self.assertTrue(is_int(idx) and 0 <= idx < vertex_count, f"{filename} index out of bounds: {idx}")
+                    self.assertTrue(is_int(idx) and 0 <= idx < vertex_limit, f"{filename} index out of bounds: {idx}")
 
         shoots = self.load_asset("sugiShoots.json")
         self.assertIsInstance(shoots, list)
@@ -164,7 +178,20 @@ class AssetsContractTests(unittest.TestCase):
         for row in shoots:
             self.assertIsInstance(row, list)
             self.assertEqual(len(row), 12)
-            self.assertTrue(all(is_finite_number(v) for v in row))
+            self.assertTrue(all(is_float32_number(v) for v in row))
+
+    def test_numeric_predicates_enforce_swift_float32_and_int64_bounds(self) -> None:
+        self.assertTrue(is_float32_number(FLOAT32_MAX))
+        self.assertTrue(is_float32_number(-FLOAT32_MAX))
+        self.assertFalse(is_float32_number(1e100))
+        self.assertFalse(is_float32_number(-1e100))
+        self.assertFalse(is_finite_number(10**400))
+        self.assertFalse(is_float32_number(True))
+        self.assertTrue(is_int(INT64_MIN))
+        self.assertTrue(is_int(INT64_MAX))
+        self.assertFalse(is_int(INT64_MAX + 1))
+        self.assertFalse(is_int(INT64_MIN - 1))
+        self.assertFalse(is_int(False))
 
 
 if __name__ == "__main__":
