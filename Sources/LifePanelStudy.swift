@@ -26,6 +26,7 @@ func lifePanelStudy(_ r: Renderer) throws {
     mainMenu.addItem(appItem)
     app.mainMenu = mainMenu
     let game = Game(r, true), encoder = JSONEncoder()
+    Study.require(game.sceneryFeed.inMemory, "observation study must never write user preferences")
     defer { game.sceneryFeed.clearTestPreferences() }
     game.isPaused = true
     game.store = Store(url: tmp.appendingPathComponent("village.plist"))

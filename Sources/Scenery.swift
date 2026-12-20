@@ -380,21 +380,40 @@ struct Scenery:Codable {
         guard let minimal=try? encoder.encode(picture),minimal.count<524288 else {return nil}
         return minimal
     }
-    static func share(_ value:Scenery?,test:UUID?=nil)->Bool {
-        guard let prefs=preferences(test) else {return false}
-        if let value {
-            guard let data=value.encoded() else {
-                prefs.removeObject(forKey:key)
-                _=prefs.synchronize()
-                return false
-            }
-            prefs.set(data,forKey:key)
-        } else {prefs.removeObject(forKey:key)}
-        return prefs.synchronize()
-    }
 }
 
 #if !SAVER
+// Single-process studies must not create ByHost files in the user's
+// preferences. Only an explicit --saver-fixture UUID needs persistence
+// across processes. All three destinations use the same writer below.
+private protocol SceneryPreferences: AnyObject {
+    func set(_ value:Any?,forKey key:String)
+    func removeObject(forKey key:String)
+    func data(forKey key:String)->Data?
+    func bool(forKey key:String)->Bool
+    func synchronize()->Bool
+}
+extension UserDefaults:SceneryPreferences {}
+
+private final class StudyPreferences:SceneryPreferences {
+    private let lock=NSLock()
+    private var values=[String:Any]()
+    func set(_ value:Any?,forKey key:String) {
+        lock.lock();defer{lock.unlock()}
+        values[key]=value
+    }
+    func removeObject(forKey key:String) {set(nil,forKey:key)}
+    func data(forKey key:String)->Data? {
+        lock.lock();defer{lock.unlock()}
+        return values[key] as? Data
+    }
+    func bool(forKey key:String)->Bool {
+        lock.lock();defer{lock.unlock()}
+        return values[key] as? Bool ?? false
+    }
+    func synchronize()->Bool {true}
+}
+
 // Serialize normal updates, explicit disable/reset and termination flush.
 final class SceneryFeed {
     private let queue=DispatchQueue(label:"run.kan.satoyama.scenery",qos:.utility)
@@ -417,29 +436,68 @@ final class SceneryFeed {
         stateLock.lock();defer{stateLock.unlock()}
         return writeGeneration==token
     }
-    var isolated:Bool {test != nil}
+    private let memory:StudyPreferences?
+    var inMemory:Bool {memory != nil}
+    var isolated:Bool {inMemory || test != nil}
+    private var destination:SceneryPreferences? {
+        if let memory {return memory}
+        return Scenery.preferences(test)
+    }
+    private func write(_ value:Scenery?)->Bool {
+        guard let prefs=destination else {return false}
+        let data=value?.encoded()
+        if let data {prefs.set(data,forKey:Scenery.key)}
+        else {prefs.removeObject(forKey:Scenery.key)}
+        // An oversized record must erase its predecessor even on failure.
+        let stored=prefs.synchronize()
+        return stored && (value == nil || data != nil)
+    }
+    func writeForStudy(_ value:Scenery?)->Bool {
+        guard inMemory else {return false}
+        return queue.sync {write(value)}
+    }
     private(set) var reduceTravel:Bool
     func setTravel(_ reduced:Bool){
         reduceTravel=reduced
         queue.sync {
-            guard let prefs=Scenery.preferences(test) else {return}
+            guard let prefs=destination else {return}
             if reduced {prefs.set(true,forKey:Scenery.motionKey)}
             else {prefs.removeObject(forKey:Scenery.motionKey)}
             _=prefs.synchronize()
         }
     }
     func previewRecord()->(data:Data?,reduced:Bool) {
-        (enabled ? Scenery.readShared(test).data:nil,reduceTravel)
+        if let memory {return (enabled ? memory.data(forKey:Scenery.key):nil,reduceTravel)}
+        return (enabled ? Scenery.readShared(test).data:nil,reduceTravel)
     }
-    private let prefs:UserDefaults
+    private let prefs:SceneryPreferences
     private(set) var enabled:Bool
-    init(test:UUID?=nil){
+    init(test:UUID?=nil,inMemory:Bool=false){
+        precondition(!inMemory || test==nil)
         self.test=test
-        prefs=test.map{UserDefaults(suiteName:Scenery.suite+".control."+$0.uuidString)!} ?? .standard
+        if inMemory {
+            let storage=StudyPreferences()
+            memory=storage
+            prefs=storage
+            enabled=true
+            reduceTravel=false
+            return
+        }
+        memory=nil
+        prefs=test.map{UserDefaults(suiteName:Scenery.suite+".control."+$0.uuidString)!} ?? UserDefaults.standard
         enabled = !prefs.bool(forKey:"saverSharingDisabled")
         reduceTravel=Scenery.preferences(test)?.bool(forKey:Scenery.motionKey) ?? false
     }
     func clearTestPreferences(){
+        if let memory {
+            _=bumpGeneration()
+            queue.sync {
+                memory.removeObject(forKey:Scenery.key)
+                memory.removeObject(forKey:Scenery.motionKey)
+                memory.removeObject(forKey:pref)
+            }
+            return
+        }
         guard let test else {return}
         UserDefaults.standard.removePersistentDomain(forName:Scenery.suite+".control."+test.uuidString)
     }
@@ -481,14 +539,14 @@ final class SceneryFeed {
         if !urgent && !changed && tick==a.world.tick {return}
         last=now;events=a.commands.count;tick=a.world.tick;seed=a.origin;publishedViewpoints=stops
         let token=bumpGeneration()
-        let world=a.world,region=a.region,test=self.test
+        let world=a.world,region=a.region
         let trail=motion
         let write={ [weak self] in
             guard let self,self.isCurrentGeneration(token) else {return}
             var scene=Scenery(world,region,viewpoints:stops.isEmpty ? nil:stops)
             if trail.count>1 {scene.motion=trail}
             guard self.isCurrentGeneration(token) else {return}
-            _=Scenery.share(scene,test:test)
+            _=self.write(scene)
         }
         if flush {queue.sync(execute:write)} else {queue.async(execute:write)}
     }
@@ -501,7 +559,7 @@ final class SceneryFeed {
         let token=bumpGeneration()
         return queue.sync{
             guard self.isCurrentGeneration(token) else {return true}
-            return Scenery.share(on ? Scenery(a.world,a.region,viewpoints:stops.isEmpty ? nil:stops):nil,test:test)
+            return self.write(on ? Scenery(a.world,a.region,viewpoints:stops.isEmpty ? nil:stops):nil)
         }
     }
 }

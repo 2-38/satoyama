@@ -223,16 +223,17 @@ func viewpointTourStudy(_ r: Renderer) throws {
     print("scenery_privacy_size_compat_ok bytes=\(sharedData.count) views=\(sharedViews.count)")
 
     // 4b. Oversized / unencodable Scenery failure must clear prior shared data rather than leaving stale viewpoints!
-    let failSuite = UUID()
-    defer { _ = Scenery.share(nil, test: failSuite) }
-    Study.require(Scenery.share(decodedShared, test: failSuite))
-    Study.require(Scenery.readShared(failSuite).data != nil)
+    let scratch = SceneryFeed(inMemory: true)
+    Study.require(g.sceneryFeed.inMemory && scratch.previewRecord().data == nil)
+    Study.require(scratch.writeForStudy(decodedShared))
+    Study.require(scratch.previewRecord().data != nil)
     var oversized = Scenery(g.world, bay, viewpoints: sharedViews)
     oversized.heights = Data(repeating: 1, count: 600_000)
     Study.require(oversized.encoded() == nil, "600KB heights payload must exceed 512KiB budget")
-    Study.require(!Scenery.share(oversized, test: failSuite), "share of oversized Scenery must return false")
-    Study.require(Scenery.readShared(failSuite).data == nil,
+    Study.require(!scratch.writeForStudy(oversized), "share of oversized Scenery must return false")
+    Study.require(scratch.previewRecord().data == nil,
                   "failed Scenery.share must clear prior shared record so stale viewpoints cannot persist")
+    Study.require(g.sceneryFeed.previewRecord().data == sharedData, "study records crossed between games")
     // Invalid (NaN) viewpoint passed into Scenery.init must be dropped cleanly without poisoning valid scene.
     let nanScenery = Scenery(g.world, bay, viewpoints: [TourPose(center: V(.nan, 1, 0), yaw: 0, pitch: 0.3, radius: 10)])
     Study.require(nanScenery.viewpoints == nil && nanScenery.encoded() != nil)

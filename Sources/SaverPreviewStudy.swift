@@ -1,7 +1,7 @@
 import AppKit
 
 extension Game {
-    // A private ScreenSaverDefaults module and a synthetic archive only.
+    // Process-local scenery preferences and a synthetic archive only.
     // Capture this process's own windows. Don't activate the system saver.
     func saverPreviewStudy(){
         Study.require(testing && sceneryFeed.isolated)

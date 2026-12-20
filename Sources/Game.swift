@@ -179,7 +179,7 @@ final class Game:MTKView,MTKViewDelegate {
     let gate=DispatchSemaphore(value:3)
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
-        sceneryFeed=SceneryFeed(test:test ? UUID():nil)
+        sceneryFeed=SceneryFeed(inMemory:test)
         residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
         trackpadScrollPans = test ? true:(UserDefaults.standard.object(forKey:"satoyama-trackpad-pan") as? Bool ?? true)
