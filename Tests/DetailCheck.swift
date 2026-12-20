@@ -5893,7 +5893,121 @@ final class StageClock {
         Study.require(corrected==0 && maxHeight<0.106)
     }
 
+    static func rapidGeometry() {
+        let m=Mesh(instanced:true)
+        StoneRun.bank(m)
+        validate(m)
+        let test=World(seed:9)
+        let views=RiverView.allCases.map{$0.camera(in:test)}
+        for seed in 0..<60 {
+            var w=World(seed:UInt64(seed),setting:Setting(coastline:seed%2==0))
+            w.tick=seed*197
+            for (mode,camera) in zip(RiverView.allCases,views) {
+                let actual=mode.camera(in:w)
+                let eye=actual.eye,p=P(eye.x,eye.z)
+                Study.require(eye==camera.eye && actual.center==camera.center)
+                Study.require(eye.y>ground(p)+0.11 && bank(p)<1.21)
+                Study.require(mode == .underwater ? eye.y < -0.108:eye.y>0.108)
+                Study.require(distance(eye,actual.aboveGround(w).eye)<0.0001)
+            }
+        }
+        var branchRoom:Float=10
+        for item in m.parts where item.shape == .spray || item.shape == .limb {
+            let c=item.transform.anchor.xyz
+            if c.y+item.radius>1.28 {
+                branchRoom=min(branchRoom,abs(c.x-stream(c.z))-item.radius*1.12)
+            }
+        }
+        print("rapids flight clearance",branchRoom)
+        Study.require(branchRoom>0.65)
+        let rocks=m.parts.filter{$0.shape == .pebble}
+        let ledges=Set(StoneRun.ledges.map{$0.seat})
+        var roof:Float = -1, clearance:Float=2, trail:Float=0, seat:Float = -5
+        for level in 0...3 {
+            let model=Piece.pebble.shape(level)
+            var supported=0
+            for rock in rocks {
+                let a=rock.transform,c=a.anchor.xyz
+                var base:Float=3
+                for v in model.v {
+                    let q=v.p.xyz
+                    let gain=0.92+0.065*sin(a.anchor.w+dot(q,V(3,5,-4)))
+                    let p=c+gain*(a.x.xyz*q.x+a.y.xyz*q.y+a.z.xyz*q.z)
+                    base=min(base,p.y-ground(P(p.x,p.z)))
+                    if abs(p.x-stream(p.z))<1.1 {roof=max(roof,p.y)}
+                    trail=max(trail,abs(p.x))
+                    for view in views {clearance=min(clearance,distance(p,view.eye))}
+                }
+                if ledges.contains(c) {supported+=1;seat=max(seat,base)}
+            }
+            Study.require(supported==ledges.count)
+        }
+        print("rapids rock support, bird lane, trail extent, lens clearance",seat,roof,trail,clearance)
+        Study.require(seat < -0.002 && roof<0.60 && trail<3.60 && clearance>0.035)
+        let w=WaterSheet.flowWidth,h=WaterSheet.flowHeight
+        var a=[UInt8](repeating:0,count:w*h*4),b=a
+        let first=WaterSheet.flowMap(&a),second=WaterSheet.flowMap(&b)
+        Study.require(first.count>100 && first==second && a==b)
+        for p in first {
+            Study.require(p.y < -6.24 && p.y > -16.53 && bank(P(p.x,p.y))<1.74)
+            Study.require((0...1).contains(p.z) && (0...1).contains(p.w))
+        }
+        var plus=0,minus=0
+        for i in 0..<(w*h) {
+            if a[4*i+2]>158 {plus+=1}
+            if a[4*i+2]<98 {minus+=1}
+            if i/w>=17*32 {Study.require(a[4*i+2]==128 && a[4*i+3]==128)}
+        }
+        print("rapids spray sites",first.count,"divergence",plus,minus,"frond triangles",m.i.count/3)
+        Study.require(plus>100 && minus>100)
+    }
+
+    static func rapidImages() throws {
+        rapidGeometry()
+        let device=Study.value(MTLCreateSystemDefaultDevice())
+        let r=try Renderer(device)
+        let w=768,h=432
+        let spec=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
+        spec.usage=[.renderTarget,.shaderRead];spec.storageMode = .shared
+        let out=Study.value(device.makeTexture(descriptor:spec))
+        let clock=CivilOrigin(Date(timeIntervalSince1970:1_781_413_200),TimeZone(secondsFromGMT:32400)!)
+        var scene=World(seed:9,setting:Setting(origin:clock,coastline:true))
+        r.region(Region.japan(false),9)
+        r.showScale=false
+        for _ in 0..<35 {scene.step()}
+        var later=scene
+        for _ in 0..<4 {later.step()}
+        func frame(_ world:World,_ mode:RiverView,_ full:Bool=false)->[UInt8] {
+            WaterSheet.fullMirror=full
+            defer {WaterSheet.fullMirror=false}
+            r.resetWeatherBlend()
+            r.camera=mode.camera(in:world)
+            let cmd=r.draw(world,out)
+            cmd.commit();cmd.waitUntilCompleted()
+            Study.require(cmd.status == .completed && cmd.error==nil)
+            var bytes=[UInt8](repeating:0,count:w*h*4)
+            out.getBytes(&bytes,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0)
+            return bytes
+        }
+        for mode in RiverView.allCases {
+            let start=frame(scene,mode),next=frame(later,mode),replay=frame(scene,mode)
+            let full=frame(scene,mode,true)
+            var active=0,repeated=0,error=0
+            for i in stride(from:0,to:w*h*4,by:4) {
+                if abs(Int(start[i+1])-Int(next[i+1]))>3 {active+=1}
+                for c in i...(i+2) {
+                    if start[c] != replay[c] {repeated+=1}
+                    error=max(error,abs(Int(start[c])-Int(full[c])))
+                }
+            }
+            print("rapids",mode,"changing pixels",active,"replay differences",repeated,"full mirror max",error)
+            Study.require(active>w*h/50 && repeated==0 && error<=2)
+        }
+    }
+
+
     static func meadowTest() {
+        rapidGeometry()
         let m=Mesh(instanced:true)
         var seeds=RNG(seed:881)
         m.shore(&seeds,unbuilt:true)
@@ -6665,6 +6779,8 @@ final class StageClock {
 
     static func run() throws {
         var args=Array(CommandLine.arguments.dropFirst()).filter{$0 != "--lens-only"}
+        if args.first=="--domestic-fit" {domesticFit(Array(args.dropFirst()));return}
+        if args.first=="--domestic-study" {try domesticStudy(Array(args.dropFirst()));return}
         if args.first=="--portrait-traffic" {portraitTraffic();return}
         if args.first=="--portrait-projection" {portraitProjectionTest();return}
         if args.first=="--album" {try albumTest(args.contains("--write"));return}
@@ -6673,6 +6789,7 @@ final class StageClock {
         if args.first=="--profile-fit" {try profileStudy(args.contains("--write"));return}
         if args.first=="--room-fit" {roomTest(args.contains("--write"));return}
         if args==["--channel-fit"] {channelTest();return}
+        if args==["--rapids-fit"] {try rapidImages();return}
         if args==["--meadow-fit"] {meadowTest();return}
         if args==["--stream-fit"] {streamTest();return}
         if args==["--spring-fit"] {springFit();return}
@@ -7385,6 +7502,496 @@ final class StageClock {
             if let sun=renderer.currentWindow {print("sun",key,"mm",sun.x*1000,"strength",sun.z)}
             print("time",key,frames,"cpu",stats(cpu),"gpu",stats(gpu),"serial",stats(wall))
             fflush(stdout)
+        }
+    }
+}
+
+// Render production garments, faces, rigs and bedding on a level swatch.
+// The scene clock is held fixed for reproducible lighting. Animation uses
+// the actual subject clock, including sub-tick interpolation.
+private struct DomesticStudy {
+    var world:World
+    let index:Int
+    let subject:String
+    let anchor=V(8,2,0)
+    init(_ name:String,_ modern:Bool=true,_ seed:UInt64=81) {
+        var w=World(seed:seed)
+        w.pets()
+        w.era=modern ? 3:0
+        let species=["dog","pup"].contains(name) ? 1:["cat","kitten"].contains(name) ? 2:0
+        let female=name=="woman" || name=="kid"
+        let index=w.people.firstIndex{a in
+            a.species==species && (species != 0 || w.resident(a)?.female==female)
+        } ?? Study.value(w.people.firstIndex{$0.species==species})
+        w.people[index].passage=Doorway(lot:0,step:Doorway.frames)
+        self.index=index
+        world=w;subject=name
+    }
+    var id:Int {world.people[index].identity ?? world.people[index].pet?.id ?? index}
+    mutating func moment(_ seconds:Double)->Float {
+        let tenths=seconds*10
+        let tick=Int(tenths.rounded(.up))
+        world.tick=tick
+        if let i=world.people[index].identity {
+            let years=subject=="baby" ? 0:subject=="kid" ? 7:subject=="elder" ? 78:32
+            world.lineage?.members[i].born=tick-years*yearTicks
+        } else {
+            let juvenile=subject=="pup" || subject=="kitten"
+            world.people[index].pet?.born=tick-(juvenile ? 1140:25711)
+        }
+        return Float(tenths-Double(tick)+1)
+    }
+
+    func floor(_ mesh:Mesh) {
+        mesh.pose(anchor)
+        mesh.box(V(0,-0.075,0),V(62,0.052,62),rgb(0xafa88e),9)
+        for j in -8...8 {
+            for k in -13...13 {
+                let center=V(1.58*Float(j)+(k%2==0 ? 0:0.79),-0.023,0.79*Float(k))
+                let n=FaceRhythm(j,k).value(7)
+                mesh.box(center,V(1.578,0.046,0.788),rgb(0xafa88e)*(0.93+0.087*n),9)
+                for side:Float in [-1,1] {
+                    let edge=center+V(0,0.0228,0.376*side)
+                    mesh.box(edge,V(1.578,0.0007,0.036),rgb(0x596054),9)
+                }
+            }
+        }
+        mesh.pose()
+    }
+}
+
+extension DetailCheck {
+    static func domesticFit(_ flags:[String]) {
+        if flags.contains("--motion") {domesticContinuity(flags);return}
+        if flags.contains("--bench") {domesticCost();return}
+        let full=flags.contains("--full")
+        let trace=flags.contains("--trace")
+        let subjects=full ? ["man","woman","elder","kid","baby","dog","cat","pup","kitten"]:
+                            ["man","woman","kid","baby","dog","cat"]
+        let saves=full ? [UInt64(81),13,345]:[UInt64(81)]
+        var checks=0,vertexCount=0
+        var lowest:Float=0,widest:Float=0,longest:Float=0
+        var retained=0,clipped=0,holds=0
+        var furthest:Float=0,inside=Float.infinity,highestPaw:Float=0
+        var clearance=Float.infinity,pillowMin=Float.infinity,pillowMax = -Float.infinity
+        for seed in saves {
+            for who in subjects {
+                for detail in [false,true] {
+                    var data=DomesticStudy(who,detail,seed)
+                    let index=data.index
+                    let t=DomesticPose.change(data.id,2)
+                    let fraction=data.moment(t-6)
+                    let w=data.world
+                    let size=DomesticPose.footprint(w,index)
+                    let support=DomesticPose.support(w,index)
+                    let floor=V(5,1.18,1.83),yaw:Float=0.642
+                    let vacant=Mesh(instanced:true,strands:detail)
+                    vacant.householdBedding(w,index,at:floor,facing:yaw,detail:detail)
+                    validate(vacant)
+                    let forward=dir(yaw),right=cross(up,forward)
+                    func local(_ p:V)->V {
+                        let a=p-floor
+                        return V(dot(a,right),a.y,dot(a,forward))
+                    }
+                    for p in vacant.v {
+                        let v=local(p.p.xyz)
+                        Study.require(abs(v.x)<0.5*size.x+0.0001 && abs(v.z)<0.5*size.y+0.0001,
+                                      "bedding exceeds footprint \(who) \(size) \(v)")
+                        Study.require(v.y >= -0.0001)
+                    }
+                    let walker=Mesh(instanced:true,strands:detail)
+                    walker.householdWalker(w,index,fraction,at:floor+up*support,facing:yaw,
+                                           gait:0,pace:0,detail:detail)
+                    validate(walker)
+                    let n=full ? 17:5
+                    var deep:Float=0,wide:Float=0,long:Float=0
+                    var frames=0
+                    for k in 0...(3*n) {
+                        let phase=Float(k)/Float(n)
+                        let s=sat(phase),r=sat(phase-1)
+                        let f=data.moment(t-6+12*Double(sat(phase-2)))
+                        let w=data.world
+                        let mesh=Mesh(instanced:true,strands:detail)
+                        mesh.pose(V(1,1,1),1.25)
+                        let start=mesh.forward
+                        let pose=DomesticPose(w,index,f,s,r),bed=Bedding(pose,detail)
+                        mesh.assembleHousehold(w,index,pose,floor,yaw,detail,bed)
+                        validate(mesh)
+                        Study.require(mesh.footprints.isEmpty && mesh.base==V(1,1,1) && mesh.forward==start)
+                        Study.require(!mesh.parts.contains{$0.shape == .tabi || $0.shape == .leatherBoot})
+                        let body=mesh.v.dropLast(vacant.v.count)
+                        Study.require(!body.isEmpty)
+                        if k==0 {
+                            Study.require(walker.v.count==body.count)
+                            for (a,b) in zip(vacant.v,mesh.v.suffix(vacant.v.count)) {
+                                Study.require(a.p==b.p,"standing resident moved bedding \(who)")
+                            }
+                            for (a,b) in zip(walker.v,body) {
+                                Study.require(a.p==b.p && a.c==b.c && a.n==b.n,"walker junction \(who)")
+                            }
+                        }
+                        var low=Float.infinity,high:Float=0,side:Float=0,end:Float=0,tag:Float=0
+                        var p=V.zero
+                        for v in body {
+                            let q=local(v.p.xyz)
+                            side=max(side,abs(q.x))
+                            end=max(end,abs(q.z))
+                            high=max(high,q.y)
+                            if q.y<low {p=q;low=q.y;tag=v.n.w}
+                        }
+                        if trace {
+                            print("body",who,detail ? "near":"far",phase,"limits",side,end,low-support,high,"lowest",tag,p)
+                        }
+                        wide=max(wide,side-size.x*0.5)
+                        long=max(long,end-size.y*0.5)
+                        deep=min(deep,low-support)
+                        let fit=bed.clearance(mesh,body.count,floor,yaw)
+                        if detail && !pose.baby && pose.species==0 && r>0.395 && r<0.605 {
+                            holds+=1;furthest=max(furthest,length(fit.grab))
+                        }
+                        if trace && fit.grab.x.isFinite {
+                            print("grasp",who,r,"edge mm",fit.grab*1000,"distance",length(fit.grab)*1000)
+                        }
+                        retained+=fit.tested;clipped+=fit.pierced
+                        clearance=min(clearance,fit.minimum);inside=min(inside,fit.back)
+                        if fit.head.isFinite && r==1 {
+                            pillowMin=min(pillowMin,fit.head);pillowMax=max(pillowMax,fit.head)
+                        }
+                        if trace && (fit.pierced>0 || r==1 && fit.head.isFinite) {
+                            print("clearance",who,detail ? "near":"far",phase,"pierced",fit.pierced,
+                                  "of",fit.tested,"mm",fit.minimum*1000,"pillow",fit.head*1000)
+                        }
+                        if r==1 {
+                            Study.require(pose.shut==1)
+                            if pose.species != 0 {
+                                let eyes=mesh.i.contains { index in
+                                    let value=mesh.v[Int(index)].n.w
+                                    return value>40.9 && value<42.4
+                                }
+                                Study.require(!eyes,"open eyes during sleep")
+                                if k==2*n {
+                                    let family=pose.species==2 ? "cat":"dog"
+                                    let rig=Study.value(QuadRig.get(family+(detail ? "Near":"Far")))
+                                    var y=Array(repeating:Float.infinity,count:rig.bones.count)
+                                    for (j,weights) in rig.skin.enumerated() {
+                                        let segment=Int(weights.j0)
+                                        let height=1000*(local(mesh.v[j].p.xyz).y-support)
+                                        y[segment]=min(y[segment],height)
+                                    }
+                                    for paw in PawPads.feet {highestPaw=max(highestPaw,y[paw.rawValue])}
+                                    Study.require(y[0]<9 && y[2]<11,"floating pelvis or chest \(who)")
+                                    if trace {
+                                        let joints=y.map{$0.isFinite ? String(format:"%.2f",$0):"-"}
+                                        print("joint",who,detail ? "near":"far",joints.joined(separator:" "))
+                                    }
+                                }
+                            } else {
+                                Study.require(EyeMotion(pose.time,pose.id,pose.face,nil,shut:pose.shut).lids>0.9999)
+                            }
+                        }
+                        checks+=1;vertexCount+=mesh.v.count;frames+=1
+                    }
+                    print("domestic",who,detail ? "near":"far","seed",seed,"id",data.id,"frames",frames,
+                          "m",size.x,size.y,"surface mm",1000*support,"margin mm",1000*wide,1000*long,1000*deep)
+                    lowest=min(lowest,deep);widest=max(widest,wide);longest=max(longest,long)
+                }
+            }
+        }
+        Study.require(widest<0.0002 && longest<0.0002,"body exceeds assigned sleeping place")
+        Study.require(lowest > -0.012,"body below cushion surface")
+        Study.require(holds>0 && furthest<0.012,"fingers missed quilt edge \(furthest)")
+        Study.require(highestPaw<5,"floating paw \(highestPaw)")
+        Study.require(inside.isFinite && inside > -0.003,"body deeply through quilt backing")
+        Study.require(retained>0 && clipped==0 && clearance>0.001,"body through quilt")
+        Study.require(pillowMin > -0.019 && pillowMax<0.005 && pillowMax.isFinite,"pillow contact")
+        print("domestic checked",checks,"vertices",vertexCount,"excess mm",widest*1000,longest*1000,
+              "contact mm",lowest*1000,"coverage",retained,"pierced",clipped,"mm",clearance*1000,
+              "pillow min max mm",pillowMin*1000,pillowMax*1000,"holds",holds,"max mm",furthest*1000,
+              "inside mm",inside*1000,"highest paw mm",highestPaw)
+    }
+
+    // Mesh construction only. No GPU, no scene, no presentation wait.
+    static func domesticCost() {
+        for subject in ["man","dog","cat"] {
+            for detail in [false,true] {
+                var data=DomesticStudy(subject)
+                let t=DomesticPose.change(data.id,2)
+                for state in ["empty","walk","seat","rest"] {
+                    var times=[Double]()
+                    var vertices=0
+                    for frame in 0..<35 {
+                        let f=data.moment(t-0.55+Double(frame)/30)
+                        let w=data.world,index=data.index
+                        let start=DispatchTime.now().uptimeNanoseconds
+                        let mesh=Mesh(instanced:true,strands:detail)
+                        switch state {
+                        case "empty":
+                            mesh.householdBedding(w,index,at:.zero,facing:0,detail:detail)
+                        case "walk":
+                            mesh.householdWalker(w,index,f,at:.zero,facing:0,gait:f,pace:0.66,detail:detail)
+                        default:
+                            mesh.householdMember(w,index,f,at:.zero,facing:0,resting:state=="rest" ? 1:0,detail:detail)
+                        }
+                        vertices=mesh.v.count
+                        let duration=DispatchTime.now().uptimeNanoseconds-start
+                        if frame>=4 {times.append(Double(duration)*1e-6)}
+                    }
+                    times.sort()
+                    print("domestic cost",subject,detail ? "near":"far",state,vertices,
+                          "vertices, ms median/p95",times[15],times[29])
+                }
+            }
+        }
+    }
+
+    static func domesticContinuity(_ flags:[String]) {
+        let trace=flags.contains("--trace")
+        for who in ["man","woman","baby","dog","cat"] {
+            var data=DomesticStudy(who)
+            let turn=DomesticPose.change(data.id,2)
+            let index=data.index
+            let detail = !flags.contains("--far")
+            let vacant=Mesh(instanced:true,strands:detail)
+            _=data.moment(turn-13)
+            vacant.householdBedding(data.world,index,at:.zero,facing:0,detail:detail)
+            let edge=vacant.v.count
+            var prior=[Vertex]()
+            var bodySteps=[Float](),bedSteps=[Float]()
+            var low:Float=0,wide:Float=0,long:Float=0
+            let span=DomesticPose.footprint(data.world,index)
+            let support=DomesticPose.support(data.world,index)
+            var minPlate=Float.infinity,maxPlate = -Float.infinity
+            var peakStep:Float=0,previousHeight:Float?
+            var section=[Int:V]()
+            for frame in 0...509 {
+                let u=Float(frame)/30
+                let s=smooth(0.47,3.7,u),r=smooth(4.31,8.47,u)
+                let f=data.moment(turn-13.5+Double(u))
+                let w=data.world
+                let mesh=Mesh(instanced:true,strands:detail)
+                mesh.householdMember(w,index,f,at:.zero,facing:0,resting:r,detail:detail,settled:s)
+                let limit=mesh.v.count-edge
+                let measure=mesh.v.count==prior.count
+                var body:Float=0,bed:Float=0,plate:Float=0,worst=0
+                for k in mesh.v.indices {
+                    let q=mesh.v[k].p.xyz
+                    if k<limit {
+                        low=min(low,q.y-support);wide=max(wide,abs(q.x)-span.x/2);long=max(long,abs(q.z)-span.y/2)
+                    } else if abs(q.x)<0.029 && abs(q.z+0.186)<0.026 {
+                        plate=max(plate,q.y)
+                    }
+                    if !measure {continue}
+                    let step=distance(q,prior[k].p.xyz)
+                    if k<limit {
+                        if step>body {body=step;worst=k}
+                    } else {bed=max(bed,step)}
+                }
+                if measure {
+                    if trace && (body>0.039 || bed>0.075) {
+                        print("motion",who,frame,"body",body,"bed",bed,
+                              "peak",mesh.v[worst].n.w,prior[worst].p.xyz,mesh.v[worst].p.xyz)
+                    }
+                    bodySteps.append(body);bedSteps.append(bed)
+                }
+                if u>8.6 && u<11.8 {
+                    minPlate=min(plate,minPlate);maxPlate=max(plate,maxPlate)
+                    if let previousHeight {peakStep=max(peakStep,abs(plate-previousHeight))}
+                    previousHeight=plate
+                    if flags.contains("--traceColumns") {
+                        for i in limit..<mesh.v.count {
+                            let q=mesh.v[i].p.xyz
+                            if abs(q.x)<0.002 && abs(q.z+0.24)<0.182 && q.y>0.22 {
+                                let prev=section[i] ?? V(q.z,q.y,q.y)
+                                section[i]=V(q.z,min(q.y,prev.y),max(q.y,prev.z))
+                            }
+                        }
+                    }
+                }
+                prior=mesh.v
+            }
+            func mm(_ a:[Float])->String {
+                let sorted=a.sorted()
+                return [50,95,99,100].map{String(format:"%.2f",1000*sorted[(sorted.count-1)*$0/100])}.joined(separator:"/")
+            }
+            Study.require(bodySteps.count>480)
+            Study.require(low > -0.012 && wide<0.001 && long<0.001,"pose outside bedding \(who)")
+            Study.require(bodySteps.max()!<0.10 && bedSteps.max()!<0.105,"pose jump \(who)")
+            if who=="man" || who=="woman" {
+                let travel=maxPlate-minPlate
+                if flags.contains("--traceColumns") {
+                    print("section",who,minPlate,maxPlate)
+                    for i in section.keys.sorted() {
+                        let row=section[i]!
+                        print("row",row.x,row.y,row.z,(row.z-row.y)*1000)
+                    }
+                }
+                Study.require(travel>0.0005 && travel<0.010 && peakStep<0.001,
+                              "breathing displacement \(travel) or step \(peakStep) outside range")
+            }
+            print("domestic motion",who,"30 fps",bodySteps.count,"mm p50/95/99/max","body",mm(bodySteps),
+                  "bed",mm(bedSteps),"support",low*1000,"width/length",wide*1000,long*1000,
+                  "surface variation",1000*(maxPlate-minPlate),"step",1000*peakStep)
+        }
+    }
+
+    static func domesticStudy(_ flags:[String]) throws {
+        let quick=flags.contains("--quick"),hd=flags.contains("--hd")
+        let movie=flags.contains("--movie")
+        let width=quick ? 1152:hd ? 1920:3840,height=width*9/16
+        let device=Study.value(MTLCreateSystemDefaultDevice())
+        let renderer=try Renderer(device)
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+        d.usage=[.renderTarget,.shaderRead];d.storageMode = .shared
+        let out=Study.value(device.makeTexture(descriptor:d))
+        let context=CIContext(mtlDevice:device)
+        let color=Study.value(CGColorSpace(name:CGColorSpace.sRGB))
+        let tasks=flags.filter{!$0.hasPrefix("--")}
+        let names=tasks.isEmpty ? ["man_seat","woman_rest","dog_rest","cat_rest"]:tasks
+        print("domestic study",device.name,width,height,"subjects",names)
+        for name in names {
+            let words=name.split(separator:"_").map(String.init)
+            Study.require(words.count>=2 && !name.contains("/") && !name.contains("."))
+            let subject=words[0],action=words[1]
+            var data=DomesticStudy(subject,!words.contains("old"))
+            let turn=DomesticPose.change(data.id,2)
+            let detail = !words.contains("far")
+            let frames=movie ? (action=="settle" ? 330:195):1
+            let job=Process()
+            var raw:FileHandle?
+            var buffer=Data(count:movie ? width*height*4:0)
+            let output=URL(fileURLWithPath:name+(movie ? ".mp4":".png"))
+            Study.require(!FileManager.default.fileExists(atPath:output.path),"use a new directory")
+            if movie {
+                let pipe=Pipe()
+                job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
+                job.arguments=["-v","error","-n","-f","rawvideo","-pixel_format","bgra",
+                               "-video_size","\(width)x\(height)","-framerate","30","-i","-",
+                               "-an","-vf","scale=out_color_matrix=bt709,format=nv12",
+                               "-c:v","h264_videotoolbox","-b:v",width>2000 ? "91M":"35M",
+                               "-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709",
+                               "-bsf:v","h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+                               "-movflags","+faststart+write_colr",output.path]
+                job.standardInput=pipe
+                try job.run()
+                raw=pipe.fileHandleForWriting
+            }
+            for frame in 0..<frames {
+                try autoreleasepool {
+                    let u=Float(frame)/30
+                    let t=turn+Double(u)
+                    var seconds=t-9
+                    var s:Float=1,r:Float=1
+                    switch action {
+                    case "stand":s=0;r=0
+                    case "squat":s=0.535;r=0
+                    case "seat":r=0
+                    case "reach":r=0.32
+                    case "pull":r=0.425
+                    case "lower":r=0.55
+                    case "recline":r=0.739
+                    case "roll":seconds=t-(movie ? 3.25:0)
+                    case "side":seconds=t+4
+                    case "settle":
+                        seconds=turn+Double(u)-18
+                        s=smooth(0.47,3.7,u)
+                        r=smooth(4.31,8.47,u)
+                    case "vacant","rest","step","plain":break
+                    default:Study.fail("unknown domestic pose \(name)")
+                    }
+                    let f=data.moment(seconds),w=data.world,index=data.index
+                    let pose=DomesticPose(w,index,f,s,r)
+                    let m=Mesh(instanced:true,strands:renderer.groom != nil)
+                    m.fineRoots=renderer.groom?.brows != nil && renderer.groom?.portrait != nil
+                    data.floor(m)
+                    let o=data.anchor
+                    if action=="vacant" {
+                        m.householdBedding(w,index,at:o,facing:0,detail:detail)
+                    } else if action=="step" {
+                        m.householdWalker(w,index,f,at:o,facing:0,gait:u*5.2,pace:0.66,detail:detail)
+                    } else if action=="plain" {
+                        m.uncovered(w,index,pose,o+up*pose.pad,0,detail)
+                    } else {
+                        m.householdMember(w,index,f,at:o,facing:0,resting:r,detail:detail,settled:s)
+                    }
+                    let human=pose.species==0,size=pose.size
+                    var center=V(0,0.166,0),yaw:Float=1.361,pitch:Float=0.584
+                    let turnDirection=DomesticPose.turning(pose.id,turn+4)
+                    let turning=action=="side" || action=="roll"
+                    let length=pose.span.y/size
+                    var distance:Float=max(1.91,0.90*length)
+                    if turning && turnDirection<0 {yaw = -yaw}
+                    if !human {
+                        center=V(0,action=="settle" ? 0.282:0.166,0.036)
+                        yaw=(pose.species==2 ? 1.236:0.998)*pose.handed
+                        pitch=0.483;distance=max(1.648,1.11*length)
+                    } else if action=="settle" {
+                        center=V(0,0.683,0);distance=2.96;pitch=0.637
+                    } else if r<0.93 {
+                        center=V(0,0.23+pose.seat.y*0.67,0.088)
+                        yaw=0.906;pitch=0.579;distance=s<0.84 ? 2.98:max(2.47,1.16*length)
+                    }
+                    if words.contains("high") {yaw=1.57;pitch=1.46;distance=max(1.78,0.895*length)}
+                    if words.contains("profile") {yaw=1.57;pitch=0.106}
+                    if words.contains("front") {yaw=0.25}
+                    if words.contains("face") {
+                        if human {
+                            center=pose.seat+pose.frame*V(0,0.693,0.036)
+                            pitch=0.219+0.742*r
+                            yaw=0.39+pose.roll*0.744*r;distance=0.454
+                            if turning {
+                                center=V(0,0.238,-0.681)
+                                yaw=turnDirection*0.916
+                                pitch=0.771
+                            }
+                        } else {
+                            center=V(0.039*pose.handed,0.17,0.323)
+                            yaw=pose.handed*0.84;pitch=0.156;distance=0.665
+                        }
+                    }
+                    if words.contains("hand") {
+                        center=V(0.129*pose.handed,0.551,0.108)
+                        yaw=pose.handed*1.23;pitch=0.324;distance=0.746
+                    }
+                    if words.contains("grab") {
+                        center=V(-0.171*pose.handed,0.395,pose.hem/size)
+                        yaw = -pose.handed*1.72;pitch=0.449;distance=0.486
+                    }
+                    if words.contains("feet") {
+                        center=V(0,0.129,0.026)
+                        yaw=1.146;pitch=0.263;distance=0.656
+                    }
+                    if words.contains("back") {yaw += .pi}
+                    renderer.camera=Camera(center:o+up*pose.pad+center*size,yaw:yaw,pitch:pitch,radius:distance*size)
+                    renderer.isolate=m
+                    var scene=w
+                    scene.tick=389
+                    let command=renderer.draw(scene,out)
+                    command.commit();command.waitUntilCompleted()
+                    Study.require(command.status == .completed)
+                    if let raw {
+                        buffer.withUnsafeMutableBytes { bytes in
+                            out.getBytes(bytes.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
+                        }
+                        try raw.write(contentsOf:buffer)
+                    } else {
+                        let image=Study.value(CIImage(mtlTexture:out,options:[.colorSpace:color])).oriented(.downMirrored)
+                        try context.writePNGRepresentation(of:image,to:output,format:.RGBA8,colorSpace:color)
+                        if !quick {
+                            let jpeg=URL(fileURLWithPath:name+".jpg")
+                            Study.require(!FileManager.default.fileExists(atPath:jpeg.path))
+                            try context.writeJPEGRepresentation(of:image,to:jpeg,colorSpace:color,
+                                options:[CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String):0.972])
+                        }
+                    }
+                    if frame%60==0 {
+                        print("domestic plate",name,frame,"id",pose.id,"tick",w.tick,"fraction",f,
+                              "geometry",m.v.count,m.i.count/3,"groom",m.fineRoots)
+                        fflush(stdout)
+                    }
+                }
+            }
+            try raw?.close()
+            if movie {job.waitUntilExit();Study.require(job.terminationStatus==0)}
         }
     }
 }

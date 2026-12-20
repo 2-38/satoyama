@@ -80,6 +80,9 @@ enum FieldBird:Int,CaseIterable {
             guard let a=Self.observed(w) else {return (.zero,0)}
             return (Self.sparrowCenter(w,a,t,a.size(w.wildTime)),a.heading)
         case .whiteWagtail,.blackWagtail:
+            if let visitor=Wagtail(rawValue:rawValue),let q=w.wagtails?.scene[visitor] {
+                return (q.center(height),q.yaw)
+            }
             let z:Float=(self == .whiteWagtail ? 16:-21)
             let p=P(stream(z)+1.05,z)
             return (V(p.x,0.19+height,p.y),-1.12+tanh(sin(1.3*t)*1.8)*0.28)
@@ -103,6 +106,9 @@ enum FieldBird:Int,CaseIterable {
     }
     func camera(_ w:World,_ t:Float,_ individual:Critter?=nil,
                 after previous:Camera?=nil, elapsed:Float=0, reduced:Bool=false)->Camera {
+        if let visitor=Wagtail(rawValue:rawValue),let q=w.wagtails?.scene[visitor] {
+            return q.watch(visitor,height,w,previous,elapsed,reduced)
+        }
         if self == .sparrow, let bird = individual ?? Self.observed(w), let flight = bird.flight {
             let center = Self.sparrowCenter(w,bird,t,bird.size(w.wildTime))
             if let eave = SparrowNesting.eaveCamera(w,bird,center,after:previous,elapsed:elapsed,reduced:reduced) {
@@ -178,13 +184,18 @@ enum FieldBird:Int,CaseIterable {
 
 extension Mesh {
     func localBirds(_ w:World,_ t:Float) {
+        if let scene=w.wagtails?.scene {wagtailGrounds(w,t,scene)}
         for slot in Watch.slots(w) {
             guard let b=FieldBird(rawValue:slot),b != .sparrow else {continue}
             let (p,yaw)=b.location(w,t)
             pose()
-            if b.wagtail {
-                wagtailShelf(p)
+            if let visitor=Wagtail(rawValue:slot),let q=w.wagtails?.scene[visitor] {
+                pose(p,yaw)
+                let beat=sin(t*48+Float(slot)*2.71)*0.81
+                plumage(b,t,beat,q.spread>0.01,false,nil,q)
+                continue
             }
+            if b.wagtail {wagtailShelf(p)}
             if b == .tit || b == .whiteEye {
                 let branch=b.perch-up*0.008
                 let root=pos(P(branch.x-0.84,branch.z-0.50))
@@ -206,7 +217,8 @@ extension Mesh {
     }
 
     // The bill tip, tail tips and primary tips are independent landmarks.
-    func plumage(_ b:FieldBird,_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool=false,_ flight:SparrowFlight?=nil) {
+    func plumage(_ b:FieldBird,_ t:Float,_ lift:Float,_ flying:Bool,_ peck:Bool=false,_ flight:SparrowFlight?=nil,
+                 _ visitor:WagtailPose?=nil) {
         if b == .sparrow {treeSparrow(t,lift,flying,peck,flight);return}
         let f=b.form
         let length=f.lengthMM*0.001,tail=f.tailMM*0.001
@@ -217,30 +229,44 @@ extension Mesh {
         let back=b.mantle,cap=eyeRing || swift ? back:black
         let belly=b.breast
         let level=birdLevel(length)
-        let tuck:Float = flying ? 1:0
+        let tuck:Float = visitor?.spread ?? (flying ? 1:0)
         let active=smooth(0,0.38,abs(t))
         let h=trunk*(duck ? 0.213:b.wagtail ? 0.168:swift ? 0.192:0.266)
         let head=trunk*(duck ? 0.139:b.wagtail ? 0.182:swift ? 0.186:0.233)
         let baseZ = -0.38*trunk
         let face=trunk*0.62
-        let dip:Float=peck ? pow(max(0,sin(13*t)),3):0
+        let dip:Float=visitor?.peck ?? (peck ? pow(max(0,sin(13*t)),3):0)
 
         // Species-specific skeletal kinematics (zero offset at t == 0 so BirdForm reference bounds stay exact).
-        let wagPump:Float=b.wagtail ? avianDampedPump(avianFract(t*0.92),beats:2.2,decay:4.8)*0.34*active:0
+        var wagPump:Float=b.wagtail ? avianDampedPump(avianFract(t*0.92),beats:2.2,decay:4.8)*0.34*active:0
+        if visitor != nil {wagPump*=(1-tuck)*(1-dip)}
         let perchAnim=(tit || eyeRing) && !flying ? FieldBird.perchHop(t,seed:tit ? 0.3:1.7):(lateral:Float(0),crouch:Float(0),airborne:Float(0))
         let hopCrouch=perchAnim.crouch*active
         let hopAir=perchAnim.airborne*active
-        let bodyDrop:Float = -hopCrouch*0.007 - abs(wagPump)*0.003
+        var bodyDrop:Float = -hopCrouch*0.007 - abs(wagPump)*0.003
+        if let visitor {bodyDrop-=0.004*dip+0.0019*abs(sin(visitor.stride))*smooth(0,0.2,visitor.pace)}
         let duckPaddleNod:Float=duck ? (0.045*sin(t*4.2)+0.025*sin(t*2.1))*active:0
         let swallowGlide:Float=swift && flying && active>0.01 ? smooth(0.25,0.82,sin(t*1.35)):0
         let swallowBank:Float=swift && flying && active>0.01 ? -0.32*cos(t*0.85):0
         let swallowVel:Float=swift && flying && active>0.01 ? cos(t*34)*(1-swallowGlide*0.88):0
 
-        let headYaw:Float=(tit || eyeRing) ? tanh(sin(t*2.9+(tit ? 0.4:1.9))*2.4)*0.45*active :
+        var headYaw:Float=(tit || eyeRing) ? tanh(sin(t*2.9+(tit ? 0.4:1.9))*2.4)*0.45*active :
                           b.wagtail ? tanh(sin(t*1.9)*2.2)*0.32*active :
                           duck ? sin(t*1.1)*0.16*active : 0
-        let headPitch:Float=b.wagtail ? -wagPump*0.18:0
-        let center=V(0,trunk*((duck ? 0.317:swift ? 0.042:b.wagtail ? 0.17:0.251)+duckPaddleNod)-h*2.35*dip+bodyDrop,face-head*0.92+(duck ? 0.018*cos(t*4.2)*active:0))
+        var headPitch:Float=b.wagtail ? -wagPump*0.18:0
+        var center=V(0,trunk*((duck ? 0.317:swift ? 0.042:b.wagtail ? 0.17:0.251)+duckPaddleNod)-h*2.35*dip+bodyDrop,face-head*0.92+(duck ? 0.018*cos(t*4.2)*active:0))
+        if visitor != nil {
+            // At full extension the tip reaches the insect centre. Both
+            // species have their own trunk, bill and tarsus measurements.
+            let pitch:Float=0.89
+            headYaw*=(1-dip)*(1-tuck)
+            headPitch+=pitch*dip
+            let tip=V(0,-head*0.895,head*0.92+bill)
+            let y = -b.height+0.0023-(tip.y*cos(pitch)-tip.z*sin(pitch))
+            let z:Float=0.05-(tip.z*cos(pitch)+tip.y*sin(pitch))
+            center.y+=h*2.35*dip
+            center=avianMix(center,V(0,y,z),dip)
+        }
 
         let bodyStart=v.count
         // S-curve cervical spine for Spot-billed Duck (paddling-coupled head stabilization) and subtle neck bridge.
@@ -321,7 +347,8 @@ extension Mesh {
                 let yaw=(tit || eyeRing) ? -atan2(forward.x,forward.z):0
                 let x=s*h*0.45
                 let goal=V(cos(yaw)*x,footY,-sin(yaw)*x)
-                let footTarget=avianMix(V(x,footY,-tuck*0.024),goal,grip)
+                let step=visitor?.foot(s) ?? .zero
+                let footTarget=avianMix(V(x,footY+step.x,-tuck*0.024+step.y),goal,grip)
                 let leg=legSpec.solve(
                     side:s, hip:hip, footTarget:footTarget,
                     tuck:tuck, toeCurl:hopAir*0.65, gripCurl:0,
@@ -349,11 +376,11 @@ extension Mesh {
                 let isMeasure = active < 0.01 && abs(lift) < 1e-4
                 let wPose=wingSpec.solve(
                     side:s, shoulder:shoulder,
-                    open:1.0,
+                    open:tuck,
                     beat:isMeasure ? 0:lift,
                     upstrokeVel:isMeasure ? 0:(swift ? swallowVel:0),
                     glide:isMeasure ? 0:(swift ? swallowGlide:0),
-                    bank:isMeasure ? 0:(swift ? swallowBank:0),
+                    bank:isMeasure ? 0:(visitor?.bank ?? (swift ? swallowBank:0)),
                     dihedral:swift ? 0.14:0.18,
                     anhedral:swift ? 0.06:0.05,
                     diveSweep:swift ? swallowGlide*0.22:0,
@@ -375,8 +402,9 @@ extension Mesh {
         }
 
         // Roll flying swallow smoothly with bank (zero at t == 0).
-        if swift && flying && abs(swallowBank)>1e-4 {
-            let roll=swallowBank*0.65
+        let rollAngle=visitor?.bank ?? (swift ? swallowBank:0)
+        if flying && abs(rollAngle)>1e-4 {
+            let roll=rollAngle*0.65
             let cr=cos(roll), sr=sin(roll)
             for j in bodyStart..<v.count {
                 let d=v[j].p.xyz-base

@@ -1,0 +1,521 @@
+
+// Local metres about the ferry and geocentric kilometres are kept apart.
+// This pass has its own lens, shadows and exposure. It cannot change the
+// appearance of a ground view or be entered by the screen saver.
+struct TripU {
+    float4x4 vp,light,earth,window;
+    float4 eye,right,top,sight,sun,sequence,flame,axis,screen;
+};
+struct TripVertex {float4 p,n,c;};
+struct TripShade {
+    float4 pos [[position]];
+    float3 world,normal,local;
+    float3 col;
+    float kind [[flat]];
+};
+
+vertex float4 voyageDepth(uint k [[vertex_id]],device const TripVertex* v [[buffer(0)]],
+                          constant TripU& u [[buffer(1)]],constant float4x4& model [[buffer(2)]]){
+    return u.light*(model*float4(v[k].p.xyz,1));
+}
+vertex TripShade travelVS(uint k [[vertex_id]],device const TripVertex* v [[buffer(0)]],
+                          constant TripU& u [[buffer(1)]],constant float4x4& model [[buffer(2)]]){
+    float3 p=v[k].p.xyz;
+    float4 w=model*float4(p,1.);
+    return {u.vp*w,w.xyz,(model*float4(v[k].n.xyz,0.)).xyz,p,v[k].c.xyz,v[k].n.w};
+}
+
+static float skySeed(float2 p) {
+    float3 q=fract(p.xyx*float3(.1361,.1259,.1297));
+    q+=dot(q,q.zyx+25.17);
+    return fract((q.x+q.y)*q.z);
+}
+static float3 orbitHash(float2 p) {
+    float3 q=fract(p.xyx*float3(.1031,.1073,.0973));
+    q+=dot(q,q.yzx+31.32);
+    return fract((q.xxy+q.yzz)*q.zyx);
+}
+static float orbitNoise(float2 p){
+    float2 q=floor(p),x=fract(p);
+    x=x*x*(3.-2.*x);
+    return mix(mix(skySeed(q),skySeed(q+float2(1,0)),x.x),
+               mix(skySeed(q+float2(0,1)),skySeed(q+1.),x.x),x.y);
+}
+static float2 skyOct(float2 p) {return float2(.82*p.x-.57*p.y,.57*p.x+.82*p.y)*2.09+19.17;}
+static float airField(float2 p) {
+    float value=.515*orbitNoise(p);
+    p=skyOct(p);value+=.249*orbitNoise(p);
+    p=skyOct(p);value+=.132*orbitNoise(p);
+    p=skyOct(p);value+=.067*orbitNoise(p);
+    p=skyOct(p);value+=.037*orbitNoise(p);
+    return value;
+}
+
+static float3 tripRay(float2 uv,constant TripU& u) {
+    return normalize(u.sight.xyz+u.right.xyz*u.right.w*(uv.x*2.-1.)+u.top.xyz*u.top.w*(1.-uv.y*2.));
+}
+static float3 coldStars(float3 ray) {
+    float2 q=ray.xy/(.25+abs(ray.z))*(ray.z>=0.?331.:287.);
+    float3 s=orbitHash(floor(q));
+    float2 f=fract(q)-(.13+.74*s.xy);
+    float dotStar=exp(-dot(f,f)*116.)*smoothstep(.978,1.,s.z);
+    float blue=airField(ray.xy*4.61+ray.z*2.76);
+    return float3(.001,.00165,.0033)*(.38+.57*blue)+
+           mix(float3(.48,.68,1.),float3(1.,.85,.72),s.x)*dotStar*.49;
+}
+static float3 sunlightSky(float3 rd,float3 light,float h){
+    float facing=max(0.,dot(rd,light));
+    float haze=pow(1.-saturate(max(0.,rd.y+.004)),3.6);
+    float last=exp(-h*.045);
+    float3 field=mix(float3(.008,.063,.193),float3(.033,.187,.481),last);
+    float3 rim=float3(.57,.742,.925);
+    float3 air=mix(field,rim,haze);
+    air+=float3(.962,.863,.694)*(.13*pow(facing,8.)+.43*pow(facing,172.)+3.9*pow(facing,907.));
+    return air;
+}
+static float flightShadow(float3 w, float3 n,constant TripU& u,depth2d<float> map) {
+    constexpr sampler pc(coord::normalized, filter::linear, address::clamp_to_edge,
+                         compare_func::less_equal);
+    float3 o=(u.light*float4(w+n*(u.axis.w*.0006),1)).xyz;
+    float2 uv=o.xy*float2(.5,-.5)+.5;
+    if(any(uv<=0.) || any(uv>=1.) || o.z>=1.)return 1.;
+    float shade=0.;
+    for(int x=-1;x<=1;++x)for(int y=-1;y<=1;++y){
+        shade+=map.sample_compare(pc,uv+float2(x,y)*.00056,o.z-.00021);
+    }
+    return shade/9.;
+}
+static float3 surveyGlass(float3 ray,float3 light,float height) {
+    float h=min(1.,height/77000.);
+    float disc=smoothstep(-.034,.012,-ray.y-.255*h);
+    float sea=.38+.37*airField(ray.xz*7.);
+    float3 ocean=float3(.067,.29,.5)*sea;
+    float3 sky=mix(sunlightSky(ray,light,height*.001),float3(.005,.01,.019),h);
+    return mix(sky,ocean,disc);
+}
+static float panelLines(float center,float pitch,float width,float footprint) {
+    float d=abs(fract(center/pitch+.5)-.5)*pitch;
+    return (1.-smoothstep(width,width+footprint,d))*(1.-smoothstep(.08,.51,footprint/pitch));
+}
+fragment half4 travelFS(TripShade in [[stage_in]],constant TripU& u [[buffer(1)]],
+                        depth2d<float> map [[texture(0)]]) {
+    float3 n=normalize(in.normal),v=normalize(u.eye.xyz-in.world);
+    if(dot(n,v)<0.)n=-n;
+    float3 r=reflect(-v,n),p=in.local;
+    float3 light=u.sun.w>0.? (transpose(u.window)*float4(u.sun.xyz,0.)).xyz : u.sun.xyz;
+    int k=int(in.kind+.5);
+    float contrast=saturate(u.eye.w/74000.);
+    float3 albedo=pow(max(in.col,.008),2.2);
+    float rough=.59,metal=0.;
+    float3 emissive=0.;
+    float ao=1.;
+    float dx=max(.0003,length(fwidth(p))*.47);
+    float grain=orbitNoise(floor(p.xy*181.)+p.z*134.)-.5;
+    albedo*=1.+grain*.027;
+    if(k==1) {
+        metal=.72;rough=.34;
+        albedo*=.93+.135*orbitNoise(p.xy*float2(2.,48.)+p.zx*4.);
+    }
+    if(k==2) {
+        float2 c=p.xz*16.+p.yy*float2(13.,-21.);
+        float f=orbitNoise(c);
+        float wrinkle=abs(f-.477);
+        albedo*=.52+.9*f;
+        n=normalize(n+.34*float3(f-.5,.34-wrinkle,orbitNoise(c+9.7)-.58));
+        rough=.28;metal=.66;
+    }
+    if(k==3) {
+        rough=.085;metal=.36;
+        float3 reflected=surveyGlass(r,light,u.eye.w);
+        float incident=saturate(1.-dot(n,v));
+        emissive+=reflected*(.291+.64*incident*incident);
+        emissive+=float3(.89,.53,.253)*.032*(.61+.38*sin(in.world.y*11.1));
+        albedo*=.122;
+    }
+    if(k==4) {emissive=albedo*2.11;rough=.39;}
+    if(k==5) {
+        float line=max(panelLines(p.z,.024,.00084,dx),panelLines(p.y,.117,.0012,dx));
+        albedo=mix(albedo,float3(.372,.36,.411),.48*line);
+        albedo+=pow(1.-saturate(dot(n,v)),3.)*float3(.198,.088,.193);
+        rough=.21;metal=.57;
+    }
+    if(k==6 || k==9) {
+        float angle=atan2(p.z,p.x)*.15915494+.5;
+        float tile=k==9 ? .8:.192;
+        float across=k==9 ? 1./16.:1./56.;
+        float seam=max(panelLines(angle,across,.00029,dx*.046),panelLines(p.y,tile,.0021,dx));
+        albedo*=1.-seam*(k==9 ? .17:.38);
+        if(k==6)albedo*=.88+.121*skySeed(float2(floor(p.y/tile),floor(angle/across)));
+        rough=k==6 ? .64:.363;
+    }
+    if(k==7) {
+        float2 q=p.xz;
+        float seam=max(panelLines(q.x,2.1,.02,dx),panelLines(q.y,2.1,.02,dx));
+        albedo*=.81+.17*orbitNoise(q*3.)-.28*seam;
+    }
+    if(k==8) {
+        float2 c=float2((abs(p.x)-1.313)*4.,(p.y+.046)*2.17);
+        float d=length(c-float2(0,.043));
+        float arc=1.-smoothstep(.005,.018,abs(d-.338));
+        float2 point=float2(cos(u.sequence.x*.081),sin(u.sequence.x*.081))*.338;
+        float beacon=1.-smoothstep(.019,.035,length(c-point-float2(0,.043)));
+        float orb=1.-smoothstep(.147,.157,d);
+        float grid=step(.88,fract(c.x*9.))*step(.84,fract(c.y*11.));
+        emissive=float3(.01,.075,.117)*(.37+.38*grid)+orb*float3(.023,.23,.49);
+        emissive+=arc*float3(.03,.48,.63)+beacon*float3(1.,.42,.136);
+        if(abs(c.y+.38)<.016 && c.x>-.33 && c.x<-.33+.66*saturate(u.eye.w/400000.)) {
+            emissive+=float3(.1,.75,.57);
+        }
+        albedo=0.;
+    }
+    if(k==10) {
+        float l=orbitNoise(p.xy*float2(1.3,395.)+.55*sin(p.x*9.));
+        albedo*=.73+.34*l;
+    }
+    float geo=flightShadow(in.world,n,u,map);
+    float planet=6371./(6371.+u.eye.w*.001);
+    float tangent=sqrt(max(0.,1.-planet*planet));
+    float lit=smoothstep(-.012,.013,u.sun.y+tangent);
+    float sun=saturate(dot(light,n))*geo*lit;
+    float nv=saturate(dot(n,v));
+    float3 halfV=normalize(light+v);
+    float nh=saturate(dot(n,halfV)),hv=saturate(dot(v,halfV));
+    float aa=pow(rough,4.);
+    float spec=aa/(3.14159*pow(1.-nh*nh*(1.-aa),2.)+.0001);
+    float3 f0=mix(float3(.038),albedo,metal);
+    float3 fresnel=mix(f0,float3(1.),pow(1.-hv,5.));
+    float3 indirect=mix(float3(.13,.167,.203),float3(.277,.344,.437),n.y*.5+.5);
+    if(u.sun.w==1.){
+        indirect=float3(.219,.243,.266)+
+            float3(.087,.157,.229)*max(0.,-n.z)+float3(.197,.129,.083)*max(0.,-n.y);
+        float edge=max(abs(p.x)-.71,abs(p.y)-.521);
+        ao*=mix(.52,1.,smoothstep(-.051,.078,edge));
+        float rail=length(float2(abs(p.x)-1.005,max(0.,abs(p.y)-.369)));
+        ao*=mix(.53,1.,smoothstep(.018,.107,rail)+smoothstep(.046,.157,p.z));
+        emissive+=.015*float3(1.,.47,.25)*max(0.,-n.y);
+        sun*=.38;
+    } else {
+        indirect=mix(indirect,float3(.041,.088,.154)*(.67-.43*n.y)*(.13+.87*lit),contrast);
+        ao*=mix(.64,1.,geo);
+    }
+    float3 base=albedo*(1.-metal*.64);
+    float3 result=base*indirect*ao+
+        (base*1.125+fresnel*min(22.,spec)*.57)*float3(1.,.931,.803)*sun;
+    if(u.sun.w==0.) {
+        float glint=pow(1.-nv,4.);
+        float3 rim=mix(float3(.12,.149,.191),float3(.44,.6,.87),glint);
+        result+=rim*(.048*glint+.179*metal)*albedo;
+        float dist=length(in.world-u.flame.xyz);
+        float glow=u.sequence.z*8./(1.+.73*dist*dist);
+        result+=float3(.951,.354,.113)*glow*base*max(0.,-dot(n,normalize(in.world-u.flame.xyz)));
+    }
+    return half4(half3(result+emissive),1);
+}
+
+// Evaluate the virtual ocean at the point where the tracker's ray
+// reaches it. Fade fine capillary waves before they exceed the pixel.
+static float3 voyageSea(float2 p,float3 d,float3 light,float t,float metres) {
+    float2 wind=float2(.89,.46);
+    float2 patch=(float2(orbitNoise(p*.014+t*.053),orbitNoise(p*.027+31.57))-.5);
+    float2 x=p*.24+patch*1.69+wind*.47*t;
+    float f=1.,amplitude=.119;
+    float2 g=0.;
+    for(int i=0;i<7;++i) {
+        float k=amplitude*(1.-smoothstep(1.4,10.2,f*metres));
+        float h=orbitNoise(x);
+        g+=k*float2(orbitNoise(x+float2(.238,0.))-h,orbitNoise(x+float2(0.,.238))-h)*4.2017;
+        f*=1.79;
+        x=float2(.712*x.x-.702*x.y,.702*x.x+.712*x.y)*1.79;
+        x+=float2(t*.29,-t*.53)*(.55+float(i)*.141);
+        amplitude*=.765;
+    }
+    float2 broad=float2(.61,.45)*sin(dot(p,float2(.91,.33))+0.636*t+patch.x*3.1);
+    g+=.049*broad*(1.-smoothstep(.61,6.07,metres));
+    float3 n=normalize(float3(g.x,1.,g.y));
+    float3 reflected=reflect(d,n);
+    float glint=pow(saturate(dot(reflected,light)),207.);
+    float fresnel=pow(1.-saturate(dot(-d,n)),4.1);
+    float3 water=mix(float3(.009,.064,.091),float3(.016,.175,.209),orbitNoise(p*.012));
+    float foam=smoothstep(.736,.847,airField(p*.343+patch*.45+wind*t*.148)-.42*n.z);
+    water=mix(water,float3(.57,.832,.806),foam*.54*(1.-smoothstep(.25,3.,metres)));
+    return mix(water,float3(.291,.501,.706),.029+.69*fresnel)+glint*2.49;
+}
+// Sample in three dimensions around the globe. A single projected plane
+// would stretch clouds into streaks where it grazes the ground track.
+static float4 weatherPlane(uint code) {
+    // An integer hash makes the two evaluations of every shared corner
+    // bit-identical, even at a negative longitude under relaxed math.
+    uint4 q=code+uint4(0u,1664525u,1013904223u,1015568748u);
+    q^=q>>16u;q*=0x7feb352du;q^=q>>15u;q*=0x846ca68bu;q^=q>>16u;
+    return float4(q>>8u)*(1./16777216.);
+}
+static float weatherNoise(float3 p) {
+    uint3 cell=as_type<uint3>(int3(floor(p)));
+    uint code=cell.x*1664525u+cell.y*1013904223u+cell.z*2246822519u;
+    float3 s=fract(p);
+    s=s*s*(3.-2.*s);
+    float4 samples=mix(weatherPlane(code),weatherPlane(code+2246822519u),s.z);
+    float2 line=mix(samples.xy,samples.zw,s.y);
+    return mix(line.x,line.y,s.x);
+}
+static float3 spiral(float3 a) {
+    return float3(dot(a,float3(.8,.48,.36)),dot(a,float3(-.6,.64,.48)),
+                  dot(a,float3(0.,-.6,.8)))*2.06+4.9;
+}
+static float cloudWater(float3 v,float footprint) {
+    float a=weatherNoise(v),i=.5;
+    v=spiral(v);
+    a+=i*weatherNoise(v);
+    v=spiral(v);
+    a+=.24*weatherNoise(v);
+    v=spiral(v);
+    float k=saturate(1.-footprint/22.);
+    a+=.122*mix(.5,weatherNoise(v),k);
+    v=spiral(v);
+    a+=.084*mix(.5,weatherNoise(v),k*k);
+    return smoothstep(.882,1.432,a);
+}
+static float3 groundFromSpace(texture2d<float> relief,float3 n,float3 localN,
+                              float3 d,float3 light,float dh,float h,float seconds,
+                              float range,float pixels,constant TripU& u) {
+    constexpr sampler terrain(coord::normalized,filter::linear,mip_filter::linear,
+                              s_address::repeat,t_address::clamp_to_edge);
+    float2 lonLat=float2(atan2(n.z,n.x),asin(clamp(n.y,-1.,1.)));
+    float2 uv=lonLat*float2(.159154943,-.318309886)+.5;
+    float mip=max(0.,log2(max(.1,range*1.3/(3.7*pixels*max(.09,dh)))));
+    float alt=relief.sample(terrain,uv,level(mip)).r*255.-128.;
+    float weight=smoothstep(-1.2,1.15,alt);
+    float ht=alt*abs(alt)*.6944;
+    float2 ds=float2(.0000926,.0001852)*exp2(mip);
+    float ridge=relief.sample(terrain,uv+ds,level(mip)).r-
+                relief.sample(terrain,uv-ds,level(mip)).r;
+    float3 field=n*6371.;
+    float tex=weatherNoise(field*.11);
+    float humid=weatherNoise(field*.0038+34.);
+    float shoal=(1.-weight)*smoothstep(-1390.,-5.,ht);
+    float3 ocean=mix(float3(.005,.027,.077),float3(.007,.091,.132),shoal*.77);
+    ocean+=float3(.029,.063,.097)*smoothstep(-53.,9.,ht);
+    ocean*=.79+.38*humid;
+    float ndl=dot(localN,light);
+    float3 shine=reflect(d,localN);
+    float rainbow=pow(max(0.,dot(shine,light)),112.);
+    ocean+=rainbow*float3(.78,.83,.754)*(.79+.24*tex);
+    float crust=pow(abs(n.y),3.6);
+    float snow=smoothstep(2860.,4110.,ht+crust*5340.+(tex-.5)*1890.);
+    float dry=smoothstep(.145,.45,abs(n.y))*(1.-smoothstep(.42,.67,abs(n.y)))*(1.-smoothstep(.27,.62,humid));
+    float3 forest=mix(float3(.056,.103,.06),float3(.206,.197,.108),saturate((tex-.37)*1.28));
+    float3 land=mix(forest,float3(.456,.308,.156),dry);
+    land=mix(land,float3(.325,.252,.17),smoothstep(910.,4120.,ht)*.72);
+    land=mix(land,float3(.827,.846,.893),snow);
+    land*=clamp(1.+ridge*3.78,.47,1.41);
+    float3 surface=mix(ocean,land,weight);
+    float daylight=smoothstep(-.065,.14,ndl);
+    surface*=.006+1.45*max(0.,ndl);
+    // A moving shadow lies under a separate, taller sheet of cloud.
+    // The discontinuity in longitude is not used as a noise coordinate.
+    float footprint=range/(max(0.07,dh)*pixels);
+    float3 advect=field+float3(.009,.0039,.005)*seconds;
+    float3 gust=float3(humid,weatherNoise(advect*.0045+2.38),weatherNoise(advect*.0053+107.));
+    float3 curl=advect*.009+gust*1.1;
+    // Apparent displacement of the 4 km cloud deck as seen along oblique
+    // rays, and displacement in the direction of the light for shadows.
+    float3 skyDirection=(float3x3(u.earth[0].xyz,u.earth[1].xyz,u.earth[2].xyz)*d);
+    float3 rayToSun=(u.earth*float4(light,0.)).xyz;
+    float3 overhead=curl-(skyDirection+n*dh)*.036/max(.12,dh);
+    float3 whereShadow=curl+(rayToSun-n*ndl)*.036/max(.10,ndl);
+    float cover=cloudWater(overhead,footprint);
+    float tide=weatherNoise(advect*.418);
+    cover=saturate(cover+.18*(tide-.5)*smoothstep(.1,.5,cover));
+    float shadow=cloudWater(whereShadow,footprint);
+    surface*=1.-.46*shadow;
+    float coastGlow=weight*(1.-smoothstep(0.,800.,ht));
+    float roads=weatherNoise(field*.13);
+    float smallLights=smoothstep(.713,.94,weatherNoise(field*.49));
+    float towns=coastGlow*smoothstep(.55,.85,roads+0.21*humid)*(.17+1.72*smallLights);
+    surface+=float3(1.,.524,.164)*towns*1.91*(1.-daylight);
+    float3 cloudTop=mix(float3(.381,.443,.524),float3(.973,.969,1.),cover);
+    cloudTop*=.64+.47*tex+.23*tide;
+    cloudTop*=.013+1.55*max(0.,ndl+.06);
+    surface=mix(surface,cloudTop,min(.986,1.3*cover));
+    float opticalDepth=.119/max(.039,dh+.011);
+    float3 vapor=exp(-opticalDepth*float3(.359,.871,1.83));
+    float3 scattered=mix(float3(.76,.258,.059),float3(.152,.327,.69),smoothstep(-.11,.18,ndl));
+    return surface*vapor+scattered*(1.-vapor)*(.024+.89*daylight);
+}
+fragment half4 windowFS(Screen in [[stage_in]],constant TripU& u [[buffer(1)]],
+                        texture2d<float> relief [[texture(0)]]) {
+    float3 d=tripRay(in.uv,u);
+    bool cabin=u.sun.w>.5;
+    if(cabin)d=normalize((u.window*float4(d,0.)).xyz);
+    float3 light=u.sun.xyz;
+    float seconds=u.sequence.x;
+    float h=max(.001,(u.eye.w+(cabin ? 43.:34.+u.eye.y))*.001);
+    constexpr float R=6371.;
+    float r=R+h;
+    float tangency=sqrt(h*(2.*R+h));
+    float horizon = -tangency/r;
+    float delta=d.y-horizon;
+    float across=max(.000004,.95*u.top.w/u.screen.y);
+    float cosine=dot(d,light);
+    float3 c;
+    float3 low=sunlightSky(d,light,h);
+    float height=smoothstep(11.,65.,h);
+    float bend=r*sqrt(max(0.,1.-d.y*d.y));
+    float optical=max(0.,d.y<0. ? bend-R:h);
+    float3 inertial=(u.earth*float4(d,0.)).xyz;
+    float spin=u.screen.w;
+    inertial.xz=float2(inertial.x*cos(spin)-inertial.z*sin(spin),
+                       inertial.z*cos(spin)+inertial.x*sin(spin));
+    float3 voidSpace=coldStars(inertial);
+    float3 airLimb=float3(.103,.336,1.07)*exp(-optical*.082)+
+                   float3(.44,.38,.246)*exp(-optical*.37);
+    float horizonGlow=pow(max(0.,cosine),39.);
+    airLimb+=float3(1.,.44,.114)*.51*exp(-optical*.045)*horizonGlow;
+    float3 tangentNormal=normalize(float3(0.,1.,0.)-d*min(.99999,d.y)+float3(.000001,0.,0.));
+    float grazing=dot(tangentNormal,light);
+    float rimDay=smoothstep(-.16,.079,grazing);
+    float sunset=exp(-abs(grazing+.046)*16.);
+    float3 fire=float3(1.81,.289,.041)*exp(-optical*.181)*sunset;
+    float airglow=exp(-abs(optical-91.)*.077);
+    float3 green=float3(.015,.067,.038)*airglow*(1.-rimDay);
+    float3 sky=mix(low,voidSpace+green+fire+airLimb*(.021+.971*rimDay),height);
+    if(delta<across) {
+        // Stable positive near root of the ray/sphere quadratic.
+        float value=max(tangency,-d.y*r);
+        float chord=sqrt(max(0.,value*value-h*(2.*R+h)));
+        float range=h*(2.*R+h)/(value+chord);
+        float3 w=normalize(d*range+float3(0,r,0));
+        float3 n=normalize((u.earth*float4(w,0.)).xyz);
+        float3 terrain=groundFromSpace(relief,n,w,d,light,chord/R,h,seconds,range,u.screen.y,u);
+        if(h<19.5 && range<136.) {
+            float2 p=d.xz*(range*1000.)+u.eye.xz;
+            float3 sea=voyageSea(p,d,light,seconds,range*740./u.screen.y);
+            float radial=length(p);
+            float swell=airField(p*.098-seconds*.107);
+            float wake=length(max(abs(p)-float2(30.6,23.05),0.));
+            float edge=1.-smoothstep(.31,3.11+2.7*swell,wake);
+            sea=mix(sea,float3(.667,.804,.877),edge*swell*1.17);
+            float cloudShadow=saturate(.00029*radial);
+            float island=airField(p*.00081);
+            float land=smoothstep(.593,.623,island-.05*swell)*smoothstep(500.,2630.,radial);
+            sea=mix(sea,float3(.058,.14,.091)*(.61+.58*swell),land);
+            float mist=1.-exp(-range*.062);
+            terrain=mix(mix(sea,low,mist),terrain,smoothstep(2.,18.,h)*(.91+.09*cloudShadow));
+        }
+        c=mix(terrain,sky,smoothstep(-across,across,delta));
+    } else { c=sky; }
+    if(h<24. && d.y>.001) {
+        float k=(2.5-h)/max(.021,d.y);
+        float2 layer=d.xz*k*1000.+u.eye.xz+float2(seconds*3.26,32.);
+        float size=airField(layer*.00061);
+        float cloud=smoothstep(.504,.817,size)*smoothstep(.0,.098,d.y);
+        c=mix(c,float3(.852,.894,.934),cloud*(1.-smoothstep(1.,2.55,h)));
+    }
+    c+=float3(11.,10.1,9.9)*smoothstep(.999963,.999988,cosine)*smoothstep(-across,across,delta);
+    if(cabin) {
+        // Passive anti-reflective glass with subtle highlights at the edge.
+        float2 uv=in.uv-.5;
+        float edge=pow(saturate(length(uv)*1.71),5.);
+        float strip=smoothstep(.0,.016,.016-abs(uv.x+.371-uv.y*.093));
+        c=c*float3(.946,.975,.99)+float3(.029,.049,.054)*edge+strip*.021;
+    }
+    return half4(half3(c),1.);
+}
+
+// Integrate a short volume along the view, stopping at the true geometry
+// depth. Steam collects around the floating quay, exhaust follows the
+// spacecraft axis, and both are absent behind the window frame.
+static float3 vaporLayer(float3 rgb,float3 rd,float distance,constant TripU& u,float2 pixel) {
+    float t=u.sequence.x;
+    float3 eye=u.eye.xyz;
+    float heat=u.sequence.z;
+    float3 v=u.flame.xyz;
+    float3 result=rgb;
+    if(u.sun.w==0. && heat>0.) {
+        float side=1.-smoothstep(21.8,22.5,t);
+        float3 axis=-u.axis.xyz;
+        float3 d0=eye-v;
+        float h0=dot(d0,axis),angle=dot(rd,axis);
+        float3 origin=d0-h0*axis,d=rd-angle*axis;
+        float k=dot(d,d);
+        float nearest=-dot(d,origin)/max(.0001,k);
+        float along=h0+angle*nearest;
+        float len=max(.1,u.flame.w);
+        float r=.52+.94*side+along*.071;
+        if(nearest>0. && nearest<distance+r && along>-.28 && along<len*1.4) {
+            float2 o=float2(along*.42-t*6.14,dot(pixel,float2(.034,.016)));
+            float2 fall=normalize(float2(k,.15));
+            float turb=orbitNoise(o+fall);
+            float spread=length(origin+nearest*d)/max(.24,r);
+            float ramp=1.-smoothstep(.13,.87,along/len);
+            float flame=(.77+.46*turb)*exp(-spread*spread*2.83);
+            float visibility=saturate((distance-nearest+r)/(2.*r));
+            float3 core=mix(float3(1.,.45,.154),float3(.62,.756,1.),ramp*ramp);
+            float density=visibility*(1.-smoothstep(.47,1.17,along/len))*heat;
+            float diamonds=1.+.31*cos(4.64*along-turb);
+            result+=core*density*flame*diamonds*(1.67+ramp*6.1);
+            result+=float3(.76,.325,.046)*density*exp(-.42*spread*spread)*.71;
+        }
+    }
+    if(u.sun.w==0. && t>3.38 && t<15.6) {
+        float age=t-3.38;
+        float3 o=eye+float3(0.,u.eye.w+31.78,0.);
+        float peak=min(32.,age*4.86);
+        float along=dot(-o,rd);
+        float nearD=max(0.,along-peak*1.55);
+        float farD=min(distance,along+peak*1.55);
+        if(farD>nearD) {
+            float width=(farD-nearD)/16.;
+            float3 scatter=0.;
+            float trans=1.;
+            float off=skySeed(pixel);
+            for(int j=0;j<16;++j) {
+                float3 q=o+rd*(nearD+width*(float(j)+off));
+                q.x-=age*.61;
+                float len=length(q.xz);
+                float wall=min(age*1.9,13.)+2.7;
+                float rad=length(float2(len-peak*.65,q.y*1.37-5.4));
+                float fade=(1.-smoothstep(.61,1.29,rad/wall))*smoothstep(-3.,2.4,q.y);
+                if(fade>.0) {
+                    float2 seed=float2(len+q.y*.63,q.z-q.x*.71)*.43;
+                    float density=smoothstep(.264,.749,airField(seed+float2(-age*1.83,0.)));
+                    float vapor=saturate(fade*density*width*.23*smoothstep(0.,1.02,age));
+                    float glow=exp(-.184*len)*heat;
+                    float daylight=smoothstep(.14,1.,rad/wall);
+                    float3 c=mix(float3(.279,.29,.32),float3(.85,.873,.921),daylight);
+                    scatter+=vapor*trans*(c+float3(1.869,.58,.094)*glow);
+                    trans*=1.-vapor;
+                }
+            }
+            result=mix(result,result*trans+scatter,1.-smoothstep(11.6,15.6,t));
+        }
+    }
+    return result;
+}
+fragment float4 travelPost(Screen in [[stage_in]],constant TripU& u [[buffer(1)]],
+                           texture2d<half> source [[texture(0)]],depth2d<float> depth [[texture(1)]]) {
+    float2 uv=in.uv;
+    uint2 p=uint2(in.p.xy);
+    float3 rgb=float3(source.read(p).xyz);
+    float z=depth.read(p);
+    float a=u.sight.w,b=u.screen.z;
+    float3 ray=tripRay(uv,u);
+    float d=(a*b)/(b-(b-a)*z)/max(.01,dot(ray,u.sight.xyz));
+    if(u.sun.w<.5 && u.sequence.x<47.)rgb=vaporLayer(rgb,ray,d,u,in.p.xy);
+    float t=u.sequence.x;
+    if(u.sun.w<.5 && t>13.5 && t<20. && z>=1.) {
+        // Several optically thin, drifting layers just above the sea.
+        float lobe=1.-smoothstep(.054,1.,abs((u.eye.w-2360.)/1910.));
+        float2 tex=uv*float2(u.screen.x/u.screen.y,1.)*4.28;
+        tex+=float2(t*.591,t*1.23);
+        float f=smoothstep(.135,.71,airField(tex));
+        rgb=mix(rgb,float3(.82,.868,.91),f*lobe);
+    }
+    float vignette=1.-.39*dot(uv-.5,uv-.5);
+    float3 c=max(rgb,0.)*vignette*1.167;
+    // Soft shoulder preserving the blue limb, diffuse whites and foil.
+    c=(c*(2.08*c+.14))/(c*(2.07*c+.74)+.155);
+    float3 display=1.055*pow(saturate(c),1./2.4)-.055;
+    display+=float3(.004,.009,.014)+(skySeed(in.p.xy)-.5)/255.;
+    return float4(max(display,0.),1.);
+}

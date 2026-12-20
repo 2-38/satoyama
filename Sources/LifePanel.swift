@@ -28,6 +28,7 @@ extension Game {
     }
 
     func toggleLifePanel() {
+        finishExcursion()
         guard canOpenLifePanel else { return }
         if hudHidden { command(15) }
         if showLife {

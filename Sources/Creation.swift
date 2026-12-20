@@ -18,6 +18,7 @@ extension Renderer {
 extension Game {
     var defaultCamera:Camera {archive.world.setting.volcano ? mountainView:archive.region==nil ? overview:coastalView}
     func presentAtlas(){
+        finishExcursion()
         guard creation==nil, replay==nil else{return}
         guard readonly || save() else {return}
         stopTalk()
@@ -55,6 +56,7 @@ extension Game {
         }
     }
     func install(_ next:Archive) {
+        finishExcursion();targetEra=nil
         if agentMode != 0 { localAccess(0) }
         stopTalk();showTalk=false;watchTalk=false;autoTalkEnd=nil;conversationReturn=nil;resetJournalSessionForWorldChange();archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
         closeDetails();summaryOpen=false

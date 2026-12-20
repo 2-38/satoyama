@@ -85,7 +85,7 @@ extension Mesh {
     // Articulated companion tail rooted on the pelvis -> tail0..tail3 bone chain.
     // Preserves Shiba curled profile + cream underside and feline sinuous tapered tabby tail
     // on material 44, following pelvic motion and spring-damper lag without detaching.
-    func companionTailRigged(_ cat: Bool, _ coat: CompanionCoat, _ pose: QuadPose, _ size: Float, _ detail: Bool) {
+    func companionTailRigged(_ cat: Bool, _ coat: CompanionCoat, _ pose: QuadPose, _ size: Float, _ detail: Bool,transport:Bool=false) {
         let rows = detail ? 34 : 15, n = detail ? 16 : 9
         let ctrl: [V] = [
             pose.pos[QuadBone.tail0.rawValue],
@@ -128,7 +128,7 @@ extension Mesh {
         }
         let first = v.count
         let col = cat ? rgb(0x89796b) : rgb(0xa65c29)
-        sweep(rings, col, 44, n, 0)
+        sweep(rings, col, 44, n, 0,transport:transport ? pose.rot[QuadBone.tail0.rawValue]*east:nil)
         for j in first..<v.count {
             let u = Float((j - first) / n) / Float(rows)
             let angle = Float((j - first) % n) * tau / Float(n)

@@ -13,6 +13,9 @@ struct U {
     float4 field;
     float4 wState,wSun,wTop,wBot,wTopSun,wAux;
     float4 room[9];
+    float4 sectionOrigin,sectionWall,sectionLamp,sectionFinish,sectionCase;
+    float4 sectionBed[12];
+    float4 survey;
 };
 // Same order as lotCenter. Local site offsets and walls are smaller
 // than half the pitch. This also covers instanced window furnishings.
@@ -156,6 +159,7 @@ float3 sway(float4 p,constant U& u){
 }
 inline float vistaBlend(constant U& u) {
     if(u.cave.x>0.)return 0.;
+    if(u.survey.x>0.)return 1.;
     if(u.stage.y>0.)return 1.-smoothstep(420.,1100.,u.screen.z);
     float rFade=1.-smoothstep(52.,94.,u.screen.z);
     float yFade=1.-smoothstep(38.,66.,abs(u.eye.y));
@@ -177,6 +181,14 @@ fragment void depthFS(Mask in [[stage_in]],texture2d<float> leaf [[texture(23)]]
     if(in.uv.x>=10.0 && in.uv.x<11.1) {
         if(cedar.sample(repeatS,in.uv-float2(10.,0.)).a<cedarThreshold(in.uv)) discard_fragment();
     } else if(in.uv.x>=0. && in.uv.x<1.1 && leaf.sample(repeatS,in.uv).a<.39) discard_fragment();
+}
+// Effective extinction (m^-1) and asymptotic scattered light. Treat the
+// two water bodies separately at each interface, including the reflection.
+inline float3 waterExtinction(constant U& u) {
+    return u.dive.x==1. ? float3(1.12,.48,.395):float3(1.79,.897,.81);
+}
+inline float3 waterBackground(constant U& u) {
+    return u.dive.x==1. ? float3(.003,.102,.128):float3(.059,.188,.162);
 }
 // Water-side slope of the direct solar ray for a flat interface.
 inline float2 stillBeam(constant U& u) {
@@ -765,6 +777,30 @@ inline float4 aerialHaze(float3 p,float3 view,float dist,int m,constant U& u,Vis
             fog=mix(tableFog,vistaFog,wm);
         }
     }
+    // A thin layer of spray hangs under the canopy downstream. Integrate
+    // through a finite stretch of air, including the reflected sightline.
+    if(u.stage.y==0. && u.cave.x==0. && abs(u.eye.y)<2.21 && dist>1.24 &&
+       u.eye.z< -4.8 && u.eye.z> -18.8 && abs(u.eye.x)<4.) {
+        float bend=1.2*sin(u.eye.z*.26)+.32*sin(u.eye.z*.55);
+        float reach=smoothstep(-18.8,-15.6,u.eye.z)*(1.-smoothstep(-6.12,-4.8,u.eye.z));
+        reach*=(1.-smoothstep(.72,2.21,abs(u.eye.y)))*(1.-smoothstep(1.4,2.8,abs(u.eye.x-bend)));
+        float path=min(14.,max(0.,dist-1.24));
+        float3 position=u.eye.xyz-view*min(8.,dist);
+        float2 drift=position.xz+float2(-.037,.067)*u.time.x;
+        float pocket=noise(drift*.72+position.y*.106);
+        float vertical=exp(-.18*max(.0,position.y-1.17));
+        float density=(.044+.059*w.wetAir+.051*w.rain+.031*w.lowSun)*(.64+.53*pocket);
+        float amount=(1.-exp(-density*path))*vertical*reach;
+        if(amount>.0001) {
+            float front=pow(saturate(dot(-view,u.sun.xyz)),4.);
+            float3 tint=mix(float3(.41,.644,.62),float3(.90,.61,.293),w.lowSun*(1.-.71*w.overcast));
+            float3 mist=mix(float3(.009,.023,.048),tint,w.day);
+            mist*=.75+.45*pocket+front*1.55*w.directClear;
+            float3 farAir=fog>.001 ? horizonAirFast(-view,w,u):float3(0.);
+            float alpha=fog+(1.-fog)*amount;
+            return float4(mix(farAir,mist,amount/alpha),alpha);
+        }
+    }
     if(fog<=.001)return float4(0.);
     if(wm<=.001) {
         return float4(mix(float3(.018,.037,.072),float3(.58,.73,.84),w.day),saturate(fog));
@@ -860,11 +896,11 @@ fragment float4 skyFS(Screen in [[stage_in]],constant U& u [[buffer(1)]],texture
     float4 p=u.inv*float4(in.uv*float2(2,-2)+float2(-1,1),u.dive.x>0. ? .984:1.,1);
     float3 d=normalize(p.xyz/p.w-u.eye.xyz);
     if(skyReflectionOnly) {
-        if(u.dive.x>0.) return float4(float3(.059,.188,.162)*(.076+u.sun.w),1.);
+        if(u.dive.x>0.) return float4(waterBackground(u)*(.076+u.sun.w),1.);
         return float4(daylightSky(lut,float3(d.x,max(0.,d.y),d.z),u),1.);
     }
     if(u.dive.x>0. && (u.eye.w<0. || d.y<=.0))
-        return float4(float3(.059,.188,.162)*(.076+u.sun.w),1.);
+        return float4(waterBackground(u)*(.076+u.sun.w),1.);
     if(u.eye.w<0.)
         return float4(daylightSky(lut,float3(d.x,max(0.,d.y),d.z),u),1.);
     float wm=vistaBlend(u);
@@ -1783,6 +1819,213 @@ inline float3 papilio(Out in,float3 n,float3 l,float3 view,float pixel) {
     color*=mix(1.,in.c.x*(.867+.26*shade),fine*fade);
     return color;
 }
+
+// The cut roof and wall are for the observer. Light still enters
+// through the apertures of the complete house. Compute in its own metres
+// so the weaving does not slide as a cottage turns away from the street.
+float3 roomVector(float3 r,constant U& u) {
+    float2 v=u.sectionWall.xy;
+    return float3(dot(r.xz,float2(v.y,-v.x)),r.y,dot(r.xz,v));
+}
+float2 roomFace(float3 v,float3 n) {
+    if(abs(n.y)>.61)return v.xz;
+    return abs(n.x)>.67 ? v.zy:v.xy;
+}
+float3 roomGrain(float2 st,float width,float3 col) {
+    float curl=noise(st*float2(1.9,5.8));
+    float2 q=st+float2(.002,.026)*curl;
+    float reed=q.y+.0023*noise(q*float2(9.,61.));
+    float close=1.-smoothstep(.0014,.0073,width);
+    float contour=noise(float2(q.x*2.23,reed*73.));
+    float annual=noise(float2(q.x*5.8,reed*341.))-.52;
+    float pore=noise(st*float2(57.,1111.))-.49;
+    float stripe=sin(528.*reed+1.91*contour);
+    float wood=1.+.18*(contour-.55)+.24*annual*close+.058*stripe*close;
+    wood*=1.+.15*(curl-.5)+.21*pore*(1.-smoothstep(.00032,.0014,width));
+    return col*wood;
+}
+float3 roomFinish(int m,float3 col,float3 local,float3 wall,float2 uv,
+                  float pitch,thread float& gloss) {
+    float2 q=roomFace(local,wall);
+    float fibre=1.-smoothstep(.00048,.0025,pitch);
+    float threadGain=1.-smoothstep(.001,.005,pitch);
+    float micro=fibre*(noise(653.*q)-.48);
+    float coarse=noise(q*3.91)-.5;
+    if(m>=310 && m<=312) {
+        if((m==311 && abs(wall.y)<.71) || (m==312 && abs(wall.y)>.71))q=q.yx;
+        gloss=.48;
+        return roomGrain(q,pitch,col);
+    }
+    if(m==313 || m==317 || m==322) {
+        float scale=m==322 ? 1.28:.52;
+        float scratch=noise(q*float2(18.3,64.))-.47;
+        return col*(1.+scale*(.081*coarse+.096*scratch+.26*micro));
+    }
+    if(m==314 || m==315) {
+        if(m==315)q=q.yx;
+        float2 stalk=q*float2(442.,66.);
+        float ridge=cos(6.283*stalk.x+.8*noise(stalk*float2(.71,.018)));
+        float row=abs(fract(stalk.y)-.5);
+        float stitch=smoothstep(.348,.479,row);
+        float tie=.5+.5*cos(3.14159*floor(stalk.x)+3.14159*floor(stalk.y));
+        float slip=(noise(q*float2(224.,1.8))-.49)*.13;
+        float grass=1.+.08*coarse+threadGain*slip+.095*fibre*ridge;
+        grass-=.084*threadGain*stitch*(1.+(tie-.5)*fibre);
+        gloss=.11;
+        return col*grass+.022*(1.-abs(wall.y));
+    }
+    if(m==316 || m==319 || m==327) {
+        float2 a=sin(q*float2(2880.,2586.));
+        float warp=noise(q*40.)-.51;
+        float twist=1.+.13*micro+.13*fibre*a.x*a.y+.078*warp;
+        if(m!=319) {
+            float2 t=q*42.;
+            float2 k=abs(fract(t)-.5);
+            float petal=1.-smoothstep(.052,.094,abs(k.x+k.y-.338));
+            twist+=.34*petal*threadGain;
+        }
+        return col*twist;
+    }
+    if(m==324) {
+        // Original brushwork on the hanging scroll, in paper UVs.
+        float3 ink=float3(.94,.87,.70);
+        float clouds=noise(uv*3.72);
+        float sun=1.-smoothstep(.078,.085,length((uv-float2(.63,.754))*float2(1.,1.92)));
+        ink=mix(ink,float3(.76,.287,.154),sun);
+        for(int i=0;i<4;i++) {
+            float k=float(i);
+            float ridge=.58-k*.127+.28*(noise(float2(uv.x*3.12,k))-.41);
+            ridge+=.052*noise(float2(uv.x*12.94,k+.64))+.028*noise(uv*49.);
+            float mask=1.-smoothstep(ridge-.004,ridge+.004,uv.y);
+            float fog=saturate((ridge-uv.y)*5.)*clouds;
+            ink=mix(ink,float3(.48,.515,.461)-k*.119,mask*(1.-fog));
+        }
+        return ink*(.973+.045*clouds+.11*micro);
+    }
+    if(m==318 || m==326) {
+        gloss=.84;
+        float pooled=.79+.215*smoothstep(-.24,.11,coarse+noise(123.*q)*.44);
+        return col*((m==326 ? 1.:pooled)+.085*micro);
+    }
+    if(m==320 || m==321) {
+        gloss=m==321 ? .92:.49;
+        return col*(1.+.11*coarse+.21*micro);
+    }
+    return col;
+}
+float roomOcclusion(float3 q,float3 n,constant U& u) {
+    float2 d=float2(u.sectionOrigin.w,u.sectionWall.z)-abs(q.xz);
+    float y=max(0.,q.y);
+    // Reject the receiver's own plane. The open wall should leave
+    // a short line of contact at the base of the timber sill.
+    float edge=(1.-abs(n.x))*exp(-6.*max(0.,d.x))+(1.-abs(n.z))*exp(-6.*max(0.,d.y));
+    float occl=(1.-.21*min(1.6,edge))*(1.-.32*(1.-abs(n.y))*exp(-8.*y));
+    if(n.y>.42 && y<.042) {
+        float2 extent=float2(u.sectionOrigin.w,u.sectionWall.z);
+        float2 a=float2(q.x*u.sectionFinish.z,q.z);
+        float3 fit=u.sectionCase.xyz;
+        float jac=99.;
+        if(fit.x>.5)jac=min(jac,max(extent.x-a.x-.40,abs(a.y+extent.y-.766)-.678));
+        if(fit.y>.5)jac=min(jac,max(extent.x+a.x-.40,abs(a.y+extent.y-.766)-.678));
+        if(fit.z>.5)jac=min(jac,max(abs(a.x-extent.x+.81)-.716,extent.y-a.y-.47));
+        occl*=1.-.64*exp(-max(0.,jac)*16.);
+        if(u.sectionFinish.y>.5) {
+            float2 v=q.xz+float2(0.,.413);
+            float2 shadow=max(.0,abs(v)-float2(.49,.28));
+            occl*=1.-.47*exp(-dot(shadow,shadow)*11.);
+            float2 legs=abs(v)-float2(.506,.272);
+            occl*=1.-.65*exp(-dot(legs,legs)*367.);
+        }
+        float bed=64.;
+        for(int i=0;i<min(12,int(u.sectionFinish.w));i++) {
+            float4 b=u.sectionBed[i];
+            float2 distance=abs(q.xz-b.xy)-b.zw;
+            bed=min(bed,max(distance.x,distance.y));
+        }
+        occl*=1.-.55*exp(-22.*max(0.,bed));
+    }
+    return occl;
+}
+float3 roomLighting(int m,float3 base,float3 n,float3 p,float3 v,float2 uv,
+                     float3 outdoor,float shadow,float ao,float pitch,constant U& u) {
+    float3 q=roomVector(p-u.sectionOrigin.xyz,u);
+    float2 size=float2(u.sectionOrigin.w,u.sectionWall.z);
+    float top=u.sectionWall.w;
+    if(q.y<-.21||q.y>top+.08 || any(abs(q.xz)>size+.182))return outdoor;
+    bool local=m>=310&&m<=328;
+    float3 norm=roomVector(n,u);
+    float3 eye=roomVector(v,u);
+    float3 l=roomVector(u.sun.xyz,u);
+    float gloss=0.;
+    if(local) {
+        base=roomFinish(m,base,q,norm,uv,pitch,gloss);
+        if(m==324)ao=1.;
+    }
+    float day=u.sun.w,overcast=u.time.y;
+    bool paper=u.sectionFinish.x>.5;
+    float3 albedo=pow(max(float3(.0),base),float3(2.2));
+    float y=clamp(q.y,0.,top);
+    float3 g=u.sectionLamp.xyz-q;
+    float r2=max(.002,dot(g,g));
+    float3 lamp=g*rsqrt(r2);
+    float supply=(1.-day*.93)*(.13+.87*u.sectionLamp.w);
+    float3 warm=float3(1.,.61,.317);
+    float3 flame=warm*(1.03*max(0.,dot(lamp,norm))+.38)*supply*1.88/(.42+r2);
+    float3 blue=float3(.071,.098,.147)*(1.-day);
+    float tone=saturate(u.time.z*2.1);
+    float3 tint=mix(float3(1.23,.767,.415),float3(.948,.98,1.),tone);
+    // Backland skylight from a broad window. Lateral apertures fill the
+    // shadowed faces. Approximate the projected solid angle of each sash.
+    float3 sky=float3(.118,.107,.085)+.042*max(0.,norm.y);
+    for(int i=0;i<3;i++) {
+        float3 source=i==0 ? float3(0.,1.32,-size.y):
+                      float3(i==1 ? size.x:-size.x,1.63,0.);
+        float3 b=source-q;
+        float d=dot(b,b);
+        float gain=(i==0 ? 1.87:1.24)/(.76+d);
+        gain*=.27+.76*max(0.,dot(norm,b*rsqrt(.0001+d)));
+        sky+=float3(.806,.865,.954)*gain;
+    }
+    float opacity=1.-.68*overcast;
+    float2 cut=(size-sign(l.xz)*q.xz)/max(abs(l.xz),.0001);
+    float3 hit=q+max(0.,min(cut.x,cut.y))*l;
+    bool side=cut.x<cut.y;
+    float span=side ? min(size.y*.46,.73):min(size.x*.56,1.23);
+    float x=side ? hit.z:hit.x;
+    float beam=1.-smoothstep(span-.041,span+.037,abs(x));
+    float sill=side ? 1.09:.55;
+    beam*=smoothstep(sill-.024,sill+.037,hit.y)*(1.-smoothstep(top-.32,top-.232,hit.y));
+    if(!side && l.z>0.)beam=0.;
+    float3 sun=beam*opacity*tint*max(.0,dot(norm,l))*(paper ? .36:1.32)*(.16+.84*shadow);
+    float3 bounce=float3(.19,.112,.061)*(.34+.72*max(0.,-norm.y));
+    float3 result=albedo*((sky*tint+bounce+sun)*day+blue+flame+warm*.14*supply);
+    float3 refl=reflect(-eye,norm);
+    float shine=pow(saturate(dot(refl,lamp)),27.)*supply/(.32+r2);
+    float reflected=0.;
+    if(refl.z<-.005) {
+        float3 strike=q-refl*((q.z+size.y)/refl.z);
+        float dx=max(0.,abs(strike.x)-.85);
+        float dy=max(0.,abs(strike.y-1.30)-.47);
+        reflected=day*exp(-3.32*(dx*dx+dy*dy));
+    }
+    result+=gloss*(.072*reflected*tint+.58*warm*shine);
+    if(m==317) {
+        float2 st=roomFace(q,norm);
+        float branch=noise(st*3.+u.time.x*.057);
+        float shade=.43+.55*smoothstep(.34,.55,branch+.139*noise(st*18.+.055*u.time.x));
+        float glow=day*(1.-.42*overcast)*(.49+.69*norm.z*norm.z);
+        result+=albedo*(tint*glow*(.63+.37*shade)+blue*1.22);
+    }
+    if(m==323)result+=warm*supply*3.84;
+    if(!local) {
+        // Preserve the detailed scatter in skin and the falloff in fur;
+        // the room replaces the open-sky and street-lamp contributions.
+        float weight=day*.19+(1.-day)*.12;
+        result=mix(result,outdoor,weight);
+    }
+    return result*roomOcclusion(q,norm,u)*clamp(ao,.48,1.);
+}
+
 fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
@@ -2419,7 +2662,22 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(m==4) {
         rough=.62;
-        if(u.field.w>.5) {
+        if(in.c.w< -1.91 && in.m>4.04 && in.m<4.41) {
+            // Fern pinna chart. A raised midrib and paired lateral veins
+            // disappear into the roughness at sub-pixel scale.
+            float r=saturate((in.m-4.06)/.33);
+            float x=abs(in.c.w+3.);
+            float close=1.-smoothstep(.00031,.0017,grainPitch);
+            float vein=cos(91.*r-5.3*x-1.3*x*x);
+            float stem=exp(-173.*x*x);
+            float edge=smoothstep(.76,1.,x);
+            float dapple=noise(float2(r*4.7,x*1.83));
+            float film=.89+.18*dapple+.132*edge;
+            base*=film+close*(.23*stem+.097*pow(saturate(vein),4.));
+            base+=float3(.09,.077,.024)*stem*close;
+            rough=.46+.11*dapple;
+            ao=.65+.31*sqrt(r);
+        } else if(u.field.w>.5) {
             float fm=saturate(u.field.x), surfWet=saturate(u.field.z);
             float stalkH=saturate((p.y-.64)/.95);
             float clump=noise(p.xz*2.1);
@@ -4292,6 +4550,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     if(m==50) {
         // Blended projections keep the grain continuous on rounded banks.
         float3 blend=n*n;blend*=blend;blend/=max(.001,blend.x+blend.y+blend.z);
+        float3 rockNormal=n;
         float3 q=p*.81+float3(.27,.41,.34)*in.local.y;
         float mossMip=max(0.,log2(.81*grainPitch*float(maps[15].get_width())));
         float3 stone=maps[15].sample(repeatS,q.yz,level(mossMip)).rgb*blend.x+
@@ -4308,6 +4567,51 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         base=mix(gravel,stone,moss)*(.67+.68*base.g)*mix(1.,.71,wet);
         base+=float3(.033,.037,.041)*(.54+.46*wet);
         rough=mix(.8,.285,wet);
+        // Granite under a thin film, olive on the frequently washed flanks
+        // and brighter moss mats on the crowns. Break the wet line with
+        // capillary rise in the joints. Work in world coordinates.
+        if(abs(p.x)<3.75 && abs(p.z)<30. && p.y<1.6 && u.stage.y==0.) {
+            float bank=abs(p.x-1.2*sin(p.z*.26)-.32*sin(p.z*.55));
+            float near=(1.-smoothstep(2.27,2.87,bank))*(1.-smoothstep(1.13,1.6,p.y));
+            float2 grade=p.xz+float2(.47,-.61)*p.y;
+            float3 small=q*4.37+float3(.21,.81,.03)*in.local.y;
+            float fineMip=max(0.,log2(3.54*grainPitch*float(maps[15].get_width())));
+            float3 grit=maps[15].sample(repeatS,small.yz,level(fineMip)).rgb*blend.x+
+                        maps[15].sample(repeatS,small.xz,level(fineMip)).rgb*blend.y+
+                        maps[15].sample(repeatS,small.xy,level(fineMip)).rgb*blend.z;
+            float2 detail=(maps[16].sample(repeatS,small.yz,level(fineMip)).rg*blend.x+
+                           maps[16].sample(repeatS,small.xz,level(fineMip)).rg*blend.y+
+                           maps[16].sample(repeatS,small.xy,level(fineMip)).rg*blend.z)*2.-1.;
+            float micro=dot(grit,float3(.28,.52,.20));
+            float strata=noise(grade*4.7);
+            float patchy=noise(grade*13.7+strata*3.);
+            float crack=noise(grade*114.6+micro*8.);
+            crack=mix(crack,.5,smoothstep(.002,.008,grainPitch));
+            float growth=saturate(in.local.x);
+            float face=smoothstep(-.31,.72,rockNormal.y+.28*(patchy-.5));
+            float mottle=.27*strata+.18*patchy+.41*micro+.37*face+.23*growth+.19*(crack-.38);
+            float cover=smoothstep(.752,1.046,mottle)*smoothstep(.024,.19,p.y+.108*(patchy-.5));
+            float moist=1.-smoothstep(.042,.28,p.y+.147*(strata-.5)+.049*(micro-.5));
+            float3 mineral=gravel*float3(.795,.818,.823)*(.43+1.29*micro);
+            mineral*=mix(.64,1.,1.-moist);
+            float3 velvet=mix(float3(.123,.218,.043),float3(.493,.641,.187),saturate(.84*micro+.49*face));
+            velvet*=.24+.37*patchy+.39*micro+.46*crack;
+            float3 crust=mix(mineral,velvet,cover*growth);
+            float submerged=1.-smoothstep(-.154,-.019,p.y);
+            float3 warm=gravel*float3(1.06,.82,.758)*(.241+1.57*micro);
+            float algae=smoothstep(.54,.92,.46*patchy+.36*strata+.38*face);
+            warm=mix(warm,warm*float3(.68,.839,.521),algae*.73);
+            crust=mix(crust,warm,submerged);
+            base=mix(base,crust+float3(.016,.027,.024),near);
+            float2 primary=(maps[16].sample(repeatS,q.yz,level(mossMip)).rg*blend.x+
+                            maps[16].sample(repeatS,q.xz,level(mossMip)).rg*blend.y+
+                            maps[16].sample(repeatS,q.xy,level(mossMip)).rg*blend.z)*2.-1.;
+            float2 grain=.283*primary+(.37+.18*cover)*detail;
+            float3 rib=normalize(cross(rockNormal,float3(.64,-.18,.94))+float3(.001,.002,.003));
+            float3 surface=normalize(rockNormal+rib*grain.x+cross(rockNormal,rib)*grain.y);
+            n=normalize(mix(n,surface,near));
+            rough=mix(rough,mix(.89,.197,moist)*(1.-submerged)+submerged*.57,near);
+        }
     }
     if(m==304) {
         float flow=saturate(in.local.x);
@@ -5393,6 +5697,14 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         color+=day*float3(.016,.019,.022)*wet*fold*(1.5-rough)*(1.2-.6*nv);
         color+=day*float3(.106,.108,.113)*bounce*fold*saturate(1.54-rough*3.);
     }
+    if(m==50 && abs(p.x)<3.75 && abs(p.z)<30. && p.y<.25 && p.y>-.07 && u.stage.y==0.) {
+        float hood=1.-smoothstep(.018,.25,p.y);
+        float edge=pow(1.-nv,4.);
+        float3 ray=reflect(-view,n);
+        float sky=smoothstep(.05,.66,ray.y+.25*noise(ray.xz*6.));
+        float glint=(1.-smoothstep(.202,.439,rough))*hood*smoothstep(-.07,-.012,p.y);
+        color+=float3(.62,.83,.87)*glint*sky*day*(.026+.19*edge);
+    }
     if(m==61) {
         // Warm light scattered back out of the exposed fibres.
         float edge=.51+.49*max(0.,dot(n,-l));
@@ -6144,6 +6456,19 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && (m<=3 || (m>=161 && m<=164)))
         color*=contactShadow(p,n,contacts);
+    if(fixedKind==0 && u.sectionOrigin.w>0. && u.eye.w>0.) {
+        color=roomLighting(m,base,n,p,view,in.local,color,sun,ao,grainPitch,u);
+    }
+    // A display has its own luminance behind a glossy cover. Preserve
+    // cover reflections but adapt the backlight after dusk, even indoors.
+    if(m==330) {
+        float cosine=saturate(abs(dot(n,view)));
+        float oblique=pow(1.-cosine,3.);
+        float panel=(.52+.69*day)*(.68+.32*cosine);
+        float3 phosphor=pow(saturate(in.c.rgb),float3(2.2));
+        color=panel*phosphor+color*(.044+.126*oblique)
+            +float3(.013,.020,.038)*(.22+day)*(.32+oblique);
+    }
     float4 haze=aerialHaze(p,view,dist,m,u,vw);
     float fog=haze.a;
     float3 air=haze.rgb;
@@ -6183,8 +6508,8 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float path=dist;
         float plane=meanLevel(p.z,u);
         if(u.eye.w>0. && p.y>plane)path*=saturate((plane-u.eye.y)/(p.y-u.eye.y));
-        float3 loss=exp(-path*float3(1.79,.897,.81)*(1.+rain*.51));
-        float3 scatter=float3(.059,.188,.162)*(.076+day);
+        float3 loss=exp(-path*waterExtinction(u)*(1.+rain*.51));
+        float3 scatter=waterBackground(u)*(.076+day);
         float2 q=p.xz+max(.0,plane-p.y)*u.sun.xz/max(.17,u.sun.y);
         q.y+=.211*t;
         float2 ripple=q*float2(21.,15.);
@@ -6192,13 +6517,35 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float b=sin(1.63*ripple.y-.54*ripple.x+3.*noise(ripple*.74)-1.67*t);
         float caustic=pow(saturate(1.-abs(a+b)*.63),3.);
         float focus=smoothstep(.077,.36,plane-p.y)*(1.-smoothstep(1.,2.,path));
-        if(u.sunGrid.w>0. && u.eye.w>0.) {
+        if(u.dive.x==1. && p.y<plane) {
+            // The refracted sun reaches a point through its own patch of
+            // surface. Sample that entrance, not a dry-land projection on
+            // the other side of the upstream boulder.
+            float h=plane-p.y;
+            float2 top=p.xz-h*stillBeam(u);
+            float clarity=day*(1.-.81*rain);
+            float sunlit=shadowAt(float3(top.x,.026,top.y),shadow,u)*opacity;
+            float3 incidence=normalize(float3(-stillBeam(u).x,1.,-stillBeam(u).y));
+            float face=saturate(dot(incidence,n));
+            float strength=(.21+.79*sunlit)*(.17+.83*face)*clarity;
+            float flux=u.sunGrid.w>0. ? surfaceLight(atlas,p,h,u):1.;
+            float beam=max(0.,flux-1.13);
+            float2 chart=top+float2(.014,.29)*t;
+            float2 k=chart*float2(16.,17.);
+            float warp=noise(chart*9.)*4.31;
+            float wave=sin(.95*k.x+.52*k.y+warp-.94*t)*.86+sin(.87*k.y-.41*k.x+warp*.48+1.19*t);
+            float band=(1.-smoothstep(.02,.16,abs(wave)))*smoothstep(.026,.163,h);
+            float lobes=.19+1.27*beam+.89*beam*beam+2.23*band;
+            color+=albedo*float3(.24,.29,.28)*day*(.44+.56*saturate(n.y));
+            color*=.86+.21*strength;
+            color+=(albedo+float3(.034,.031,.019))*float3(1.27,1.23,.952)*lobes*strength;
+        } else if(u.sunGrid.w>0. && u.eye.w>0.) {
             float flux=surfaceLight(atlas,p,max(.0,plane-p.y),u);
             color*=mix(.91,1.+sun*day*(.814*(flux-1.)+.115*caustic*focus),1.-rain);
         } else {
             color*=.91+(.59+1.34*focus)*caustic*sun*(1.-rain)*day;
         }
-        float3 depth=exp(min(.0,p.y-plane)*float3(1.33,.56,.38));
+        float3 depth=exp(min(.0,p.y-plane)*(u.dive.x==1. ? float3(.56,.32,.23):float3(1.33,.56,.38)));
         color=color*depth*loss+(1.-loss)*scatter;
     }
     if(u.dive.x>0. && u.eye.w>0. && p.y>meanLevel(p.z,u))return float4(mix(color,air,fog),1.94);
@@ -6342,7 +6689,7 @@ inline float3 sunThrough(float3 seen,float2 uv,float distance,constant U& u) {
     float3 river=mix(float3(.016,.064,.049),float3(.079,.226,.183),bright);
     float3 hue=u.dive.x>1. ? bay:river;
     float3 incident=mix(hue,float3(.135,.181,.127),rain*.53);
-    float3 added=incident*(1.-exp(-float3(1.31,1.09,1.02)*d*lengthScale));
+    float3 shaft=0.;
     float loss=exp(-1.13*d);
     float sun=(1.-rain)*smoothstep(-.062,.38,u.time.z);
     if(sun>0.) {
@@ -6355,8 +6702,15 @@ inline float3 sunThrough(float3 seen,float2 uv,float distance,constant U& u) {
         float glow=(.112+2.46*angular+.536*bright)*(1.-loss);
         float spark=max(-.667*(1.-loss),.877*f);
         float gain=glow+spark*(.68+bright*1.16+1.643*angular);
-        added+=float3(.053,.086,.071)*sun*gain*exp(-h*1.08);
+        shaft=float3(.053,.086,.071)*sun*gain*exp(-h*1.08);
     }
+    if(u.dive.x==1.) {
+        // Extinction has been applied once along the broken ray. Only
+        // scattered shafts are added here. Surface and bed use the same
+        // medium with no depth-dependent subtraction at silhouettes.
+        return seen+max(-seen*.23,shaft*float3(.31,.73,.86)*day);
+    }
+    float3 added=incident*(1.-exp(-float3(1.31,1.09,1.02)*d*lengthScale))+shaft;
     float3 delta=(added-removed)*(.076+day);
     return seen+max(delta,-seen*.625);
 }
@@ -6429,6 +6783,8 @@ inline float4 resolveLens(Screen in,constant U& u,texture2d<float> img,depth2d<f
         }
     }
     float ao=localSample(depth,u,int2(in.p.xy),z,d,factor);
+    // Do not occlude water between the eye and a distant stone.
+    if(u.dive.x==1.)ao*=.54*exp(-.96*d);
     float3 c=blurred;
     if(factor<1.) {
         float4 hdr=img.read(uint2(in.p.xy));
@@ -6681,6 +7037,17 @@ fragment half4 gauzeFS(Out in [[stage_in]],half4 bottom [[color(0)]],constant U&
                        texture2d<float> bed [[texture(35)]]) {
     if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
+    if(abs(in.m-331.)<.5) {
+        float h=saturate(in.local.y);
+        float segment=abs(cos(in.local.x-.21*h));
+        float cover=(.21-.155*h)*(.64+.91*pow(segment,8.));
+        cover*=smoothstep(.02,.10,h)*(1.-smoothstep(.965,1.,h));
+        cover=min(.66,cover/max(.19,abs(dot(n,eye))));
+        float tip=smoothstep(.796,.815,h)*(1.-smoothstep(.95,.975,h));
+        float3 arm=mix(in.c.rgb,float3(.961,.56,.166),tip);
+        float3 paint=pow(arm,float3(2.2))*(.19+.78*u.sun.w);
+        return half4(mix(bottom.rgb,half3(paint),half(cover)),bottom.a);
+    }
     if(in.m>216.5) return sipLens(in,bottom,eye,n,u,bed);
     float2 q=in.local;
     if(in.m>96.5) {

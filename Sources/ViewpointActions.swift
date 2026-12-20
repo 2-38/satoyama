@@ -17,7 +17,7 @@ extension Game {
     }
 
     func currentViewpointPose() -> ViewpointPose? {
-        guard creation == nil, renderer.underground.mode == 0 else { return nil }
+        guard excursion == nil, creation == nil, renderer.underground.mode == 0 else { return nil }
         return activeSurfaceCamera.viewpointPose.sanitized(for: world)
     }
 

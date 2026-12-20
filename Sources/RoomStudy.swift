@@ -1,0 +1,235 @@
+import MetalKit
+
+// Echo representative uniforms through the actual shared Metal declaration.
+// A reordered Swift tuple could otherwise light the wrong house while every
+// mesh and the saved list of lamps still pass their numerical checks.
+private func checkRoomFields(_ r:Renderer)throws {
+    let url=Study.value(satoyamaBundle.url(forResource:"Scene",withExtension:"msl",subdirectory:"Assets"))
+    let source=try String(contentsOf:url,encoding:.utf8)
+    let stop=Study.value(source.range(of:"};",range:Study.value(source.range(of:"struct U {")).upperBound..<source.endIndex))
+    let shader=String(source[..<stop.upperBound])+"""
+
+    kernel void roomFields(constant U &u [[buffer(0)]], device float4 *out [[buffer(1)]]) {
+        out[0]=u.wAux;out[1]=u.room[0];out[2]=u.room[8];
+        out[3]=u.sectionOrigin;out[4]=u.sectionWall;out[5]=u.sectionLamp;
+        out[6]=u.sectionFinish;out[7]=u.sectionCase;
+        out[8]=u.sectionBed[0];out[9]=u.sectionBed[11];out[10]=u.survey;
+    }
+    """
+    let lib=try r.device.makeLibrary(source:shader,options:nil)
+    let p=try r.device.makeComputePipelineState(function:Study.value(lib.makeFunction(name:"roomFields")))
+    let slots=[
+        MemoryLayout<Uniforms>.offset(of:\.wAux),
+        MemoryLayout<Uniforms>.offset(of:\.room),
+        MemoryLayout<Uniforms>.offset(of:\.room).map{$0+8*16},
+        MemoryLayout<Uniforms>.offset(of:\.sectionOrigin),
+        MemoryLayout<Uniforms>.offset(of:\.sectionWall),
+        MemoryLayout<Uniforms>.offset(of:\.sectionLamp),
+        MemoryLayout<Uniforms>.offset(of:\.sectionFinish),
+        MemoryLayout<Uniforms>.offset(of:\.sectionCase),
+        MemoryLayout<Uniforms>.offset(of:\.sectionBed),
+        MemoryLayout<Uniforms>.offset(of:\.sectionBed).map{$0+11*16},
+        MemoryLayout<Uniforms>.offset(of:\.survey)
+    ]
+    let length=MemoryLayout<Uniforms>.stride
+    let buffer=Study.value(r.device.makeBuffer(length:length,options:.storageModeShared))
+    let values=buffer.contents().bindMemory(to:Float.self,capacity:length/4)
+    for k in 0..<(length/4) {values[k]=Float(k+1)}
+    let result=Study.value(r.device.makeBuffer(length:slots.count*16,options:.storageModeShared))
+    let cmd=Study.value(r.queue.makeCommandBuffer())
+    let e=Study.value(cmd.makeComputeCommandEncoder())
+    e.setComputePipelineState(p)
+    e.setBuffer(buffer,offset:0,index:0);e.setBuffer(result,offset:0,index:1)
+    let one=MTLSize(width:1,height:1,depth:1)
+    e.dispatchThreadgroups(one,threadsPerThreadgroup:one)
+    e.endEncoding();cmd.commit();cmd.waitUntilCompleted()
+    Study.require(cmd.status == .completed)
+    let actual=result.contents().bindMemory(to:Float.self,capacity:slots.count*4)
+    for (k,offset) in slots.enumerated() {
+        let base=Study.value(offset)/4
+        for j in 0...3 {Study.require(values[base+j]==actual[k*4+j],"room field \(k) component \(j)")}
+    }
+    print("ROOM_UNIFORMS_OK",slots.count,length)
+}
+
+// The same copy of a natural world is used for both sides of the cut.
+// Deliberate changes of style, lighting and camera never go into a save.
+func roomStudy(_ r:Renderer)throws {
+    try checkRoomFields(r)
+    let args=CommandLine.arguments
+    let out=args.firstIndex(of:"--out").flatMap{args.dropFirst($0+1).first}.map{URL(fileURLWithPath:$0)}
+    if let out {try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)}
+    let bay=Region.japan(true)
+    var setting=Setting()
+    setting.coastline=true;setting.terrain=2;setting.latitude=bay.lat;setting.climate=bay.climate
+    setting.altitude=Float(bay.heights.reduce(0){$0+max($1,0)})/Float(bay.heights.count)
+    var live=Archive.natural(seed:81,setting:setting,region:bay,
+            at:Date(timeIntervalSince1970:1_797_224_400),zone:TimeZone(secondsFromGMT:32400)!)
+    live.setInterval(Season.pulse)
+    for _ in 0..<2841 {live.forward()}
+    if let region=live.region {r.region(region,live.origin)}
+    let camera=r.camera,old=r.fraction
+    defer {r.camera=camera;r.fraction=old;r.visiting=nil;r.studySunHour=nil}
+    let lot=7
+    let sample=live
+    let night=live.world
+    let home=Study.value(HouseLayout(night,lot))
+    print("house",night.day,night.hour,lot,home.guests.count,"present")
+    Study.require(!home.guests.isEmpty)
+    let small=args.contains("--small")
+    let aspect:Float=16/9
+    func still(_ w:World,_ name:String,_ floor:Int=0,_ custom:Camera?=nil,_ outside:Bool=false)throws {
+        let place=HouseVisit(lot:lot,floor:floor)
+        let plan=Study.value(RoomPlan(w,place))
+        let shell=plan.shell
+        r.camera=custom ?? shell.view(aspect:aspect)
+        r.visiting=outside ? nil:place
+        r.fraction=1
+        let cut=RoomCut(plan,r.camera.eye)
+        print(name,"size",shell.width,shell.depth,"mats",plan.mats.count,"others",plan.overflow.count,"wall",cut.walls)
+        guard let out else {return}
+        try capture(r,w,out.appendingPathComponent(name+".png").path,small ? 1536:3840,small ? 864:2160)
+    }
+    let liveShell=Study.value(RoomShell(night,HouseVisit(lot:lot,floor:0)))
+    var outside=liveShell.view(aspect:aspect,angle:0.02,tilt:0.43)
+    outside.radius=13.2;outside.center=liveShell.center+up*1.96
+    try still(night,"01-entrance",0,outside,true)
+    try still(night,"02-house")
+    let person=Camera(center:liveShell.map(V(0,0.58,-0.87)),yaw:liveShell.angle+0.069,pitch:0.508,radius:2.14)
+    try still(night,"03-near",0,person)
+    if args.contains("--single") {return}
+
+    live.advanceCalendar(11*Season.hour)
+    let daylight=live.world
+    print("daytime",daylight.day,daylight.hour,lot)
+    try still(daylight,"04-day")
+    try still(daylight,"05-window",0,Camera(center:liveShell.map(V(-0.24,0.96,-0.69)),yaw:liveShell.angle+0.82,pitch:0.29,radius:2.31))
+    for (j,style) in [HomeStyle.thatch,.tile,.modern,.twoStorey,.tile,.tile].enumerated() {
+        var source=daylight
+        source.lots[lot].renewal=nil
+        source.lots[lot].use=j==4 ? .flat:j==5 ? .tower:.home
+        source.lots[lot].homeStyle=j<4 ? style:nil
+        let h=Study.value(HouseLayout(source,lot))
+        r.studySunHour=j==1 ? 16.35:9.16
+        try still(source,"style-\(j)-ground")
+        if h.levels>1 {try still(source,"style-\(j)-upper",min(h.levels-1,2))}
+        r.studySunHour=nil
+    }
+    try roomControls(r,sample,lot,out,small)
+    if args.contains("--capture"),let out {try roomArrival(r,out,small)}
+    print("ROOM_STUDY_OK")
+}
+
+private func roomControls(_ r:Renderer,_ a:Archive,_ lot:Int,_ out:URL?,_ small:Bool)throws {
+    let g=Study.observationGame(r,a)
+    let encoder=JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let before=try encoder.encode(g.archive)
+    let picture=try encoder.encode(Scenery(g.world,g.archive.region))
+    let outside=r.camera.viewpointPose
+    g.inspectedLot=lot
+    Study.press(g,"e")
+    Study.require(g.excursion?.home?.lot==lot && !g.canRegisterViewpoint)
+    try Study.frame(g)
+    let first=Study.value(g.lastView)
+    Study.require(first.viewpointPose != outside && r.visiting==nil && r.camera.viewpointPose==outside)
+    g.zoomGarden(0.74);g.panCamera(dx:14,dy:1);g.moveExcursion(yaw:0.34,pitch:0.13)
+    try Study.frame(g,576,1024)
+    Study.require(g.lastView?.viewpointPose != first.viewpointPose && r.camera.viewpointPose==outside)
+    Study.press(g,"\t",code:48);Study.press(g,"\t",shift:true,code:48)
+    Study.require(g.excursion?.home?.lot==lot)
+    Study.press(g,"",code:53)
+    Study.require(g.excursion==nil && r.visiting==nil && r.camera.viewpointPose==outside)
+    let after=try encoder.encode(g.archive)
+    let republished=try encoder.encode(Scenery(g.world,g.archive.region))
+    Study.require(before==after && picture==republished)
+    let shared=Study.value(Scenery(g.world,g.archive.region).scene())
+    Study.require(shared.people.count==g.world.people.filter{$0.passage?.inside != true}.count)
+
+    var taller=a
+    taller.world.lots[lot].use = .flat;taller.world.lots[lot].homeStyle=nil
+    g.install(taller);g.enterRoom(lot,level:0)
+    let levels=Study.value(HouseLayout(g.world,lot)).levels
+    for n in 1...levels {
+        Study.press(g,"e",shift:true)
+        Study.require(g.excursion?.home?.floor==n%levels)
+        try Study.frame(g)
+    }
+    g.archive.world.lots[lot].damage=1
+    try Study.frame(g)
+    Study.require(g.excursion==nil && r.visiting==nil)
+    g.install(a);g.enterRoom(lot)
+    g.command(1)
+    Study.require(g.excursion==nil && g.tool==1)
+    g.command(0);g.enterRoom(lot)
+    g.install(taller)
+    Study.require(g.excursion==nil)
+    g.install(a)
+    g.replay=g.archive.past(a.world.tick)
+    g.enterRoom(lot);Study.require(g.excursion?.home?.lot==lot)
+    try Study.frame(g)
+    g.command(344);Study.require(g.excursion==nil && g.replay != nil)
+    let unedited=try encoder.encode(g.archive)
+    Study.require(unedited==before)
+    print("ROOM_CONTROLS_OK",levels,"floors, live and replay unchanged")
+}
+
+// Use a natural approach recorded on the same main simulation. Continue at
+// 1x after the jamb, long enough to see the walk inward and the first rest.
+private func roomArrival(_ r:Renderer,_ out:URL,_ small:Bool)throws {
+    let bay=Region.japan(false)
+    var s=Setting()
+    s.coastline=true;s.terrain=1;s.latitude=bay.lat;s.climate=bay.climate
+    s.altitude=Float(bay.heights.reduce(0){$0+max($1,0)})/Float(bay.heights.count)
+    var village=Archive.natural(seed:81,setting:s,region:bay,
+            at:Date(timeIntervalSince1970:1_797_224_400),zone:TimeZone(secondsFromGMT:32400)!)
+    village.advanceCalendar(48*Season.day)
+    var start:Archive?,who=0,site=0,crossed=0
+    search:for _ in 0..<(80*90) {
+        village.advanceCalendar(Season.pulse)
+        let w=village.world
+        guard w.hour>=18,w.hour<24,!w.rain,!w.activeHazard else {continue}
+        for p in w.people where p.intent=="帰宅" && p.crossing==nil && p.detour==nil {
+            guard let m=w.resident(p),w.builtDoor(m.home),m.age(w.familyTime)>=18,
+                  distance(p.p,w.nightDestination(m,m.home))<3.8 else {continue}
+            var probe=village
+            for step in 1...(60+Doorway.frames) {
+                probe.forward()
+                guard let a=probe.world.people.first(where:{$0.identity==m.id}) else {break}
+                if let t=a.passage,t.inside {
+                    start=village;who=m.id;site=t.lot;crossed=step
+                    break search
+                }
+            }
+        }
+    }
+    let g=Study.observationGame(r,Study.value(start,"no resident returned home"))
+    let person=Study.value(g.world.people.firstIndex{$0.identity==who})
+    g.follow=person;g.frozen=false
+    let place=HouseVisit(lot:site,floor:Study.value(HouseLayout(g.world,site)).bestFloor(g.world,for:person))
+    let shell=Study.value(RoomShell(g.world,place))
+    r.camera=Camera(center:shell.map(V(shell.gate,0.83,shell.depth)),yaw:shell.angle+0.24,pitch:0.29,radius:4.82)
+    let cutFrame=max(6,crossed*3-6)
+    let frames=crossed*3+450
+    var seen=0
+    let path=out.appendingPathComponent("return.mp4")
+    try watchMovie(g,to:path,width:small ? 1600:3840,height:small ? 900:2160,frames:frames) { i in
+        if i==cutFrame {
+            g.inspectedLot=site
+            Study.press(g,"e")
+            Study.require(g.excursion?.home==place)
+        }
+        g.advance(1/30)
+        if i%4==0 {g.refresh()}
+        let f=Float(g.carry)
+        let w=g.world.interpolated(from:g.previous,f)
+        if i>cutFrame,let plan=RoomPlan(w,place),let mat=plan.mats.first(where:{$0.index==person}),
+           let state=RoomActivity(plan,w,mat,f) {
+            seen+=1
+            if i%30==0 {print("arrival",i,state.position,state.settled,state.resting);fflush(stdout)}
+        }
+        return (w,f)
+    }
+    Study.require(seen>250 && g.excursion?.home==place && g.world.people[person].passage?.inside==true)
+    print("ROOM_ARRIVAL_OK",who,site,crossed,frames,seen)
+}

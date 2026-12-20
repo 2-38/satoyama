@@ -101,6 +101,7 @@ struct World:Codable {
     // Version 13 changes decisions, routes and river dynamics. On a replay
     // this is set only by the recorded event, never from the current version.
     var socialStart:Int?
+    var wagtails:Wagtails?
     var lineage:Lineage?
     var kennel:Kennel?, fisher:Kingfisher?
     var ecology=Ecology()
@@ -698,6 +699,8 @@ struct World:Codable {
         if socialStart != nil {
             settleVisits()
             if season?.changedPulse==true {introduceCompanions()}
+            stepWagtails()
+            observeEvening()
         }
     }
 }
@@ -706,6 +709,9 @@ extension World {
     func interpolated(from previous:World,_ t:Float)->World {
         guard previous.tick+1==tick else { return self }
         var copy=self
+        if let birds=wagtails,let prior=previous.wagtails,(season?.span ?? 1)<600 {
+            copy.wagtails?.scene=prior.scene.between(birds.scene,t)
+        }
         for j in people.indices where j<previous.people.count {
             let a=previous.people[j], b=people[j]
             if a.species != b.species || a.identity != b.identity || a.pet?.id != b.pet?.id {continue}

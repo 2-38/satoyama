@@ -114,7 +114,7 @@ extension Mesh {
             bolts.append((firstIndex..<i.count,Int(first)..<(Int(first)+stride*rows)))
         }
     }
-    func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float,_ roll:Bool=false) {
+    func sleeve(_ root:V,_ joint:V,_ end:V,_ outfit:Outfit,_ detail:Bool,_ leg:Bool,_ side:Float,_ roll:Bool=false,carrySeam:Bool=false) {
         let cloth=Weft.pattern(outfit.phase,side,detail)
         let upper=joint-root,lower=end-joint
         let flex=sat((1-dot(normalize(upper),normalize(lower)))*0.72)
@@ -189,7 +189,7 @@ extension Mesh {
         cotton(begin,n,count+1)
         let axis=normalize(lower)
         let radius:Float=leg ? 0.056:(outfit.modern ? 0.038:roll ? 0.039:0.042)
-        rod(end-axis*0.013,end+axis*0.002,radius+0.004,radius,leg ? outfit.trousers:outfit.trim,9,n)
+        rod(end-axis*0.013,end+axis*0.002,radius+0.004,radius,leg ? outfit.trousers:outfit.trim,9,n,lateral:carrySeam ? transverse:nil)
     }
     func jacket(_ suit:Outfit,_ detail:Bool,_ swing:Float,_ crouch:Float,_ breath:Float) {
         let n=detail ? 54:16
@@ -506,13 +506,16 @@ extension Mesh {
 // -Z on the thumb side. Rotate distal joints first about the crease lines.
 // Flexion and reach are artistic parameters, independent of simulation state.
 extension Mesh {
-    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool,_ spread:Float=0,opposition:Float=0){
+    func relaxedHand(_ name:String,_ wrist:V,_ forearm:V,_ sign:Float,_ bend:Float,_ supporting:Bool,_ spread:Float=0,opposition:Float=0,normal:V?=nil){
         let mesh=Surface.get(name),begin=start
         let tangent=normalize(cross(forearm,abs(forearm.x)>0.99 ? up:east))
         let across=cross(tangent,forearm)
         let palm=supporting ? tangent:-across*sign
         let lateral=supporting ? across*sign:-tangent
-        let roll:Float=supporting ? (name=="maleHand" ? 0.50:0.45):0.58*sign*spread
+        var roll:Float=supporting ? (name=="maleHand" ? 0.50:0.45):0.58*sign*spread
+        if let normal {
+            roll=atan2(dot(forearm,cross(palm,normal)),dot(palm,normal))
+        }
         let twist=simd_quatf(angle:roll,axis:forearm)
         let basis=simd_float3x3(columns:(twist.act(palm),-forearm,twist.act(lateral)))
         for vertex in mesh.vertices {

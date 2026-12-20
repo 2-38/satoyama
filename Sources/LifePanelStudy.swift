@@ -679,29 +679,7 @@ private func lifePanelMovie(_ game: Game, first: Archive, later: Archive, id: In
                             milestone: LifeMemory, to url: URL) throws {
     Study.require(game.testing && game.window == nil && first.id == later.id)
     let width = 3840, height = 2160, rate = 30, duration = 14
-    let dt = 1 / Double(rate), panel = game.lifePanel, r = game.renderer
-    let space = Study.value(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = CIContext(mtlDevice: r.device, options: [.cacheIntermediates: false])
-    let bounds = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
-    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
-                                                        height: height, mipmapped: false)
-    desc.usage = [.renderTarget, .shaderRead]
-    let texture = Study.value(r.device.makeTexture(descriptor: desc))
-    let encoder = Process(), pipe = Pipe()
-    encoder.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
-    encoder.arguments = ["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
-                         "-s", "\(width)x\(height)", "-r", String(rate), "-i", "-", "-an",
-                         "-vf", "scale=out_color_matrix=bt709,format=yuv420p", "-c:v", "h264_videotoolbox",
-                         "-b:v", "28M", "-color_primaries", "bt709", "-color_trc", "bt709",
-                         "-colorspace", "bt709", "-movflags", "+faststart", url.path]
-    encoder.standardInput = pipe
-    let input = pipe.fileHandleForWriting
-    Study.require(fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) != -1, "cannot protect movie pipe")
-    try encoder.run()
-    defer {
-        try? input.close()
-        if encoder.isRunning { encoder.waitUntilExit() }
-    }
+    let dt = 1 / Double(rate), panel = game.lifePanel
     func open(_ snapshot: Archive) {
         game.install(snapshot)
         game.until = 0
@@ -711,59 +689,32 @@ private func lifePanelMovie(_ game: Game, first: Archive, later: Archive, id: In
         game.applyMaterial(solidTest: true)
     }
 
-    var pixels = Data(count: width * height * 4)
-    let start = CACurrentMediaTime()
-    for i in 0..<(duration * rate) {
-        try autoreleasepool {
-            switch i {
-            case 0: open(first)
-            case 3 * rate: panel.tabs[LifePanel.Page.ties.rawValue].performClick(nil)
-            case 5 * rate: panel.tabs[LifePanel.Page.memories.rawValue].performClick(nil)
-            case 7 * rate: open(later)
-            case 10 * rate:
-                Study.require(panel.visit(milestone) && game.pollMomentReplay(wait: true))
-                Study.require(game.world.tick == milestone.tick && game.frozen)
-            case 12 * rate:
-                panel.returnButton.performClick(nil)
-                Study.require(game.replay == nil && !game.frozen)
-            default: break
-            }
-            game.advance(dt)
-            if i % 4 == 0 { game.refresh() }
-            let fraction = Float(game.carry)
-            let w = game.world.interpolated(from: game.previous, fraction)
-            let index = Study.value(game.follow)
-            Study.require(panel.visibleID == id && w.people.indices.contains(index) && w.people[index].identity == id)
-            if i % rate == 0 {
-                print("life_panel_movie", i, "day", w.day, "tick", w.tick, "page", panel.page.title)
-                fflush(stdout)
-            }
-            r.fraction = fraction
-            game.centerTrackedActor(w, dt)
-            let command = game.renderTrackedScene(w, fraction, dt, start + Double(i) * dt, texture)
-            command.commit()
-            command.waitUntilCompleted()
-            Study.require(command.status == .completed, "life movie frame failed")
-            let scene = Study.value(CIImage(mtlTexture: texture, options: [.colorSpace: space])).oriented(.downMirrored)
-            let hud = game.hud
-            hud.layoutSubtreeIfNeeded()
-            let image = Study.value(hud.bitmapImageRepForCachingDisplay(in: hud.bounds))
-            hud.cacheDisplay(in: hud.bounds, to: image)
-            let overlay = CIImage(cgImage: Study.value(image.cgImage)).transformed(by:
-                CGAffineTransform(scaleX: CGFloat(width) / CGFloat(image.pixelsWide),
-                                  y: CGFloat(height) / CGFloat(image.pixelsHigh)))
-            // The bitmap destination writes top-down rows. Only the source
-            // Metal texture needs correcting for the CIImage coordinate system.
-            let frame = overlay.composited(over: scene)
-            pixels.withUnsafeMutableBytes { bytes in
-                context.render(frame, toBitmap: bytes.baseAddress!, rowBytes: width * 4,
-                               bounds: bounds, format: .BGRA8, colorSpace: space)
-            }
-            try input.write(contentsOf: pixels)
+    try watchMovie(game,to:url,width:width,height:height,frames:duration*rate) { i in
+        switch i {
+        case 0: open(first)
+        case 3 * rate: panel.tabs[LifePanel.Page.ties.rawValue].performClick(nil)
+        case 5 * rate: panel.tabs[LifePanel.Page.memories.rawValue].performClick(nil)
+        case 7 * rate: open(later)
+        case 10 * rate:
+            Study.require(panel.visit(milestone) && game.pollMomentReplay(wait: true))
+            Study.require(game.world.tick == milestone.tick && game.frozen)
+        case 12 * rate:
+            panel.returnButton.performClick(nil)
+            Study.require(game.replay == nil && !game.frozen)
+        default: break
         }
+        game.advance(dt)
+        if i % 4 == 0 { game.refresh() }
+        let fraction = Float(game.carry)
+        let w = game.world.interpolated(from: game.previous, fraction)
+        let index = Study.value(game.follow)
+        Study.require(panel.visibleID == id && w.people.indices.contains(index) && w.people[index].identity == id)
+        if i % rate == 0 {
+            print("life_panel_movie", i, "day", w.day, "tick", w.tick, "page", panel.page.title)
+            fflush(stdout)
+        }
+        return (w,fraction)
     }
-    try input.close()
-    encoder.waitUntilExit()
-    Study.require(encoder.terminationStatus == 0 && game.world.tick > later.world.tick)
+    Study.require(game.world.tick > later.world.tick)
     print("LIFE_PANEL_MOVIE_OK", width, height, rate, duration * rate, "resident", id)
 }

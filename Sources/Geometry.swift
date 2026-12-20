@@ -98,8 +98,10 @@ class Mesh {
     func box(_ p:V,_ size:V,_ col:V,_ m:Float = 0) {
         block(p,east*size.x*0.5,up*size.y*0.5,south*size.z*0.5,col,m)
     }
-    func rod(_ a:V,_ b:V,_ r:Float,_ t:Float,_ col:V,_ m:Float = 0,_ count:Int = 8) {
-        let axis=normalize(b-a), x=normalize(cross(axis,abs(axis.y)>0.95 ? east:up)), z=cross(axis,x)
+    func rod(_ a:V,_ b:V,_ r:Float,_ t:Float,_ col:V,_ m:Float = 0,_ count:Int = 8,lateral:V?=nil) {
+        let axis=normalize(b-a)
+        let x=lateral ?? normalize(cross(axis,abs(axis.y)>0.95 ? east:up))
+        let z=cross(axis,x)
         let k=start
         for j in 0..<count {
             let f=Float(j)*tau/Float(count), n=x*cos(f)+z*sin(f)
@@ -147,13 +149,23 @@ class Mesh {
 
 extension Mesh {
     // Sweep elliptical rings along joint centres. Blended tangents keep bends continuous.
-    func sweep(_ bones:[(V,Float,Float)],_ color:V,_ material:Float,_ count:Int=12,_ folds:Float=0) {
+    func sweep(_ bones:[(V,Float,Float)],_ color:V,_ material:Float,_ count:Int=12,_ folds:Float=0,transport:V?=nil) {
         let first=start
+        var reference=transport
         for j in bones.indices {
             let (center,w,h)=bones[j]
             let previous=bones[max(j-1,0)].0, next=bones[min(j+1,bones.count-1)].0
             let axis=normalize(next-previous)
-            let u=normalize(cross(axis,abs(axis.x)<0.95 ? east:south)), v=cross(u,axis)
+            // Transport the first ring around a curling tail. Switching
+            // reference axes in a bend can rotate the next row a quarter
+            // turn even if the joint has moved only a millimetre.
+            let u:V,v:V
+            if let previous=reference,length_squared(cross(axis,previous))>1e-9 {
+                u=normalize(cross(axis,previous));v=cross(u,axis)
+                reference=v
+            } else {
+                u=normalize(cross(axis,abs(axis.x)<0.95 ? east:south));v=cross(u,axis)
+            }
             let slope=(bones[max(0,j-1)].1-bones[min(j+1,bones.count-1)].1)/max(0.001,length(next-previous))
             for l in 0..<count {
                 let theta=Float(l)*tau/Float(count)

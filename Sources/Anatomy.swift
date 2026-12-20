@@ -485,10 +485,11 @@ extension Mesh {
     // Skeleton-driven quadruped rendering path (used by dog, cat, fox, and hare).
     // Performs analytic limb IK, biological gait synthesis, 4-bone SIMD LBS with rotated normals,
     // bind-space groom preservation, articulated face/drinking contact, and pelvis-locked tail.
-    private func mammalRigged(
+    func mammalRigged(
         _ type: String, _ rig: QuadRig, _ surface: Surface,
         _ bodySize: Float, _ gait: Float, _ pace: Float, _ eat: Float, _ t: Float, _ detail: Bool,
-        _ waterHeight: Float?, lap: Float, lapPhase:Float?, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?
+        _ waterHeight: Float?, lap: Float, lapPhase:Float?, paved: Bool, daylight: Float, identity: Int, genes: Inheritance?,
+        domestic:(pose:QuadPose,shut:Float)?=nil
     ) {
         let isDog = type == "dog"
         let isCat = type == "cat"
@@ -503,18 +504,18 @@ extension Mesh {
         let skull = CompanionSkull(isCat, isPet ? bodySize : 1)
         let phase = Float(identity & 127) * 0.9314
 
-        let pose = QuadSolver.solve(
+        let pose = domestic?.pose ?? QuadSolver.solve(
             kind: type, rig: rig, bodySize: bodySize, size: size,
             gait: gait, pace: pace, eat: eat, t: t, waterHeight: waterHeight,
             paved: paved, paving: paving, base: base, right: right, forward: forward,
             identity: identity, skull: skull, coat: coat, wildEarGene: wildEarGene, cache: poseHistory?.mammals
         )
 
-        if detail {
+        if detail && domestic==nil {
             footprints.append(Footprint(center: base, direction: forward, size: size, paws: pose.pawWorld,owner: identity))
         }
 
-        let jaw=Pant(isDog && detail && waterHeight == nil,t+phase,sat(daylight),pace,eat)
+        let jaw=Pant(isDog && detail && waterHeight == nil && domestic==nil,t+phase,sat(daylight),pace,eat)
         let bindHead = rig.bones[QuadBone.head.rawValue].head
         let earLHead = rig.bones[QuadBone.earL.rawValue].head
         let earRHead = rig.bones[QuadBone.earR.rawValue].head
@@ -651,14 +652,14 @@ extension Mesh {
 
         if isPet {
             companionFace(cat: isCat, skull: skull, head: pose.headPos, tilt: pose.headRot, size: size,
-                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail,coat:coat)
+                          t: t + phase, light: sat(daylight), feeding: feeding, detail: detail,coat:coat,shut:domestic?.shut ?? 0)
             if jaw.angle>0 {panting(jaw,skull,pose.headPos,pose.headRot,size)}
             let lowerLip = skull.lowerLip
             if let height = waterHeight, feeding > 0.86 {
                 lapWater(isCat,bodySize,mark(lowerLip),height,feeding,lap,lapPhase,detail)
             }
             let firstTail = i.count
-            companionTailRigged(isCat, coat, pose, size, detail)
+            companionTailRigged(isCat, coat, pose, size, detail,transport:domestic != nil)
             if detail { pelt(firstTail, type, size, true) }
         } else {
             let isHare = !isFox

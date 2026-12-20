@@ -345,7 +345,8 @@ enum QuadSolver {
         skull: CompanionSkull,
         coat: CompanionCoat,
         wildEarGene: Float = 0,
-        cache: QuadMotionCache? = nil
+        cache: QuadMotionCache? = nil,
+        flat: Bool = false
     ) -> QuadPose {
         let isDog = kind == "dog"
         let isCat = kind == "cat"
@@ -357,6 +358,7 @@ enum QuadSolver {
 
         // Helper: sample terrain height in bind-space metres relative to base.y
         func groundYBind(_ localXZ: V) -> Float {
+            if flat {return 0}
             let worldP = base + (right * localXZ.x + forward * localXZ.z) * size
             let h = Paving.height(P(worldP.x, worldP.z), paved, paving)
             return (h - base.y) / max(0.05, size)

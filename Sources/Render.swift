@@ -34,6 +34,11 @@ struct Uniforms {
     var room=(F(repeating:-1),F(repeating:-1),F(repeating:-1),
               F(repeating:-1),F(repeating:-1),F(repeating:-1),
               F(repeating:-1),F(repeating:-1),F(repeating:-1))
+    // Only the foreground visit supplies a non-zero sectionOrigin.w.
+    var sectionOrigin=F.zero,sectionWall=F.zero,sectionLamp=F.zero
+    var sectionFinish=F.zero,sectionCase=F.zero
+    var sectionBed=(F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero)
+    var survey=F.zero
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -140,7 +145,7 @@ class Renderer {
     let soil,soilClip,coastPipe,coastClip,mountainPipe,mountainClip:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,skyReflect,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less,readDepth,backgroundDepth:MTLDepthStencilState
-    private let particles:MTLRenderPipelineState
+    private let particles,spray:MTLRenderPipelineState
     var worldBatch:Batch
     let fittings:DetailLibrary
     let groom:Groom?
@@ -201,6 +206,15 @@ class Renderer {
         }
         footpathMask=mask
     }
+    // Looking down from an aircraft is different from backing away to
+    // inspect the wooden model. Keep the horizon for the aerial lens.
+    var airborne=false
+    #if !SAVER
+    var visiting:HouseVisit?
+    var voyage:SpaceVoyage?
+    private let orbital:OrbitalRenderer
+    private var openRoom:(RoomCut,Batch)?
+    #endif
     var tiles=[Int:(Int,Batch)]()
     private var parcelRoots=[Int:[P]]()
     private var perimeter=[P](),coastalPerimeter=[P]()
@@ -394,9 +408,15 @@ class Renderer {
             throw CocoaError(.fileNoSuchFile)
         }
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
-        let modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
+        var modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
+        #if !SAVER
+        modules.append("Voyage.msl")
+        #endif
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
         let lib=try d.makeLibrary(source:source,options:nil)
+        #if !SAVER
+        orbital=try OrbitalRenderer(d,lib)
+        #endif
         func function(_ name:String) throws -> MTLFunction {
             guard let function=lib.makeFunction(name:name) else {
                 throw NSError(domain:"Satoyama.Render",code:1,
@@ -497,6 +517,7 @@ class Renderer {
         guard let bgState=d.makeDepthStencilState(descriptor:state) else {throw CocoaError(.coderValueNotFound)}
         backgroundDepth=bgState
         particles=try pipeline("planktonVS","planktonFS")
+        spray=try pipeline("sprayVS","sprayFS")
         let load=MTKTextureLoader(device:d)
         dermis=try load.newTexture(URL:url.appendingPathComponent("dermis.png"),
                                    options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true])
@@ -555,6 +576,12 @@ class Renderer {
             color=texture(w,h,.rgba16Float); depth=texture(w,h,.depth32Float)
             ref=texture(w/2,h/2,.rgba16Float); refDepth=texture(w/2,h/2,.depth32Float)
         }
+        #if !SAVER
+        if let voyage,world.horizons.spaceTravel {
+            opticalEye=voyage.camera.eye
+            return orbital.draw(voyage,output,color,depth,queue,&matrix)
+        }
+        #endif
         var batches=[coast==nil ? worldBatch:(coastalGround ?? worldBatch)]
         if world.setting.volcano {
             batches.removeAll()
@@ -600,8 +627,26 @@ class Renderer {
         } else {roadside=nil}
         updatePaving(world)
         let lights=picture?.windowLight ?? world.windowLight
+        #if !SAVER
+        let interior=picture==nil && compareLineage==nil && underground.mode==0 && globe==nil ?
+            visiting.flatMap{RoomPlan(world,$0)}:nil
+        if interior==nil {openRoom=nil}
+        #endif
         var entries=[Int]()
         for j in world.lots.indices {
+            #if !SAVER
+            if let room=interior,room.home.lot==j {
+                let view=RoomCut(room,camera.eye)
+                if openRoom?.0 != view {
+                    let slice=Mesh(instanced:true)
+                    Joinery(m:slice,cut:view).shell(world)
+                    openRoom=(view,Batch(slice,device))
+                }
+                if let openRoom {batches.append(openRoom.1)}
+                if !room.shell.upper && (view.walls & 1)==0 {entries.append(j)}
+                continue
+            }
+            #endif
             let lot=world.lots[j]
             let tent=world.season?.camp==j && world.season?.settled==nil
             let vine=Pergola.view(world,j)
@@ -711,6 +756,9 @@ class Renderer {
             }
         }
         dynamic.life(world,fraction,camera.eye,glance,picture,picture==nil ? deliveryMotion:nil)
+        #if !SAVER
+        interior?.drawResidents(dynamic,world,fraction,camera.eye)
+        #endif
         if let center=dynamic.faceCenter,let index=dynamic.inspectIndex {
             // Keep the operator's zoom and viewing direction. At close range
             // the face is a more useful pivot than the standing hip, even
@@ -724,6 +772,9 @@ class Renderer {
         }
         if world.setting.coastline {dynamic.marine(world,world.seconds+(fraction-1)*0.1)}
         if world.waterworksSpec.active {dynamic.waterworksWater(world)}
+        let sweptStart=dynamic.gauze?.i.count ?? 0
+        if compareLineage==nil && underground.mode==0 && globe==nil {dynamic.streetEquipment(world,camera.eye,fraction)}
+        let sweptEnd=dynamic.gauze?.i.count ?? 0
         #if DETAIL_STUDY
         stageClock?.actor("marine")
         stageClock?.lap("pose")
@@ -834,7 +885,8 @@ class Renderer {
             let wOvercast=sat(max(wCloudMass,rain*0.94))
             let wWetAir=(1-rain)*sat(smooth(0.55,0.96,world.reservoir.wetTop)*(0.55+0.45*smooth(0.04,0.16,Float(weather.evaporation))))
             let wDirectClear=(1-0.60*wCloudMass*wCloudMass)*(1-0.85*rain)*wSunVis
-            let wVista:Float=underground.mode>0 ? 0:
+            u.survey.x=airborne && !world.setting.volcano && underground.mode==0 ? 1:0
+            let wVista:Float=underground.mode>0 ? 0:u.survey.x==1 ? 1:
                 (world.setting.volcano ? (1-smooth(420,1100,apparentRadius)):
                  (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y))))
             let warmSun=V(1.60,0.74,0.34)+(V(1.10,0.84,0.68)-V(1.60,0.74,0.34))*(wOvercast*0.72)
@@ -932,6 +984,9 @@ class Renderer {
             }
             u.room=(group(0),group(4),group(8),group(12),group(16),group(20),group(24),group(28),group(32))
         }
+        #if !SAVER
+        if let cut=openRoom?.0 {interior?.light(&u,cut,lights)}
+        #endif
         if let paving {u.lights=paving.lights}
         if world.era==4 && compareLineage==nil {
             for i in 0..<14 where paving?.permitsCar(i) != false {
@@ -1052,7 +1107,7 @@ class Renderer {
             u.wash.w*=rain
         }
         let outerApron = !world.setting.volcano && underground.mode==0 &&
-            (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55
+            (airborne || (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55)
         fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron)
         if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
             u.pane=fittings.windowPlane(lensView)
@@ -1184,6 +1239,7 @@ class Renderer {
             let diveClear=pass==0 && u.dive.x>0
             let clearCol:MTLClearColor?=diveClear ? {
                 let g=Double(0.076+u.sun.w)
+                if u.dive.x==1 {return MTLClearColor(red:0.003*g,green:0.102*g,blue:0.128*g,alpha:1)}
                 return MTLClearColor(red:0.059*g,green:0.188*g,blue:0.162*g,alpha:1)
             }():nil
             var e=encoder(main ? color:basin ? waterMirror:ref,main ? depth:basin ? waterDepth:refDepth,clear:clearCol)
@@ -1368,6 +1424,14 @@ class Renderer {
                 e.setFragmentTexture(bedImage ?? maps[0],index:35)
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
+                if !world.setting.volcano && underground.mode==0 && u.dive.x<=1 &&
+                    length_squared(lensView.eye-V(0,0,-11.2))<13*13 {
+                    // Depth-test against rocks and the deformed surface. Keep
+                    // the opaque depth for depth of field and later wildlife.
+                    e.setDepthStencilState(readDepth)
+                    water.bubbles(e,spray)
+                    e.setDepthStencilState(less)
+                }
                 // The river used this slot for its flow field. Windows on
                 // early workshops can be present before a bridge is built.
                 e.setFragmentTexture(waterMirror ?? maps[0],index:30)
@@ -1379,7 +1443,17 @@ class Renderer {
                     // Water and all opaque subjects are present in the HDR
                     // attachment. Resolve wings and whiskers in one batch.
                     let (gvb,gib)=uploadMesh(a,&gauzeVerts,&gauzeIndices)
-                    Batch(a,device,template:true,reusedVerts:gvb,reusedIndices:gib).draw(e)
+                    let translucent=Batch(a,device,template:true,reusedVerts:gvb,reusedIndices:gib)
+                    if dynamic === actorsMesh && sweptEnd>sweptStart {
+                        // A swept rotor occupies the disc only for a fraction
+                        // of the exposure. Don't move the distant background
+                        // to rotor depth or create four sharp rings in bokeh.
+                        translucent.draw(e,0..<sweptStart)
+                        e.setDepthStencilState(readDepth)
+                        translucent.draw(e,sweptStart..<sweptEnd)
+                        e.setDepthStencilState(less)
+                        translucent.draw(e,sweptEnd..<translucent.count)
+                    } else {translucent.draw(e)}
                 }
                 let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
                 if saver.x != 0 && portraitPass != nil && globe==nil {

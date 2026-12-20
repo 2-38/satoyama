@@ -1,0 +1,339 @@
+import AppKit
+import simd
+
+// A borrowed lens. The garden camera never moves while the player looks
+// through a cut, instrument or window. Temporary geometry belongs to this
+// draw only, including when a screen saver is listening to the live world.
+struct Excursion {
+    enum Destination:Equatable {
+        case home(HouseVisit)
+        case river(RiverView)
+        case town(TownLens,Int)
+    }
+    let destination:Destination
+    var lens:Camera
+    var age:Float=0
+    var manual=false
+    var trip:SpaceVoyage?
+    var holdingTrip=false
+    var angle:Float=0,tilt:Float=0,magnification:Float=1
+    var river:RiverView? {
+        if case let .river(mode)=destination {return mode}
+        return nil
+    }
+    var town:TownLens? {
+        if case let .town(kind,_)=destination {return kind}
+        return nil
+    }
+    var home:HouseVisit? {
+        if case let .home(place)=destination {return place}
+        return nil
+    }
+}
+
+extension Game {
+    var canGoOut:Bool {
+        creation==nil && jump==nil && pendingMoment==nil && watchPanel==nil &&
+        !preferences.window.isKeyWindow && !world.setting.volcano
+    }
+    var canVisitRoom:Bool {
+        guard canGoOut,world.season != nil else {return false}
+        let w=world
+        return w.lots.indices.contains(where:w.builtDoor)
+    }
+    var canChangeStorey:Bool {
+        guard let place=excursion?.home,let shell=RoomShell(world,place) else {return false}
+        return shell.levels>1
+    }
+    var frameAspect:Float {
+        max(0.43,Float(max(1,bounds.width)/max(1,bounds.height)))
+    }
+
+    func finishExcursion() {
+        guard excursion != nil else {return}
+        excursion=nil
+        lastView=nil
+        heldCameraKeys.removeAll()
+        renderer.clearPortrait()
+        renderer.resetWeatherBlend()
+        until=0
+    }
+
+    func beginExcursion(_ destination:Excursion.Destination,_ lens:Camera) {
+        if targetEra != nil {stopCalendar(arrived:false)}
+        let old=activeSurfaceCamera
+        resetForTarget()
+        renderer.camera=old
+        until=0
+        lastView=nil
+        heldCameraKeys.removeAll()
+        excursion=Excursion(destination:destination,lens:lens)
+        refresh()
+    }
+
+    func enterRoom(_ site:Int?=nil,level:Int?=nil) {
+        guard canVisitRoom else {say("完成した住まいがある時に家の中を見られます");return}
+        let w=world
+        var subject=follow
+        if showLife,let id=lifePanel.visibleID {subject=w.people.firstIndex{$0.identity==id}}
+        var lot=site ?? inspectedLot
+        if let index=subject,w.people.indices.contains(index),site==nil {
+            let person=w.people[index]
+            lot=person.passage?.lot ?? w.householder(person)?.home
+        }
+        if let index=lot,!w.builtDoor(index) {
+            if site != nil {say("この住まいには今は入れません");return}
+            lot=nil
+        }
+        // Keep Tab order independent of who just crossed a door.
+        if lot==nil {
+            let occupied=w.people.compactMap{$0.passage}.first{$0.inside && w.builtDoor($0.lot)}
+            lot=occupied?.lot ?? w.lots.indices.filter{w.builtDoor($0)}.min {
+                let c=renderer.camera.center,p=P(c.x,c.z)
+                return distance_squared(w.site($0),p)<distance_squared(w.site($1),p)
+            }
+        }
+        guard let j=lot,let h=HouseLayout(w,j) else {return}
+        let place=HouseVisit(lot:j,floor:level ?? h.bestFloor(w,for:subject))
+        guard let shell=RoomShell(w,place) else {return}
+        beginExcursion(.home(place),shell.view(aspect:frameAspect))
+    }
+
+    func nextRoom(backwards:Bool=false,storey:Bool=false) {
+        guard let place=excursion?.home,let layout=HouseLayout(world,place.lot) else {
+            enterRoom();return
+        }
+        let step=backwards ? -1:1
+        if storey {
+            if layout.levels<=1 {say("平屋です　Tab で別の家へ");return}
+            enterRoom(place.lot,level:(place.floor+layout.levels+step)%layout.levels)
+        } else {
+            let w=world
+            let sites=w.lots.indices.filter(w.builtDoor)
+            guard let i=sites.firstIndex(of:place.lot) else {return}
+            enterRoom(sites[(i+sites.count+step)%sites.count])
+        }
+    }
+
+    func outingCaption(_ w:World)->String? {
+        guard let view=excursion else {return nil}
+        switch view.destination {
+        case .river(let mode):
+            let name=mode == .surface ? "水面":mode == .underwater ? "水中":"瀬"
+            return "渓流　"+name+"　Tab 視点　Esc 戻る"
+        case let .town(lens,index):
+            return townCaption(lens,index,w)
+        case .home(let place):
+            guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
+            let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
+            let people=here.filter{w.people[$0].species==0}.count
+            let pets=here.count-people
+            let state=room.lobby ? "":here.isEmpty ? "　留守":"　在宅 \(people)人"+(pets>0 ? "・\(pets)匹":"")
+            let tip=room.levels>1 ? "　⇧E 階":""
+            let controls=bounds.width<980 ? "":"　Tab 隣家"
+            return "区画 \(place.lot+1)　"+room.title(w)+state+tip+controls+"　E 外へ"
+        }
+    }
+
+    func excursionFrame(_ w:World,_ fraction:Float,_ dt:Double)->Excursion? {
+        guard var view=excursion else {return nil}
+        if creation != nil || renderer.underground.mode != 0 || follow != nil || wildlifeID != nil || watchBird || watchFerry || watchTalk || viewpointTour.isRunning {
+            finishExcursion();return nil
+        }
+        switch view.destination {
+        case .river:break
+        case let .town(lens,index):
+            if lens == .spacecraft && w.horizons.spaceTravel {
+                let frame=sightseeing(w,index,view)
+                view.lens=frame.camera
+                view.trip=frame
+            } else if let c=townCamera(lens,index,w,fraction,view) {view.lens=c}
+            else {finishExcursion();say("この時点で見られる場所に戻りました");return nil}
+        case .home(let place):
+            guard RoomShell(w,place) != nil else {
+                finishExcursion();say("この住まいに入れなくなったため外に戻りました");return nil
+            }
+        }
+        if !view.holdingTrip {view.age+=Float(max(0,min(0.1,dt)))}
+        excursion=view
+        return view
+    }
+
+    // All room controls operate in the building's basis. Never call the
+    // outdoor terrain clamp when looking around on an upper floor.
+    @discardableResult
+    func moveExcursion(yaw:Float=0,pitch:Float=0,zoom:Float=1,pan:P = .zero)->Bool {
+        guard var view=excursion else {return false}
+        var c=view.lens
+        switch view.destination {
+        case let .town(kind,index):
+            if kind == .spacecraft {
+                let cabin=index==1
+                view.angle+=yaw+pan.x*0.003
+                if cabin {view.angle=max(-0.61,min(0.61,view.angle))}
+                let limit:Float=cabin ? 0.34:1.09
+                view.tilt=max(-limit,min(limit,view.tilt+pitch+pan.y*0.003))
+                view.magnification=max(cabin ? 0.44:0.56,min(cabin ? 1.38:3,view.magnification*zoom))
+                c=sightseeing(world,index,view).camera
+            } else if kind == .drone && index>0 {
+                view.angle+=yaw+pan.x*0.003
+                view.tilt=max(-0.9,min(0.84,view.tilt+pitch+pan.y*0.003))
+                view.magnification=max(0.73,min(5,view.magnification*zoom))
+                if let next=townCamera(kind,index,world,renderer.fraction,view) {c=next}
+            } else {return true}
+        case .river(let mode):
+            let base=mode.camera(in:world)
+            let eye=base.eye
+            view.angle+=yaw+pan.x*0.003
+            view.tilt=max(-0.61,min(0.59,view.tilt+pitch+pan.y*0.003))
+            c.yaw=base.yaw+view.angle
+            c.pitch=base.pitch+view.tilt
+            view.magnification=max(0.62,min(2.35,view.magnification*zoom))
+            // Dolly forward only within the channel's unobstructed core.
+            let step:Float=0.28*(1-view.magnification)
+            c.center += eye-c.eye-normalize(c.eye-c.center)*step
+        case .home(let place):
+            guard let s=RoomShell(world,place) else {finishExcursion();return true}
+            c.yaw+=yaw
+            c.pitch=min(1.53,max(-0.30,c.pitch+pitch))
+            c.radius=max(0.33,min(s.view(aspect:frameAspect).radius*1.36,c.radius*zoom))
+            let size=2*c.radius/(2.14*max(1,Float(bounds.height)))
+            let normal=dir(c.yaw)
+            let delta=pan.x*cross(up,normal)+pan.y*(normal*sin(c.pitch)-up*cos(c.pitch))
+            var p=s.local(c.center-size*delta)
+            p=simd_clamp(p,V(0.24-s.width,0.18,0.24-s.depth),V(s.width-0.24,s.height-0.19,s.depth-0.24))
+            c.center=s.map(p)
+            c.pitch=max(c.pitch,asin(max(-1,(0.14-p.y)/c.radius)))
+        }
+        view.manual=true;view.lens=c;excursion=view
+        return true
+    }
+
+    func roomClick(_ e:NSEvent) {
+        guard var view=excursion,let at=view.home,let room=RoomPlan(world,at) else {return}
+        let (o,d)=ray(e)
+        var score=Float.infinity
+        var focus:V?
+        for mat in room.mats where world.people[mat.index].passage?.inside==true {
+            let bed=room.shell.map(mat.point)
+            let person=world.people[mat.index]
+            let pose=RoomActivity(room,world,mat,renderer.fraction)
+            let normal=dir(room.shell.angle+mat.yaw)
+            let laid=(pose?.resting ?? 0)>0.5
+            let point=pose?.arriving==true ? pose?.position ?? bed:bed
+            let h:Float=person.species != 0 ? 0.19:laid ? 0.28:0.73
+            let subject=point+up*h-(laid && person.species==0 ? normal*0.42:V.zero)
+            let along=dot(subject-o,d)
+            let cost=length(subject-o-along*d)
+            if along>0 && cost<0.68 && cost<score {focus=subject;score=cost}
+        }
+        if let focus {
+            view.lens=Camera(center:focus,yaw:view.lens.yaw,pitch:0.40,radius:2.70)
+        } else if e.clickCount>=2 {
+            view.lens=room.shell.view(aspect:frameAspect)
+        } else {return}
+        view.manual=true
+        excursion=view
+        refresh()
+    }
+}
+
+extension Game {
+    func openRiver(_ amount:Int=1) {
+        guard canGoOut else {return}
+        let modes=RiverView.allCases
+        let index=excursion?.river.map{($0.rawValue+modes.count+amount)%modes.count} ?? 0
+        let mode=modes[index]
+        beginExcursion(.river(mode),mode.camera(in:world))
+    }
+    func nextExcursion(backwards:Bool=false) {
+        guard let trip=excursion else {return}
+        let step=backwards ? -1:1
+        switch trip.destination {
+        case .home:nextRoom(backwards:backwards)
+        case .river:openRiver(step)
+        case .town(let mode,let index):
+            let n=townScenes(mode)
+            if n>0 {showTown(mode,(index+n+step)%n)}
+        }
+    }
+    func townScenes(_ mode:TownLens)->Int {
+        switch mode {
+        case .street:return Lookout.stations(world).count
+        case .drone:return 3
+        case .aircraft:return 2
+        case .railway:return 1
+        case .spacecraft:return 3
+        }
+    }
+    func showTown(_ mode:TownLens,_ index:Int=0) {
+        guard canGoOut,world.horizons.reached(mode.gate) else {
+            say(mode.title+"は産業が発達し、\(mode.gate.rawValue+1)日目以降に見られます")
+            return
+        }
+        if targetEra != nil {stopCalendar(arrived:false)}
+        if mode.moves && effectiveRate>4 {chooseSpeed(0)}
+        guard let lens=townCamera(mode,index,world,renderer.fraction,nil) else {return}
+        let riding=excursion?.town == .spacecraft && mode == .spacecraft
+        let elapsed=riding ? excursion?.age ?? 0:0
+        let holding=riding ? excursion?.holdingTrip ?? false:reduceMotion
+        beginExcursion(.town(mode,index),lens)
+        if mode == .spacecraft {
+            excursion?.age=elapsed
+            excursion?.holdingTrip=holding
+            refresh()
+        }
+    }
+    func townCaption(_ mode:TownLens,_ index:Int,_ w:World)->String {
+        let tag=replay != nil ? "過去":frozen ? "一時停止":"現在"
+        let page="　Tab 切替　Esc 戻る"
+        switch mode {
+        case .street:
+            let stations=Lookout.stations(w)
+            guard stations.indices.contains(index) else {return ""}
+            return "街頭カメラ \(index+1)　"+stations[index].title+"　"+tag+" "+w.clockLabel+page
+        case .drone:return mode.title+"　"+["機載カメラ","追跡","機体"][index]+page
+        case .aircraft:return mode.title+page
+        case .railway:return mode.title+"　Esc 戻る"
+        case .spacecraft:
+            let title=["船外","船窓","並走"][index]
+            let t=excursion?.age ?? 0
+            let h=SpaceVoyage.height(t)
+            let height=h>=1000 ? String(Int(h/1000))+" km":String(Int(h))+" m"
+            let action=excursion?.holdingTrip==true ? "P 再生":"P 停止"
+            let step=SpaceVoyage.next(t).1
+            let stage=excursion?.trip?.stage ?? "発射台"
+            return title+"　"+stage+"　"+height+"　"+action+"　↵ "+step+page
+        }
+    }
+    func townCamera(_ mode:TownLens,_ index:Int,_ w:World,_ f:Float,_ options:Excursion?)->Camera? {
+        guard w.horizons.reached(mode.gate) else {return nil}
+        switch mode {
+        case .street:
+            let cameras=Lookout.stations(w)
+            return cameras.indices.contains(index) ? cameras[index].camera:nil
+        case .drone:
+            guard (0..<3).contains(index) else {return nil}
+            return SurveyFlight(w,f).chase(index,offset:options?.angle ?? 0,
+                                         pitch:options?.tilt ?? 0,zoom:options?.magnification ?? 1)
+        case .spacecraft:
+            guard (0...2).contains(index) else {return nil}
+            return sightseeing(w,index,options).camera
+        case .aircraft,.railway:return nil
+        }
+    }
+}
+extension Game {
+    func sightseeing(_ w:World,_ index:Int,_ view:Excursion?)->SpaceVoyage {
+        SpaceVoyage(w,archive.region,index,seconds:view?.age ?? 0,aspect:frameAspect,
+                    angle:view?.angle ?? 0,tilt:view?.tilt ?? 0,
+                    scale:view?.magnification ?? 1,reduced:reduceMotion)
+    }
+    func advanceTrip(backwards:Bool) {
+        guard var view=excursion,view.town == .spacecraft else {return}
+        let t=view.age
+        view.age=backwards ? SpaceVoyage.previous(t):SpaceVoyage.next(t).0
+        view.angle=0;view.tilt=0;view.magnification=1
+        excursion=view
+    }
+}

@@ -161,6 +161,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         addObserve(340,"水収支（7日）")
         addObserve(341,"ため池・水路を見る")
         addObserve(342,"住まいを見る")
+        addObserve(344,"家の中を見る　E")
+        addObserve(346,"渓流と水中　⇧R")
+        addObserve(352,"時代と交通　Z")
+        for mode in TownLens.allCases {addObserve(mode.rawValue,mode.action)}
+        addObserve(345,"階を移る　⇧E")
         let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
@@ -251,6 +256,18 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if id==6 {item.title=frozen ? "再開　Space":"一時停止　Space"}
         if id==8 {item.title=replay==nil ? "過去を再生　T":"現在へ戻る　T"}
         if id==15 {item.title=hudHidden ? "操作を表示　H":"操作を隠す　H"}
+        if id==346 {item.state=excursion?.river != nil ? .on:.off;return canGoOut}
+        if let lens=TownLens(rawValue:id) {
+            item.state=excursion?.town==lens ? .on:.off
+            return canGoOut && world.horizons.reached(lens.gate)
+        }
+        if id==352 {item.state=showHorizons ? .on:.off;return canOpenHorizons}
+        if id==344 {
+            item.title = excursion?.home==nil ? "家の中を見る　E":"外に戻る　E"
+            item.state = excursion?.home==nil ? .off:.on
+            return canVisitRoom
+        }
+        if id==345 {return canChangeStorey}
         if id==342 {
             item.state = .off
             return canObserveHomes

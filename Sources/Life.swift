@@ -148,7 +148,7 @@ extension Mesh {
         return (p,width)
     }
 
-    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ desired:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false,stair:Threshold?=nil,dip:Float=0,entry:DoorMotion?=nil) {
+    func human(_ a:Person,_ j:Int,_ modern:Bool,_ t:Float,_ detail:Bool,_ member:Resident?=nil,_ tick:Int=0,_ handoff:V?=nil,_ desired:ConversationPose=ConversationPose(),_ fraction:Float=1,_ cupDock:V?=nil,_ working:Bool?=nil,_ service:ServicePose?=nil,_ readiness:Float=1,seated:Bool=false,space:Float=1,aside:Float=0,levelGround:Bool=false,stair:Threshold?=nil,dip:Float=0,entry:DoorMotion?=nil,domestic:DomesticPose?=nil) {
         let turn=desired.performed(t,j)
         let first=v.count,firstPart=parts.count
         var hands=[(Int,Range<Int>)]()
@@ -165,7 +165,7 @@ extension Mesh {
         let female=member?.female ?? (j%3==1)
         let renderedSize=member?.stature(tick) ?? (female ? 0.899:0.965)
         let headProfile=member.map{HeadProfile($0,tick,youth,renderedSize)}
-        let eyes=EyeMotion(t,j,turn,service,headProfile?.upperLid ?? .zero)
+        let eyes=EyeMotion(t,j,turn,service,headProfile?.upperLid ?? .zero,shut:domestic?.shut ?? 0)
         let amp=sat(a.pace*1.25)*space, g=a.gait
         let bob=0.013*sin(t*3+Float(j))*0.24+(0.016*cos(g*2-0.26)-0.017)*amp
         // A new intent may already be present on the first frame out of
@@ -197,35 +197,39 @@ extension Mesh {
         let rest=(1-amp)*(1-crouch)
         let restPose=V(shift+0.017*sin(identity+0.27*t)*rest+0.013*sin(identity+t*1.3)*(1-amp),y,0)
         let weight=aside/max(0.91,renderedSize)
-        let body=restPose+V(right.z*weight,0,forward.z*weight)
+        let body=domestic==nil ? restPose+V(right.z*weight,0,forward.z*weight):V(0,0.913,0)
         var soles = [V]()
         let lean=simd_float3x3(simd_quatf(angle:1.16*crouch,axis:east))
         for s:Float in [-1,1] {
             let phase=g+(s<0 ? .pi:0), x=0.088*s
             let swing=sin(phase)*amp
-            let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
-            let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated,levelGround,stair)
-            let ankle=step.ankle
-            let hip=body+east*x
-            let axis=normalize(hip-ankle)
-            let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
-            // Leave room for the hand between the knees on the way down.
-            // Rotate the pole in the plane normal to the two-link span.
-            let frontKnee=normalize(cross(east,axis))
-            let sideKnee=normalize(cross(axis,frontKnee))
-            let open=s*crouch*0.516
-            let knee=(ankle+hip)*0.5+(frontKnee*cos(open)+sideKnee*sin(open))*bend
-            sleeve(hip,knee,ankle,clothes,detail,true,s)
-            if instanced {
-                fit(modern ? .leatherBoot:.tabi,step.sole,step.lateral*s,step.normal,step.forward,V(repeating:1),
-                    size:0.271,bounds:0.227)
+            if let domestic {
+                domestic.leg(self,s,clothes,detail)
             } else {
-                oval(step.sole+step.normal*0.052+step.forward*0.044,V(0.062,0.054,0.136),modern ? hair:linen,9)
-                oval(step.sole+step.normal*0.020+step.forward*0.049,V(0.069,0.022,0.143),bark,2)
+                let pivot=turn.pivot.map{s<0 ? $0.left:$0.right} ?? .zero
+                let step=ShoeStep(base,right,forward,paving,modern,renderedSize,youth,pivot,s,g,amp,seated,levelGround,stair)
+                let ankle=step.ankle
+                let hip=body+east*x
+                let axis=normalize(hip-ankle)
+                let bend=sqrt(max(0.002,0.417*0.417-length_squared(hip-ankle)*0.25))
+                // Leave room for the hand between the knees on the way down.
+                // Rotate the pole in the plane normal to the two-link span.
+                let frontKnee=normalize(cross(east,axis))
+                let sideKnee=normalize(cross(axis,frontKnee))
+                let open=s*crouch*0.516
+                let knee=(ankle+hip)*0.5+(frontKnee*cos(open)+sideKnee*sin(open))*bend
+                sleeve(hip,knee,ankle,clothes,detail,true,s)
+                if instanced {
+                    fit(modern ? .leatherBoot:.tabi,step.sole,step.lateral*s,step.normal,step.forward,V(repeating:1),
+                        size:0.271,bounds:0.227)
+                } else {
+                    oval(step.sole+step.normal*0.052+step.forward*0.044,V(0.062,0.054,0.136),modern ? hair:linen,9)
+                    oval(step.sole+step.normal*0.020+step.forward*0.049,V(0.069,0.022,0.143),bark,2)
+                }
+                if detail {soles.append(rotate(step.sole+step.forward*0.049))}
             }
-            if detail {soles.append(rotate(step.sole+step.forward*0.049))}
             let active=turn.engaged && s>0 ? turn.gesture:0
-            let breath:Float=0.003*cos(2.1*t+identity)+0.006*active
+            let breath:Float=domestic?.breath ?? (0.003*cos(2.1*t+identity)+0.006*active)
             let shoulder=body+lean*V(s*0.194,0.493+breath,-swing*0.030+0.014*active)
             // The mesh is widened above the legs and shortened below
             // the waist in early childhood. Work in the final proportions.
@@ -361,6 +365,8 @@ extension Mesh {
                                 natural:motion.upper*0.296,blend:extend)
                 elbow=unshaped(arm.elbow);wrist=unshaped(arm.wrist)
             }
+            let floorArm=domestic?.arm(s,shoulder,elbow,wrist)
+            if let floorArm {elbow=floorArm.elbow;wrist=floorArm.wrist}
             handTrace?(s,shoulder,elbow,wrist,plate ?? vessel,portion?.tilt ?? tilt,body)
             let hand=normalize(wrist-elbow)
             let holdsCup=s>0 && (vessel != nil || portion?.meal==false)
@@ -368,7 +374,7 @@ extension Mesh {
             // continues 34 mm into the sleeve on the same forearm axis.
             let cuff=holdsCup && detail ? wrist-hand*0.016:wrist
             let sleeveStart=v.count
-            sleeve(shoulder,elbow,cuff,clothes,detail,false,s,holdsCup)
+            sleeve(shoulder,elbow,cuff,clothes,detail,false,s,holdsCup,carrySeam:domestic != nil)
             if detail,holdsCup,let center=plate ?? vessel {
                 let angle=portion?.tilt ?? tilt
                 let scale:Float=portion==nil ? 1:relative
@@ -377,7 +383,9 @@ extension Mesh {
             let name=(member?.female ?? (j%3==1)) ? "femaleHand":"maleHand"
             let carry=portion != nil
             let finger=v.count,fingerStart=i.count
-            if detail && atSource && a.intent=="水飲み" && s>0 {
+            if detail,let floorArm {
+                relaxedHand(name,wrist,floorArm.fingers,s,floorArm.bend,false,normal:floorArm.palm)
+            } else if detail && atSource && a.intent=="水飲み" && s>0 {
                 grip(name,wrist,tilt,a.atCup==nil ? 1:closeHand,arm:hand,vessel:vessel,rim:crouch)
             } else if detail,let portion,!portion.meal {
                 let ready=normalize(V(-0.42,0.13,0.94))
@@ -398,6 +406,11 @@ extension Mesh {
                 } else {
                     relaxedHand(name,wrist,palm,s,curl,carry,motion.spread)
                 }
+            }
+            else if let floorArm {
+                let axis=floorArm.fingers
+                sweep([(wrist,0.026,0.027),(wrist+axis*0.052,0.031,0.038),
+                       (wrist+axis*0.125,0.023,0.032),(wrist+axis*0.148,0.005,0.011)],skin,9,8,transport:floorArm.palm)
             }
             else { oval(wrist+hand*0.068,V(0.034,0.082,0.052),skin) }
             if detail {seatWrist(finger,wrist,hand)}
@@ -424,7 +437,7 @@ extension Mesh {
         }
         let old=base,torso=v.count,torsoParts=parts.count
         base+=rotate(body)
-        jacket(clothes,detail,sin(g)*amp,crouch,0.002*sin(t*1.84+identity))
+        jacket(clothes,detail,sin(g)*amp,crouch,domestic?.breath ?? (0.002*sin(t*1.84+identity)))
         let facial=v.count, skinStart=i.count
         let articulation=turn.articulated(age)
         // Use the persistent figure number even in a compacted lineage.
@@ -432,7 +445,7 @@ extension Mesh {
         let part=age<4 ? "Down":((j+(j>>2)) & 2)==0 ? "Spring":"Comb"
         let years=member.map{Float(max(0,tick-$0.born))/Float(yearTicks)} ?? 30
         let firstCoat=1-smooth(-0.12,2.8,years)
-        let (hatBase,corneas)=portrait(female,detail,t+identity,!modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age,firstCoat)
+        let (hatBase,corneas)=portrait(female,detail,t+identity,domestic==nil && !modern && !female && age>20,youth,articulation,eyes,(j & 2) != 0,part,member?.inherited,age,firstCoat)
         let speechRoot=instanced && detail ? mouthAxes(female,eyes.restYaw):nil
         if let member,let headProfile {
             let genes=member.inherited
@@ -789,6 +802,7 @@ extension Mesh {
             }
         }
         rescale(first,V(repeating:renderedSize))
+        domestic?.followBreath(self,torso..<facial)
         for (s,p,k,range) in tracing {doorTrace?(s,p,k,v[range])}
         locateIrises(corneas,detail,eyes,age)
         if detail {
@@ -856,7 +870,7 @@ extension Mesh {
                 }
             }
         }
-        if detail && !seated {
+        if detail && !seated && domestic==nil {
             let feet=soles.map { delta in base+delta*renderedSize*(1+0.084*youth) }
             footprints.append(Footprint(center:base,direction:forward,size:renderedSize,paws:feet,owner:j))
         }

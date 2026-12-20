@@ -50,8 +50,10 @@ struct Scenery:Codable {
         var actions:[Action]?,passing:V?
         var flights: [Int: SparrowFlight]?
         var swimDepths:[Int:Float]?
+        var wagtails:WagtailScene?
         init(_ w:World,_ now:Double){
             time=now;tick=w.tick
+            wagtails=w.wagtails?.scene
             var floats=[Float](),gestures=[Action]()
             floats.reserveCapacity(7*(w.people.count+w.ecology.animals.count))
             for a in w.people where a.passage?.inside != true {
@@ -106,6 +108,10 @@ struct Scenery:Codable {
             guard t1>t0,t1-t0<0.45 else {return}
             let u=Float((cursor-t0)/(t1-t0))
             let sample=u<0.5 ? first:second
+            if let x=first.wagtails,let y=second.wagtails,
+               distance(x.white.p,y.white.p)<0.7,distance(x.black.p,y.black.p)<0.7 {
+                w.wagtails?.scene=x.between(y,u)
+            }
             if sample.actions != nil {
                 if let x=first.passing,let y=second.passing {picture?.passing=x+(y-x)*u}
                 else {picture?.passing=sample.passing}
@@ -235,6 +241,7 @@ struct Scenery:Codable {
     // No names, UUIDs, geographic coordinates, person info, or history.
     var viewpoints:[TourPose]?
     var sparrowNests:[SparrowNestView]?
+    var wagtails:WagtailScene?
     var windowLight:[UInt8]?
     init(_ w:World,_ region:Region?=nil,viewpoints:[TourPose]?=nil){
         seed=w.setting.seed;time=w.tick%2400;era=w.era;terrain=w.setting.terrain
@@ -248,6 +255,7 @@ struct Scenery:Codable {
         extendedCoast=region?.hasHiroshimaHinterland
         passing=Mesh.passing(w,1)
         diver=w.fisher.map(Diver.init)
+        wagtails=w.wagtails?.scene
         abundance=w.community.values;groundWater=w.reservoir
         ferry=w.ferry;weather=w.atmosphere
         windowLight=w.windowLight
@@ -316,6 +324,10 @@ struct Scenery:Codable {
         var w=World(seed:seed,setting:config)
         w.season=season
         w.tick=moment ?? time;w.rain=rain;w.era=era
+        if let wagtails {
+            guard terrain==1,season != nil,wagtails.valid else {return nil}
+            w.wagtails=Wagtails(view:wagtails)
+        }
         if let lights=windowLight {
             guard lights.count==36,plots != nil,figures != nil,wild != nil,season != nil else {return nil}
         }
@@ -329,6 +341,9 @@ struct Scenery:Codable {
             if let motion {
                 let other=Set(wild.lazy.filter{$0.species != .fish}.map{$0.id})
                 for sample in motion.suffix(36) {
+                    if let view=sample.wagtails {
+                        guard wagtails != nil,view.valid else {return nil}
+                    }
                     if let actions=sample.actions {
                         guard actions.count<=128,actions.allSatisfy({$0.entry?.valid != false}) else {return nil}
                     }

@@ -11,7 +11,10 @@ struct WaterSheet {
     let ripples:Capillary
     let regular:MTLRenderPipelineState
     let indices:MTLBuffer
+    static let flowWidth=256,flowHeight=1024
     let rapids:MTLTexture
+    let spray:MTLBuffer
+    let sprayCount:Int
     let all:MTLBuffer
     let edge=16
     let count:Int
@@ -37,8 +40,8 @@ struct WaterSheet {
         count=ix.count
         // A stationary disturbance field in river metres. The lee of a
         // stone extends further downstream than the upstream capillary rim.
-        let w=256,h=1024
-        var field=[UInt8](repeating:0,count:w*h*2)
+        let w=Self.flowWidth,h=Self.flowHeight
+        var field=[UInt8](repeating:0,count:w*h*4)
         for stone in stones {
             let size=stone.w, height=stone.y+0.77*size
             if height < -0.043 {continue}
@@ -56,17 +59,91 @@ struct WaterSheet {
                     let rim=1-smooth(0.004,0.077,abs(radial))
                     let wake=1-smooth(0.01,0.12-0.1*flow,abs(lateral-1.12*radius+0.22*flow))
                     let energy=smooth(-0.043,0.058,height)
-                    let o=2*(y*w+x)
+                    let o=4*(y*w+x)
                     field[o]=max(field[o],UInt8(255*sat(rim*energy)))
                     field[o+1]=max(field[o+1],UInt8(255*sat(energy*wake*smooth(0,-0.22,flow)*smooth(-1,0,flow))))
                 }
             }
         }
-        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rg8Unorm,width:w,height:h,mipmapped:false)
+        let points=Self.flowMap(&field)
+        sprayCount=points.count
+        guard let seeds=device.makeBuffer(bytes:points,length:points.count*MemoryLayout<F>.stride) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        spray=seeds
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         desc.storageMode = .shared;desc.usage = .shaderRead
         guard let map=device.makeTexture(descriptor:desc) else {throw CocoaError(.coderValueNotFound)}
-        field.withUnsafeBytes {map.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:w*2)}
+        field.withUnsafeBytes {map.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:w*4)}
         rapids=map
+    }
+
+
+    // Two spare channels store the change of velocity at each station.
+    // Start with potential flow around a cylinder, taper away from each
+    // outcrop, then add a dissipating lee. Generate it only at setup.
+    static func flowMap(_ field:inout [UInt8])->[F] {
+        let w=Self.flowWidth,h=Self.flowHeight
+        var deflection=[P](repeating:.zero,count:w*h)
+        for b in StoneRun.ledges {
+            let size=b.size,seat=b.seat
+            let split=(0.025-seat.y)/(0.93*size.y)
+            guard abs(split)<1.12 else {continue}
+            let r=size.z*0.96*sqrt(max(0.19,1-split*split))
+            let top=seat.y+0.93*size.y
+            let pour=1-smooth(0.018,0.124,top)
+            let radius=min(2.3,max(0.83,3*r))
+            let center=P(seat.x+4,seat.z+17)*32
+            let n=Int(ceil(radius*32)),cx=Int(center.x),cy=Int(center.y)
+            let taper=smooth(-0.056,0.017,top)
+            let bend=0.312*cos(0.26*seat.z)+0.176*cos(0.55*seat.z)
+            let wakeLength=1.54+0.48*r-0.67*pour
+            for y in max(0,cy-n-26)...min(h-1,cy+n) {
+                let dz=(Float(y)+0.5-center.y)/32
+                let d = -dz
+                let trail=smooth(-0.05,0.18,d)*(1-smooth(0.25,wakeLength,d))
+                for x in max(0,cx-n)...min(w-1,cx+n) {
+                    let dx=(Float(x)+0.5-center.x)/32-dz*bend
+                    let index=y*w+x
+                    let r2=max(0.71*r*r,dx*dx+dz*dz),dist=sqrt(r2)
+                    let mask=1-smooth(radius*0.49,radius,dist)
+                    let scale=taper*mask*(1-0.58*pour)*r*r/(r2*r2)
+                    deflection[index]+=P(2*dx*dz,dz*dz-dx*dx)*scale
+                    let band=(1-smooth(0.018,0.117+0.14*r,abs(dist-r)))*mask
+                    let edge=abs(abs(dx)-r*0.83-0.18*d)
+                    let wake=(1-smooth(0,0.17+0.13*max(0,d)+0.19*r,edge))*trail
+                    let boil=(1-smooth(0.17*r,r+0.247+0.15*max(0,d),abs(dx)))*trail
+                    let jump=pour*(1-smooth(0.6*r,r+0.23,dist))
+                    let rim=taper*max(band,jump)
+                    let air=taper*min(1,0.71*band+0.85*wake+boil*(0.23+0.72*pour)+0.84*jump)
+                    let j=index*4
+                    field[j]=max(field[j],UInt8(255*sat(rim)))
+                    field[j+1]=max(field[j+1],UInt8(255*sat(air)))
+                }
+            }
+        }
+        var rng=RNG(seed:0x51276),points=[F]()
+        for i in 0..<(w*h) {
+            let k=i*4
+            let v=clamp(deflection[i],min:P(repeating:-0.91),max:P(repeating:0.91))
+            field[k+2]=UInt8(128+round(v.x*127))
+            field[k+3]=UInt8(128+round(v.y*127))
+            let air=Float(field[k+1])/255
+            if air<0.41 || rng.r()>air*0.45 {continue}
+            let z=(Float(i/w)+rng.r())/32-17
+            let x=(Float(i%w)+rng.r())/32-4
+            if z > -16.52 && z < -6.25 && bank(P(x,z))<1.73 {
+                points.append(F(x,z,air,rng.r()))
+            }
+        }
+        return points
+    }
+
+    func bubbles(_ e:MTLRenderCommandEncoder,_ pipe:MTLRenderPipelineState) {
+        e.setRenderPipelineState(pipe)
+        e.setVertexTexture(rapids,index:0)
+        e.setVertexBuffer(spray,offset:0,index:2)
+        e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:sprayCount)
     }
 
     // Only streamFS reads the planar reflection. Project a conservative
@@ -87,6 +164,8 @@ struct WaterSheet {
         // contributes. Its largest possible height is bounded by 23 mm
         // of current, eight fish (50 mm), four foot rings and the duck
         // (16 mm), and capillary waves (3 mm), even in a downpour.
+        // The rapids lie at z < -6 m, clear of the duck and fish.
+        // There the standing wave adds at most 79 mm to 26 mm.
         let top:Float=0.108
         let bankLine=bankOcclusion && view.eye.y>0.89 &&
             max(abs(view.eye.x),abs(view.eye.z))<25.1
@@ -312,7 +391,15 @@ final class Capillary {
         let a=Float(x)*(1/32 as Float)-eye.x,b=Float(z)*(1/32 as Float)-eye.z
         let distance=sqrt(a*a+b*b+eye.y*eye.y)
         let segments=min(31,scale/max(0.073,distance))
-        let f=1+max(0,segments-1)*(1-smooth(1.19,2.57,distance))
+        var f=1+max(0,segments-1)*(1-smooth(1.19,2.57,distance))
+        // The white edge silhouettes individual patches at grazing
+        // angles. Fade the extra samples before the coarse perimeter.
+        if z > -544 && z < -188 && eye.y>0 && eye.y<0.42 && distance<2.65 {
+            let margin=Float(min(z+544,-188-z))*(1/32 as Float)
+            let near=smooth(0,0.41,margin)*(1-smooth(1.79,2.65,distance))
+            let low=smooth(0,0.075,eye.y)*(1-smooth(0.18,0.42,eye.y))
+            f=max(f,1+near*low*(1.74*scale-1))
+        }
         return Float16(f).bitPattern
     }
 
@@ -443,5 +530,24 @@ final class SunPatches {
         e.setVertexTexture(current,index:0)
         e.drawIndexedPrimitives(type:.triangle,indexCount:side*side*6,indexType:.uint16,
             indexBuffer:order,indexBufferOffset:0,instanceCount:4)
+    }
+}
+
+// Named vantage points in the same reach. Neither drawing convention nor
+// simulation depends on the presence of a bridge, fish, or a particular date.
+enum RiverView:Int,CaseIterable {
+    case surface,underwater,rapids
+    func camera(in world:World)->Camera {
+        guard !world.setting.volcano else {return Camera().aboveGround(world)}
+        func sight(_ z0:Float,_ side:Float,_ height:Float,_ z1:Float,_ offset:Float,_ level:Float)->Camera {
+            let eye=V(stream(z0)+side,height,z0),target=V(stream(z1)+offset,level,z1)
+            let back=eye-target
+            return Camera(center:target,yaw:atan2(back.x,back.z),pitch:asin(back.y/length(back)),radius:length(back))
+        }
+        switch self {
+        case .surface:return sight(-11.46,0.23,0.14,-10.185,-0.09,0.041)
+        case .underwater:return sight(-10.09,-0.21,-0.16,-11.2,0.33,-0.22)
+        case .rapids:return sight(-8.31,0.57,0.48,-9.69,0,0.055)
+        }
     }
 }

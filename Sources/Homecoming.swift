@@ -26,11 +26,12 @@ extension World {
             if p.flee>tick {light*=0.2}
             count[i]+=1;total[i]+=light;brightest[i]=max(brightest[i],light)
         }
+        let transmission=windowTransmission
         return lots.indices.map{ j in
             guard count[j]>0 else {return UInt8(0)}
             let group=total[j]/count[j],large=lots[j].use != .home
             let on=large ? 0.82*group+0.18*brightest[j]:0.25*group+0.75*brightest[j]
-            return UInt8((255*sat(on)).rounded())
+            return UInt8((255*sat(on)*transmission).rounded())
         }
     }
 }

@@ -4,6 +4,7 @@ import MetalKit
 // Compare the scene under identical light and framing, before display dimming.
 func inspectScenery(_ r:Renderer)throws {
     try inspectPictureEdges()
+    try inspectWagtailScene()
     for north in [false,true] {
         let region=Region.japan(north)
         let tag=north ? "north":"south"
@@ -138,4 +139,101 @@ private func inspectPictureEdges()throws {
     Study.require(result.scene()?.people.count==128 && packed.count<524288)
     if raw.count>=524288 {Study.require(result.motion==nil)}
     print("gesture clock, privacy, reordered actors and legacy OK; dense scene",raw.count,packed.count)
+}
+
+func inspectWagtailScene()throws {
+    let region=Region.japan(false)
+    let setting=Setting(coastline:true,latitude:region.lat,climate:region.climate,terrain:1)
+    var w=Archive.natural(seed:18,setting:setting,region:region,
+        at:Date(timeIntervalSince1970:1_797_224_400),zone:TimeZone(secondsFromGMT:32400)!).world
+    var frames=[Scenery.Motion](),states=[WagtailScene]()
+    for j in 0..<36 {
+        w.step()
+        let birds=Study.value(w.wagtails).scene
+        states.append(birds)
+        frames.append(Scenery.Motion(w,100+Double(j)*0.1))
+        for id in Wagtail.allCases {
+            let i=id.rawValue
+            Study.require(Watch.slots(w).contains(i) && id.present(w))
+            let field=Study.value(FieldBird(rawValue:i))
+            let camera=Watch.view(w,w.seconds,i)
+            Study.require(distance(camera.center,birds[id].center(field.height))<0.001)
+        }
+    }
+    var pic=Scenery(w,region)
+    pic.motion=frames
+    let encoder=PropertyListEncoder()
+    let bytes=try encoder.encode(pic)
+    // A private update alone cannot change even one byte of the published
+    // poses. Compare the narrow channel separately from unrelated scenery.
+    let before=try encoder.encode(pic.wagtails)
+    w.wagtails?.lives?.white.learned[0].risk=0.94
+    w.wagtails?.lives?.white.subject=BankVisitor(Person(species:0,p:.zero,goal:.zero,identity:876543))
+    w.wagtails?.lives?.white.action = .wary
+    let after=try encoder.encode(Scenery(w,region).wagtails)
+    Study.require(before==after && Scenery.Motion(w,103.5).wagtails==frames.last?.wagtails)
+    let saved=try PropertyListDecoder().decode(Scenery.self,from:bytes)
+    var copy=Study.value(saved.scene()),picture:Scenery?=saved
+    Study.require(copy.wagtails?.lives==nil && copy.wagtails?.scene==states.last && bytes.count<524288)
+    let playback=Scenery.Playback(saved)
+    for j in 1..<states.count {
+        playback.apply(&copy,&picture,102.65+(Double(j)-0.75)*0.1)
+        Study.require(copy.wagtails?.scene==states[j-1].between(states[j],0.25))
+    }
+    var bad=saved
+    bad.wagtails?.black.peck = .nan;Study.require(bad.scene()==nil)
+    bad=saved;bad.wagtails?.insects.append(0);Study.require(bad.scene()==nil)
+    bad=saved;bad.motion?[2].wagtails?.white.spread=5;Study.require(bad.scene()==nil)
+    bad=saved;bad.wagtails=nil;Study.require(bad.scene()==nil)
+    print("wagtails",states.count,"shared poses and O cameras",bytes.count,"bytes")
+    inspectWagtailMesh()
+    inspectWagtailWatch(w)
+}
+
+// Inspect the actual generated vertices. The tip must meet the insect,
+// and the toes must still touch the perch when the body bends to feed.
+private func inspectWagtailMesh() {
+    for id in Wagtail.allCases {
+        let field=Study.value(FieldBird(rawValue:id.rawValue))
+        let mesh=Mesh()
+        var bird=WagtailPose(p:.zero,level:0,yaw:0)
+        bird.peck=1
+        mesh.pose(bird.center(field.height))
+        mesh.plumage(field,1.73,0,false,false,nil,bird)
+        let aim=V(0,0.0023,0.05)
+        let nearest=Study.value(mesh.v.lazy.map{distance(aim,$0.p.xyz)}.min())
+        let toe=Study.value(mesh.v.lazy.filter{abs($0.p.z)<0.018}.map{$0.p.y}.min())
+        let head=Study.value(mesh.v.lazy.filter{$0.p.z>0.035}.map{$0.p.y}.min())
+        Study.require(nearest<0.0003 && abs(toe)<0.001 && head>0.001)
+        print("wagtail mesh",id,"bill error",nearest,"feet",toe)
+    }
+}
+
+private func inspectWagtailWatch(_ input:World) {
+    var w=input
+    var previous=[Camera?](repeating:nil,count:2)
+    var outer:Float=0
+    for _ in 0..<420 {
+        let last=w
+        w.step()
+        for u:Float in [0,1/3,2/3] {
+            let now=w.interpolated(from:last,u)
+            let pose=Study.value(now.wagtails).scene
+            for id in Wagtail.allCases {
+                let reduced=id == .black
+                let camera=Watch.view(now,now.seconds,id.rawValue,nil,after:previous[id.home],elapsed:1/30,reduced:reduced)
+                let field=Study.value(FieldBird(rawValue:id.rawValue))
+                let center=pose[id].center(field.height)
+                let z=normalize(camera.center-camera.eye)
+                let x=normalize(cross(z,up))
+                let p=center-camera.eye
+                let depth=dot(p,z)
+                let gap=max(abs(dot(p,x))*9/16,abs(dot(p,cross(x,z))))*2.14/depth
+                Study.require(depth>0.12 && gap<0.95,"O camera lost \(id) at \(now.tick)")
+                outer=max(outer,gap)
+                previous[id.home]=camera
+            }
+        }
+    }
+    print("wagtail O tracking 2520 views, furthest normalised centre",outer)
 }

@@ -54,6 +54,7 @@ extension Game {
         return world.ecology.animals.first{$0.id==id}?.closestLens ?? 0.24
     }
     func zoomGarden(_ factor:Float) {
+        if moveExcursion(zoom:factor) {return}
         viewpointTour.stop(keepResume:true)
         clearTourVisualTransition()
         cameraTransition=nil
@@ -75,6 +76,7 @@ extension Game {
         }
     }
     func panCamera(dx:Float,dy:Float) {
+        if moveExcursion(pan:P(dx,dy)) {return}
         guard creation==nil,renderer.underground.mode==0 else {return}
         detachCameraTracking(keepDetails:true)
         let cam=renderer.camera
@@ -124,6 +126,19 @@ extension Game {
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        if excursion?.town == .spacecraft && (key=="p" || event.keyCode==36 || event.keyCode==76) {
+            if !event.isARepeat {
+                if key=="p" {excursion?.holdingTrip.toggle()}
+                else {advanceTrip(backwards:event.modifierFlags.contains(.shift))}
+                refresh()
+            }
+            return
+        }
+        if key=="z" {if !event.isARepeat {command(352)};return}
+        if key=="e" {
+            if !event.isARepeat {command(event.modifierFlags.contains(.shift) ? 345:344)}
+            return
+        }
         if handleJournalKeyDown(event) {return}
         if handleLineageKeyDown(event) {return}
         // Arrow keys: pan in garden mode, move forward/back in cave mode.
@@ -195,7 +210,8 @@ extension Game {
         case "u":command(17)
         case "i":command(18)
         case "\t","\u{19}":
-            if showLife && !hudHidden {lifePanel.step(reverse:event.modifierFlags.contains(.shift))}
+            if excursion != nil {nextExcursion(backwards:event.modifierFlags.contains(.shift))}
+            else if showLife && !hudHidden {lifePanel.step(reverse:event.modifierFlags.contains(.shift))}
             else if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
             else {nextSparrow(reverse:event.modifierFlags.contains(.shift))}
         case "b":command(19)
@@ -204,7 +220,7 @@ extension Game {
         case "f":command(7)
         case "t":command(8)
         case "g":command(9)
-        case "r":command(10)
+        case "r":command(event.modifierFlags.contains(.shift) ? 346:10)
         case "j":command(11)
         case "m":command(13)
         case "s":command(14)
@@ -260,6 +276,7 @@ extension Game {
         zoomGarden(exp(-Float(event.magnification)))
     }
     override func rotate(with event:NSEvent) {
+        if moveExcursion(yaw:Float(event.rotation)*(Float.pi/180)) {return}
         guard creation==nil,renderer.underground.mode==0 else {return}
         viewpointTour.stop(keepResume:true)
         clearTourVisualTransition()
@@ -314,6 +331,7 @@ extension Game {
             }
             renderer.portraitLens.manual()
         }
+        if moveExcursion(yaw:-Float(event.deltaX)*0.006,pitch:Float(event.deltaY)*0.006) {return}
         lastManualOrbitAt=CACurrentMediaTime()
         renderer.camera.yaw-=Float(event.deltaX)*0.006
         let fish=wildlifeID.map{id in world.ecology.animals.contains{$0.id==id && $0.species == .fish}} ?? false
@@ -335,6 +353,7 @@ extension Game {
         panCamera(dx:Float(event.deltaX),dy:Float(event.deltaY))
     }
     override func rightMouseUp(with event:NSEvent) {
+        if !rightDragMoved && excursion != nil {finishExcursion();refresh();return}
         if !rightDragMoved && tool != 0 && creation==nil {
             command(0)
         }
@@ -469,11 +488,28 @@ extension Game {
         if dragged || renderer.underground.mode != 0 { return }
         if showTalk && conversationPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if journal && !journalPanel.isHidden && journalPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        if showHorizons && horizonPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if showWaterBudget && waterBudgetPanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if guide && !lineagePanel.isHidden && lineagePanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
         if showLife {
             if jump != nil {return}
             if !hudHidden && !lifePanel.isHidden && lifePanel.frame.contains(convert(event.locationInWindow,from:nil)) {return}
+        }
+        if let trip=excursion {
+            if trip.home != nil {roomClick(event)}
+            else if event.clickCount==1 {nextExcursion()}
+            return
+        }
+        if tool==0 && event.clickCount>=2 && canVisitRoom {
+            if let surface=pick(event,allowBuildings:true),
+               let j=world.lots.indices.first(where:{world.builtDoor($0) && lotHeight($0,surface) != nil}) {
+                enterRoom(j);return
+            }
+            // A zoom triggered by the first click may have displaced the
+            // projection of that door before the second click arrives.
+            if cameraTransition != nil,let j=inspectedLot,world.builtDoor(j) {
+                enterRoom(j);return
+            }
         }
         if tool>0 && replay==nil {
             guard let p=pick(event) else {say("集落の中を選んでください");return}

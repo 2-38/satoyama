@@ -133,6 +133,7 @@ struct Archive:Codable {
     }
     mutating func forward(){
         let era=world.era, pop=world.population, dry=world.water<5
+        let chronicle=world.socialStart != nil
         let former=world.season
         // Construction is scheduled only when advancing to a new day.
         // A legacy world's first live step still belongs to its old rules.
@@ -172,6 +173,13 @@ struct Archive:Codable {
         if let c=world.council,c.at==world.tick,c.complete {record(8,c.meeting.item+"の相談　"+c.description)}
         if (world.season?.changedPulse ?? true) && world.wildTime%1200==0 {for b in world.ecology.lineages where b.born==world.wildTime {record(7,"架空種「"+b.name+"」が"+b.region+"で分岐")}}
         if let current=world.season,let before=former {
+            // Only changes seen after the v13 boundary are news. Inherited
+            // worlds never acquire fictitious entries for a past century.
+            if chronicle,(before.days != current.days || era != world.era),
+               let now=world.horizons.chapter,
+               Horizons(days:before.days,era:era).chapter != now {
+                record(1,now.announcement)
+            }
             if before.camp==nil,current.camp != nil {record(0,"初めて人が訪れ、野営を始めました")}
             if before.settled==nil,current.settled != nil {record(1,"最初の家が建ちました")}
             if before.highRise==nil,current.highRise != nil {
@@ -609,7 +617,9 @@ extension Archive {
         }
     }
     var validClock:Bool {
-        guard (dynamics ?? 1)<=13,validUpgradeHistory else {return false}
+        guard (dynamics ?? 1)<=13,validUpgradeHistory,world.validWagtails,
+              migration?.world.validWagtails != false,
+              snapshots.allSatisfy({$0.world.validWagtails}) else {return false}
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}
         guard let time=world.season,let anchor=lastWall,let date=world.setting.origin else {return false}
         let compatible=(dynamics==7 && time.households==nil && time.hydrology==nil && time.waterworks==nil)

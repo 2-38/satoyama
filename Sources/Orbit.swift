@@ -102,7 +102,7 @@ enum AnimalLens {
 extension Mesh {
     func cornea(_ kind:String,_ skull:CompanionSkull,_ head:V,_ tilt:simd_float3x3,
                 _ size:Float,_ t:Float,_ light:Float,_ feeding:Float,_ close:Bool,
-                coat:CompanionCoat?=nil,mantle:WoodlandCoat?=nil) {
+                coat:CompanionCoat?=nil,mantle:WoodlandCoat?=nil,shut:Float=0) {
         let cat=kind=="cat",hare=kind=="hare",fox=kind=="fox",doe=kind=="sika"
         let pet = !hare && !fox && !doe
         let fur=coat ?? CompanionCoat(cat:cat,genes:nil)
@@ -114,7 +114,7 @@ extension Mesh {
         let sun=pet ? light*smooth(-0.36,0.98,sin(t*0.89+2.4))*(cat ? 0.185:0.064):0
         let resting=cat ? smooth(0.31,0.93,sin(t*0.486-0.9))*0.069:0
         let pant=kind=="dog" ? smooth(0.22,0.83,sin(t*0.723-0.47)+0.19*sin(t*1.57))*light*(1-feeding):0
-        let lid=max(blink,max(sun+resting+pant*0.18,feeding*0.32))
+        let lid=max(shut,max(blink,max(sun+resting+pant*0.18,feeding*0.32)))
         let gaze=sin(t*1.46+2.4)*0.49+sin(t*0.79)*0.23
         let aim=doe ? P(0.0013*sin(Sika.angle(t,1.33)),0.0009*sin(Sika.angle(t,2.03))-0.0018*feeding)
                     :P(0.00172*gaze,0.00091*sin(2.04*t)-0.0018*feeding)

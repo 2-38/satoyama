@@ -98,6 +98,43 @@ float4 sternWave(float2 p,constant float4 *packet,float t,bool fine) {
     }
     return float4(result,wash);
 }
+// Axes of the three submerged ledges. A steep standing wave above
+// each lip and a downstream roller share their height and derivatives
+// with the refracted-light atlas. Keep the rest of the river gentle.
+inline float rapidReach(float2 q,constant U& u) {
+    if(u.stage.y>0. || q.y< -16.95 || q.y> -5.94)return 0.;
+    return smoothstep(-16.95,-16.64,q.y)*(1.-smoothstep(-6.28,-5.94,q.y));
+}
+inline float3 roller(float2 s,float t,float2 lee) {
+    float lean=s.y< -12.1 ? .256:s.y< -8.25 ? .273:-.149;
+    float axis=s.y< -12.1 ? 14.61:s.y< -8.25 ? 9.566:6.91;
+    float f=s.x*6.9+2.73*t;
+    float d=s.y+axis+lean*s.x+.036*sin(f);
+    float2 gradient=float2(lean+.2484*cos(f),1.);
+    float head=.050*exp(-37.*d*d);
+    float tail=.017*exp(-29.*(d+.32)*(d+.32));
+    float2 tilt=gradient*(-74.*head*d+58.*tail*(d+.32));
+    // The two arms of the wake recover after the trough.
+    float e=d+.581-.103*abs(s.x);
+    float rebound=.021*exp(-47.*e*e);
+    tilt-=94.*rebound*e*(gradient-float2(.103*sign(s.x),0.));
+    float3 a=float3(tilt.x,head-tail+rebound,tilt.y);
+    float near=max(lee.x,lee.y);
+    float ridge=saturate((head+tail+rebound)*29.);
+    float turbulence=saturate(.89*near+.71*ridge);
+    // Eddies spread beyond the white part of the roller.
+    addCrest(a,s,float2(-5.67,9.31),5.8*t+.41*sin(3.1*s.y+2.4*t),.0098*(1.-turbulence));
+    addCrest(a,s,float2(8.19,16.65),9.13*t-.63*sin(3.6*s.x+1.93*t),.0043*(1.-turbulence));
+    if(turbulence>.0001) {
+        float pulse=sin(6.7*s.x+8.23*s.y+6.52*t);
+        addCrest(a,s,float2(6.6,15.23),8.71*t+.87*pulse,.012*turbulence);
+        addCrest(a,s,float2(-17.41,22.9),14.9*t-.61*pulse,.0087*turbulence);
+        addCrest(a,s,float2(35.5,29.7),21.1*t+.43*pulse,.0051*turbulence);
+    }
+    return a*(1.-smoothstep(1.51,2.,abs(s.x)));
+}
+
+
 inline float3 riverSurface(float2 q,constant U& u,float mixSea,float2 lee,float delta) {
     float t=u.time.x;
     float depth=smoothstep(-.2,1.,1.9-abs(q.x-flowCenter(q.y)));
@@ -110,8 +147,10 @@ inline float3 riverSurface(float2 q,constant U& u,float mixSea,float2 lee,float 
     addCrest(a,s,float2(-6.3,8.1),4.71*t+.43,-.0034);
     addCrest(a,s,float2(15.4,12.6),6.11*t+phase,.0019+.0029*lee.y);
     addCrest(a,s,float2(-7.5,19.2),7.94*t+2.45,.0015+.0021*lee.x);
-    a.z-=a.x*bend;
     a*=current*(.63+.37*depth)*(.94+.18*u.time.y);
+    float reach=rapidReach(q,u);
+    if(reach>0.)a+=roller(s,t,lee)*reach;
+    a.z-=a.x*bend;
     if(mixSea>0.) {
         float3 sea=0.;
         addCrest(sea,q,float2(.59,1.91),-4.04*t,.021);
@@ -347,6 +386,38 @@ inline float capFilm(float2 point,float footprint) {
     return mix(.22,bright,(1.-smoothstep(.075,.31,footprint))*.94);
 }
 
+// Warp a pair of independently drifting layers with the local velocity.
+// Cross-fading their half cycles keeps the film from stretching forever.
+inline float4 foamLayer(float2 q,float2 velocity,float phase,float seed,float footprint) {
+    float2 stream=q-velocity*(phase-.5)*.78+seed;
+    float swell=noise(stream*float2(8.1,5.2));
+    float2 ripples=float2(noise(stream*float2(16.3,8.4)+swell*1.62),
+                          noise(stream*float2(13.1,17.4)+swell*2.18))-.5;
+    float2 film=stream+ripples*.037;
+    float clumps=noise(film*float2(31.,23.));
+    float bubbles=noise(film*float2(73.,45.)+2.*ripples);
+    float mist=noise(film*float2(157.,132.)+3.*ripples);
+    float grains=noise(film*float2(231.,164.)+float2(4.67*mist,2.68*bubbles));
+    float strands=.19*swell+.21*clumps+.23*bubbles+.21*mist+.16*grains;
+    float fine=1.-smoothstep(.001,.012,footprint);
+    float air=.22;
+    if(footprint<.0016) {
+        float coat=capFilm(176.*film+2.7*ripples,176.*footprint);
+        air=mix(.22,coat,1.-smoothstep(.00057,.0016,footprint));
+    }
+    return float4(ripples+.36*float2(clumps-.5,bubbles-.5)*fine,strands,air);
+}
+
+inline float4 breakingWater(float2 q,float t,float4 wake,float footprint) {
+    float2 v=(wake.ba*255.-128.)/127.;
+    v-=float2(.312*cos(.26*q.y)+.176*cos(.55*q.y),1.);
+    float phase=fract(t/.78+.136*noise(q*3.7));
+    float4 a=foamLayer(q,v,phase,.0,footprint);
+    float4 b=foamLayer(q,v,fract(phase+.5),71.16,footprint);
+    return mix(b,a,smoothstep(.0,.5,min(phase,1.-phase)));
+}
+
+
 fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
     depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
@@ -359,7 +430,8 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float3 view=normalize(u.eye.xyz-p);
     float dist=distance(p,u.eye.xyz);
     float sea=in.activity.x;
-    float2 lee=rapids.sample(linearS,rapidUV(q)).rg;
+    float4 wake=rapids.sample(linearS,rapidUV(q));
+    float2 lee=wake.rg;
     float banks=abs(q.x-flowCenter(q.y))+.13*sin(q.y*1.7);
     float shallow=(1.-sea)*smoothstep(.98,1.92,banks);
     float2 advect=q+float2(-flowCenter(q.y),.37*t);
@@ -376,12 +448,37 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float n1=noise(flow*float2(13.,7.)),n2=noise(flow*float2(7.,14.)+.41*t);
     float turbulence=.63+lee.x+.89*lee.y+.52*in.activity.y;
     slope+=float2(n1-.5,n2-.5)*.105*turbulence*close;
+    float skim=max(length(dfdx(q)),length(dfdy(q)));
+    float reach=rapidReach(q,u)*close;
+    float aeration=reach*max(.68*lee.x,lee.y);
+    float suds=0.;
+    if(aeration>.001) {
+        float4 crest=breakingWater(q,t,wake,skim);
+        float amount=smoothstep(.464,.703,crest.z+.046*aeration);
+        slope+=aeration*crest.xy*.62;
+        suds=aeration*(.016+1.13*amount*amount)*(.53+1.44*crest.w);
+    }
     float splash=0.;
     if(rain>.001 && close>0.) {
         float3 rings=rainCircle(q*2.51,t*1.72)+rainCircle(q*3.42+23.6,t*2.19);
         float drop=smoothstep(0.,.4,rain);
         slope+=.16*rings.xy*close*drop;
         splash=.023*rings.z*close*drop;
+    }
+    if(reach>.001) {
+        float scale=1.-smoothstep(.003,.011,skim);
+        float2 shortWave=float2(noise(advect*float2(24.,17.)),
+                                 noise(advect*float2(36.,22.)+.18*t))-.5;
+        slope+=reach*scale*(.118+.15*aeration)*shortWave;
+        // Resolve the small cross-waves in the bright reflection of a
+        // rock. Remove their slope before their projected period aliases.
+        float near=1.-smoothstep(.0019,.0095,skim);
+        if(near>.001) {
+            float2 micro=advect+shortWave*.031;
+            float2 grain=float2(noise(micro*float2(83.,62.)+.24*t),
+                                noise(micro*float2(49.,92.)-.37*t))-.5;
+            slope+=reach*near*grain*(.088+.157*aeration);
+        }
     }
     float3 n=normalize(float3(-slope.x,1.,-slope.y));
     float nv=saturate(dot(n,view));
@@ -399,9 +496,20 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float2 rr=uv+shift;
     float edge=smoothstep(-.015,.042,min(min(rr.x,rr.y),min(1.-rr.x,1.-rr.y)));
     float3 glint=reflection.sample(linearS,rr).rgb;
+    if(reach>.001 && u.dive.x<=1.) {
+        // Accumulate a small footprint in the reflected scene. In the
+        // full-mirror pass include a wider lobe for turbulent facets.
+        bool full=u.dive.x>0. || (abs(u.eye.y)<.28 && abs(u.eye.x-flowCenter(u.eye.z))<1.95);
+        float radius=(full ? .0031+.0032*aeration:.00164)*reach;
+        float2 x=float2(.929,.371)*radius;
+        float2 y=float2(-x.y,x.x);
+        float3 ring=reflection.sample(linearS,rr-x).rgb+reflection.sample(linearS,rr+x).rgb;
+        ring+=reflection.sample(linearS,rr-y).rgb+reflection.sample(linearS,rr+y).rgb;
+        glint=.24*glint+.19*ring;
+    }
     if(edge<1.)glint=mix(reflection.sample(linearS,uv).rgb,glint,edge);
     if(u.dive.x>0.) {
-        float3 scatter=float3(.059,.188,.162)*(.076+day);
+        float3 scatter=waterBackground(u)*(.076+day);
         glint=mix(scatter,glint,edge);
         // Snell's window. From the river, light from above can only
         // reach the eye inside a cone with half angle asin(1/1.333).
@@ -413,22 +521,26 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         float k=(cosine-1.333*outside)/max(.0001,cosine+1.333*outside);
         float through=(1.-.5*(s*s+k*k))*edge;
         float3 transmit=refract(-view,-n,1.333);
-        float3 loss=exp(-dist*float3(1.79,.897,.81)*(1.+rain*.51));
-        float3 haze=float3(.059,.188,.162)*(.076+day)*(1.-loss);
+        float3 loss=exp(-dist*waterExtinction(u)*(1.+rain*.51));
+        float3 haze=waterBackground(u)*(.076+day)*(1.-loss);
         float3 seen=glint;
         if(through>.0005 && dot(transmit,transmit)>1e-6) {
             float3 source=sky(normalize(transmit),u);
             float3 window=mix(float3(bottom.rgb),source,.37)*float3(.73,.912,1.);
             seen=mix(glint,window*loss+haze,through);
         }
+        seen=mix(seen,float3(.47,.72,.74)*(.053+day)*loss+haze,saturate(.82*suds));
         seen+=float3(.67,.93,1.)*(.079*splash+.012*lee.y)*day;
         return half4(half3(seen),.18h);
     }
     VistaWeather vw=vistaWeather(u);
     float sun=sunlight(p,n,.012,shadows,fineShade,u)*cloudDapple(p,u,vw);
     float sunWater=sun*vw.directClear;
-    float fresnel=.061+.88*pow(1.-nv,3.74);
+    float fresh=u.stage.y==0. ? 1.-sea:0.;
+    float fresnel=mix(.061+.88*pow(1.-nv,3.74),.0204+.952*pow(1.-nv,4.87),fresh);
+    glint*=mix(float3(1.),float3(.727,.798,.735),fresh);
     float3 scatter=mix(float3(.039,.158,.135),float3(.022,.092,.115),sea);
+    scatter=mix(scatter,float3(.006,.154,.143),fresh);
     float shoal=0.,breaker=0.;
     if(u.stage.w>0. && u.stage.y==0. && q.y< -48. && bedMap.get_width()>500) {
         float2 ext=float2(bedMap.get_width(),bedMap.get_height());
@@ -442,7 +554,6 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float optical=mix(.54-.31*shallow,1.26-1.181*shoal,sea)/max(.66,sqrt(.426+.574*nv*nv));
     float lip=0., localDepth=0.;
-    float skim=max(length(dfdx(q)),length(dfdy(q)));
     if(sea>.01 && u.stage.w>0. && q.y< -31. && q.y> -36.) {
         float2 d=tidalSlope(q);
         float mask=d.y*(1.-smoothstep(34.84,35.67,max(abs(q.x),abs(q.y))));
@@ -470,7 +581,7 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     if(bottom.a>=1.25h && bottom.a<1.89h)
         optical=min(optical,max(.0,float(bottom.a)-1.25+p.y)/max(.66,sqrt(.426+.574*nv*nv)));
-    float3 transmit=exp(-float3(2.01,1.14,.98)*optical);
+    float3 transmit=exp(-mix(float3(2.01,1.14,.98),float3(2.56,1.24,1.14),fresh)*optical);
     float3 scatterLit=scatter*mix(float3(1.),float3(1.12,.92,.82),vw.lowSun*(1.-vw.overcast*.7));
     scatterLit=mix(scatterLit,scatter*float3(.82,.88,.94),vw.overcast*.45);
     float3 tint=(1.-transmit)*scatterLit*(.31+.69*sunWater)*(.095+day);
@@ -481,14 +592,20 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     }
     float3 bed=min(float3(bottom.rgb),float3(.86));
     float3 water=bed*transmit*(1.+.52*sunWater*caustic*close)+tint;
+    // Cool skylight remains under the tree even when the direct sun
+    // is blocked. Leave the near shore and shallow fish silhouettes clear.
+    float depth=smoothstep(.048,.504,optical);
+    water=water*mix(float3(1.),float3(.73,.864,.93),fresh*depth);
+    water+=fresh*depth*(.059+day)*float3(.001,.024,.034)*(.43+.57*sunWater);
     float3 color=mix(water,glint,fresnel);
     // Gentle cool moonlit water shimmer at night matching the open sea horizon.
     if(day<1.) {
         float3 moonDir=normalize(float3(.78,.64,-.36));
         float moonGlint=pow(saturate(dot(n,normalize(view+moonDir))),64.)*(1.-day)*(1.-vw.overcast*.85);
         color+=float3(.045,.075,.125)*moonGlint*sea;
+        color+=float3(.025,.044,.069)*reach*moonGlint;
     }
-    float foam=(.81*lee.x*lee.x+.27*lee.y*lee.y);
+    float foam=(.81*lee.x*lee.x+.27*lee.y*lee.y)*(1.-reach);
     float spray=0.;
     if(foam*close>.0001 || wash>.0001 || breaker>.0001) {
         float fleck=noise(flow*float2(48.,39.)+float2(n2,n1)*1.72);
@@ -519,15 +636,22 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
         }
         spray+=lip*(.047*lace+(.46+.235*lace)*veils)*(.49+1.29*air)*smoothstep(0.,.0036+.0044*(spots-.5),localDepth);
     }
+    spray+=suds;
     if(spray>.0001) {
         float3 foamTint=mix(float3(.68,.79,.79),float3(.54,.60,.64),vw.overcast*.65);
         foamTint*=mix(float3(1.),float3(1.12,.92,.78),vw.lowSun*(1.-vw.overcast*.7));
+        foamTint*=mix(1.,.57+.39*saturate(dot(n,u.sun.xyz))+.14*n.y,aeration);
         color=mix(color,foamTint*(.36+.64*sunWater)*(.06+day),saturate(spray));
     }
     if(sunWater*day>.0001) {
         float highlight=pow(saturate(dot(n,normalize(view+u.sun.xyz))),mix(490.,168.,max(rain,vw.overcast*.5)));
         float3 sunSpec=mix(float3(2.87,2.42,1.93),float3(3.15,1.52,.72),vw.lowSun);
         color+=sunWater*day*highlight*sunSpec;
+        if(fresh>0. && close>0.) {
+            float beam=pow(saturate(dot(n,normalize(view+u.sun.xyz))),61.);
+            float flash=smoothstep(.68,.93,n1+.36*(n2-.5));
+            color+=sunSpec*beam*(.19+4.7*flash)*sunWater*day*fresh*close;
+        }
     }
     color+=splash*day;
     if(u.saver.w>0. && day<1.) {
@@ -600,4 +724,82 @@ fragment half4 planktonFS(Suspended in [[stage_in]],half4 under [[color(0)]]) {
     float r=dot(in.offset,in.offset);
     float cover=.21*(1.-smoothstep(.019,.866,r))+.49*exp(-7.4*r);
     return half4(under.rgb+half3(in.light*cover),under.a);
+}
+
+// The map only emits along the aerated lee of the submerged ledges.
+// Project real trajectories into the depth-tested scene. A falling
+// droplet slips behind the displaced surface. A bubble rises into it.
+struct SprayPoint {
+    float4 position [[position]];
+    float2 offset;
+    float3 origin;
+    float cover;
+};
+vertex SprayPoint sprayVS(uint i [[vertex_id]],uint id [[instance_id]],constant U& u [[buffer(1)]],
+                      device const float4 *sources [[buffer(2)]],texture2d<float> rapids [[texture(0)]]) {
+    float4 source=sources[id];
+    bool under=u.dive.x>0.;
+    float t=u.time.x,seed=source.w;
+    float duration=under ? .393+.73*seed:.108+.234*seed*seed;
+    float cycle=t/duration+13.67*seed;
+    float2 key=float2(seed,floor(cycle));
+    float3 r=float3(hash(key),hash(key+11.1),hash(key+4.71));
+    float age=fract(cycle);
+    float2 q=source.xy+(r.xy-.5)*.068;
+    float4 wake=rapids.sample(linearS,rapidUV(q),level(0.));
+    float2 deflect=(wake.ba*255.-128.)/127.;
+    float bend=.312*cos(.26*q.y)+.176*cos(.55*q.y);
+    float2 speed=(.61+.35*r.z)*(deflect-float2(bend,1.));
+    float height=0.;
+    if(under) {
+        float hole=.048+.248*r.z*r.z;
+        height=mix(-hole,.016,age*age*.59+.41*age);
+        q+=speed*age*duration*.87+float2(.027*sin(12.*age+53.*seed),0.);
+    } else {
+        float2 s=q-float2(flowCenter(q.y),0.);
+        float h=roller(s,t-age*duration,wake.rg).y;
+        height=h-.009+4.905*duration*duration*age*(1.-age);
+        q+=age*duration*(speed+float2(r.xy-.5)*1.19);
+    }
+    float3 p=float3(q.x,height,q.y);
+    float4 clip=u.vp*float4(p,1.);
+    float d=distance(p,u.eye.xyz);
+    float fade=smoothstep(.047,.16,d)*(1.-smoothstep(under ? 1.73:3.5,under ? 3.19:7.5,d));
+    float w=smoothstep(.023,.14,age)*(1.-smoothstep(.73,1.,age));
+    if(clip.w<=.006 || fade*w<=.0001)return {float4(2.,2.,0.,1.),0.,0.,0.};
+    float radius=mix(.00063,under ? .0044:.00371,r.x*r.x);
+    float pixels=1.07*u.screen.y*u.optics.x*radius/clip.w;
+    float blur=.00086*u.screen.y*u.lens.y*abs(1.-u.screen.z/clip.w);
+    float extent=min(.011*u.screen.y,sqrt(.74+pixels*pixels+blur*blur));
+    float2 uv=float2(i&1u,i>>1u)*2.-1.;
+    float2 off=uv*extent;
+    if(under) {
+        off.y*=.846+.147*r.y+.103*sin(29.*age+17.*seed);
+        off.x+=.098*off.y*sin(21.*age+59.*seed);
+    } else off.y*=1.+1.32*abs(.5-age);
+    clip.xy+=2.*off*clip.w/u.screen.xy;
+    float cover=fade*w*saturate(pixels*pixels/(extent*extent))*source.z*(.49+.55*r.z);
+    if(under)cover*=exp(-d*.66);
+    return {clip,uv,p,cover};
+}
+fragment half4 sprayFS(SprayPoint in [[stage_in]],half4 under [[color(0)]],constant U& u [[buffer(1)]],
+                      depth2d<float> shadow [[texture(0)]],depth2d<float> fineShade [[texture(31)]]) {
+    float2 uv=in.offset;
+    float r2=dot(uv,uv);
+    if(r2>=1.)discard_fragment();
+    float a=smoothstep(.14,.68,r2)*(1.-smoothstep(.63,1.,r2));
+    float spot=exp(-23.*distance_squared(uv,float2(-.33,.41)));
+    float fill=1.-smoothstep(.02,.81,r2);
+    float sun=sunlight(in.origin,float3(0.,1.,0.),.017,shadow,fineShade,u);
+    float light=(.021+u.sun.w)*(.47+.84*sun*(1.-.74*u.time.y));
+    float3 col=light*(u.dive.x>0. ? float3(.41,.84,.88):float3(.93,.98,1.));
+    float haze=u.dive.x>0. ? .086:.51;
+    float weight=saturate(in.cover*(.76*a+.97*spot+haze*fill));
+    float3 base=float3(under.rgb);
+    if(u.dive.x>0.) {
+        float shadow=smoothstep(.02,.49,r2)*(1.-smoothstep(.42,.76,r2));
+        base*=1.-.59*in.cover*shadow;
+    }
+    float3 sheen=mix(base,col*(1.+1.9*spot),weight);
+    return half4(half3(sheen),under.a);
 }

@@ -984,7 +984,7 @@ struct EyeMotion {
         let move=displacement*(displacement<0 ? 0.718:0.634)
         return min(0.00243,max(-0.00386,move))*(1-0.87*smooth(0.046,1,blink))
     }
-    init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?,_ shape:P = .zero) {
+    init(_ t:Float,_ id:Int,_ turn:ConversationPose,_ service:ServicePose?,_ shape:P = .zero,shut:Float=0) {
         self.shape=shape
         let rhythm=FaceRhythm(id)
         let phase=rhythm.phase(t),bin=phase.bin
@@ -999,7 +999,7 @@ struct EyeMotion {
         func close(_ q:Float)->Float {
             smooth(-drop,0,q)*smooth(hold+rise,hold,q)
         }
-        blink=max(close(away),phase.double ? 0.82*close(away-0.39):0)
+        blink=max(shut,max(close(away),phase.double ? 0.82*close(away-0.39):0))
         // Select a point to fixate before the head starts to move.
         // Express the remaining offset in the moving head frame.
         let interval=1.065+0.124*sample(100)
@@ -1031,7 +1031,7 @@ struct EyeMotion {
         }
         let weight=smooth(0,1,step-Float(point))
         whereTo+=drift(point)*(1-weight)+drift(point+1)*weight
-        restSmile=0.047+0.036*sample(-31)+0.086*rhythm.pulse(t,0)
+        restSmile=(0.047+0.036*sample(-31)+0.086*rhythm.pulse(t,0))*(1-shut)
         var down:Float=0
         if let service {
             let u=service.elapsed
@@ -1043,7 +1043,7 @@ struct EyeMotion {
             }
         }
         whereTo.y-=0.00062+0.00348*down
-        gaze=whereTo
+        gaze=whereTo*(1-shut)
         // At 63 mm interocular spacing and 14 mm globe radius,
         // the horizontal displacement is about 0.44 mm at 1 m.
         // Ease from free gaze to the nearer bowl as the head lowers.

@@ -154,6 +154,7 @@ extension Mesh {
                 fit(.gravelBar,o,right,up,front,tint,size:0.074,bounds:0.431,phase:rng.r(0,tau))
             }
         }
+        StoneRun.bank(self)
     }
 }
 
@@ -213,5 +214,210 @@ extension Camera {
         }
         frame.radius+=(reach-radius)*(wet*protection)
         return frame
+    }
+}
+
+// The lower bend lies downstream of both breeding pools, beyond the
+// settlement. Use the very same boulders for light, depth and the wake map.
+enum StoneRun {
+    struct Stone {
+        let seat,size:V
+        let growth:Float
+        init(_ z:Float,_ offset:Float,_ r:Float,_ h:Float,_ top:Float,_ growth:Float=0.42) {
+            let p=P(stream(z)+offset,z)
+            // The lowest LOD still penetrates the actual inclined riverbed.
+            let y=min(top-0.92*h,ground(p)+0.61*h)
+            seat=V(p.x,y,z)
+            size=V(r*1.097,h,r)
+            self.growth=growth
+        }
+    }
+    static let ledges:[Stone]=[
+        // Outcrops follow three diagonal fractures, not a dam across the
+        // river. Short ledges barely touch the free surface in the gaps.
+        Stone(-14.81, 1.92,0.66,0.80,0.91,0.98),
+        Stone(-14.60, 0.80,0.43,0.43,0.23),
+        Stone(-14.72, 0.25,0.32,0.31,0.016),
+        Stone(-14.37,-0.82,0.51,0.48,0.16),
+        Stone(-14.12,-1.70,0.56,0.68,0.72,0.98),
+        Stone(-13.68, 1.62,0.42,0.49,0.34),
+        Stone(-12.84,-1.75,0.47,0.61,0.51,0.88),
+        Stone(-12.16, 1.53,0.53,0.51,0.37,0.88),
+        Stone(-11.88,-1.31,0.48,0.48,0.24,0.62),
+        Stone(-11.34,-1.98,0.72,0.83,1.06,0.98),
+        Stone(-11.14,-0.98,0.35,0.39,0.096),
+        Stone(-10.87, 1.66,0.61,0.65,0.58,0.97),
+        Stone(-10.41,-1.73,0.52,0.59,0.43,0.94),
+        Stone(-10.02, 1.13,0.39,0.42,0.17),
+        Stone( -9.88, 1.81,0.58,0.78,0.89,0.96),
+        Stone( -9.73, 0.52,0.26,0.31,0.064),
+        Stone( -9.57, 0.06,0.33,0.29,0.017),
+        Stone( -9.45,-0.59,0.45,0.49,0.22,0.61),
+        Stone( -9.39,-1.13,0.28,0.34,0.093),
+        Stone( -9.21,-1.79,0.57,0.83,0.94,0.97),
+        Stone( -9.07, 1.42,0.44,0.46,0.26,0.89),
+        Stone( -8.61,-1.84,0.59,0.61,0.92,0.98),
+        Stone( -8.16, 1.82,0.67,0.89,0.96,0.92),
+        Stone( -7.63,-1.46,0.33,0.49,0.29,0.75),
+        Stone( -7.14,-1.71,0.45,0.67,0.81,0.91),
+        Stone( -7.07,-0.96,0.45,0.49,0.11),
+        Stone( -6.92,-0.27,0.36,0.32,0.03),
+        Stone( -6.79, 0.54,0.46,0.46,0.29,0.68),
+        Stone( -6.68, 1.59,0.60,0.68,0.69,0.98)
+    ]
+
+    static func bank(_ m:Mesh) {
+        var rng=RNG(seed:0xf7ec521)
+        for a in ledges {
+            let seat=a.seat,size=a.size,shade=rgb(0x777369)*rng.r(0.63,1.18)
+            m.rock(seat,size,shade,a.growth,24)
+            if a.growth>0.59 {
+                let s:Float=seat.x>stream(seat.z) ? 1:-1
+                // Seed ferns on the exposed shoulder rather than behind
+                // the boulder. The roots are buried in a moist crevice.
+                let foot=seat+V(-s*0.48,0.69,-0.21)*size
+                let rise=min(size.x,0.62)*(a.growth>0.86 ? 1:0.74)
+                fern(m,foot,-s,rise*rng.r(0.91,1.28),&rng)
+                for j in 0..<6 {
+                    let az=Float(j)*1.21+rng.r(-0.25,0.25)
+                    let root=foot+dir(az)*rise*0.21-up*0.043
+                    let col=(j%2==0 ? rgb(0x69992b):rgb(0x87a631))*rng.r(0.76,1.19)
+                    m.tussock(root,rise*rng.r(0.49,1.13),col,az,false)
+                }
+                if a.growth>0.85 {
+                    // Smaller fragments flake off the sides of an outcrop.
+                    // Use independent orientations and light response.
+                    for j in 0..<6 {
+                        let az=Float(j)*1.12+rng.r(-0.35,0.35)
+                        let f=dir(az)
+                        let off=(V(0,0.18,0)+f*0.79)*size
+                        let r=size.z*rng.r(0.24,0.53)
+                        let p=seat+off
+                        if abs(p.x)+r*1.29>3.54 {continue}
+                        let h=r*rng.r(0.54,1.36)
+                        if p.y+h>0.53 && abs(p.x-stream(p.z))<1.13+r {continue}
+                        let tilt=normalize(up+f*rng.r(-0.49,0.17))
+                        let x=normalize(cross(tilt,f))
+                        m.fit(.pebble,p,x*r*1.19,tilt*h,cross(x,tilt)*r,shade*rng.r(0.81,1.09),
+                              size:r*2.7,bounds:r*1.77,phase:az,info:rng.r(0.64,1.0))
+                    }
+                    let tip=seat+V(-s*0.18,0.72,0.38)*size
+                    fern(m,tip,-s,rise*rng.r(0.61,1.02),&rng)
+                }
+            }
+        }
+        // A few low broadleaf limbs overhang the riffles. Each grows
+        // from the stony bank, clear of the public path and the pool.
+        for (site,hue) in [(P(1.71,-6.49),0x6a9332),(P(-2.93,-8.59),0x638336),
+                           (P(2.16,-12.23),0x6f9025),(P(-2.29,-14.64),0x648839)] {
+            let foot=pos(site)-up*0.16
+            let reach:Float=site.x<0 ? 1:-1
+            let elbow=foot+V(0.31*reach,0.86,-0.13)
+            let d=east*reach
+            m.mainLimb(foot,elbow,1.32,d)
+            let branches=[V(0.79,0.27,-0.58),V(0.47,0.66,0.59),V(0.17,1.24,-0.13)]
+            for (k,branch) in branches.enumerated() {
+                let mid=elbow+V(reach,1,1)*branch
+                let axis=normalize(d+south*branch.z)
+                let end=mid+axis*(k==0 ? 0.96:0.74)+up*rng.r(0.09,0.45)
+                let scale=rng.r(0.36,0.60),col=rgb(hue)*rng.r(0.91,1.24)
+                // Shorten an entire branch if its wind envelope enters
+                // the birds' flight corridor. Never remove single twigs.
+                let start=m.parts.count
+                for ratio:Float in [1,0.72,0.51,0.36,0.24] {
+                    var seed=rng
+                    let joint=elbow+(mid-elbow)*ratio
+                    m.mainLimb(elbow,joint,scale*1.87*ratio,axis)
+                    m.crownFork(joint,elbow+(end-elbow)*ratio,axis,scale*ratio,col,&seed)
+                    if m.parts[start...].allSatisfy({ item in
+                        let c=item.transform.anchor.xyz,r=item.radius
+                        let room=abs(c.x-stream(c.z))-r*1.12
+                        return (room>0.65 || c.y+r<1.14) && (abs(c.x)+r<3.59 || c.y-r>2.63)
+                    }) {rng=seed;break}
+                    m.parts.removeSubrange(start...)
+                }
+            }
+        }
+
+        // Pocket growth on soil above the bedrock. Keep the towpath open.
+        for j in 0..<26 {
+            let z=Float(j/2)*0.67-14.86+rng.r(-0.17,0.17)
+            let s:Float=j%2==0 ? 1:-1
+            let p=P(s*min(2.84,s*stream(z)+2.26),z)
+            let seat=pos(p)
+            if seat.y<0.25 {continue}
+            let k=rng.r(0.41,0.89)
+            let canopy=seat+up*k*0.47
+            m.foliage(canopy,V(0.58,0.54,0.83)*k,rgb(0x658831)*rng.r(0.82,1.18),25,&rng)
+            for _ in 0..<6 {
+                let a=rng.r(0,tau),q=dir(a)*rng.r(0.14,0.53)
+                let at=P(seat.x+q.x,seat.z+q.z)
+                m.tussock(pos(at)-up*0.024,rng.r(0.23,0.59),rgb(0x91a84a)*rng.r(0.63,1.08),a,false)
+            }
+        }
+    }
+
+    // Each pinna has its own curved midrib, taper, camber and veins.
+    // Preserve the waving stem attachment in the shadow and colour passes.
+    static func fern(_ m:Mesh,_ root:V,_ side:Float,_ scale:Float,_ rng:inout RNG) {
+        let green=rgb(0x77ab38)*rng.r(0.68,1.12)
+        for j in 0..<7 {
+            let a=Float(j)*2.397+rng.r(-0.53,0.53)
+            let f=normalize(dir(a)+east*side*0.61),w=cross(up,f)
+            let spread=rng.r(0.61,1.14),reach=scale*rng.r(0.79,1.28)
+            let rise=1.66-spread*0.53,curl=rng.r(0.47,1.29)
+            let roll=rng.r(-1.07,1.07),phase=rng.r(0,tau)
+            let tint=green*rng.r(0.69,1.13)
+            var anchor=root,flex:Float=0
+            let pairs=Int(13+reach*7)
+            var last=m.start
+            for i in 0...pairs {
+                let u=Float(i)/Float(pairs),arc=u*spread
+                let p=root+reach*(f*(arc*(0.75+0.25*u))+up*((rise-curl*u)*u))
+                let t=normalize(f*spread*(0.75+0.5*u)+up*(rise-2*curl*u))
+                let a=roll*u+0.25*sin(4*u+phase)
+                let x=w*cos(a)+cross(t,w)*sin(a),normal=cross(t,x)
+                let col=tint*(0.43+0.78*u)
+                let k=m.start,current=reach*0.032*u*u
+                let width=reach*(0.0046-0.0036*u)
+                m.add(p-x*width,normal,col,4,current)
+                m.add(p+x*width,normal,col*1.14,4,current)
+                if i>0 {m.face(last,last+1,k+1,k)}
+                last=k
+                if i>2 {
+                    for s:Float in [-1,1] {
+                        let station:Float=s>0 ? 0.81:0.47
+                        let start=anchor+(p-anchor)*station
+                        let wind=flex+(current-flex)*station
+                        let len=reach*(0.027+0.16*sin(u*3.09))*rng.r(0.83,1.11)
+                        let along=normalize(x*s+t*rng.r(0.26+0.45*u,0.48+0.68*u))
+                        let cut=cross(normal,along)
+                        let sag=rng.r(0.03,0.36),tilt=rng.r(-0.47,0.47)
+                        let chord=rng.r(0.09,0.149)
+                        let light=col*rng.r(0.77,1.17)
+                        let n=len>0.067 ? 7:4
+                        for l in 0...n {
+                            let r=Float(l)/Float(n)
+                            let mid=start+len*(along*r+t*(0.078*r*r)+normal*((0.15-r*sag)*r))
+                            let flap=tilt*r
+                            let across=cut*cos(flap)+normal*sin(flap)
+                            let bend=normal*cos(flap)-cut*sin(flap)
+                            let norm=normalize(bend+along*(2*sag*r-0.15))
+                            let span=len*chord*(0.039+pow(max(0,sin(Float.pi*pow(r,0.79))),0.69))
+                            let width=span*(l%2==0 ? 0.94:1.04)
+                            let color=light*(0.62+0.47*sqrt(r))
+                            let k=m.start
+                            // Encode the leaf chart within material 4. All
+                            // other blades have nonnegative occlusion.
+                            let m4:Float=4.06+0.33*r
+                            m.add(mid-across*width,normalize(norm-across*0.29),color,m4,wind,-4)
+                            m.add(mid+across*(width*0.93),normalize(norm+across*0.29),color,m4,wind,-2)
+                            if l>0 {m.face(k-2,k-1,k+1,k)}
+                        }
+                    }
+                }
+                anchor=p;flex=current
+            }
+        }
     }
 }

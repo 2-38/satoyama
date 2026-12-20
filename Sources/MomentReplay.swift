@@ -129,6 +129,8 @@ extension Game {
     /// future features such as `Y` butterfly lineage divergence inspection.
     @discardableResult
     func replayMoment(_ request: MomentReplayRequest) -> Bool {
+        finishExcursion()
+        if targetEra != nil {stopCalendar(arrived:false)}
         guard creation == nil else { return false }
 
         let replayability = JournalCatalog.replayability(forTick: request.tick, in: archive)
@@ -286,6 +288,7 @@ extension Game {
     /// Unified return-to-present path restoring exact live camera, tracking, selection,
     /// speed, pause state, and sub-tick / status remaining time.
     func returnToPresent(keepJournalOpen: Bool = false, keepGuideOpen: Bool = false, announce: Bool = true, at now: Date = Date()) {
+        finishExcursion()
         guard replay != nil || pendingMoment != nil || activeMoment != nil || momentReturn != nil else { return }
         stopTalk()
         viewpointTour.stop(keepResume: false)

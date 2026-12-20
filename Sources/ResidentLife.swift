@@ -117,6 +117,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
     case lostHome,shortWater,shortFood,storm,safe,alone,met,practiced,achieved,changedGoal
     case gaveWater,receivedWater,gaveMeal,receivedMeal,walked,declined,turnedDown,cancelledWalk,cancelledHelp
     case fulfilled,chosePurpose,entrustedPet,welcomedPet
+    case coveredWindows,lampsAgain
     var exchange:Bool {
         switch self {
         case .gaveWater,.receivedWater,.gaveMeal,.receivedMeal,.walked,.declined,.turnedDown,.cancelledWalk,.cancelledHelp:return true
@@ -131,7 +132,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
         switch self {
         case .arrived,.born,.continued,.fulfilled,.chosePurpose:return 6
         case .married,.childBorn,.bereaved:return 5
-        case .achieved,.firstHouse,.lostHome,.adopted,.entrustedPet,.welcomedPet:return 4
+        case .achieved,.firstHouse,.lostHome,.adopted,.entrustedPet,.welcomedPet,.coveredWindows,.lampsAgain:return 4
         case .rebuilt,.moved,.walked,.receivedWater,.receivedMeal,.gaveWater,.gaveMeal:return 3
         case .declined,.turnedDown,.cancelledWalk,.cancelledHelp,.met,.practiced,.alone:return 1
         default:return 2
@@ -145,6 +146,8 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .bereaved:return (.sadness,100)
         case .firstHouse,.moved,.rebuilt,.adopted,.welcomedPet:return (.joy,60)
         case .entrustedPet:return nil
+        case .coveredWindows:return (.worry,46)
+        case .lampsAgain:return (.joy,41)
         case .lostHome:return (.sadness,88)
         case .storm,.shortWater,.shortFood:return (.worry,69)
         case .safe:return (.joy,37)
@@ -171,6 +174,8 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .rebuilt:return "自宅の工事が終わった"
         case .adopted,.welcomedPet:return "新しい動物を迎えた"
         case .entrustedPet:return "子が暮らす家が決まった"
+        case .coveredWindows:return "夜は家の明かりを外に漏らせなくなった"
+        case .lampsAgain:return "窓を覆わずに明かりを灯せるようになった"
         case .lostHome:return "家が被害を受けた"
         case .shortWater:return "村の水が心細い"
         case .shortFood:return "食べ物が残り少ない"
@@ -243,6 +248,8 @@ struct LifeMemory:Codable,Equatable {
         case .shortFood:return "村の食べ物が残り少なくなった"
         case .shortWater:return "村の水が残り少なくなった"
         case .alone:return "人恋しくなった"
+        case .coveredWindows:return "戦争中、窓を覆った"+place+"の家で夜を過ごした"
+        case .lampsAgain:return "戦争が終わり、"+place+"で窓に明かりの戻った夜を迎えた"
         case .storm:return "身の危険を感じて避難した"
         case .safe:return "危険が去ってほっとした"
         }
@@ -514,8 +521,13 @@ extension World {
                       m.kind.involvesAnother==(m.other != nil),m.other.map(peer) ?? true,
                       m.kind == .fulfilled || m.purpose==(m.kind == .chosePurpose ? l.purpose:nil),
                       (m.goal != nil)==[LifeEvent.achieved,.practiced,.changedGoal,.chosePurpose].contains(m.kind),
-                      (m.lot != nil)==[LifeEvent.moved,.firstHouse,.rebuilt,.lostHome].contains(m.kind),
+                      (m.lot != nil)==[LifeEvent.moved,.firstHouse,.rebuilt,.lostHome,.coveredWindows,.lampsAgain].contains(m.kind),
                       m.lot.map({lots.indices.contains($0)}) ?? true else {return false}
+                if m.kind == .coveredWindows || m.kind == .lampsAgain {
+                    guard let start=socialStart,m.tick>start else {return false}
+                    let h=Horizons(days:m.day-1,era:3)
+                    guard m.kind == .coveredWindows ? h.wartime:h.recovery else {return false}
+                }
                 if let serial=m.companion {
                     guard let since=socialStart,m.tick>=since,serial>0,
                           let animal=kennel?.stock?.family[serial],animal.id==serial,
