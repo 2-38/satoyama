@@ -106,6 +106,7 @@ enum Piece:Int,CaseIterable {
     case hatCord
     case jack,archFrame,bracePair,walkPlate,guardEnd,starter
     case screenNet,screenHem
+    case valleyCedar,valleyOak
     var thinFilm:Bool {wingFilm || self == .screenNet}
     var wingFilm:Bool {
         switch self {
@@ -215,6 +216,7 @@ enum Piece:Int,CaseIterable {
         case .basinWater:return V(47,119,378)
         case .yunomi:return V(38,112,348)
         case .inside:return V(32,122,347)
+        case .valleyCedar,.valleyOak:return V(48,113,262)
         case .shorePine:return V(23,66,158)
         case .oakCopse:return V(22,69,168)
         case .mountainCedar:return V(42,92,195)
@@ -390,6 +392,7 @@ enum Piece:Int,CaseIterable {
         case .basinWater:m.liquidGrid(level,false)
         case .yunomi:m.kiln(level)
         case .inside:m.liquidGrid(level,true)
+        case .valleyCedar,.valleyOak:m.valleyTree(level,self == .valleyCedar)
         case .shorePine:m.headlandTree(level,true)
         case .oakCopse:m.headlandTree(level,false)
         case .mountainCedar:m.mountainTree(level,true)
@@ -917,7 +920,7 @@ final class DetailLibrary {
     }
     private func offshore(_ shape:Piece)->Bool {
         switch shape {
-        case .shorePine,.oakCopse,.reef:return true
+        case .shorePine,.oakCopse,.valleyCedar,.valleyOak,.reef:return true
         default:return false
         }
     }
@@ -1142,6 +1145,14 @@ final class DetailLibrary {
                 setCull(closedDraws.contains(index) ? .back : .none)
                 e.setVertexBuffer(buffer,offset:0,index:3)
                 issue(model,n,0)
+            }
+            for (_,buffer,n,index) in main {
+                let piece=Piece.allCases[index/4]
+                guard (piece == .valleyOak || piece == .valleyCedar),let canopy=fringes[index] else {continue}
+                if foliage !== current {current=foliage;e.setRenderPipelineState(foliage)}
+                setCull(.none)
+                e.setVertexBuffer(buffer,offset:0,index:3)
+                issue(canopy,n,0)
             }
             for (buffer,from,n,index,ultraFar) in directL0 {
                 let state = cut ? surface : forest

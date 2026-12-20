@@ -193,6 +193,7 @@ final class SatoyamaSaver:SaverSurface {
         if state==nil || (picture==nil) != (still==nil) {previewScene?(picture != nil)}
         #endif
         let w=scene ?? World()
+        r.showLandscape=w.season != nil && !w.setting.volcano
         let switched=state?.setting.seed != w.setting.seed || state?.isWilderness != w.isWilderness || state?.setting.volcano != w.setting.volcano ||
             state?.setting.coastline != w.setting.coastline || terrain != picture?.heights ||
             r.picture?.extendedCoast != picture?.extendedCoast

@@ -166,7 +166,7 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         addObserve(352,"時代と交通　Z")
         for mode in TownLens.allCases {addObserve(mode.rawValue,mode.action)}
         addObserve(345,"階を移る　⇧E")
-        let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(-1,"","")])
+        let win=group("表示",[(35,"小窓に切り替える","p"),(15,"操作を隠す　H",""),(13,"消音　M",""),(45,"描画速度　P",""),(353,"周囲の山や海を描く",""),(-1,"","")])
         win.addItem(withTitle:"ウインドウを閉じる",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let help=group("ヘルプ",[])
         for (page,label,key) in [(0,"里山の遊び方","?"),(1,"暮らしと自然",""),(2,"素材とライセンス","")] {
@@ -260,6 +260,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if let lens=TownLens(rawValue:id) {
             item.state=excursion?.town==lens ? .on:.off
             return canGoOut && world.horizons.reached(lens.gate)
+        }
+        if id==353 {
+            item.state=renderer.showLandscape ? .on:.off
+            return creation==nil && renderer.underground.mode==0 && world.season != nil &&
+                   !world.setting.volcano && excursion?.town==nil && renderer.compareLineage==nil
         }
         if id==352 {item.state=showHorizons ? .on:.off;return canOpenHorizons}
         if id==344 {

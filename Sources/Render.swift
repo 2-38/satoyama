@@ -84,6 +84,7 @@ struct Batch {
     let patches:[Relief]
     let groundGrid:SoilGrid?
     var field:F?=nil
+    var hills=false
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false,
          reusedVerts:MTLBuffer?=nil,reusedIndices:MTLBuffer?=nil){
         parcels=dynamic || template ? []:DrawRange.make(mesh)
@@ -143,7 +144,7 @@ class Renderer {
     #endif
     let device:MTLDevice, queue:MTLCommandQueue
     let leaves,needles,airVolume,flatVolume,dermis,undertone,ocular:MTLTexture
-    let soil,soilClip,coastPipe,coastClip,mountainPipe,mountainClip:MTLRenderPipelineState
+    let soil,soilClip,coastPipe,coastClip,mountainPipe,mountainClip,hillPipe:MTLRenderPipelineState
     let scene,figures,opaque,actors,shadow,sky,skyReflect,post,planet,section,separate,aperture:MTLRenderPipelineState
     let less,readDepth,backgroundDepth:MTLDepthStencilState
     private let particles,spray:MTLRenderPipelineState
@@ -208,8 +209,8 @@ class Renderer {
         footpathMask=mask
     }
     // Looking down from an aircraft is different from backing away to
-    // inspect the wooden model. Keep the horizon for the aerial lens.
-    var airborne=false
+    // inspect the wooden model. Aerial views always include the horizon.
+    var airborne=false,showLandscape=false
     #if !SAVER
     var visiting:HouseVisit?
     var voyage:SpaceVoyage?
@@ -221,8 +222,8 @@ class Renderer {
     private(set) var monitorTexture:MTLTexture?
     private(set) var monitorFrames=0
     private var openRoom:(RoomCut,Batch)?
-    private var distantFields:(Hinterland,Batch)?
     #endif
+    private var distantFields:(Hinterland,Batch)?
     var tiles=[Int:(Int,Batch)]()
     private var parcelRoots=[Int:[P]]()
     private var perimeter=[P](),coastalPerimeter=[P]()
@@ -371,13 +372,15 @@ class Renderer {
     private var seafloor:MTLTexture?
     var baySpan:Float=72,bayCenter:Float = -66
     var coastalGround,coast,volcano:Batch?
+    fileprivate(set) var northernShore=false
     func region(_ r:Region?,_ seed:UInt64) {
         #if !SAVER
         endMonitor()
         #endif
+        distantFields=nil
         resetWeatherBlend()
         animalWorld=nil
-        coast=nil;tile=nil;seafloor=nil
+        coast=nil;tile=nil;seafloor=nil;northernShore=false
         guard let r else {return}
         tile=Atlas.shared.tile(r,device)
         if coastalGround==nil {
@@ -387,6 +390,7 @@ class Renderer {
             coastalGround=Batch(m,device)
         }
         let relief=BayRelief(r)
+        northernShore=relief.kelp==true
         baySpan=relief.span;bayCenter=relief.centerZ
         let land=Mesh(instanced:true)
         let profile=land.coastline(relief,seed)
@@ -504,6 +508,7 @@ class Renderer {
         dewdrop=try pipeline("instanceVS","dropFS")
         scene=try pipeline("sceneVS","sceneFS")
         figures=try pipeline("sceneVS","sceneFS",characters:true)
+        hillPipe=try pipeline("sceneVS","sceneFS",kind:332)
         soil=try pipeline("sceneVS","sceneFS",kind:1)
         soilClip=try pipeline("sceneVS","sceneFS",kind:-3)
         coastPipe=try pipeline("sceneVS","sceneFS",kind:-13)
@@ -574,7 +579,7 @@ class Renderer {
         leaves=r.leaves;needles=r.needles;airVolume=r.airVolume;flatVolume=r.flatVolume
         dermis=r.dermis;undertone=r.undertone;ocular=r.ocular
         soil=r.soil;soilClip=r.soilClip;coastPipe=r.coastPipe;coastClip=r.coastClip
-        mountainPipe=r.mountainPipe;mountainClip=r.mountainClip
+        mountainPipe=r.mountainPipe;mountainClip=r.mountainClip;hillPipe=r.hillPipe
         scene=r.scene;figures=r.figures;opaque=r.opaque;actors=r.actors;shadow=r.shadow
         sky=r.sky;skyReflect=r.skyReflect;post=r.post;planet=r.planet;section=r.section
         separate=r.separate;aperture=r.aperture;portraitPass=r.portraitPass
@@ -584,13 +589,15 @@ class Renderer {
         meadow=r.meadow;patches=r.patches;water=r.water;currents=r.currents;gauze=r.gauze
         awns=r.awns;dewdrop=r.dewdrop;fin=r.fin;windshield=r.windshield
         pool=r.pool;film=r.film;splash=r.splash;orbital=r.orbital;monitorPipe=r.monitorPipe
-        coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter
+        coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter;northernShore=r.northernShore
         coastalPerimeter=r.coastalPerimeter;seafloor=r.seafloor;tile=r.tile
         baySpan=r.baySpan;bayCenter=r.bayCenter;maps=r.maps
         woodlandFloor=r.woodlandFloor;port=r.port;station=r.station;waterworksBatch=r.waterworksBatch
         tiles=r.tiles;parcelRoots=r.parcelRoots;forests=r.forests
         shade=texture(2048,2048,.depth32Float)
         depthOfField=false
+        showLandscape=r.showLandscape
+        distantFields=r.distantFields
     }
     func endMonitor() {
         monitorChannel=nil;received=nil;monitorTexture=nil;outdoor=nil;monitorFrames=0
@@ -609,6 +616,7 @@ class Renderer {
         }
         guard let r=outdoor,let frame=monitorTexture else {return nil}
         if received?.post != post || received?.tick != world.tick {
+            r.showLandscape=showLandscape
             r.camera=post.camera
             r.fraction=fraction
             r.studySunHour=studySunHour
@@ -734,16 +742,20 @@ class Renderer {
             visiting.flatMap{RoomPlan(world,$0)}:nil
         let screen=receive(world,interior)
         if interior==nil {openRoom=nil}
-        if airborne && !world.setting.volcano && underground.mode==0 {
-            let key=Hinterland(world,coastal:coast != nil)
+        #endif
+        let extended=(airborne || (showLandscape && world.season != nil)) && !world.setting.volcano &&
+            underground.mode==0 && compareLineage==nil && globe==nil
+        if extended {
+            let key=Hinterland(world,coastal:coast != nil,north:northernShore)
             if distantFields?.0 != key {
                 let slopes=Mesh(instanced:true)
                 key.build(slopes)
-                distantFields=(key,Batch(slopes,device))
+                var terrain=Batch(slopes,device)
+                terrain.hills=true
+                distantFields=(key,terrain)
             }
             if let distantFields {batches.append(distantFields.1)}
-        } else {distantFields=nil}
-        #endif
+        } else if !showLandscape {distantFields=nil}
         var entries=[Int]()
         for j in world.lots.indices {
             #if !SAVER
@@ -1001,7 +1013,8 @@ class Renderer {
             let wOvercast=sat(max(wCloudMass,rain*0.94))
             let wWetAir=(1-rain)*sat(smooth(0.55,0.96,world.reservoir.wetTop)*(0.55+0.45*smooth(0.04,0.16,Float(weather.evaporation))))
             let wDirectClear=(1-0.60*wCloudMass*wCloudMass)*(1-0.85*rain)*wSunVis
-            u.survey.x=airborne && !world.setting.volcano && underground.mode==0 ? 1:0
+            u.survey.x=extended ? 1:0
+            u.survey.z=extended ? Hinterland.cultivation(world):0
             let wVista:Float=underground.mode>0 ? 0:u.survey.x==1 ? 1:
                 (world.setting.volcano ? (1-smooth(420,1100,apparentRadius)):
                  (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y))))
@@ -1230,7 +1243,7 @@ class Renderer {
             u.wash.w*=rain
         }
         let outerApron = !world.setting.volcano && underground.mode==0 &&
-            (airborne || (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55)
+            (extended || (1-smooth(52,94,apparentRadius))*(1-smooth(38,66,abs(camera.eye.y)))>=0.55)
         fittings.prepare(batches,lensView,shelf:coast==nil ? nil:world.tide,urban:urban,plan:paving,outerShore:outerApron,section:SectionSight(u,camera.eye))
         if u.wash.w<=0 && underground.mode==0 && compareLineage==nil && u.dive.x==0 && camera.radius<14 {
             u.pane=fittings.windowPlane(lensView)
@@ -1398,6 +1411,7 @@ class Renderer {
             let keepAll=false
             #endif
             var current=scene
+            var valley=false
             func setShader(_ people:Bool,_ clip:Bool,_ surface:SurfaceKind = .general) {
                 #if DETAIL_STUDY
                 let masked=clip || u.cave.x==1 || alwaysClip
@@ -1405,6 +1419,10 @@ class Renderer {
                 let masked=clip || u.cave.x==1
                 #endif
                 let state:MTLRenderPipelineState
+                if valley {
+                    if current !== hillPipe {e.setRenderPipelineState(hillPipe);current=hillPipe}
+                    return
+                }
                 switch surface {
                 case .soil:state=masked ? soilClip:soil
                 case .coast:state=masked ? coastClip:coastPipe
@@ -1420,6 +1438,7 @@ class Renderer {
             }
             var activeField=F.zero
             for batch in batches where batch.count>0 {
+                valley=batch.hills
                 let nextField=batch.field ?? .zero
                 if nextField != activeField {
                     u.field=nextField;activeField=nextField

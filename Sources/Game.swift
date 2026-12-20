@@ -192,6 +192,7 @@ final class Game:MTKView,MTKViewDelegate {
     let gate=DispatchSemaphore(value:3)
     init(_ gpu:Renderer,_ test:Bool){
         renderer=gpu; testing=test
+        gpu.showLandscape=test || !UserDefaults.standard.bool(forKey:"satoyama-wooden-base")
         sceneryFeed=SceneryFeed(inMemory:test)
         residentChoice=test ? ResidentModel.study : ResidentModel(rawValue:UserDefaults.standard.integer(forKey:"resident-choice")) ?? .gemma
         useTalk = !test && (UserDefaults.standard.object(forKey:"satoyama-local-chat") as? Bool ?? true)
@@ -580,6 +581,12 @@ final class Game:MTKView,MTKViewDelegate {
         if j==346 {openRiver();return}
         if let lens=TownLens(rawValue:j) {showTown(lens);return}
         if j==352 {toggleHorizons();return}
+        if j==353 {
+            renderer.showLandscape.toggle()
+            if !testing {UserDefaults.standard.set(!renderer.showLandscape,forKey:"satoyama-wooden-base")}
+            refresh()
+            return
+        }
         if j==344 {
             if excursion?.home != nil {finishExcursion();refresh()} else {enterRoom()}
             return
