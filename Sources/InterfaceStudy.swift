@@ -39,7 +39,11 @@ func interfaceStudy(_ renderer:Renderer) throws {
         game.hud.layoutSubtreeIfNeeded()
         Study.require(!NSApp.windows.contains(where:\.isVisible))
         let current=game.creation == nil ? game.controls:game.globeBar
-        Study.require(current.contentView === current.rail)
+        Study.require(current.contentView === current.rail && current.superview === game.hud)
+        Study.require((current === game.controls ? game.globeBar : game.controls).superview == nil)
+        for group in current.groups {
+            Study.require(group.isHidden ? group.superview == nil : group.superview === current.rail)
+        }
         Study.require(game.bounds.contains(current.frame),"\(name) controls \(current.frame)")
         var boxes=[NSRect]()
         for group in current.groups where !group.isHidden {
@@ -55,6 +59,7 @@ func interfaceStudy(_ renderer:Renderer) throws {
         for (view,glass) in game.plates {
             Study.require(view.isDescendant(of:glass.body) && glass.contentView===glass.body)
             Study.require(glass.isHidden==view.isHidden)
+            Study.require(view.isHidden ? glass.superview == nil : glass.superview === game.hud)
             if view.isHidden {continue}
             let canvas=game.hud.convert(view.bounds,from:view)
             Study.require(game.bounds.insetBy(dx:-0.1,dy:-0.1).contains(glass.frame),"\(name) \(type(of:view)) \(glass.frame) outside \(game.bounds)")
@@ -344,6 +349,7 @@ private func checkVillageToolbar(_ game:Game,_ output:URL?) throws {
     let center=game.hud.convert(NSPoint(x:summaryClose.bounds.midX,y:summaryClose.bounds.midY),from:summaryClose)
     Study.require(game.hud.hitTest(center)===summaryClose)
     game.command(901)
+    try checkSurfaceChanges(game,host,output)
     for next in [343,352] {
         game.command(11)
         Study.require(game.journal)
@@ -376,6 +382,44 @@ private func checkVillageToolbar(_ game:Game,_ output:URL?) throws {
     game.command(41)
     Study.require(!host.isVisible && !host.isKeyWindow && !host.isMainWindow)
     print("TOOLBAR_OK",actions.count,"actions",host.contentLayoutRect,"visible",host.isVisible)
+}
+
+/// A hidden layer can still contribute its backdrop when AppKit draws a
+/// window-backed view to a bitmap. Exercise the same HUD from both screens.
+private func checkSurfaceChanges(_ game: Game, _ host: NSWindow, _ output: URL?) throws {
+    let hud=game.hud
+    func check(_ active: ControlShelf, _ button: NSButton, _ inactive: ControlShelf) {
+        hud.layoutSubtreeIfNeeded()
+        Study.require(active.superview === hud && inactive.superview == nil && inactive.isHidden)
+        Study.require(!button.isHiddenOrHasHiddenAncestor && button.window === host)
+        let point=hud.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY), from:button)
+        Study.require(hud.hitTest(point) === button, "inactive shelf covered \(button.tag)")
+        for (view,glass) in game.plates {
+            Study.require(view.isHidden ? glass.window == nil : glass.window === host)
+        }
+    }
+    game.command(25)
+    game.command(911)
+    check(game.globeBar,Study.value(game.globeButtons[912]),game.controls)
+    let oldCard=game.info.frame
+    Study.require(!game.info.isHidden && oldCard.width>180 && oldCard.height>64)
+    Study.value(game.globeButtons[916]).performClick(nil)
+    game.until=0
+    game.refresh()
+    check(game.controls,Study.value(game.buttons[343]),game.globeBar)
+    Study.require(game.info.isHidden && !host.isVisible)
+    let rep=Study.value(hud.bitmapImageRepForCachingDisplay(in:hud.bounds))
+    hud.cacheDisplay(in:hud.bounds,to:rep)
+    // The centre of the old region summary now belongs to the scene.
+    let x=Int(oldCard.midX*CGFloat(rep.pixelsWide)/hud.bounds.width)
+    let y=Int((hud.bounds.maxY-oldCard.midY)*CGFloat(rep.pixelsHigh)/hud.bounds.height)
+    let sample=Study.value(rep.colorAt(x:x,y:y))
+    Study.require(sample.alphaComponent<0.01,"old summary was drawn after leaving the globe")
+    if let output {
+        let png=Study.value(rep.representation(using:.png,properties:[:]))
+        try png.write(to:output.appendingPathComponent("after-globe.png"))
+    }
+    print("SURFACES_OK", "oldCardAlpha",sample.alphaComponent,"visible",host.isVisible)
 }
 
 /// At this point in the year a person stops field work and later recalls a

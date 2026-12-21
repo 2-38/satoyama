@@ -190,7 +190,7 @@ extension Game {
         let active = details.first { !$0.isHidden }
         buttons[41]?.isHidden = active == nil
         for (view,plate) in plates {
-            plate.isHidden=view.isHidden
+            setGlassVisible(!view.isHidden, plate, in: hud)
             guard !view.isHidden else { continue }
             let rect = view === note ? view.frame.insetBy(dx:-16*k,dy:-8) : view.frame
             let corner = view === note || view === top ? rect.height/2 : 23
@@ -224,7 +224,6 @@ extension Game {
     func panel(_ view: NSView, passthrough: Bool = false) {
         let plate = GlassIsland(interactive:view === top)
         plate.body.addSubview(view)
-        hud.addSubview(plate)
         plates.append((view,plate))
         if passthrough { hud.passthroughViews.append(plate) }
     }
@@ -233,8 +232,6 @@ extension Game {
     }
 
     func installShelves() {
-        hud.addSubview(controls)
-        hud.addSubview(globeBar)
         globeBar.isHidden = true
         controls.setAccessibilityLabel("村の操作")
         globeBar.setAccessibilityLabel("世界の作成")

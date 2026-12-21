@@ -652,8 +652,9 @@ final class Game:MTKView,MTKViewDelegate {
                 chart.needsDisplay=true;lastChartKey=ck;lastChartID=genealogy?.id
             }
         }
-        top.isHidden=agentMode==0;controls.isHidden=creation != nil
-        globeBar.isHidden = creation==nil || creatingAt != nil
+        top.isHidden=agentMode==0
+        setGlassVisible(creation == nil, controls, in: hud)
+        setGlassVisible(creation != nil && creatingAt == nil, globeBar, in: hud)
         info.isHidden=creation==nil && !summaryOpen
         if creation != nil {
             conversationPanel.isHidden=true

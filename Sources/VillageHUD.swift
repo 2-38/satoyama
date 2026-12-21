@@ -19,6 +19,25 @@ extension NSColor {
     }
 }
 
+// AppKit can still draw a hidden glass backdrop and its grouped controls in
+// a bitmap of a window-backed view. Keep the content and its scroll state,
+// but attach only the active glass surfaces to the HUD. Hiding a whole view
+// also removes its controls from hit testing and keyboard navigation.
+func setGlassVisible(_ visible: Bool, _ view: NSView, in host: NSView, before next: NSView? = nil) {
+    let hidden = !visible
+    if view.isHidden != hidden { view.isHidden = hidden }
+    if visible {
+        guard view.superview !== host else { return }
+        if let next, next.superview === host {
+            host.addSubview(view, positioned: .below, relativeTo: next)
+        } else {
+            host.addSubview(view)
+        }
+    } else if view.superview === host {
+        view.removeFromSuperview()
+    }
+}
+
 /// The Metal surface extends behind the controls. Let AppKit choose and
 /// adapt the glass, including foreground vibrancy. A bitmap used in the
 /// windowless studies has no WindowServer backdrop, so studies can exercise
@@ -116,7 +135,7 @@ final class ControlShelf: NSGlassEffectContainerView {
         if rail.frame != bounds { rail.frame = bounds }
         var left: CGFloat = 0
         for (island, w) in zip(groups, widths) {
-            island.isHidden = w <= 0
+            setGlassVisible(w > 0, island, in: rail, before: island === middle ? trailing : nil)
             if w > 0 {
                 island.fit(NSRect(x: left, y: 0, width: w, height: height), radius: height / 2)
                 left += w + gap
