@@ -1213,7 +1213,7 @@ extension Game {
             stepLineageSelection(delta: event.modifierFlags.contains(.shift) ? -1 : 1)
             return true
         case "e":
-            _ = jumpToSelectedLineageDivergence(autoCompare: false)
+            if !event.isARepeat { _ = jumpToSelectedLineageDivergence(autoCompare: false) }
             return true
         case "x":
             if event.modifierFlags.contains(.shift) {

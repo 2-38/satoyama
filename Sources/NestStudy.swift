@@ -633,7 +633,9 @@ func sparrowNestStudy(_ r: Renderer) throws {
     //     verify zero overlapping parents on site.perchWorld, exact Scenery parity, and capture 4K!
     var reproArch = Archive.natural(seed: 81, setting: nSetting, region: hakodate, at: spring, zone: zone)
     var reproNest: SparrowNest?
-    for _ in 1...40 {
+    // The first breeding date follows village growth. Use the same first-season
+    // window as NestTests and check the actual brood on that daily tick.
+    for _ in 1...90 {
         reproArch.advanceCalendar(Season.day, reset: false)
         if let n = reproArch.world.ecology.nesting?.nests.first(where: { $0.stage == .brooding && !$0.chicks.isEmpty }) {
             reproNest = n
@@ -645,6 +647,12 @@ func sparrowNestStudy(_ r: Renderer) throws {
     let rDad = Study.value(reproArch.world.ecology.animals.first { $0.id == rNest.father })
     Study.require(!(rMom.nestRole == SparrowNestRole.feedChick.rawValue && rDad.nestRole == SparrowNestRole.feedChick.rawValue))
     Study.require(distance(rMom.p, rDad.p) > 0.25)
+    Study.require(!(rNest.motherTask == .feedChick && rNest.fatherTask == .feedChick))
+    let rView = SparrowNestView(rNest)
+    Study.require(rView.valid)
+    if rMom.nestRole == SparrowNestRole.feedChick.rawValue || rDad.nestRole == SparrowNestRole.feedChick.rawValue {
+        Study.require(rNest.feedingChick != nil && rView.feedingChick == rNest.feedingChick && rView.parentNear == true)
+    }
     let rChick = Study.value(reproArch.world.ecology.animals.first { $0.id == rNest.chicks[0] })
     let rCenter = FieldBird.sparrowCenter(reproArch.world, rChick, reproArch.world.seconds, SparrowNesting.visualScale(reproArch.world, rChick))
     let rCam = Study.value(SparrowNesting.eaveCamera(reproArch.world, rChick, rCenter, after: nil, elapsed: 0, reduced: true))

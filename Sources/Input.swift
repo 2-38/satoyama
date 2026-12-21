@@ -126,6 +126,9 @@ extension Game {
         let key=event.charactersIgnoringModifiers?.lowercased() ?? ""
         let chars=event.characters ?? ""
         if creation != nil {planetKey(key,characters:chars,keyCode:event.keyCode);return}
+        // Give the visible panel its shortcuts before excursions handle E or Return.
+        if handleJournalKeyDown(event) {return}
+        if handleLineageKeyDown(event) {return}
         if excursion?.town == .railway && (event.keyCode==36 || event.keyCode==76) {
             if !event.isARepeat {toggleRailWindow()}
             return
@@ -163,8 +166,6 @@ extension Game {
             if !event.isARepeat {command(event.modifierFlags.contains(.shift) ? 345:344)}
             return
         }
-        if handleJournalKeyDown(event) {return}
-        if handleLineageKeyDown(event) {return}
         // Arrow keys: pan in garden mode, move forward/back in cave mode.
         if (123...126).contains(event.keyCode) {
             if renderer.underground.mode==2 {

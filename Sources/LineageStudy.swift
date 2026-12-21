@@ -78,11 +78,11 @@ func lineageStudy(_ r: Renderer) throws {
         abs(a.radius - b.radius) < tol
     }
 
-    func makeKey(_ s: String, chars: String? = nil, mods: NSEvent.ModifierFlags = [], code: UInt16 = 0) -> NSEvent {
+    func makeKey(_ s: String, chars: String? = nil, mods: NSEvent.ModifierFlags = [], code: UInt16 = 0, repeating: Bool = false) -> NSEvent {
         Study.value(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0,
             windowNumber: 0, context: nil, characters: chars ?? s,
-            charactersIgnoringModifiers: s, isARepeat: false, keyCode: code
+            charactersIgnoringModifiers: s, isARepeat: repeating, keyCode: code
         ))
     }
 
@@ -244,7 +244,8 @@ func lineageStudy(_ r: Renderer) throws {
 
     // Modifier-key guard: Command/Control/Option combos must NEVER trigger lineage keys
     g.keyDown(with: makeKey("e", mods: [.command]))
-    Study.require(g.replay == nil && g.pendingMoment == nil)
+    g.keyDown(with: makeKey("e", repeating: true))
+    Study.require(g.replay == nil && g.pendingMoment == nil && g.excursion == nil)
 
     // Pressing X while extinct in live must NOT set stale compareLineage and must explain why
     g.keyDown(with: makeKey("x"))
