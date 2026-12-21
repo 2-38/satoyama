@@ -60,10 +60,16 @@
 bash Saver/build detail
 .build/detail/detail --water-test
 .build/detail/detail --mirror-test
+.build/detail/detail --water-test --water-control sail openShed basket xuthusTop
 .build/detail/detail --mirror-test --5k vistaBasin vistaBasinWide sideSpan skimming duckBow
 ```
 
-4Kの全景検査はそれぞれ794場面。安定した描画で8ビットの差が1階調を超えたら、該当する場面をすべて記録して失敗とする。初回と同条件の再描画との差は `cold-repeat` に別記する。初回に1階調を超す揺れがある場合は両方の描画を慣らしてから比較する。実際の湖や川を撮影した写真との誤差は測っていない。
+4Kの全景検査はそれぞれ794場面。初回と同条件の再描画の差を `cold-repeat` に記録する。初回に1階調を超す揺れがある場合は両方の描画を慣らしてから比較する。`water-check` は比較した最初の2枚の差をそのまま示す。
+
+M4 Maxでは、同じ設定のまま連続して描いた編み籠や蝶の翅でも、ごく一部の画素が揺れることがある。8ビットの各色で1階調を超す差があれば、見える範囲の描画をA、全範囲をBとして、最初のABに続けてBA、ABの順に固定して描く。最後に水面だけを描かない対照も撮る。3組のどれかで差が出た全箇所を検査する。
+
+- 最後のAとBが対照と同じ奥行きで、6枚中の1枚を除くすべてと対照が1階調以内に収まり、残る1枚だけがその範囲から2階調以上離れた場合を `isolated-off-water` に記録する。6枚の幅が16階調以上なら一度でも失敗とする。
+- 水面が手前を覆う位置での差、繰り返し出る差、対照と一致しない差は `rejected` として失敗にする。実際の湖や川を撮影した写真との誤差は測っていない。
 
 ## 観察の検査
 

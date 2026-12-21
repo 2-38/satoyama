@@ -65,7 +65,7 @@ struct FishWake {
 // where the river exits into a tidal bay. Static topology, animated heights.
 struct WaterSheet {
     #if DETAIL_STUDY
-    static var wholeSheet=false,fullMirror=false
+    static var wholeSheet=false,fullMirror=false,omitForControl=false
     #endif
     let ripples:Capillary
     let regular:MTLRenderPipelineState
@@ -362,6 +362,7 @@ struct WaterSheet {
         var refine=abs(view.eye.y)<2.57 && (!volcano || view.eye.z > -27.4)
         if view.eye.z > -27.4 && abs(view.eye.x)>6.57 {refine=false}
         #if DETAIL_STUDY
+        if Self.omitForControl {return (0,0)}
         ripples.stats=(0,0,0,0)
         if ripples.disabled {refine=false}
         #endif

@@ -4870,6 +4870,73 @@ class SaverSurface:NSObject {
         Study.require(cmd.status == .completed)
         return out
     }
+    // One isolated sample must not count as a difference in water coverage.
+    // Compare AB, BA, AB in that order. All five other values must also
+    // agree with the dry render. Reject any repeated difference, a change
+    // in depth at the water pass, or a flash of >= 1/16 of the 8-bit range.
+    static func offWaterDrift(_ abbaab:[Int],dry:Int,sameDepth:Bool)->Bool {
+        guard sameDepth,abbaab.count==6,
+              let least=abbaab.min(),let most=abbaab.max(),most-least<16 else {return false}
+        for extreme in [least,most] where abs(extreme-dry)>1 {
+            let kept=abbaab.filter{$0 != extreme}
+            guard kept.count==5 else {continue}
+            let low=min(dry,kept.min()!),high=max(dry,kept.max()!)
+            if high-low<=1 && max(low-extreme,extreme-high)>1 {return true}
+        }
+        return false
+    }
+    static func checkWaterControls() {
+        func accepts(_ values:[Int],_ dry:Int=70,_ depth:Bool=true)->Bool {
+            offWaterDrift(values,dry:dry,sameDepth:depth)
+        }
+        for i in 0..<6 {
+            var samples=[70,71,70,70,71,70]
+            samples[i]=i%2==0 ? 68:74
+            Study.require(accepts(samples))
+            Study.require(!accepts(samples,70,false))   // surface occupies this pixel
+            Study.require(!accepts(samples,64))         // indirect colour change
+        }
+        Study.require(!accepts([70,72,72,70,70,72]))   // reproducible, even by two
+        Study.require(!accepts([72,70,70,72,72,70]))
+        Study.require(!accepts([70,73,70,70,70,73]))   // intermittent on B
+        Study.require(!accepts([73,70,70,73,70,70]))   // intermittent on A
+        Study.require(!accepts([70,255,70,70,70,70]))
+    }
+
+    // Inspect every channel that crosses the one-level threshold in any
+    // of the three pairs. Only needed when the first full-frame pair differs.
+    static func diagnoseWater(_ key:String,_ renderer:Renderer,_ a:[UInt8],_ b:[UInt8],
+                              sample:(Bool)->[UInt8])->Bool {
+        let b1=sample(true),a1=sample(false)
+        let a2=sample(false),za=bufferDepth(renderer)
+        let b2=sample(true),zb=bufferDepth(renderer)
+        WaterSheet.omitForControl=true
+        let dry=sample(false)
+        WaterSheet.omitForControl=false
+        let zd=bufferDepth(renderer)
+        defer {withExtendedLifetime((za,zb,zd)) {}}
+        let count=a.count/4
+        let ap=za.contents().bindMemory(to:Float.self,capacity:count)
+        let bp=zb.contents().bindMemory(to:Float.self,capacity:count)
+        let dp=zd.contents().bindMemory(to:Float.self,capacity:count)
+        var isolated=0,rejected=0
+        for i in a.indices where a[i] != b[i] || a1[i] != b1[i] || a2[i] != b2[i] {
+            if abs(Int(a[i])-Int(b[i]))<=1 && abs(Int(a1[i])-Int(b1[i]))<=1 &&
+                abs(Int(a2[i])-Int(b2[i]))<=1 {continue}
+            let p=i/4
+            let same=ap[p]==dp[p] && bp[p]==dp[p]
+            let samples=[a[i],b[i],b1[i],a1[i],a2[i],b2[i]].map(Int.init)
+            if offWaterDrift(samples,dry:Int(dry[i]),sameDepth:same) {
+                isolated+=1
+            } else {
+                if rejected==0 {print("water-residual",key,"channel",i,"ABBAAB",samples,"dry",dry[i],"depth",ap[p],bp[p],dp[p])}
+                rejected+=1
+            }
+        }
+        print("water-control",key,"isolated-off-water",isolated,"rejected",rejected)
+        return rejected==0
+    }
+
     static func testBranches() {
         let cap=Mesh()
         cap.mapleSpray(3,beads:true)
@@ -6844,6 +6911,8 @@ class SaverSurface:NSObject {
         let lightGrid=CommandLine.arguments.contains("--sun-grid")
         let receipts=CommandLine.arguments.contains("--ledger")
         var failedWaterScenes=[String]()
+        let waterControl=CommandLine.arguments.contains("--water-control")
+        if testSheet {checkWaterControls()}
         let catalog=receipts ? subjects:scenes
         Study.require(Set(catalog).count==catalog.count,"duplicate scene or model key")
         if args.isEmpty {args=catalog}
@@ -7409,7 +7478,10 @@ class SaverSurface:NSObject {
                             if d>1 {changed+=1}
                         }
                         print("water-check",key,w.tide,"changed>1",changed,"max",maximum)
-                        if !waterAudit && maximum>1 {failedWaterScenes.append(key)}
+                        if !waterAudit && (maximum>1 || waterControl) &&
+                            !diagnoseWater(key,renderer,trimmed,whole,sample:sample) {
+                            failedWaterScenes.append(key)
+                        }
                     } else if let raw {
                         buffer.withUnsafeMutableBytes { b in
                             out.getBytes(b.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
