@@ -21,6 +21,18 @@ struct Excursion {
     var phone:VillagePhone?
     var letterActor:Int?
     var reading:ReadingView?
+    // Local to this one view. Never infer a resident from a bed or an actor
+    // index after a birth, a departure or a change of floor.
+    var roomSelection:Int?
+    var roomPerson:Int? {reading?.person ?? roomSelection}
+    func visibleResident(_ w:World)->Int? {
+        guard monitor==nil,phone==nil,let place=home,let id=roomPerson,
+              let plan=RoomPlan(w,place),plan.mats.contains(where:{mat in
+                  let p=w.people[mat.index]
+                  return p.species==0 && p.identity==id && p.passage?.inside==true
+              }) else {return nil}
+        return id
+    }
     var phoneOrigin:VillagePhone.Origin?
     var holdingTrip=false
     var angle:Float=0,tilt:Float=0,magnification:Float=1
@@ -139,10 +151,11 @@ extension Game {
             if let feed=view.monitor {return monitorCaption(feed,w)}
             if let watch=view.reading {
                 let title=view.letterActor==nil ? "家の中":"過去の便り"
-                let hint=view.letterActor==nil ? "　E 外へ":"　T 現在へ"
+                let hint=view.letterActor==nil ? (showLife ? "　N 閉じる":"　N 人生　E 外へ"):"　T 現在へ"
                 return title+"　"+watch.angle.label+"　⇧↵ "+watch.angle.next.label+"へ"+hint
             }
             if view.letterActor != nil {return "過去の便り　クリックで手元へ　E 外へ　T 現在へ"}
+            if view.roomSelection != nil {return showLife ? "家の中　N 閉じる　Tab 次の人":"家の中　N この人の人生　E 外へ"}
             guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
             let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
             let people=here.filter{w.people[$0].species==0}.count
@@ -200,6 +213,8 @@ extension Game {
                 view.reading=nil
                 view.lens=plan.shell.view(aspect:frameAspect)
             }
+            if view.roomSelection != nil,view.phone==nil,view.monitor==nil,
+               view.visibleResident(w)==nil {view.roomSelection=nil}
             if var phone=view.phone {
                 guard RoomPlan(w,place)?.computer?.phone==true else {
                     finishExcursion();say("この時点の家にはスマホがありません");return nil
@@ -221,7 +236,8 @@ extension Game {
         // Compose for the clear part of the room while reading a memory.
         // Keep the actual eye and the full-width camera in the model, so
         // resizing, hiding the panel and seeking cannot accumulate a pan.
-        if view.letterActor != nil,showLife,!hudHidden,view.monitor==nil,view.phone==nil {
+        if showLife,!hudHidden,view.monitor==nil,view.phone==nil,
+           view.letterActor != nil || view.roomPerson != nil {
             let ratio=Float(lifePanel.frame.width/max(1,bounds.width))
             let turn=min(0.31,ratio*frameAspect*(view.lens.radius<0.4 ? 0.28:0.43))
             let c=view.lens,eye=c.eye
@@ -334,7 +350,7 @@ extension Game {
                 let width:Float=chapter == .phone ? 0.106:0.263
                 if along>0 && length(lens.center-o-d*along)<width {
                     if chapter == .phone {pickPhone(lens);return}
-                    view.reading=nil;view.lens=lens;view.manual=true;excursion=view;refresh()
+                    view.reading=nil;view.roomSelection=nil;view.lens=lens;view.manual=true;excursion=view;refresh()
                     return
                 }
             }
@@ -359,15 +375,20 @@ extension Game {
                 return
             }
             view.read(detail,in:world)
-        } else if let focus {
+        } else if let focus,let target {
             view.reading=nil
+            let picked=world.people[target.index]
+            view.roomSelection=picked.species==0 ? picked.identity:nil
             view.lens=Camera(center:focus,yaw:view.lens.yaw,pitch:0.40,radius:2.70)
         } else if e.clickCount>=2 {
-            view.reading=nil
+            view.reading=nil;view.roomSelection=nil
             view.lens=room.shell.view(aspect:frameAspect)
         } else {return}
         view.manual=true
         excursion=view
+        if showLife,view.letterActor==nil,let id=view.visibleResident(world),lifePanel.visibleID != id {
+            lifePanel.selectClicked(id)
+        }
         refresh()
     }
 }

@@ -608,12 +608,13 @@ final class Game:MTKView,MTKViewDelegate {
             return
         }
         if j==345 {nextRoom(storey:true);return}
+        // N needs the identity under the room lens before it decides whether to leave.
+        if j==343 {toggleLifePanel();return}
         if excursion != nil && !([5,6,7,12,13,14,15,24,27,28,35,45,900,901].contains(j) ||
             (60..<(60+Season.rates.count)).contains(j) || (200...339).contains(j)) {
             finishExcursion()
         }
         if renderer.underground.mode != 0 && (1...4).contains(j) {say("地上に戻ってから操作してください");return}
-        if j==343 {toggleLifePanel();return}
         let familyFromLife=j==23 && showLife ? lifePanel.visibleID:nil
         let preJumpPose=currentViewpointPose()
         if hudHidden && [1,2,3,4,8,11,16,19,22,23,26,40,340].contains(j) {command(15)}

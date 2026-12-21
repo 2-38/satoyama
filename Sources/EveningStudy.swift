@@ -155,6 +155,22 @@ func eveningStudy(_ r:Renderer)throws {
         try shot(name+"-room",place,plan.shell.view(aspect:16/9,angle:0.24))
         let saved=try e.encode(g.archive)
         let shared=try e.encode(Scenery(g.world,g.archive.region))
+        func checkLifeSelection() throws {
+            let lens=Study.value(g.excursion).lens.viewpointPose
+            Study.press(g,"n")
+            try Study.frame(g)
+            Study.require(g.showLife && g.lifePanel.visibleID==identity && g.excursion?.home==place &&
+                          g.excursion?.reading?.person==identity && !g.canRegisterViewpoint)
+            let aligned=g.lastView?.viewpointPose
+            try Study.frame(g)
+            Study.require(g.excursion?.lens.viewpointPose==lens && g.lastView?.viewpointPose==aligned)
+            Study.press(g,"n")
+            try Study.frame(g)
+            Study.require(!g.showLife && g.lastView?.viewpointPose==lens && g.excursion?.home==place)
+            print("TECH_LIFE",name,"id",identity,"first",g.world.people.first{$0.species==0}?.identity ?? -1,
+                  "past",g.replay != nil)
+        }
+        try checkLifeSelection()
         moments.append((g.archive,who))
         g.back()
         let inherited=g.archive.past(g.world.tick)
@@ -166,6 +182,11 @@ func eveningStudy(_ r:Renderer)throws {
         g.homeObject(chapter)
         try Study.frame(g)
         Study.require(g.lastView?.viewpointPose==who.lens.viewpointPose)
+        try checkLifeSelection()
+        Study.press(g,"n")
+        Study.press(g,"\t",code:48)
+        Study.require(g.showLife && g.lifePanel.visibleID != nil && g.lifePanel.visibleID != identity &&
+                      g.excursion==nil && g.replay != nil)
         g.back()
         let now=try e.encode(g.archive),scene=try e.encode(Scenery(g.world,g.archive.region))
         Study.require(now==saved && scene==shared)

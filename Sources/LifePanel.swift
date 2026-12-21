@@ -28,8 +28,9 @@ extension Game {
     }
 
     func toggleLifePanel() {
-        finishExcursion()
         guard canOpenLifePanel else { return }
+        let indoors = excursion?.visibleResident(world)
+        if indoors == nil || excursion?.letterActor != nil { finishExcursion() }
         if hudHidden { command(15) }
         if showLife {
             closeDetails()
@@ -42,14 +43,19 @@ extension Game {
             renderer.preview = .zero
             updateToolCursor()
             showLife = true
-            lifePanel.open(self, preferred: familyID ?? trackedID)
+            lifePanel.open(self, preferred: indoors ?? familyID ?? trackedID)
         }
         refresh()
     }
 
     /// Following is visual only. Neither selection nor a historical visit writes a viewpoint or save.
     fileprivate func focusLifeMember(_ id: Int) {
-        if excursion?.letterActor != nil { finishExcursion() }
+        if excursion?.home != nil {
+            // Leave a current close-up in place when opening N for that same
+            // person. Choosing someone else must never keep the previous room.
+            if excursion?.letterActor == nil && excursion?.visibleResident(world) == id { return }
+            finishExcursion()
+        }
         let w = world
         guard let m = w.lifeMember(id) else { return }
         if let i = w.lifeActor(id), follow == i, renderer.underground.mode == 0 {
@@ -234,7 +240,7 @@ final class LifePanel: NSView {
     }
 
     func willScrub() {
-        if let game, game.excursion?.letterActor != nil { game.finishExcursion() }
+        if let game, game.excursion?.home != nil { game.finishExcursion() }
         awaiting = nil
         arrived = nil
     }

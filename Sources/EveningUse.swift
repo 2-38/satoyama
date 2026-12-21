@@ -50,6 +50,7 @@ struct ReadingView {
 
 extension Excursion {
     mutating func read(_ point:HomeObservation,in w:World) {
+        roomSelection=nil
         guard let i=point.actor,let id=w.people[i].identity else {reading=nil;return}
         reading=ReadingView(person:id,object:point.object,angle:point.angle)
         lens=point.lens

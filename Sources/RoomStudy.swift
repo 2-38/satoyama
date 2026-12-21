@@ -139,6 +139,44 @@ private func roomControls(_ r:Renderer,_ a:Archive,_ lot:Int,_ out:URL?,_ small:
     try Study.frame(g)
     let first=Study.value(g.lastView)
     Study.require(first.viewpointPose != outside && r.visiting==nil && r.camera.viewpointPose==outside)
+    // Click the sleeping occupant in the actual game projection. Verify
+    // that N resolves an identity, not the first resident or a bed index.
+    let place=Study.value(g.excursion?.home)
+    let plan=Study.value(RoomPlan(g.world,place))
+    let roster=g.world.people.compactMap{$0.species==0 ? $0.identity:nil}
+    var clicked=Set<Int>()
+    for mat in plan.mats {
+        let p=g.world.people[mat.index]
+        guard p.species==0,let id=p.identity,p.passage?.inside==true else {continue}
+        let pose=RoomActivity(plan,g.world,mat,1)
+        let lay=(pose?.resting ?? 0)>0.5
+        let bed=plan.shell.map(mat.point)
+        let pivot=pose?.arriving==true ? pose?.position ?? bed:bed
+        let head=pivot+up*(lay ? 0.28:0.73)-(lay ? dir(plan.shell.angle+mat.yaw)*0.42:V.zero)
+        let clip=r.matrix*F(head,1)
+        guard clip.w>0,max(abs(clip.x),abs(clip.y))<clip.w else {continue}
+        let pt=NSPoint(x:g.bounds.midX*CGFloat(1+clip.x/clip.w),y:g.bounds.midY*CGFloat(1+clip.y/clip.w))
+        let mouse=Study.value(NSEvent.mouseEvent(with:.leftMouseUp,location:g.convert(pt,to:nil),
+            modifierFlags:[],timestamp:1,windowNumber:0,context:nil,eventNumber:1,clickCount:1,pressure:1))
+        g.mouseUp(with:mouse)
+        Study.require(g.excursion?.visibleResident(g.world)==id,"picked the wrong resident")
+        let picked=Study.value(g.excursion)
+        Study.press(g,"n")
+        try Study.frame(g)
+        Study.require(g.showLife && g.lifePanel.visibleID==id && g.excursion?.home==place &&
+                      g.excursion?.lens.viewpointPose==picked.lens.viewpointPose && !g.canRegisterViewpoint)
+        var absent=g.world
+        absent.people[mat.index].passage=nil
+        Study.require(picked.visibleResident(absent)==nil,"a vacant bed kept its previous identity")
+        g.back()
+        Study.require(!g.showLife && g.excursion?.visibleResident(g.world)==id)
+        g.enterRoom(lot,level:place.floor)
+        try Study.frame(g)
+        Study.require(g.excursion?.roomPerson==nil)
+        clicked.insert(id)
+    }
+    print("ROOM_LIFE",place,"n",clicked.count,"notFirst",clicked.subtracting(roster.prefix(1)).count)
+    Study.require(!clicked.subtracting(roster.prefix(1)).isEmpty)
     g.zoomGarden(0.74);g.panCamera(dx:14,dy:1);g.moveExcursion(yaw:0.34,pitch:0.13)
     try Study.frame(g,576,1024)
     Study.require(g.lastView?.viewpointPose != first.viewpointPose && r.camera.viewpointPose==outside)

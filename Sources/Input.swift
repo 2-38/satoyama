@@ -235,7 +235,9 @@ extension Game {
         case "u":command(17)
         case "i":command(18)
         case "\t","\u{19}":
-            if excursion?.letterActor != nil && showLife && !hudHidden {lifePanel.step(reverse:event.modifierFlags.contains(.shift))}
+            if showLife && !hudHidden && excursion?.home != nil && excursion?.phone==nil && excursion?.monitor==nil {
+                lifePanel.step(reverse:event.modifierFlags.contains(.shift))
+            }
             else if excursion != nil {nextExcursion(backwards:event.modifierFlags.contains(.shift))}
             else if showLife && !hudHidden {lifePanel.step(reverse:event.modifierFlags.contains(.shift))}
             else if renderer.underground.mode != 0 {renderer.underground.branch.toggle()}
