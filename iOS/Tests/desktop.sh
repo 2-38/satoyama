@@ -11,5 +11,5 @@ sources=()
 for file in $(echo "$names" | tr , ' '); do
     sources+=("Sources/$file.swift")
 done
-xcrun --sdk macosx swiftc -O "${sources[@]}" iOS/Tests/DesktopExchange.swift -o iOS/.build/desktop-exchange
+xcrun --sdk macosx swiftc -O "${sources[@]}" Sources/{VillageTransfer,VillageSync}.swift iOS/Tests/DesktopExchange.swift -o iOS/.build/desktop-exchange
 iOS/.build/desktop-exchange "$@"

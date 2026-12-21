@@ -55,18 +55,23 @@ extension Game {
             }
         }
     }
-    func install(_ next:Archive) {
+    func install(_ next:Archive, resumingClock:Bool=true) {
         finishExcursion();targetEra=nil
         if agentMode != 0 { localAccess(0) }
         stopTalk();showTalk=false;watchTalk=false;autoTalkEnd=nil;conversationReturn=nil;resetJournalSessionForWorldChange();archive=next;previous=next.world;follow=nil;speed=0;carry=0;replay=nil;tool=0
         closeDetails();summaryOpen=false
-        if !testing {
+        if !testing && resumingClock {
             let opened=Date()
             let elapsed=archive.reopen(at:opened)
             if elapsed>0 {journalHeadline=JournalHeadline.resolve(in:archive,elapsed:elapsed)}
             returnThrough=CivilOrigin.instant(opened)
             previous=archive.world;frozen=false;last=0
             if creation==nil {say(archive.returnMessage(elapsed),7)}
+        } else if !resumingClock {
+            journalHeadline=nil
+            returnThrough=nil
+            frozen=true
+            last=0
         }
         renderer.underground=Subsurface();renderer.resetWeatherBlend();genealogy=nil;watchFerry=false;watchBird=false;observedSparrow=nil;wildlifeID=nil;inspectedLot=nil;releaseFollow();renderer.volcanicView=next.world.setting.volcano
         renderer.region(next.region,next.origin)

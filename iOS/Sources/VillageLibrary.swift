@@ -30,7 +30,7 @@ final class VillageImport: @unchecked Sendable {
         return (progress, stopped)
     }
 
-    private func update(_ value: Int) throws {
+    func update(_ value: Int) throws {
         lock.lock()
         defer { lock.unlock() }
         guard !stopped else { throw CancellationError() }
@@ -55,6 +55,7 @@ final class VillageImport: @unchecked Sendable {
 struct VillageLibrary: View {
     @ObservedObject var game: MobileGame
     @State private var importing = false
+    @State private var choosingSyncFolder = false
     @State private var exporting = false
     @State private var filename = ""
     @State private var document: VillageDocument?
@@ -73,10 +74,14 @@ struct VillageLibrary: View {
                     Text("開いた村だけに留守中の時間を反映します。村のデータはこの端末に保存します。")
                 }
             }
+            syncRows
             Section {
-                Button("ファイルから取り込む", systemImage: "square.and.arrow.down") { importing = true }
+                Button("ファイルから取り込む", systemImage: "square.and.arrow.down") {
+                    choosingSyncFolder = false
+                    importing = true
+                }
             } header: {
-                Text("別の端末から")
+                Text("記録の写し")
             } footer: {
                 Text("最初からv13で始めた広島湾・函館湾の記録（.plist）を選びます。村を最初から再現して照合し、保存時点から別の村として遊べます。以後の変更は同期しません。")
             }
@@ -108,9 +113,13 @@ struct VillageLibrary: View {
                 ProgressView().padding(22).glassEffect(in: .circle)
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList]) { result in
+        .task { if game.folderConnected { await game.refreshSync() } }
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: [choosingSyncFolder ? .folder : .propertyList]) { result in
             switch result {
-            case .success(let url): Task { await game.takeCopy(from: url) }
+            case .success(let url):
+                if choosingSyncFolder { Task { await game.connectSyncFolder(url) } }
+                else { Task { await game.takeCopy(from: url) } }
             case .failure(let error): handle(error)
             }
         }
@@ -118,6 +127,47 @@ struct VillageLibrary: View {
                       defaultFilename: filename) { result in
             document = nil
             if case .failure(let error) = result { handle(error) }
+        }
+    }
+
+    private var syncRows: some View {
+        Section {
+            if game.folderConnected {
+                ForEach(game.sharedVillages.entries) { entry in
+                    HStack {
+                        Button(entry.branched ? entry.title + "を写しで開く" : entry.title, systemImage: "arrow.down.circle") {
+                            Task { await game.openShared(entry, asCopy: entry.branched) }
+                        }.accessibilityHint(entry.branched ? "別の村として開く" : "同じ村の続きから開く")
+                        Spacer(minLength: 0)
+                        Menu("同期した村の操作", systemImage: "ellipsis.circle") {
+                            Button("写しとして開く", systemImage: "plus.square.on.square") {
+                                Task { await game.openShared(entry, asCopy: true) }
+                            }
+                        }.labelStyle(.iconOnly)
+                    }.buttonStyle(.borderless)
+                }
+                if game.sharedVillages.pending > 0 {
+                    Text("届いていない記録があります。少し待って更新してください。")
+                }
+                if game.sharedVillages.damaged > 0 {
+                    Text("読み取れない記録があります。元の記録は残してあります。")
+                }
+                if game.sharedVillages.entries.isEmpty && game.sharedVillages.pending == 0 && game.sharedVillages.damaged == 0 {
+                    Text("届いた村はありません").foregroundStyle(.secondary)
+                }
+                Button("更新", systemImage: "arrow.clockwise") { Task { await game.refreshSync() } }
+            }
+            Button(game.folderConnected ? "フォルダを選び直す" : "同期フォルダを選ぶ", systemImage: "folder") {
+                choosingSyncFolder = true
+                importing = true
+            }
+            if game.folderConnected {
+                Button("同期フォルダとの接続を解除", systemImage: "link.badge.minus") { game.disconnectSyncFolder() }
+            }
+        } header: {
+            Text("同期した村")
+        } footer: {
+            Text(game.syncMessage ?? "両方の端末で同じiCloud Driveフォルダを選びます。村の操作メニューで「保存して引き継ぐ」を押すと、住民の記録を含む村の続きが届きます。")
         }
     }
 
@@ -150,6 +200,16 @@ struct VillageLibrary: View {
                     Image(systemName: "play.fill").font(.subheadline)
                 }.padding(.vertical, 4).contentShape(.rect)
             }.accessibilityHint("この村で続けます")
+            if game.folderConnected {
+                Button {
+                    Task { await game.handOff(slot: card.id) }
+                } label: {
+                    if vertical { Label("引き継ぐ", systemImage: "arrow.up.circle") }
+                    else {
+                        Image(systemName: "arrow.up.circle").frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                }.accessibilityLabel("\(card.location) \(card.day)日目を引き継ぐ")
+            }
             Button {
                 Task {
                     if let data = await game.exportCopy(card.id) {

@@ -106,7 +106,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             bar.addItem(withTitle:name,action:nil,keyEquivalent:"").submenu=m
             populate(m,entries);return m
         }
-        _=group("世界",[(25,"地球儀から新規作成…","n"),(49,"同じ土地で自然から始める","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"世界の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
+        let worldMenu=group("世界",[(25,"地球儀から新規作成…","n"),(49,"同じ土地で自然から始める","n"),(16,"保存した世界を開く…","o"),(14,"保存","s"),(-1,"",""),(40,"世界の統計",""),(11,"できごと　J",""),(26,"住民の相談　A",""),(30,"外部AI連携を停止","")])
+        let sync=NSMenu(title:"村の同期")
+        worldMenu.addItem(withTitle:"村の同期",action:nil,keyEquivalent:"").submenu=sync
+        populate(sync,[(360,"同期フォルダを選ぶ…",""),(361,"保存して引き継ぐ",""),
+                       (362,"同期した村を開く…","")])
         let edit=group("編集",[])
         edit.addItem(withTitle:"取り消す",action:Selector(("undo:")),keyEquivalent:"z")
         edit.addItem(withTitle:"やり直す",action:Selector(("redo:")),keyEquivalent:"Z")
@@ -188,6 +192,11 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let id=item.tag
         if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
         let editingText=hasActiveTextInput
+        if (360...362).contains(id) {
+            guard canUseVillageSync && !editingText else { return false }
+            return id==360 || VillageSync.hasFolder && !hasUnappliedAbsence &&
+                (id==362 || archive.world.season != nil)
+        }
         if id==200 {
             item.state = .off
             return !editingText && creation==nil && watchPanel==nil && !preferences.window.isKeyWindow && viewpoints.history.canGoBack

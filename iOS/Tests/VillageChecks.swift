@@ -394,6 +394,7 @@ struct VillageChecks {
             let shelf = VillageShelf(root: folder)
             let now = Date(timeIntervalSince1970: 1_797_220_800)
             try transferChecks(VillageShelf(root: folder.appendingPathComponent("copies")), now: now)
+            try syncChecks(in: folder.appendingPathComponent("sync"), at: now)
             for land in MobileLand.allCases { try run(land, in: shelf, at: now) }
             let bad = shelf.store(for: UUID()).url
             try Data("damaged".utf8).write(to: bad)

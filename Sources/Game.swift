@@ -18,6 +18,7 @@ final class Game:MTKView,MTKViewDelegate {
     let renderer:Renderer
     let notices=Notices(), sound=Soundscape()
     var pending:Checkpoint?
+    var villageSyncRunning=false
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
     var locationPicker:NSPopover?
@@ -393,6 +394,12 @@ final class Game:MTKView,MTKViewDelegate {
         if locationPicker?.isShown != true {window?.makeFirstResponder(self)}
     }
     func command(_ j:Int){
+        switch j {
+        case 360: chooseVillageSyncFolder(); return
+        case 361: handOffVillage(); return
+        case 362: listSharedVillages(); return
+        default: break
+        }
         if j==346 {openRiver();return}
         if let lens=TownLens(rawValue:j) {showTown(lens);return}
         if j==352 {toggleHorizons();return}

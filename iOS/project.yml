@@ -205,6 +205,8 @@ targets:
           - ViewpointTour.swift
           - Viewpoints.swift
           - VillagePhone.swift
+          - VillageSync.swift
+          - VillageTransfer.swift
           - Visibility.swift
           - WagtailView.swift
           - Wagtails.swift

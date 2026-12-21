@@ -15,6 +15,6 @@ done < <(sed -n -E 's/^          - ([A-Za-z0-9_]+\.swift)$/\1/p' iOS/project.yml
 test "${#sources[@]}" -gt 0
 xcrun --sdk macosx swiftc -swift-version 5 -O -whole-module-optimization -D MOBILE \
     -target arm64-apple-macos27.0 "${sources[@]}" \
-    iOS/Sources/{VillageShelf,VillageTransfer,VillageSession,VillageSight,TouchLens,SurfaceBank}.swift \
-    iOS/Tests/{StationAudit,VillageChecks}.swift -o iOS/.build/test-mobile
+    iOS/Sources/{VillageShelf,VillageSession,VillageSight,TouchLens,SurfaceBank}.swift \
+    iOS/Tests/{StationAudit,VillageChecks,VillageSyncChecks}.swift -o iOS/.build/test-mobile
 iOS/.build/test-mobile "$@"

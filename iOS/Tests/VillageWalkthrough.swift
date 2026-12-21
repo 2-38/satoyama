@@ -204,6 +204,43 @@ enum VillageWalkthrough {
         log("MOBILE_SIGHTS_OK day \(game.world.day) \(count) views, unchanged village")
     }
 
+    private static func syncCheck(_ game: MobileGame) async throws {
+        if game.session != nil { game.leave() }
+        try check(game.session == nil, "did not return to the shelf for sync")
+        guard let index = args.firstIndex(of: "--shared"), args.indices.contains(index + 1),
+              args[index + 1].range(of: "^shared-[a-f0-9]{32}$", options: .regularExpression) != nil else {
+            throw Fault("missing shared directory")
+        }
+        let folder = directory.appendingPathComponent(args[index + 1], isDirectory: true)
+        await game.connectSyncFolder(folder)
+        let sync = try VillageSync.configured()
+        guard let incoming = game.sharedVillages.entries.first, game.sharedVillages.entries.count == 1 else {
+            throw Fault("missing Mac checkpoint")
+        }
+        let mac = try sync.receive(incoming.revision)
+        game.show(.library)
+        try await shot("71-shared", game, redraw: false)
+        await game.openShared(incoming)
+        try check(game.archive.id == mac.id && game.session?.paused == true &&
+                  fingerprint(game.world) == fingerprint(mac.world), "shared village identity or state")
+        try await wait("shared village frame") { game.showingScene }
+        try await shot("72-synced", game)
+        game.advance(to: .tomorrow)
+        try await wait("one shared day") { game.session?.goal == nil }
+        try check(game.world.day == mac.world.day + 1, "shared village calendar")
+        let onPhone = try fingerprint(game.world)
+        await game.handOff()
+        try check(game.session == nil && game.problem == nil, "handoff did not return to shelf")
+        guard let sent = game.sharedVillages.entries.first, game.sharedVillages.entries.count == 1 else {
+            throw Fault("missing phone checkpoint")
+        }
+        let restored = try sync.receive(sent.revision)
+        try check(sent.revision.parent == incoming.id && mac.id == restored.id &&
+                  fingerprint(restored.world) == onPhone, "sent state or ancestry")
+        try await shot("73-published", game, redraw: false)
+        log("MOBILE_SYNC_OK same village \(mac.world.day) to \(restored.world.day)")
+    }
+
     private static func play(_ game: MobileGame) async throws {
         let initial = CACurrentMediaTime()
         try await wait("first frame", timeout: 150) { game.showingScene || game.graphicsError != nil }
@@ -222,6 +259,12 @@ enum VillageWalkthrough {
             try await wait("relaunch") { game.showingScene && game.ready }
             game.session?.pause()
             try check(game.world.day >= card.day && game.archive.validClock, "relaunch")
+            if args.contains("--shared") {
+                let entries = try VillageSync.configured().listing().entries
+                try check(entries.count == 1 && entries.first?.revision.village == game.archive.id,
+                          "folder or synchronized village lost on relaunch")
+                log("MOBILE_SYNC_REOPEN_OK")
+            }
             try await shot("19-reopened", game)
             try await backgroundCheck(game)
             return
@@ -379,6 +422,7 @@ enum VillageWalkthrough {
             try await shot("22-tomorrow", game)
             log("MOBILE_DESKTOP_OK \(game.regionName) day \(expected.world.day) to \(game.world.day)")
         }
+        if args.contains("--shared") { try await syncCheck(game) }
     }
 }
 #endif

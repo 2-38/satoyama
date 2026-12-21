@@ -34,6 +34,9 @@ final class MobileGame: ObservableObject {
     private var selection: UInt64
     private(set) var land: MobileLand = .hiroshima
     @Published var shelfList = VillageShelf.Listing()
+    @Published var sharedVillages = VillageSync.Library()
+    @Published var syncMessage: String?
+    @Published private(set) var folderConnected = VillageSync.hasFolder
     @Published var sheet: VillageSheet? {
         didSet { lastTime = nil; dirty = true }
     }
@@ -151,6 +154,96 @@ final class MobileGame: ObservableObject {
         } catch { report(error) }
     }
 
+    func connectSyncFolder(_ url: URL) async {
+        guard session == nil, !busy else { return }
+        do {
+            let bookmark = try VillageSync.remember(url)
+            UserDefaults.standard.set(bookmark, forKey: VillageSync.preference)
+            folderConnected = true
+            await refreshSync()
+        } catch { reportSync(error) }
+    }
+
+    func disconnectSyncFolder() {
+        guard session == nil, !busy else { return }
+        UserDefaults.standard.removeObject(forKey: VillageSync.preference)
+        folderConnected = false
+        sharedVillages = VillageSync.Library()
+        syncMessage = nil
+    }
+
+    func refreshSync(using supplied: VillageSync? = nil) async {
+        guard !busy, folderConnected || supplied != nil else { return }
+        busy = true
+        defer { busy = false }
+        syncMessage = nil
+        do {
+            let sync = try supplied ?? VillageSync.configured()
+            let entries = try await VillageSync.work { try sync.listing() }
+            sharedVillages = entries
+        } catch {
+            sharedVillages = VillageSync.Library()
+            reportSync(error)
+        }
+    }
+
+    private func syncWork<T>(_ operation: @escaping @Sendable (VillageImport) throws -> T) async throws -> T {
+        let job = VillageImport()
+        importJob = job
+        busy = true
+        defer { busy = false; importJob = nil }
+        return try await VillageSync.work { try operation(job) }
+    }
+
+    func handOff(slot: UUID? = nil, using supplied: VillageSync? = nil) async {
+        guard !busy, !away, (slot != nil ? session == nil : ready) else { return }
+        do {
+            let sync = try supplied ?? VillageSync.configured()
+            let local: Archive
+            let playing = session
+            if let playing {
+                playing.pause()
+                try playing.flush(at: Date())
+                local = playing.live
+            } else if let slot {
+                local = try shelf.open(slot)
+            } else { return }
+            let entry = try await syncWork { job in
+                try sync.publish(local, progress: job.update)
+            }
+            if let playing, session === playing, !away {
+                unmount()
+                sheet = .library
+            }
+            await refreshSync(using: sync)
+            syncMessage = entry.label + "を同期フォルダに保存しました。もう一方に届くまで時間がかかることがあります。"
+        } catch is CancellationError { return }
+        catch { reportSync(error) }
+    }
+
+    func openShared(_ entry: VillageSync.Entry, asCopy: Bool = false,
+                    using supplied: VillageSync? = nil) async {
+        guard session == nil, !busy, !away else { return }
+        do {
+            let sync = try supplied ?? VillageSync.configured()
+            let root = shelf.root
+            let result = try await syncWork { job in
+                let archive = try sync.receive(entry.revision, asCopy: asCopy, progress: job.update)
+                try job.update(100)
+                return try VillageSync.install(archive, in: root, asCopy: asCopy)
+            }
+            guard !away, let slot = UUID(uuidString: result.store.url.deletingPathExtension().lastPathComponent) else { return }
+            mount(result.archive, slot: slot)
+            session?.pause()
+            announce(asCopy ? "写しを開きました" : result.keptLocal ? "この端末の続きから再開しました" : "同期した村を開きました")
+        } catch is CancellationError { return }
+        catch { reportSync(error) }
+    }
+
+    private func reportSync(_ error: Error) {
+        problem = (error as? LocalizedError)?.errorDescription ?? "同期フォルダにアクセスできません。場所を選び直すか、少し待って更新してください。"
+    }
+
     private func mount(_ village: Archive, slot: UUID) {
         session = VillageSession(village, slot: slot, in: shelf)
         if village.world.setting.terrain == 2 { land = .hakodate }
@@ -172,18 +265,22 @@ final class MobileGame: ObservableObject {
         guard !busy, let session else { return }
         do {
             try session.flush(at: Date())
-            self.session = nil
-            selection = UInt64.random(in: 1...999_999)
-            preview = land.start(seed: selection, afternoon: true)
-            lens = .bay(aspect: aspect)
-            mark = nil
-            gift = nil
-            sheet = nil
-            bannerJob?.cancel()
-            message = nil
-            changed()
-            Task { await refreshShelf() }
+            unmount()
         } catch { report(error) }
+    }
+
+    private func unmount() {
+        self.session = nil
+        selection = UInt64.random(in: 1...999_999)
+        preview = land.start(seed: selection, afternoon: true)
+        lens = .bay(aspect: aspect)
+        mark = nil
+        gift = nil
+        sheet = nil
+        bannerJob?.cancel()
+        message = nil
+        changed()
+        Task { await refreshShelf() }
     }
 
     private func report(_ error: Error) {

@@ -96,6 +96,10 @@ struct VillageControls: View {
                 if !game.reviewing {
                     Button("今すぐ保存", systemImage: "square.and.arrow.down") { game.save() }
                         .disabled(!game.ready)
+                    if game.folderConnected {
+                        Button("保存して引き継ぐ", systemImage: "arrow.up.circle") { Task { await game.handOff() } }
+                            .disabled(!game.ready)
+                    }
                 }
                 Button("保存して場所選びに戻る", systemImage: "arrow.backward.circle") { game.leave() }
             }

@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--transfer", action="store_true")
     parser.add_argument("--desktop", type=Path, help="synthetic desktop .plist to verify after play")
     parser.add_argument("--audio", action="store_true")
+    parser.add_argument("--sync-fixture", type=Path, help="synthetic Mac shared directory for the in-app sync test")
     parser.add_argument("--sights", action="store_true")
     args = parser.parse_args()
     binary = os.environ.get("SIMCTL") or subprocess.check_output(["xcrun", "--find", "simctl"], text=True).strip()
@@ -115,7 +116,15 @@ def main():
             folder.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(args.desktop, folder / "desktop.plist")
             flags.append("--desktop")
+        shared = None
+        if args.sync_fixture:
+            folder.mkdir(parents=True, exist_ok=True)
+            shared = folder / ("shared-" + uuid.uuid4().hex)
+            shutil.copytree(args.sync_fixture, shared)
+            flags.extend(("--shared", shared.name))
         session("village", *flags)
+        if shared is not None:
+            shutil.copytree(shared, args.out / "shared")
         shutil.copyfile(fixture, args.out / "village.plist")
         if args.transfer:
             shutil.copyfile(folder / "export.plist", args.out / "export.plist")
