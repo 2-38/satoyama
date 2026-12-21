@@ -94,6 +94,8 @@ class FoliageTests(unittest.TestCase):
             (60, 100.1),
             (math.nan, 8),
             (60, math.inf),
+            (10**309, 8),
+            (60, -(10**309)),
             (True, 8),
             (60, False),
         ]:

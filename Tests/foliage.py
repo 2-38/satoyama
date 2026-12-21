@@ -24,8 +24,8 @@ def _is_int(value):
 def _is_percentage(value):
     return (isinstance(value, (int, float))
             and not isinstance(value, bool)
-            and math.isfinite(value)
-            and 0 <= value <= 100)
+            and 0 <= value <= 100
+            and math.isfinite(value))
 
 
 def _validate_box(path, box):
