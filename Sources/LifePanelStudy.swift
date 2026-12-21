@@ -58,8 +58,8 @@ func lifePanelStudy(_ r: Renderer) throws {
     }
     func checkLayout() {
         Study.require(game.bounds.contains(panel.frame) && !panel.frame.intersects(game.controls.frame))
-        Study.require(!panel.frame.intersects(game.scrub.frame.offsetBy(dx: game.controls.frame.minX,
-                                                                      dy: game.controls.frame.minY)) || game.scrub.isHidden)
+        let scrubber = game.hud.convert(game.scrub.bounds, from: game.scrub)
+        Study.require(game.scrub.isHidden || !panel.frame.intersects(scrubber))
         Study.require(panel.bounds.contains(panel.scroll.frame) && panel.scroll.frame.height > 150,
                       "N panel \(panel.bounds) scroll \(panel.scroll.frame) rows \(panel.scroll.documentView?.subviews.prefix(3).map { $0.frame } ?? [])")
         Study.require(!panel.personButton.frame.intersects(panel.followButton.frame))
@@ -77,10 +77,51 @@ func lifePanelStudy(_ r: Renderer) throws {
             bottom = card.frame.maxY
         }
         Study.require(panel.subtitle.intrinsicContentSize.width <= panel.subtitle.frame.width + 1, "resident subtitle cut off")
+        // A short current value mustn't hide the last digit when the next
+        // reading reaches 100%. Measure independently of the field's frame.
+        if let i = game.follow, !game.portraitMode, game.world.people.indices.contains(i),
+           let id = panel.visibleID, game.world.people[i].identity == id {
+            let fields = panel.subviews.compactMap { $0 as? NSTextField }
+            for name in ["空腹", "渇き"] {
+                let label = Study.value(fields.first { !$0.isHidden && $0.stringValue.hasPrefix(name + " ") })
+                let full = (name + " 100%") as NSString
+                let required = ceil(full.size(withAttributes: [.font: Study.value(label.font)]).width) + 4
+                Study.require(label.frame.width >= required && panel.bounds.contains(label.frame),
+                              "\(name) 100% needs \(required), got \(label.frame)")
+            }
+        }
         for button in [panel.personButton, panel.followButton, panel.previousButton, panel.nextButton, close] + panel.tabs {
             assertHit(button)
         }
         if game.replay != nil { assertHit(panel.returnButton) }
+    }
+
+    // Exercise the ordinary deferred display path without an NSWindow or a
+    // model session. A cache hit must replace the silhouette on the next draw.
+    func checkDeferredPortrait() {
+        let view = Study.value(panel.subviews.compactMap { $0 as? ResidentPortrait }.first)
+        let chart = game.chart
+        let original = chart.defersPortraits
+        chart.defersPortraits = true
+        defer { chart.defersPortraits = original }
+        func portrait() -> Data {
+            let bitmap = Study.value(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.needsDisplay = true
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return Study.value(bitmap.representation(using: .png, properties: [:]))
+        }
+        let start = CACurrentMediaTime()
+        let first = portrait()
+        let submitted = CACurrentMediaTime()
+        Study.require(portrait() == first && chart.pendingPortraits == 1, "portrait request did not coalesce")
+        while chart.pendingPortraits > 0 && CACurrentMediaTime() < start + 20 {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        Study.require(chart.pendingPortraits == 0, "portrait worker did not finish")
+        let done = CACurrentMediaTime()
+        let ready = portrait()
+        Study.require(first != ready && ready == portrait() && chart.pendingPortraits == 0, "portrait not cached")
+        print("life_panel_portrait_ms", (submitted-start)*1000, "available", (done-start)*1000)
     }
     func checkPurpose(_ record: ResidentLife) {
         let text = panel.renderedText.joined()
@@ -363,6 +404,7 @@ func lifePanelStudy(_ r: Renderer) throws {
     Study.require(panel.renderedText.joined().contains("\(life.progress) / \(life.target)\(life.goal.unit)"))
     checkPurpose(life)
     checkLayout()
+    checkDeferredPortrait()
     var trafficChecks = 0
     for person in current {
         panel.select(person.id)

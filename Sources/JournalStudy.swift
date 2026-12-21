@@ -240,7 +240,36 @@ func journalStudy(_ r: Renderer) throws {
     Study.require(!g.journalPanel.frame.intersects(g.controls.frame), "JournalPanel must not overlap controls")
     Study.require(g.journalPanel.catalog?.totalVisibleCount == loaded.history.count)
     Study.require(g.journalPanel.headlineBanner.isHidden == false && g.journalPanel.headlineActionButton.isEnabled)
-    for btn in g.journalPanel.scopeButtons { assertHitTestable(btn, "scope \(btn.title)") }
+    let scope = g.journalPanel.scopeControl
+    let total = loaded.history.count
+    let milestones = Study.value(g.journalPanel.catalog).milestoneVisibleCount
+    Study.require(scope.segmentCount == 3 && scope.selectedSegment == JournalScope.all.rawValue)
+    for value in [JournalScope.milestones, .recent12, .all] {
+        let x = scope.bounds.width * (CGFloat(value.rawValue) + 0.5) / CGFloat(scope.segmentCount)
+        let center = g.hud.convert(NSPoint(x: x, y: scope.bounds.midY), from: scope)
+        let hit = g.hud.hitTest(center)
+        Study.require(hit === scope || hit?.isDescendant(of: scope) == true, "scope hit failed: \(value.title)")
+        scope.selectedSegment = value.rawValue
+        Study.require(scope.sendAction(scope.action, to: scope.target))
+        let count = value == .all ? total : value == .milestones ? milestones : min(total, 12)
+        Study.require(g.journalFilter.scope == value && g.journalPanel.catalog?.entries.count == count)
+    }
+    let records = g.journalPanel.visibleRowButtons
+    Study.require(records.count == total && total > 1)
+    assertHitTestable(records[0], "first event")
+    assertHitTestable(records[1], "second event")
+    g.journalSelectedEvent = records[0].eventNumber
+    g.refresh()
+    let rowBuilds = g.journalPanel.rowRebuildCount
+    g.moveJournalSelection(delta: 1)
+    Study.require(g.journalSelectedEvent == records[1].eventNumber)
+    g.moveJournalSelection(delta: -1)
+    Study.require(g.journalSelectedEvent == records[0].eventNumber)
+    Study.require(g.journalPanel.rowRebuildCount == rowBuilds)
+    g.journalPanel.scrollSelectedRowIntoView(records[total - 1].eventNumber)
+    assertHitTestable(records[total - 1], "last event after scrolling")
+    g.journalPanel.scrollSelectedRowIntoView(records[0].eventNumber)
+    print("journal_scope_selection_hits_ok", "events=\(total)", "milestones=\(milestones)")
     assertHitTestable(g.journalPanel.headlineActionButton, "headlineActionButton")
     assertHitTestable(g.journalPanel.kindPopup, "kindPopup")
     assertHitTestable(g.journalPanel.datePopup, "datePopup")

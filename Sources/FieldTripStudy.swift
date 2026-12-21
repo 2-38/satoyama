@@ -57,7 +57,7 @@ func fieldTripStudy(_ r:Renderer)throws {
             if mark(30) {click(Study.value(g.globeButtons[north ? 911:912]),"湾を見比べる")}
             if mark(72) {click(Study.value(g.globeButtons[north ? 912:911]),north ? "函館湾":"広島湾")}
             if mark(124) {
-                log("この場所で作成",Study.value(g.globeButtons[915]))
+                log("ここに村を作る",Study.value(g.globeButtons[915]))
                 g.beginWorld(at:firstDate,zone:Study.value(TimeZone(secondsFromGMT:32400)))
                 Study.require(g.archive.origin==original.origin && g.world.setting.terrain==original.world.setting.terrain &&
                               g.world.tick==0 && g.world.season?.elapsed==0 && g.archive.validClock)

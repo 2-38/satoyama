@@ -238,6 +238,28 @@ func lineageStudy(_ r: Renderer) throws {
     Study.require(g.bounds.contains(g.lineagePanel.frame), "LineagePanel must fit inside 900x560")
     Study.require(!g.lineagePanel.frame.intersects(g.controls.frame), "LineagePanel must not overlap controls at 900x560")
     try capturePanelSnapshot(g.lineagePanel, "panel_classic1_extinct_compact.png")
+
+    // At the minimum size, the detail document scrolls underneath fixed commands.
+    g.frame.size = NSSize(width: 900, height: 500)
+    g.resize()
+    g.refresh()
+    g.layoutSubtreeIfNeeded()
+    let detailScroll = g.lineagePanel.scroll
+    let document = Study.value(detailScroll.documentView)
+    let bottom = document.bounds.height - detailScroll.contentSize.height
+    Study.require(bottom > 0 && g.bounds.contains(g.lineagePanel.frame))
+    Study.require(!g.lineagePanel.frame.intersects(g.controls.frame))
+    detailScroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+    detailScroll.reflectScrolledClipView(detailScroll.contentView)
+    g.refresh()
+    Study.require(abs(detailScroll.contentView.bounds.minY - bottom) <= 1)
+    for action in [g.lineagePanel.compareButton, g.lineagePanel.divergenceButton, g.lineagePanel.divergenceCompareButton,
+                   g.lineagePanel.trackButton, g.lineagePanel.renameButton] {
+        Study.require(!action.frame.intersects(detailScroll.frame))
+        assertHitTestable(action, action.title)
+    }
+    print("lineage_compact_scroll_actions_ok", "viewport=\(detailScroll.contentSize.height)", "scroll=\(bottom)")
+
     g.frame = NSRect(x: 0, y: 0, width: 1440, height: 810)
     g.resize()
     g.refresh()

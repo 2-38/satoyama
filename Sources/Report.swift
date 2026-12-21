@@ -51,6 +51,8 @@ func movie(_ renderer:Renderer,_ name:String,_ frames:Int,portrait:Int?=nil,_ fr
     Study.require(process.terminationStatus==0)
 }
 func report(_ renderer:Renderer,_ mode:String) throws {
+    if mode == "interface" { try interfaceStudy(renderer); return }
+    if mode == "settings-layout" { try settingsLayoutStudy(); return }
     if mode == "usability" { try usabilityStudy(renderer); return }
     if mode == "viewpoints" { try viewpointStudy(renderer); return }
     if mode == "life-panel" { try lifePanelStudy(renderer); return }

@@ -40,7 +40,7 @@ extension Game:SCRecordingOutputDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+11){[self] in
             command(23);Study.require(!chart.isHidden)
-            command(23);command(22);Study.require(!log.isHidden)
+            command(23);command(22);Study.require(!lineagePanel.isHidden)
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+12){[self] in
             command(22);command(9)

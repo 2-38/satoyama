@@ -263,7 +263,9 @@ func usabilityStudy(_ r:Renderer) throws {
     Study.require(hover.pauseButton?.toolTip=="一時停止・再開" || hover.pauseButton?.toolTip=="再開")
     hover.syncState()
     Study.require(hover.pauseButton?.toolTip=="再開","PiP pause button must sync with frozen==true")
-    let hasQuit=(hover.plate.contentView as? NSStackView)?.arrangedSubviews.contains{($0 as? NSButton)?.tag==36} ?? false
+    Study.require(hover.bar.isDescendant(of:hover.plate) && hover.bar.arrangedSubviews.count==5)
+    hover.applyMaterial(opaque:true)
+    let hasQuit=hover.bar.arrangedSubviews.contains{($0 as? NSButton)?.tag==36}
     Study.require(!hasQuit,"PiP hover bar must NOT contain quit button")
 
     // Render offscreen PiP frame + hover bar
