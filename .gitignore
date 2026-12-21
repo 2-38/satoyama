@@ -1,4 +1,5 @@
 .build/
+iOS/.build-study/
 *.app/
 *.xcodeproj/
 .DS_Store
