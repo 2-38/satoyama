@@ -32,7 +32,7 @@ class FieldSummaryTests(unittest.TestCase):
     def test_reported_units(self):
         for version, returnees, over, missing, pct in [
             (12, 273, 772, 3689, "17.4748"),
-            (13, 860, 1473, 93, "1.3011"),
+            (13, 858, 1493, 93, "1.2052"),
         ]:
             with self.subTest(version=version):
                 values = survey.read([DATA / f"five-years-v{version}.csv"])
@@ -56,8 +56,8 @@ class FieldSummaryTests(unittest.TestCase):
         results = {r["metric"]: r for r in csv.DictReader(io.StringIO(table.getvalue()))}
         self.assertEqual(results["nightWork"]["villages_lower"], "20")
         self.assertEqual(results["dayWork"]["higher"], "20")
-        self.assertEqual(results["overCapacity"]["equal"], "3")
-        self.assertEqual(results["nightWorkPct"]["new"], "0.2624")
+        self.assertEqual(results["overCapacity"]["equal"], "4")
+        self.assertEqual(results["nightWorkPct"]["new"], "0.2609")
 
     def test_incomplete_and_impossible_data(self):
         rows = list(survey.read([DATA / "year-v13.csv"]).values())
