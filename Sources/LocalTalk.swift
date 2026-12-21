@@ -59,6 +59,7 @@ final class LocalTalk:@unchecked Sendable {
             let recall:String
             if let voice=m.voices?.first {
                 if walk,let topic=m.voices?.companion {recall="「"+topic.lead+"」から始める。様子を想像で付け足さない。"}
+                else if walk,let greeting=m.voices?.letter {recall="「"+greeting.lead+"」から始める。内容は話さない。"}
                 else if voice.received {recall="「"+voice.gratitude+"」から始める。"}
                 else if old {recall="以前も歩いたので「また」を誘いの文中に入れる。質問で終える。"}
                 else if m.previous == .cancelled {recall="前回は歩けなかった。「今度こそ」から始めて誘う。"}

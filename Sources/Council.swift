@@ -106,9 +106,41 @@ struct CompanionTopic:Equatable {
     }
 }
 
+// A reunion can refer to a finished exchange without exposing the subject,
+// text or family to the dialogue model. Require the two independent
+// histories, in order, before even offering the greeting.
+struct LetterGreeting:Equatable {
+    let sent:Int
+    let writer:Bool
+    var lead:String {writer ? "返事、ありがとう。":"便り、ありがとう。"}
+    func matches(_ line:String)->Bool {
+        guard line.hasPrefix(lead) else {return false}
+        return ["夕方に散歩しない？","夕方に一緒に散歩しない？","夕方に一緒に散歩しませんか？"]
+            .contains(String(line.dropFirst(lead.count)))
+    }
+
+    init?(_ first:Resident,_ second:Resident,now:Int,day:Int) {
+        guard let a=first.life,let b=second.life,
+              let recent=a.memories.last(where:{$0.note != nil && $0.other==second.id}),
+              let note=recent.note,note.day<=day,day-note.day<=14,
+              recent.kind == .readReply || recent.kind == .sentReply,
+              b.memories.last(where:{$0.note != nil && $0.other==first.id})?.note==note
+        else {return nil}
+        let own=a.memories.filter{$0.note==note && $0.other==second.id}
+        let peer=b.memories.filter{$0.note==note && $0.other==first.id}
+        let sender=recent.kind == .readReply
+        let from=sender ? own:peer,to=sender ? peer:own
+        guard from.map(\.kind)==[.sentNews,.readReply],to.map(\.kind)==[.readNews,.sentReply],
+              from[0].tick==note.sent,from[0].tick<to[0].tick,to[0].tick<to[1].tick,
+              to[1].tick<from[1].tick,from[1].tick<now,from[1].day<=day else {return nil}
+        sent=note.sent;writer=sender
+    }
+}
+
 struct TalkVoices {
     let first,second:TalkVoice
     var companion:CompanionTopic?
+    var letter:LetterGreeting?
     func speaker(_ isFirst:Bool)->TalkVoice {isFirst ? first:second}
 
     // The need and walking route still delimit eligible pairs. Preferences
@@ -160,6 +192,11 @@ extension World {
                move.from==(former ? first.id:second.id),move.to==(former ? second.id:first.id) {
                 voices.companion=CompanionTopic(id:id,tick:move.tick,dog:animal.species==1,formerKeeper:former)
             }
+        }
+        if socialStart != nil,day>Horizons.Chapter.phone.rawValue,first.alive,second.alive,
+           voices.companion==nil,!voices.first.cautious,!voices.second.cautious,
+           voices.first.exchange==nil,voices.second.exchange==nil {
+            voices.letter=LetterGreeting(first,second,now:tick,day:day)
         }
         return voices
     }
@@ -562,6 +599,10 @@ extension Archive {
             guard let line=world.lineage,line.members.indices.contains(m.receiver),line.members.indices.contains(m.helper),
                   world.talkVoices(line.members[m.receiver],line.members[m.helper])?.companion==topic else {return false}
         }
+        if let greeting=m.voices?.letter,a.request.hasPrefix(greeting.lead) {
+            guard let line=world.lineage,line.members.indices.contains(m.receiver),line.members.indices.contains(m.helper),
+                  world.talkVoices(line.members[m.receiver],line.members[m.helper])?.letter==greeting else {return false}
+        }
         if a.engine != nil && a.silent != true {
             guard a.ask,m.accepts(a.request,true,false),m.fitsDeliveryTime(a.request,at:world.appointmentTime),
                   m.fitsDeliveryTime(a.reply,at:world.appointmentTime) else {return false}
@@ -635,6 +676,7 @@ extension Meeting {
         if first {
             if rendezvous != nil {
                 if let topic=voices?.companion {return topic.lead+"夕方に散歩しない？"}
+                if let greeting=voices?.letter {return greeting.lead+"夕方に一緒に散歩しない？"}
                 if voice.received {return voice.gratitude+"夕方に一緒に散歩しない？"}
                 if voice.exchange == .walked {return "夕方にまた二人で散歩しない？"}
                 if voice.exchange == .cancelledWalk {return "今日こそ、夕方に散歩しない？"}
@@ -661,6 +703,10 @@ extension Meeting {
         func has(_ words:[String])->Bool {words.contains(where:line.contains)}
         if let voice=voices?.speaker(first) {
             if has(["目標","信頼度","記憶","気持ちを","数値","点数","社交性","受け渡し","前回","いつも","久しぶり","さっき","先日","毎回"]) {return false}
+            if has(["便り","たより","手紙","返事","返信","メール","メッセージ","スマホ","読んだ","既読","連絡"]) {
+                guard first,rendezvous != nil,let greeting=voices?.letter else {return false}
+                return greeting.matches(line)
+            }
             let pets=["犬","猫","ネコ","いぬ","ねこ","あの子","わんちゃん","ワンちゃん"]
             if has(pets) {
                 guard first,rendezvous != nil,let topic=voices?.companion,line.hasPrefix(topic.lead) else {return false}

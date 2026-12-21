@@ -9,6 +9,7 @@ func letterStudy(_ r:Renderer)throws {
     let small=args.contains("--small"),north=args.contains("--north")
     var a=civicVillage(north)
     a.advanceCalendar(340*Season.day,reset:false)
+    if args.contains("--talk") {try roadsideLetters(a)}
     var steps=[(Int,LifeMemory)]()
     let order:[LifeEvent]=[.sentNews,.readNews,.sentReply,.readReply]
     for day in 341...650 {
@@ -118,6 +119,18 @@ func letterStudy(_ r:Renderer)throws {
     }
     for index in steps.indices {
         open(index);visit(index)
+        var outside=g.world
+        let snapshot=Scenery(outside,g.archive.region)
+        Study.require(snapshot.figures?.contains{$0.species==0 && $0.serial==steps[index].0}==false)
+        // Hold facial pose and window light constant while removing
+        // correspondence. The outdoor snapshot must not change a byte.
+        for k in Study.value(outside.lineage).members.indices {
+            outside.lineage?.members[k].life?.memories.removeAll{$0.note != nil}
+            outside.lineage?.members[k].life?.continuity?.outgoing=nil
+        }
+        let scene=try encoder.encode(snapshot)
+        let clean=try encoder.encode(Scenery(outside,g.archive.region))
+        Study.require(scene==clean,"household news reached the exterior snapshot")
         try snap("room-"+String(index),steps[index].0)
         closeUp(index)
         try snap("hand-"+String(index),steps[index].0)
@@ -143,4 +156,43 @@ func letterStudy(_ r:Renderer)throws {
     let external=try encoder.encode(Scenery(g.world,g.archive.region))
     Study.require(saved==after && shared==external && !g.showLife && g.excursion==nil && g.window==nil)
     print("LETTERS_OK",a.world.day,north,saved.count)
+}
+
+// Use real encounters after two people have independently read a message.
+// Test both speaking orders without arranging a meeting or forcing consent.
+private func roadsideLetters(_ sample:Archive)throws {
+    var a=sample
+    try ResidentEngine.shared.loadStudy()
+    defer {ResidentEngine.shared.stop()}
+    let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys
+    var seen=Set<Bool>()
+    for _ in 0..<(80*1095) {
+        a.advanceCalendar(Season.pulse,reset:false)
+        guard (9..<15.4).contains(a.world.hour),
+              let m=a.world.nextConversation(ahead:18),m.rendezvous != nil,
+              let greeting=m.voices?.letter,!seen.contains(greeting.writer),
+              a.world.permits(m) else {continue}
+        let words=Study.value(m.personalLine(first:true,agree:false))
+        Study.require(m.accepts(words,true,false) && words.hasPrefix(greeting.lead))
+        let ready=DispatchSemaphore(value:0)
+        var response:Answer?
+        let request=LocalTalk.shared.request(m){answer,_ in response=answer;ready.signal()}
+        guard ready.wait(timeout:.now()+60) == .success,let answer=response else {
+            request.cancel();Study.fail("no local model response")
+        }
+        var copy=a
+        Study.require(copy.resolve(m,answer))
+        Study.require(copy.world.council?.meeting.voices==nil)
+        copy.advanceCalendar(Season.pulse*3,reset:false)
+        let live=try encoder.encode(copy.world)
+        copy.snapshots=[]
+        let replay=try encoder.encode(copy.past(copy.world.tick).world)
+        Study.require(live==replay && copy.validClock)
+        print("LETTER_TALK",ResidentEngine.shared.model.title,a.world.day,m.receiver,m.helper,
+              greeting.writer,answer.ask,answer.request,answer.firstGenerated==true,
+              answer.agree,answer.reply,answer.replyGenerated==true)
+        seen.insert(greeting.writer)
+        if seen.count==2 {break}
+    }
+    Study.require(seen.count==2,"could not observe both speakers in three years")
 }

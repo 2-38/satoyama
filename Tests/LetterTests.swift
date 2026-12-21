@@ -81,6 +81,39 @@ func letterTests()throws {
         Study.require(copy.bonds==bonds && copy.lastContact==last)
         print("NEWS_STEP",id,m.kind,m.day,active.clockLabel,m.tick)
     }
+    // Re-unite just this pair. Each direction can refer to what that
+    // person actually read, even though the model receives no message text.
+    let family=Study.value(a.world.lineage).members
+    for (i,j) in [(sender,recipient),(recipient,sender)] {
+        let speaker=family[i],peer=family[j],today=a.world.day
+        let voices=Study.value(a.world.talkVoices(speaker,peer))
+        let greeting=Study.value(voices.letter)
+        Study.require(greeting.writer==(i==sender) && greeting.sent==note.sent)
+        let other=i==sender ? "便り、ありがとう。":"返事、ありがとう。"
+        var talk=Meeting(started:a.world.tick,helper:j,receiver:i,site:.zero,text:"散歩",rendezvous:800,voices:voices)
+        let invite=Study.value(talk.personalLine(first:true,agree:false))
+        Study.require(invite.hasPrefix(greeting.lead) && talk.accepts(invite,true,false))
+        Study.require(!talk.accepts(other+"夕方に散歩しない？",true,false))
+        Study.require(!talk.accepts(greeting.lead+"家は直ったね。夕方に散歩しない？",true,false))
+        Study.require(!talk.coherentRecall(invite,false))
+        Study.require(!talk.perspective(first:true).contains(note.message[0]))
+        let data=try PropertyListEncoder().encode(talk)
+        let copy=try PropertyListDecoder().decode(Meeting.self,from:data)
+        Study.require(copy.voices==nil)
+        talk.rendezvous=nil
+        Study.require(!talk.coherentRecall(invite,true))
+        talk.rendezvous=800
+        Study.require(LetterGreeting(speaker,peer,now:a.world.tick,day:note.day+15)==nil)
+        Study.require(LetterGreeting(speaker,peer,now:trail[3].1.tick,day:today)==nil)
+        for (_,entry) in trail {
+            var x=speaker,y=peer
+            x.life?.memories.removeAll{$0==entry}
+            y.life?.memories.removeAll{$0==entry}
+            talk.voices=a.world.talkVoices(x,y)
+            Study.require(talk.voices?.letter==nil && !talk.accepts(invite,true,false))
+        }
+        print("REUNION",i,j,invite)
+    }
     var live=Archive.natural(seed:81,setting:s,region:bay,
                               at:Date(timeIntervalSince1970:1_797_224_400),zone:TimeZone(secondsFromGMT:32400)!)
     for (i,step) in trail.enumerated() {
