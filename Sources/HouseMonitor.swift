@@ -27,6 +27,17 @@ struct DeskScreen {
         y=map(panel.y)*(0.432*panel.h)
         normal=map(panel.n)
     }
+    init?(handheld pose:DomesticPose,_ seat:RoomMat,_ room:RoomShell) {
+        guard let device=pose.device,device.kind == .smartphone else {return nil}
+        let panel=device.canvas,front=dir(seat.yaw+room.angle),side=cross(up,front)
+        let step:Float=room.old || room.stairs && room.upper ? 0.010:0.001
+        let origin=room.map(seat.point)+up*(step+pose.pad)
+        func map(_ p:V)->V {p.x*side+p.y*up+p.z*front}
+        center=origin+map(panel.at(0,0,panel.t*0.5+0.0011))*pose.size
+        x=map(-panel.x)*(0.464*panel.w*pose.size)
+        y=map(panel.y)*(0.473*panel.h*pose.size)
+        normal=map(panel.n)
+    }
     init(phone desk:HomeDesk,_ room:RoomShell) {
         let along=dir(desk.heading),side=cross(up,along)
         let offset=HomeDesk.phoneOffset

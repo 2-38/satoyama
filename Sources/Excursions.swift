@@ -19,6 +19,7 @@ struct Excursion {
     var trip:SpaceVoyage?
     var monitor:MonitorVisit?
     var phone:VillagePhone?
+    var letterActor:Int?
     var phoneOrigin:VillagePhone.Origin?
     var holdingTrip=false
     var angle:Float=0,tilt:Float=0,magnification:Float=1
@@ -135,6 +136,7 @@ extension Game {
         case .home(let place):
             if let phone=view.phone {return phoneCaption(phone)}
             if let feed=view.monitor {return monitorCaption(feed,w)}
+            if view.letterActor != nil {return "過去の便り　クリックで手元へ　E 外へ　T 現在へ"}
             guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
             let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
             let people=here.filter{w.people[$0].species==0}.count
@@ -205,6 +207,18 @@ extension Game {
         }
         if !view.holdingTrip {view.age+=Float(max(0,min(0.1,dt)))}
         excursion=view
+        // Compose for the clear part of the room while reading a memory.
+        // Keep the actual eye and the full-width camera in the model, so
+        // resizing, hiding the panel and seeking cannot accumulate a pan.
+        if view.letterActor != nil,showLife,!hudHidden,view.monitor==nil,view.phone==nil {
+            let ratio=Float(lifePanel.frame.width/max(1,bounds.width))
+            let turn=min(0.31,ratio*frameAspect*(view.lens.radius<0.4 ? 0.28:0.43))
+            let c=view.lens,eye=c.eye
+            let offset=normalize((eye-c.center)/c.radius-dir(c.yaw+Float.pi/2)*turn)
+            view.lens.center=eye-c.radius*offset
+            view.lens.yaw=atan2(offset.x,offset.z)
+            view.lens.pitch=asin(max(-1,min(1,offset.y)))
+        }
         return view
     }
 

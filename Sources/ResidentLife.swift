@@ -118,6 +118,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
     case gaveWater,receivedWater,gaveMeal,receivedMeal,walked,declined,turnedDown,cancelledWalk,cancelledHelp
     case fulfilled,chosePurpose,entrustedPet,welcomedPet
     case coveredWindows,lampsAgain
+    case sentNews,readNews,sentReply,readReply
     var exchange:Bool {
         switch self {
         case .gaveWater,.receivedWater,.gaveMeal,.receivedMeal,.walked,.declined,.turnedDown,.cancelledWalk,.cancelledHelp:return true
@@ -125,7 +126,7 @@ enum LifeEvent:Int,Codable,CaseIterable {
         }
     }
     var involvesAnother:Bool {
-        self == .entrustedPet || self == .welcomedPet || exchange || self == .married || self == .childBorn || self == .bereaved || self == .met
+        correspondence || self == .entrustedPet || self == .welcomedPet || exchange || self == .married || self == .childBorn || self == .bereaved || self == .met
     }
     // Retain a few landmarks alongside recent and ordinary experiences.
     var importance:Int {
@@ -148,6 +149,8 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .entrustedPet:return nil
         case .coveredWindows:return (.worry,46)
         case .lampsAgain:return (.joy,41)
+        case .readNews,.readReply:return (.joy,24)
+        case .sentNews,.sentReply:return nil
         case .lostHome:return (.sadness,88)
         case .storm,.shortWater,.shortFood:return (.worry,69)
         case .safe:return (.joy,37)
@@ -181,8 +184,10 @@ enum LifeEvent:Int,Codable,CaseIterable {
         case .shortFood:return "食べ物が残り少ない"
         case .storm:return "身の危険を感じた"
         case .safe:return "危険が去ってほっとした"
-        case .alone:return "しばらく誰とも交流していない"
+        case .alone:return "しばらく人と一緒に過ごせていない"
         case .met:return "誰かと一緒に過ごせた"
+        case .readNews:return "大切な人から近況が届いた"
+        case .readReply:return "送った便りに返事をもらえた"
         case .practiced:return "目標に一歩近づいた"
         case .achieved:return "目標をやり遂げた"
         case .fulfilled:return "長年続けてきたことが実った"
@@ -206,6 +211,7 @@ struct LifeMemory:Codable,Equatable {
     var lot:Int?
     var purpose:LifePurpose?
     var companion:Int?
+    var note:VillageNote?
     func text(in world:World)->String {
         let who=other.flatMap{ id -> String? in
             guard let line=world.lineage,line.members.indices.contains(id) else {return nil}
@@ -248,6 +254,10 @@ struct LifeMemory:Codable,Equatable {
         case .shortFood:return "村の食べ物が残り少なくなった"
         case .shortWater:return "村の水が残り少なくなった"
         case .alone:return "人恋しくなった"
+        case .sentNews:return who+"に、"+(note?.subject ?? "近況")+"と知らせた"
+        case .readNews:return who+"からの便りを読んだ"
+        case .sentReply:return who+"の便りに返事をした"
+        case .readReply:return who+"からの返事を読んだ"
         case .coveredWindows:return "戦争中、窓を覆った"+place+"の家で夜を過ごした"
         case .lampsAgain:return "戦争が終わり、"+place+"で窓に明かりの戻った夜を迎えた"
         case .storm:return "身の危険を感じて避難した"
@@ -321,6 +331,8 @@ extension ResidentLife {
             for i in 1..<(memories.count-4) {
                 let m=memories[i]
                 if m.kind == .fulfilled || m.kind == .chosePurpose {continue}
+                // An active thread needs up to two receipts on either side.
+                if let note=m.note,event.day-note.day<=7 {continue}
                 if continuity != nil && ((m.kind==feeling && m.tick==feelingTick) ||
                     (m.kind==otherFeeling?.cause && m.tick==otherFeeling?.tick)) {continue}
                 let repeated=memories[(i+1)...].contains{$0.kind==m.kind && $0.other==m.other && $0.goal==m.goal}
@@ -378,9 +390,9 @@ extension ResidentLife {
     }
 
     mutating func remember(_ kind:LifeEvent,_ tick:Int,_ day:Int,other:Int?=nil,
-                           aim:LifeGoal?=nil,lot:Int?=nil,companion:Int?=nil) {
+                           aim:LifeGoal?=nil,lot:Int?=nil,companion:Int?=nil,note:VillageNote?=nil) {
         let m=LifeMemory(kind:kind,tick:tick,day:day,other:other,goal:aim,lot:lot,
-                         purpose:kind == .fulfilled || kind == .chosePurpose ? purpose:nil,companion:companion)
+                         purpose:kind == .fulfilled || kind == .chosePurpose ? purpose:nil,companion:companion,note:note)
         let before=feeling
         let oldOther=otherFeeling
         let oldTick=feelingTick
@@ -480,6 +492,7 @@ extension World {
             guard let id=p.identity else {return p.species != 0}
             return p.species==0 && ids.contains(id) && line.members[id].alive && current.insert(id).inserted
         }),current.count==population else {return false}
+        var corresponding=Set<Int>()
         for id in ids {
             let r=line.members[id]
             func peer(_ other:Int)->Bool {other != id && ids.contains(other)}
@@ -523,6 +536,15 @@ extension World {
                       (m.goal != nil)==[LifeEvent.achieved,.practiced,.changedGoal,.chosePurpose].contains(m.kind),
                       (m.lot != nil)==[LifeEvent.moved,.firstHouse,.rebuilt,.lostHome,.coveredWindows,.lampsAgain].contains(m.kind),
                       m.lot.map({lots.indices.contains($0)}) ?? true else {return false}
+                guard m.kind.correspondence==(m.note != nil) else {return false}
+                if let note=m.note {
+                    guard let since=l.continuity?.tick,let other=m.other,
+                          let peerStart=line.members[other].life?.continuity?.tick,
+                          let start=socialStart, note.sent>max(since,peerStart),
+                          note.valid(start,m.tick,m.day),
+                          m.kind == .sentNews ? (note.sent==m.tick && note.day==m.day):note.sent<m.tick
+                    else {return false}
+                }
                 if m.kind == .coveredWindows || m.kind == .lampsAgain {
                     guard let start=socialStart,m.tick>start else {return false}
                     let h=Horizons(days:m.day-1,era:3)
@@ -555,6 +577,16 @@ extension World {
                 return true
             }
             var t=first.tick,d=first.day
+            if let pending=l.continuity?.outgoing {
+                guard r.alive,peer(pending.to),line.members[pending.to].alive,
+                      let start=socialStart,pending.note.valid(start,tick,day),
+                      let recipient=line.members[pending.to].life,let continuity=recipient.continuity,
+                      continuity.tick<pending.note.sent,continuity.outgoing==nil,
+                      corresponding.insert(id).inserted,corresponding.insert(pending.to).inserted,
+                      pending.note.sent<=pending.last,pending.last<=tick,
+                      pending.matches(id,l.memories,recipient.memories)
+                else {return false}
+            }
             for (j,m) in l.memories.enumerated() {
                 if j>0 && [LifeEvent.arrived,.born,.continued].contains(m.kind) {return false}
                 guard valid(m),m.tick>=t,m.day>=d else {return false}

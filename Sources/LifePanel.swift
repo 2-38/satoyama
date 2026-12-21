@@ -1,20 +1,20 @@
 import AppKit
 
-private extension World {
+extension World {
     func lifeMember(_ id: Int?) -> Resident? {
         guard let id, let members = lineage?.members, members.indices.contains(id),
               members[id].id == id else { return nil }
         return members[id]
     }
 
-    var lifeRoster: [Int] {
+    fileprivate var lifeRoster: [Int] {
         people.compactMap { a in
             guard a.species == 0, let member = lifeMember(a.identity), member.alive else { return nil }
             return member.id
         }
     }
 
-    func lifeActor(_ id: Int?) -> Int? {
+    fileprivate func lifeActor(_ id: Int?) -> Int? {
         guard let id, lifeMember(id)?.alive == true else { return nil }
         return people.firstIndex { $0.species == 0 && $0.identity == id }
     }
@@ -49,6 +49,7 @@ extension Game {
 
     /// Following is visual only. Neither selection nor a historical visit writes a viewpoint or save.
     fileprivate func focusLifeMember(_ id: Int) {
+        if excursion?.letterActor != nil { finishExcursion() }
         let w = world
         guard let m = w.lifeMember(id) else { return }
         if let i = w.lifeActor(id), follow == i, renderer.underground.mode == 0 {
@@ -122,12 +123,13 @@ extension Game {
 /// Only stable resident IDs survive a frame. In particular, a past view never borrows a live biography.
 final class LifePanel: NSView {
     enum Page: Int, CaseIterable {
-        case now, memories, ties
+        case now, memories, ties, letters
         var title: String {
             switch self {
             case .now: return "いま"
             case .memories: return "記憶"
             case .ties: return "つながり"
+            case .letters: return "便り"
             }
         }
     }
@@ -218,6 +220,7 @@ final class LifePanel: NSView {
     }
 
     func dismiss(cancelJump: Bool) {
+        if let game, game.excursion?.letterActor != nil { game.finishExcursion() }
         let ownJump = awaiting?.request == game?.pendingMoment?.request && awaiting != nil
         archiveID = nil
         selectedID = nil
@@ -231,6 +234,7 @@ final class LifePanel: NSView {
     }
 
     func willScrub() {
+        if let game, game.excursion?.letterActor != nil { game.finishExcursion() }
         awaiting = nil
         arrived = nil
     }
@@ -398,7 +402,9 @@ final class LifePanel: NSView {
         arrived = (arrival.id, arrival.memory)
         page = .now
         savedOffset = 0
-        game.focusLifeMember(arrival.id)
+        if arrival.memory.note == nil || !showHandset(game,arrival.id) {
+            game.focusLifeMember(arrival.id)
+        }
     }
 
     // MARK: - Present the record at the displayed tick
@@ -413,14 +419,14 @@ final class LifePanel: NSView {
         let days = end - life.lastContact
         if life.lastContact >= life.changedAt {
             let when = life.lastContact == life.changedAt ? "その日" : "\(life.lastContact)日目"
-            return "人恋しくなった\n\(when)に交流した後も寂しさが残る"
+            return "人恋しくなった\n\(when)に顔を合わせた後も寂しさが残る"
         }
         // The first day is also the initial value for lastContact. It
         // does not, by itself, prove that an encounter took place.
         if life.lastContact == (life.memories.first?.day ?? life.purposeSince) {
-            return "人恋しくなった\n直近\(days)日間、交流の記録がない"
+            return "人恋しくなった\n直近\(days)日間、対面での交流記録がない"
         }
-        return "\(life.moodReason)\n最後の交流は\(life.lastContact)日目（\(days)日前）"
+        return "\(life.moodReason)\n最後の対面は\(life.lastContact)日目（\(days)日前）"
     }
 
     private func portrait(_ m: Resident, life: ResidentLife, in w: World) -> [Entry] {
@@ -526,7 +532,8 @@ final class LifePanel: NSView {
         }
         if let arrived, arrived.id == m.id, arrived.memory.tick == w.tick,
            life.memories.contains(arrived.memory) {
-            entries.insert(Entry(caption: "この時の記憶", heading: arrived.memory.text(in: w),
+            entries.insert(Entry(caption: arrived.memory.note == nil ? "この時の記憶" : "この時の便り",
+                                 heading: arrived.memory.text(in: w), body: arrived.memory.phoneLine,
                                  accent: .systemCyan), at: 0)
         }
         if life.achieved > 0 || !experience.isEmpty {
@@ -535,6 +542,61 @@ final class LifePanel: NSView {
                                  heading: heading, accent: .systemYellow, activities: experience))
         }
         return entries
+    }
+
+    // Present only memories that belong to the selected person at this
+    // instant. A correspondent may have read or written a reply that the
+    // selected person has not seen yet. Never borrow that event here.
+    private func letters(_ m:Resident,in w:World,game:Game)->[Entry] {
+        guard w.horizons.smartphone else {
+            return [Entry(caption:"便り",heading:"まだスマホのない時代です",
+                          body:"Z の年表でスマホが届く時期を確認できます。")]
+        }
+        let records=(m.life?.memories ?? []).reversed().filter{$0.note != nil && $0.tick<=w.tick}
+        if records.contains(where:{memoryStamps[$0.tick]==nil}) {
+            let timeline=SeasonTimeline(game.archive.world,game.archive.commands)
+            for event in records {
+                memoryStamps[event.tick]=timeline?.stamp(event.tick) ?? "\(event.day)日目"
+            }
+        }
+        var rows=[Entry]()
+        for event in records {
+            let selected=event.tick==w.tick
+            let caption=memoryStamps[event.tick] ?? "\(event.day)日目"
+            let exact=event.tick >= (game.archive.migration?.world.tick ?? 0)
+            let sent=event.kind == .sentNews || event.kind == .sentReply
+            rows.append(Entry(caption:caption+(selected ? "　この時刻":""),
+                              heading:event.text(in:w),body:event.phoneLine,
+                              accent:sent ? .systemMint:.systemCyan,link:!selected && exact ? .visit(event):nil))
+        }
+        if rows.isEmpty {
+            rows.append(Entry(caption:"スマホの便り",heading:"この人の便りはまだありません",
+                              body:"夜、別の家で暮らす家族や親しい人に、近況を知らせることがあります。"))
+        }
+        // Keep a short route into this part of the village even if the
+        // selected person has no mail. The chooser contains names only.
+        let recent=w.lifeRoster.compactMap { id->(Resident,Int)? in
+            guard id != m.id,let person=w.lifeMember(id),
+                  let last=person.life?.memories.last(where:{$0.note != nil && $0.tick<=w.tick}) else {return nil}
+            return (person,last.tick)
+        }.sorted{$0.1 != $1.1 ? $0.1>$1.1:$0.0.id<$1.0.id}
+        for (person,_) in recent.prefix(4) {
+            rows.append(Entry(caption:"最近、便りを交わした人",heading:person.name,link:.relative(person.id)))
+        }
+        return rows
+    }
+
+    private func showHandset(_ game:Game,_ id:Int)->Bool {
+        let w=game.world
+        guard game.canVisitRoom,game.replay != nil,let i=w.lifeActor(id),
+              let lot=w.people[i].passage?.lot,let floor=HouseLayout(w,lot)?.floor(for:i),
+              let room=RoomPlan(w,HouseVisit(lot:lot,floor:floor)),let seat=room.mats.first(where:{$0.index==i}),
+              let point=room.observing(w,seat,close:false),point.object == .smartphone else {return false}
+        // This brief room view belongs to N. Starting a normal excursion
+        // would dismiss the panel and lose its saved selection and scroll.
+        game.releaseFollow()
+        game.excursion=Excursion(destination:.home(point.place),lens:point.lens,letterActor:id)
+        return true
     }
 
     private func memories(_ life: ResidentLife, in w: World, game: Game) -> [Entry] {
@@ -637,7 +699,8 @@ final class LifePanel: NSView {
         if page == .ties {
             rows = ties(m, in: w)
         } else if let life = m.life, let start = w.lifeStart, w.tick >= start {
-            rows = page == .now ? portrait(m, life: life, in: w) : memories(life, in: w, game: game)
+            if page == .letters {rows=letters(m,in:w,game:game)}
+            else {rows = page == .now ? portrait(m, life: life, in: w) : memories(life, in: w, game: game)}
         } else {
             let why: String
             if w.season == nil {
@@ -895,7 +958,7 @@ final class LifePanel: NSView {
         }
         subtitle.frame = NSRect(x: inset, y: row + step + (compact ? 3 : 7) * k, width: span, height: 20 * k)
         let tabsY = subtitle.frame.maxY + (compact ? 2 : 5) * k
-        let tabWidth = (span - gap * 2) / 3
+        let tabWidth = (span - gap * CGFloat(tabs.count-1)) / CGFloat(tabs.count)
         for (i, button) in tabs.enumerated() {
             let selected = i == page.rawValue
             button.frame = NSRect(x: inset + (tabWidth + gap) * CGFloat(i), y: tabsY, width: tabWidth, height: 30 * k)

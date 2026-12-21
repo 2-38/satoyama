@@ -63,6 +63,7 @@ struct Horizons:Equatable {
     // One use per stable time window. Caller checks age and actual posture.
     // Hash identity with the elapsed block, so late arrivals can pick up
     // the same activity and replay at any speed shows the same object.
+    static let phoneAge=12
     static let session=12*600
     func indoorActivity(_ person:Person,at elapsed:Int,goal:LifeGoal?=nil)->DomesticActivity {
         guard eligible,person.species==0,let id=person.identity else {return .idle}

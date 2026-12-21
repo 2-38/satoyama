@@ -50,6 +50,7 @@ struct LifeDirection:Codable,Equatable {
 struct LifeContinuity:Codable,Equatable {
     let tick,day:Int
     var other:FeelingTrace?
+    var outgoing:PendingNote?
     // One bit per quarter of a personal year, not calendar seasons.
     var quarters:UInt8=0
     // Only people who have not reached adulthood during my observation

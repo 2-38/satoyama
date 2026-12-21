@@ -224,6 +224,7 @@ class Renderer {
     var monitorChannel:Lookout?
     var phone:VillagePhone?
     private var phoneDisplay=PhoneDisplay()
+    private(set) var handsetNotes=HandsetNotes()
     private var outdoor:Renderer?
     private var received:(post:Lookout,tick:Int)?
     private(set) var monitorTexture:MTLTexture?
@@ -609,7 +610,7 @@ class Renderer {
     }
     func endMonitor() {
         monitorChannel=nil;received=nil;monitorTexture=nil;outdoor=nil;monitorFrames=0
-        phone=nil;phoneDisplay=PhoneDisplay()
+        phone=nil;phoneDisplay=PhoneDisplay();handsetNotes=HandsetNotes()
     }
 
     // At most one image per simulated tick (10 Hz at 1x). A paused image
@@ -771,6 +772,7 @@ class Renderer {
         let interior=picture==nil && compareLineage==nil && underground.mode==0 && globe==nil ?
             visiting.flatMap{RoomPlan(world,$0)}:nil
         let screen=receive(world,interior)
+        let letters=handsetNotes.screens(device,world,interior,camera.eye,fraction)
         if interior==nil {openRoom=nil}
         #endif
         let extended=(airborne || (showLandscape && world.season != nil)) && !world.setting.volcano &&
@@ -1667,6 +1669,10 @@ class Renderer {
                 }
                 #if !SAVER
                 if let screen {display(screen,e,world)}
+                for (panel,tile) in letters {
+                    let facing=sat(dot(normalize(camera.eye-panel.center),panel.normal))
+                    pixels(e,tile,panel.center,panel.x,panel.y,F(0,0,facing,1))
+                }
                 #endif
                 let layers=power>0 && portraitPass != nil && globe==nil && u.dive.x<=0
                 if saver.x != 0 && portraitPass != nil && globe==nil {

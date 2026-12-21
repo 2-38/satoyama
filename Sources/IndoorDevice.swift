@@ -18,7 +18,7 @@ struct IndoorDevice {
 
     static func minimumAge(_ activity:DomesticActivity)->Int {
         switch activity {
-        case .smartphone,.notebook:return 12
+        case .smartphone,.notebook:return Horizons.phoneAge
         case .letter,.book:return 6
         case .idle:return 0
         }

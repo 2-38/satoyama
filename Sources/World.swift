@@ -701,6 +701,7 @@ struct World:Codable {
             if season?.changedPulse==true {introduceCompanions()}
             stepWagtails()
             observeEvening()
+            exchangeNews()
         }
     }
 }

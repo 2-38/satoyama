@@ -94,7 +94,7 @@ struct PhoneDisplay {
     mutating func load(_ device:MTLDevice,_ phone:VillagePhone,_ world:World,_ fraction:Float)->Bool {
         guard let info=PhoneReadout(phone,world,fraction) else {return false}
         if info==recent && image != nil {return true}
-        guard let texture=PhoneArt.paint(info,device) else {return false}
+        guard let texture=PhoneArt.paint(device,draw:{$0.compose(info)}) else {return false}
         recent=info;image=texture
         return true
     }
@@ -104,11 +104,10 @@ struct PhoneDisplay {
 // remain immutable while a previous command buffer is reading them.
 private struct PhoneArt {
     let c:CGContext
-    let info:PhoneReadout
     typealias Color=UInt32
     let wood:Color=0x133d39,ink:Color=0x11312e,slate:Color=0x426764
     let jade:Color=0x086756,orange:Color=0xb0481b,cream:Color=0xf9f8f1
-    static func paint(_ data:PhoneReadout,_ device:MTLDevice)->MTLTexture? {
+    static func paint(_ device:MTLDevice,draw:(PhoneArt)->Void)->MTLTexture? {
         let w=800,h=1680
         let s=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false)
         s.usage = .shaderRead;s.storageMode = .shared
@@ -119,7 +118,7 @@ private struct PhoneArt {
               let pixels=canvas.data else {return nil}
         canvas.translateBy(x:0,y:CGFloat(h))
         canvas.scaleBy(x:2,y:-2)
-        PhoneArt(c:canvas,info:data).compose()
+        draw(PhoneArt(c:canvas))
         frame.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:pixels,bytesPerRow:w*4)
         return frame
     }
@@ -153,7 +152,7 @@ private struct PhoneArt {
         c.textPosition=CGPoint(x:x-align*box.width-box.minX,y:y+box.midY)
         CTLineDraw(line,c)
     }
-    func banner() {
+    func banner(_ info:PhoneReadout) {
         let night=info.night
         fill(CGRect(x:0,y:0,width:400,height:186),0,night ? 0x11243a:0x145253)
         if night {
@@ -200,10 +199,10 @@ private struct PhoneArt {
         }
     }
 
-    func vehicle(_ x:CGFloat,_ y:CGFloat,_ plane:Bool) {
+    func vehicle(_ x:CGFloat,_ y:CGFloat,_ plane:Bool,east:Bool) {
         c.saveGState();defer {c.restoreGState()}
         c.translateBy(x:x,y:y)
-        c.scaleBy(x:info.east ? 1:-1,y:1)
+        c.scaleBy(x:east ? 1:-1,y:1)
         if plane {
             fill(CGRect(x:-22,y:-9,width:44,height:19),9,ink)
             fill(CGRect(x:6,y:-6,width:11,height:9),4,0xa7dacd)
@@ -224,7 +223,7 @@ private struct PhoneArt {
         }
     }
 
-    func map() {
+    func map(_ info:PhoneReadout) {
         let air=info.page == .air
         text(air ? "電動の小型機":"山あい線",27,256,22,slate)
         text(info.kind,373,256,20,jade,1)
@@ -252,7 +251,7 @@ private struct PhoneArt {
         if info.marker<=150 {
             let dx=CGFloat(info.marker)
             let altitude:CGFloat=air ? sin((dx+150)/300*CGFloat.pi)*40+9:0
-            vehicle(200+dx,y-4-altitude,air)
+            vehicle(200+dx,y-4-altitude,air,east:info.east)
         }
         text(info.showing,26,478,28,ink)
         text(info.note,27,542,22,slate)
@@ -260,7 +259,7 @@ private struct PhoneArt {
         text(info.unit,info.value.count==1 ? 84:133,618,24,orange)
         text(info.sub,28,668,19,slate,0,false)
     }
-    func camera() {
+    func camera(_ info:PhoneReadout) {
         text(info.showing,27,243,22,slate)
         fill(VillagePhone.movie,0,ink)
         text(info.note,200,527,31,ink,0.5)
@@ -273,13 +272,115 @@ private struct PhoneArt {
         }
         text(info.sub,200,665,19,slate,0.5,false)
     }
-    func compose() {
+    func compose(_ info:PhoneReadout) {
         fill(CGRect(x:0,y:0,width:400,height:840),0,cream)
-        banner()
-        if info.page == .street {camera()} else {map()}
+        banner(info)
+        if info.page == .street {camera(info)} else {map(info)}
         fill(VillagePhone.action,35,jade)
         text(info.page.action,193,VillagePhone.action.midY,25,cream,0.5)
         line([CGPoint(x:329,y:728),CGPoint(x:337,y:736),CGPoint(x:329,y:744)],3.5,cream)
         fill(CGRect(x:146,y:812,width:108,height:5),2.5,ink)
+    }
+}
+
+// Only a foreground interior has a handset surface. The drawing is derived
+// from the owner's memories as they stand in the world currently on screen.
+struct HandsetNotes {
+    struct Face:Equatable {
+        let note:VillageNote,kind:LifeEvent
+        let name,clock:String
+        let day:Int
+        var author:Bool {kind == .sentNews || kind == .readReply}
+        var answered:Bool {kind == .sentReply || kind == .readReply}
+    }
+    private var textures=[Int:(Face,MTLTexture)]()
+    var activeIDs:Set<Int> {Set(textures.keys)}
+
+    mutating func screens(_ device:MTLDevice,_ w:World,_ room:RoomPlan?,_ eye:V,_ fraction:Float)
+        ->[(DeskScreen,MTLTexture)] {
+        guard let room,w.horizons.smartphone else {
+            if !textures.isEmpty {textures.removeAll()}
+            return []
+        }
+        var kept=[Int:(Face,MTLTexture)](),draws=[(DeskScreen,MTLTexture)]()
+        for seat in room.mats {
+            let p=w.people[seat.index]
+            guard p.passage?.inside==true,let resident=w.resident(p),
+                  let event=resident.life?.memories.last(where:{$0.note != nil}),
+                  event.day==w.day,event.tick<=w.tick,let note=event.note,
+                  let other=w.lifeMember(event.other),
+                  let action=RoomActivity(room,w,seat,fraction),action.choice == .smartphone,
+                  action.interest>0.96,!action.arriving else {continue}
+            let pose=DomesticPose(w,seat.index,fraction,action.settled,action.resting,
+                                  activity:action.choice,intensity:action.interest)
+            guard let screen=DeskScreen(handheld:pose,seat,room.shell),
+                  distance(eye,screen.center)<4,dot(eye-screen.center,screen.normal)>0.007 else {continue}
+            let face=Face(note:note,kind:event.kind,name:other.name,clock:w.clockLabel,day:event.day)
+            let id=resident.id
+            if let entry=textures[id],entry.0==face {kept[id]=entry}
+            else if let texture=PhoneArt.paint(device,draw:{$0.composeLetter(face)}) {
+                kept[id]=(face,texture)
+            }
+            if let frame=kept[id]?.1 {draws.append((screen,frame))}
+        }
+        textures=kept
+        return draws
+    }
+}
+
+private extension PhoneArt {
+    func composeLetter(_ face:HandsetNotes.Face) {
+        let white:Color=0xf8f7ef,lime:Color=0xcce4ba
+        fill(CGRect(x:0,y:0,width:400,height:840),0,0x102d35)
+        // A small dusk landscape on the message paper.
+        dot(320,301,31,0xf9d899)
+        dot(331,286,25,0x102d35)
+        for j in 0..<3 {
+            c.move(to:CGPoint(x:0,y:500))
+            for i in 0...80 {
+                let x=CGFloat(i*5)
+                let h=270+72*CGFloat(j)+x*0.06
+                let m=h+30*sin(x/77+CGFloat(j)*1.8)+12*sin(x/33)-3*sin(x*0.7)
+                c.addLine(to:CGPoint(x:x,y:m))
+            }
+            c.addLine(to:CGPoint(x:400,y:840));c.addLine(to:CGPoint(x:0,y:840));c.closePath()
+            let hills:[Color]=[0x20525b,0x153c43,0x0e242a]
+            c.setFillColor(color(hills[j]));c.fillPath()
+        }
+        text(face.clock,30,35,21,white)
+        fill(CGRect(x:159,y:18,width:82,height:22),11,0x06141b)
+        dot(230,29,5,0x304250)
+        fill(CGRect(x:332,y:26,width:35,height:16),5,white)
+        fill(CGRect(x:335,y:29,width:29,height:10),2,wood)
+        fill(CGRect(x:336,y:30,width:21,height:8),2,lime)
+        fill(CGRect(x:368,y:31,width:3,height:6),1,white)
+        line([CGPoint(x:43,y:86),CGPoint(x:30,y:99),CGPoint(x:43,y:112)],4,white)
+        text(face.name,200,102,32,white,0.5)
+        for i in 0..<3 {dot(342+CGFloat(i)*11,99,3.1,white)}
+        fill(CGRect(x:20,y:148,width:360,height:1.5),0,0x386268)
+        text("\(face.note.day)日目",200,202,21,0xc7dcd5,0.5)
+        func words(_ lines:[String],_ mine:Bool,_ y:CGFloat) {
+            let x:CGFloat=mine ? 78:22
+            let paper:Color=mine ? lime:white
+            fill(CGRect(x:x,y:y,width:300,height:130),28,paper)
+            let tail=x+(mine ? 298:2)
+            dot(tail,y+27,10,paper)
+            dot(tail+(mine ? 8:-8),y+20,5,paper)
+            for (i,s) in lines.enumerated() {
+                text(s,x+20,y+44+CGFloat(i)*43,25,ink,0,false)
+            }
+        }
+        words(face.note.message,face.author,263)
+        if face.answered {
+            text(face.day==face.note.day ? "返信":"\(face.day)日目に"+(face.author ? "読んだ返事":"返信"),
+                 200,458,20,0xc7dcd5,0.5,false)
+            words(face.note.reply,!face.author,508)
+        }
+        fill(CGRect(x:22,y:702,width:356,height:68),34,0x254049)
+        text("メッセージ",48,736,22,0xb5ccc5,0,false)
+        dot(341,736,23,0x8dcac3)
+        line([CGPoint(x:331,y:738),CGPoint(x:341,y:727),CGPoint(x:351,y:738)],3,ink)
+        line([CGPoint(x:341,y:727),CGPoint(x:341,y:747)],3,ink)
+        fill(CGRect(x:134,y:806,width:132,height:6),3,white)
     }
 }

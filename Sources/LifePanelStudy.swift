@@ -350,16 +350,16 @@ func lifePanelStudy(_ r: Renderer) throws {
     lonely.purposeSince = 58
     lonely.changedAt = 65
     lonely.lastContact = 40
-    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("直近30日間、交流の記録がない"))
+    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("直近30日間、対面での交流記録がない"))
     lonely.lastContact = 44
-    Study.require(LifePanel.feelingReason(lonely, on: 65).contains("最後の交流は44日目（21日前）"))
-    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("最後の交流は44日目（26日前）"))
+    Study.require(LifePanel.feelingReason(lonely, on: 65).contains("最後の対面は44日目（21日前）"))
+    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("最後の対面は44日目（26日前）"))
     lonely.finalDay = 69
-    Study.require(LifePanel.feelingReason(lonely, on: 700).contains("最後の交流は44日目（25日前）"))
+    Study.require(LifePanel.feelingReason(lonely, on: 700).contains("最後の対面は44日目（25日前）"))
     lonely.lastContact = 65
-    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("その日に交流した後も寂しさが残る"))
+    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("その日に顔を合わせた後も寂しさが残る"))
     lonely.lastContact = 68
-    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("68日目に交流した後も寂しさが残る"))
+    Study.require(LifePanel.feelingReason(lonely, on: 70).contains("68日目に顔を合わせた後も寂しさが残る"))
     Study.require(panel.renderedText.joined().contains("\(life.progress) / \(life.target)\(life.goal.unit)"))
     checkPurpose(life)
     checkLayout()

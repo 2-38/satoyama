@@ -63,6 +63,7 @@ import Foundation
             try lifetimes(seed,years)
             return
         }
+        if CommandLine.arguments.contains("--letters") {try letterTests();return}
         if CommandLine.arguments.contains("--horizons") {try horizonsTests(long:CommandLine.arguments.contains("--many"));return}
         if CommandLine.arguments.contains("--daily-life") {try dailyLifeTests();return}
         if CommandLine.arguments.contains("--river-life") {try riverTests();return}

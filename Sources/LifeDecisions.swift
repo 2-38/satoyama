@@ -96,8 +96,10 @@ extension World {
             if prior.alive && !member.alive {
                 line.members[id].life?.newYear(day)
                 line.members[id].life?.finalDay=day
+                line.members[id].life?.continuity?.outgoing=nil
                 for k in line.members.indices where line.members[k].alive {
                     let r=line.members[k]
+                    if r.life?.continuity?.outgoing?.to==id {line.members[k].life?.continuity?.outgoing=nil}
                     guard prior.familyOf(k) || (r.life?.trust(id) ?? 0)>=32 else {continue}
                     line.members[k].life?.remember(.bereaved,tick,day,other:id)
                     if r.age(familyTime)>=12,r.life?.goal != .family,hasKin(r,line) {
