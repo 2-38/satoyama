@@ -108,12 +108,7 @@ extension Game {
     func beginWorld(at date:Date?=nil,zone:TimeZone = .current){
         guard let g=creation,let r=regionPreview else{return}
         requestID=UUID()
-        var setting=Setting()
-        setting.coastline=r.waterFraction>0.025 && r.waterFraction<0.998
-        setting.volcano=volcanic
-        setting.terrain=r.name=="広島湾" ? 1:r.name=="函館湾" ? 2:0
-        setting.latitude=r.lat;setting.climate=r.climate
-        setting.altitude=Float(r.heights.reduce(0){$0+max($1,0)})/Float(r.heights.count)
+        let setting=r.villageSetting(volcanic:volcanic)
         // Legacy glass and terrain fixtures intentionally use classic time.
         // A dated study follows the same natural calendar as a new game.
         let next=testing && date==nil ? Archive(seed:g.seed,setting:setting,region:r):

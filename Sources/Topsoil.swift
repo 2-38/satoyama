@@ -34,7 +34,7 @@ struct SoilWindow {
 
 final class Topsoil {
     let ridges:[MTLTexture]
-    let pipeline,atCave,shadow:MTLRenderPipelineState
+    private let pipeline,atCave,shadow:MTLRenderPipelineState?
     #if DETAIL_STUDY
     var disabled=false,all=false,flat=false
     var inspect=false
@@ -44,8 +44,16 @@ final class Topsoil {
         let loader=MTKTextureLoader(device:device)
         ridges=try ["forest_ground_04","grass_path_2","stony_dirt_path"].map { name in
             let path=assets.appendingPathComponent(name+"_disp_2k.jpg")
+            #if MOBILE
+            return try loader.newTexture(cgImage:SurfaceBank.image(path,size:768),options:[.SRGB:false,.generateMipmaps:true])
+            #else
             return try loader.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true])
+            #endif
         }
+        #if targetEnvironment(simulator)
+        // Simulator has no hardware tessellator. Keep the continuous original grid.
+        pipeline=nil;atCave=nil;shadow=nil
+        #else
         let desc=MTLRenderPipelineDescriptor()
         let constants=MTLFunctionConstantValues()
         var figures=false
@@ -78,6 +86,7 @@ final class Topsoil {
         desc.fragmentFunction=nil
         desc.colorAttachments[0].pixelFormat = .invalid
         shadow=try device.makeRenderPipelineState(descriptor:desc)
+        #endif
     }
 
     // Both sides of each edge evaluate the exact same integer half-cell.
@@ -92,7 +101,7 @@ final class Topsoil {
         #else
         let cull=true
         #endif
-        guard let grid=batch.groundGrid,u.cave.x==0 else {return nil}
+        guard let pipeline,let atCave,let shadow,let grid=batch.groundGrid,u.cave.x==0 else {return nil}
         // The near sun pass runs before the mirrors. Uniforms may still
         // describe a reflected eye here, while the displacement mip and
         // tessellation factors must both match the primary camera.

@@ -397,28 +397,7 @@ extension Game {
         return (origin,normalize(V(q.x,q.y,q.z)/q.w-origin))
     }
     private func lotHeight(_ j:Int,_ p:P)->Float? {
-        let c=world.site(j), a=abs(p-c)
-        if a.x>4 || a.y>4 {return nil}
-        if let house=HomeEnvelope(world,j) {
-            guard a.x<=house.halfX,a.y<=house.halfZ else {return nil}
-            let local=c.y>0 ? c-p:p-c
-            return world.detachedRoofHeight(at:j,local:local).map{$0+0.56}
-        }
-        if a.x>3.37 || a.y>3.08 { return nil }
-        let lot=world.lots[j]
-        if lot.work>0 && (lot.plan == .flat || lot.plan == .tower) {
-            let floors=lot.plan.floors(at:j)
-            let built=min(floors,Int(world.constructed(lot,j)*Float(floors+1)))
-            return 0.56+Float(built)*2.85+1.05
-        }
-        switch lot.use {
-        case .home,.shop:return 5.2-a.y*0.55
-        case .mill:return 6.3
-        case .flat:return 9.2
-        case .tower:return Float(lot.use.floors(at:j))*2.85+0.56
-        case .farm:return 1.1
-        case .vacant:return lot.work>0 ? 3.5:0.56
-        }
+        world.roofHeight(j,p)
     }
     func pick(_ e:NSEvent,allowBuildings:Bool?=nil)->P? {
         let (origin,d)=ray(e)

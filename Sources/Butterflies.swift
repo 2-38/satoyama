@@ -14,7 +14,7 @@ extension Critter {
         default:return 0.24
         }
     }
-    func inspection(_ w:World,_ t:Float,_ roots:[P]=[],_ cover:[F]=[])->Camera {
+    func inspection(_ w:World,_ t:Float,_ roots:[P]=[],_ cover:[F]=[],framing:Float=1)->Camera {
         let f=size(w.wildTime)
         let preset:V
         switch species {
@@ -28,7 +28,7 @@ extension Critter {
         case .hare:preset=V(0.97,0.24,0.865)
         }
         let center=focus(t,in:w)
-        var view=Camera(center:center,yaw:heading+preset.x,pitch:preset.y,radius:max(closestLens,f*preset.z))
+        var view=Camera(center:center,yaw:heading+preset.x,pitch:preset.y,radius:max(closestLens,f*preset.z)*framing)
         if species == .fish {
             // Face the deep channel on the outside of a bend so a
             // boulder at the bank cannot cover the subject on entry.
@@ -139,13 +139,13 @@ extension Critter {
 }
 #if !SAVER
 extension Renderer {
-    func wildlifeLens(_ a:Critter,_ w:World)->Camera {
+    func wildlifeLens(_ a:Critter,_ w:World,framing:Float=1)->Camera {
         var objects=[F]()
         let range:Float=a.species == .fox || a.species == .heron ? 2.1:1.0
         if a.species == .fox || a.species == .hare || a.species == .sparrow || a.species == .heron {
-            objects=wildlifeCover(w,a.focus(w.seconds,in:w),range)
+            objects=wildlifeCover(w,a.focus(w.seconds,in:w),range*framing)
         }
-        return a.inspection(w,w.seconds,groveRoots,objects)
+        return a.inspection(w,w.seconds,groveRoots,objects,framing:framing)
     }
     // Check the same attached foliage that is actually in the scene. Tree
     // bases alone cannot distinguish a bare trunk from a bat inside a crown.
@@ -197,6 +197,8 @@ extension Renderer {
         return index
     }
 }
+#endif
+#if !SAVER && !MOBILE
 extension Game {
     func selectedBranch(_ w:World)->Branch? {
         let entries=w.ecology.lineages

@@ -43,10 +43,32 @@ final class Atlas {
     }
     func global(_ device:MTLDevice,queue:MTLCommandQueue?=nil)->MTLTexture {
         if let texture {return texture}
-        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:10800,height:5400,mipmapped:true)
+        #if MOBILE
+        // Level 0 of the desktop atlas is wider than the simulator's 8192
+        // limit. Start the orbital display at level 1. Keep the original
+        // memory-mapped elevations untouched for terrain and replay.
+        let width=5400,height=2700
+        var pixels=[UInt8](repeating:0,count:width*height)
+        data.withUnsafeBytes { raw in
+            let src=raw.bindMemory(to:UInt8.self)
+            for y in 0..<height {
+                let line=y*2*10800
+                for x in 0..<width {
+                    let i=line+2*x
+                    let a=UInt16(src[i])+UInt16(src[i+1])
+                    let b=UInt16(src[i+10800])+UInt16(src[i+10801])
+                    pixels[y*width+x]=UInt8((a+b+2)/4)
+                }
+            }
+        }
+        #else
+        let width=10800,height=5400
+        let pixels=data
+        #endif
+        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:width,height:height,mipmapped:true)
         desc.storageMode = .shared
         let t=device.makeTexture(descriptor:desc)!
-        data.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,10800,5400),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:10800)}
+        pixels.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:width)}
         if let q=queue ?? device.makeCommandQueue(),let c=q.makeCommandBuffer(),let b=c.makeBlitCommandEncoder() {
             b.generateMipmaps(for:t);b.endEncoding();c.commit()
             if queue==nil {c.waitUntilCompleted()}
@@ -61,7 +83,7 @@ final class Atlas {
         r.heights.map{Float($0)}.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,288,144),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:288*4)}
         return t
     }
-    #if !SAVER
+    #if !SAVER && !MOBILE
     func read(_ url:String) async throws -> Data {
         var request=URLRequest(url:URL(string:url)!)
         request.timeoutInterval=12
@@ -127,7 +149,7 @@ final class Atlas {
     #endif
 }
 
-#if !SAVER
+#if !SAVER && !MOBILE
 // Only fixed public coordinates. This test never reads the active player slot.
 func coverageStudy() {
     let finished=DispatchSemaphore(value:0)

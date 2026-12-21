@@ -16,6 +16,16 @@ struct Region:Codable {
     var climate:Climate?
     var source:String?
     var waterFraction:Float {Float(heights.filter{$0<0}.count)/Float(heights.count)}
+    // Keep the climate, coastline and elevation identical on both platforms.
+    func villageSetting(volcanic:Bool=false)->Setting {
+        var setting=Setting()
+        setting.coastline=waterFraction>0.025 && waterFraction<0.998
+        setting.volcano=volcanic
+        setting.terrain=name=="広島湾" ? 1:name=="函館湾" ? 2:0
+        setting.latitude=lat;setting.climate=climate
+        setting.altitude=Float(heights.reduce(0){$0+max($1,0)})/Float(heights.count)
+        return setting
+    }
     static func japan(_ north:Bool)->Region {
         let key=north ? "hakodate":"hiroshima"
         var region:Region=assetJSON(key)

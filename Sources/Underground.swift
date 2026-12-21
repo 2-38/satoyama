@@ -30,7 +30,11 @@ struct Subsurface: Codable {
     }
 }
 
+#if os(iOS)
+import UIKit
+#else
 import AppKit
+#endif
 import MetalKit
 extension Renderer {
     func scaleOverlay(_ w:Int,_ h:Int,_ world:World)->MTLTexture {
@@ -39,10 +43,16 @@ extension Renderer {
         let ratio=CGFloat(h)/1080
         let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.scaleBy(x:ratio,y:ratio)
+        #if os(iOS)
+        UIGraphicsPushContext(ctx)
+        let font=UIFont.monospacedDigitSystemFont(ofSize:22,weight:.semibold)
+        let attrs:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:UIColor.white]
+        #else
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current=NSGraphicsContext(cgContext:ctx,flipped:false)
         let font=NSFont.monospacedDigitSystemFont(ofSize:22,weight:.semibold)
         let attrs:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:NSColor.white]
+        #endif
         func entry(_ text:String,_ y:CGFloat,_ gold:Bool=false){
             let rect=CGRect(x:50,y:y-21,width:375,height:42)
             ctx.setFillColor(red:0.045,green:0.061,blue:0.078,alpha:0.81)
@@ -80,7 +90,11 @@ extension Renderer {
             entry(String(format:"自然降水の海由来分 %.2f",a.fromSea),772)
         }
         }
+        #if os(iOS)
+        UIGraphicsPopContext()
+        #else
         NSGraphicsContext.restoreGraphicsState()
+        #endif
         let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         desc.storageMode = .shared
         let tex=device.makeTexture(descriptor:desc)!

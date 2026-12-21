@@ -192,6 +192,11 @@ enum Airliners {
         return Camera(center:aim,yaw:atan2(ray.x,ray.z),pitch:tilt,radius:radius*len)
     }
 
+    #if MOBILE
+    // Shared immutable vertices for portrait framing and its fit check.
+    static func silhouette(_ design:Design,level:Int=0)->[Vertex] { library(design,level).points }
+    #endif
+
     static func draw(_ m:Mesh,_ w:World,_ camera:Camera,_ fraction:Float=1) {
         guard let f=flight(w,fraction) else {return}
         let range=distance(camera.eye,f.center)/f.design.length

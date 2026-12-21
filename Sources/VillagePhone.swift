@@ -19,6 +19,7 @@ struct VillagePhone {
             case .air:return "機内から見る"
             }
         }
+        #if !MOBILE
         var lens:TownLens {
             switch self {
             case .rail:return .railway
@@ -26,6 +27,7 @@ struct VillagePhone {
             case .air:return .shuttle
             }
         }
+        #endif
         static func pages(_ w:World)->[Page] {
             guard w.horizons.smartphone else {return []}
             return w.horizons.airShuttle ? [.rail,.street,.air]:[.rail,.street]
@@ -71,6 +73,7 @@ struct VillagePhone {
     }
 }
 
+#if !MOBILE
 extension Game {
     func findPhone() {
         guard canVisitRoom,world.horizons.smartphone else {return}
@@ -171,3 +174,4 @@ extension Game {
         return when+"スマホ　"+phone.page.title+"　Tab ページ"+arrows+action+"　Esc 戻る"
     }
 }
+#endif

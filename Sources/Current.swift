@@ -417,13 +417,17 @@ struct WaterSheet {
 // Factor 1 on the perimeter meets the ordinary river exactly. The
 // height function stays the same on both sides and at all distances.
 final class Capillary {
-    let pipeline:MTLRenderPipelineState
+    private let pipeline:MTLRenderPipelineState?
     #if DETAIL_STUDY
     var stats=(tiles:0,patches:0,estimate:0,peak:0)
     var measure=false
     var disabled=false,flat=false
     #endif
     init(_ d:MTLDevice,_ library:MTLLibrary) throws {
+        #if targetEnvironment(simulator)
+        // WaterSheet will keep these cells in its ordinary indexed draw.
+        pipeline=nil
+        #else
         let desc=MTLRenderPipelineDescriptor()
         desc.vertexFunction=library.makeFunction(name:"rippleVS")
         desc.fragmentFunction=library.makeFunction(name:"streamFS")
@@ -437,6 +441,7 @@ final class Capillary {
         desc.isTessellationFactorScaleEnabled=false
         desc.maxTessellationFactor=32
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
+        #endif
     }
 
     static func close(_ id:UInt16,_ eye:V,_ sector:Int)->Bool {
@@ -466,6 +471,7 @@ final class Capillary {
     // The arrays of tile IDs fit in a Metal page. Vertex buffer 0
     // contains only indices in the current sector, ordered as on land.
     func draw(_ encoder:MTLRenderCommandEncoder,_ ids:[UInt16],_ sea:Bool,_ view:ViewCone)->Bool {
+        guard let pipeline else {return false}
         let count=ids.count*256
         guard count>0,let buffer=encoder.device.makeBuffer(length:count*12,options:.storageModeShared) else {return false}
         let data=buffer.contents().bindMemory(to:UInt16.self,capacity:6*count)

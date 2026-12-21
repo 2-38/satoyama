@@ -479,6 +479,12 @@ extension ResidentLife {
 }
 
 extension World {
+    func lifeMember(_ id: Int?) -> Resident? {
+        guard let id, let members = lineage?.members, members.indices.contains(id),
+              members[id].id == id else { return nil }
+        return members[id]
+    }
+
     // Reject partial or cross-wired state before anyone indexes a relative,
     // seeks into the archive, or advances a damaged life by even one step.
     var validResidentLives:Bool {

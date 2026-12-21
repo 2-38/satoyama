@@ -30,9 +30,10 @@ vertex PoolPoint poolVS(uint id [[vertex_id]],uint k [[instance_id]],
     return {surfacePosition(p,u),p,site};
 }
 
-fragment half4 poolFS(PoolPoint in [[stage_in]],half4 gravel [[color(0)]],
+fragment half4 poolFS(PoolPoint in [[stage_in]],BEHIND(gravel),
                       constant U& u [[buffer(1)]],constant float4 *events [[buffer(3)]],
                       texture2d<float> parcel [[texture(29)]],texture2d<float> glass [[texture(30)]]) {
+    LOAD_BEHIND(gravel)
     float3 p=in.p;
     float2 q=p.xz;
     float4 wear=roadSurface(q,u,parcel);
@@ -125,8 +126,9 @@ vertex Bead splashVS(uint id [[vertex_id]],uint particle [[instance_id]],
     float3 normal=normalize(local-axis*dot(local,axis)*(elongate/(1.+elongate)));
     return {surfacePosition(p,u),p,normal,hit.xy};
 }
-fragment half4 splashFS(Bead in [[stage_in]],half4 backdrop [[color(0)]],
+fragment half4 splashFS(Bead in [[stage_in]],BEHIND(backdrop),
                          constant U& u [[buffer(1)]],texture2d<float> paths [[texture(29)]]) {
+    LOAD_BEHIND(backdrop)
     float2 source=in.origin;
     float margin=abs(source.x-flowCenter(source.y))+.13*sin(source.y*1.7);
     if(u.screen.w<3. && (margin<2.62 || abs(source.x)<3.46 || roadSurface(source,u,paths).w<.58))discard_fragment();

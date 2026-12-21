@@ -276,8 +276,22 @@ class Renderer {
         return objects
     }
     var maps=[MTLTexture]()
+    #if MOBILE
+    private let surfaceBank:MTLTexture
+    #endif
+    // Paired with DETAIL_SLOT in Scene.msl.
+    private func detailSlot(_ slot:Int)->Int {
+        #if MOBILE
+        return slot-20
+        #else
+        return slot
+        #endif
+    }
     var color,depth,ref,refDepth,shade:MTLTexture!
     private var waterMirror,waterDepth,solarDepth,bedImage:MTLTexture?
+    #if targetEnvironment(simulator)
+    private var behindImage:MTLTexture?
+    #endif
     private struct WeatherBlendKey:Equatable {
         let seed:UInt64,era:Int,volcano:Bool,coastline:Bool,wilderness:Bool,underground:Int,globe:Bool
     }
@@ -438,7 +452,18 @@ class Renderer {
         modules+=["Voyage.msl","Monitor.msl"]
         #endif
         let source=try modules.map{try String(contentsOf:url.appendingPathComponent($0),encoding:.utf8)}.joined(separator:"\n")
+        #if MOBILE
+        let options=MTLCompileOptions()
+        #if targetEnvironment(simulator)
+        options.preprocessorMacros=["SATOYAMA_MOBILE":NSNumber(value:1),"SATOYAMA_SIMULATOR":NSNumber(value:1)]
+        options.optimizationLevel = .size
+        #else
+        options.preprocessorMacros=["SATOYAMA_MOBILE":NSNumber(value:1)]
+        #endif
+        let lib=try d.makeLibrary(source:source,options:options)
+        #else
         let lib=try d.makeLibrary(source:source,options:nil)
+        #endif
         #if !SAVER
         orbital=try OrbitalRenderer(d,lib)
         #endif
@@ -533,7 +558,9 @@ class Renderer {
         section=try pipeline("screenVS","caveFS")
         planet=try pipeline("screenVS","planetFS",.bgra8Unorm)
         post=try pipeline("screenVS","postFS",.bgra8Unorm)
-        #if DETAIL_STUDY
+        #if targetEnvironment(simulator)
+        portraitPass=nil
+        #elseif DETAIL_STUDY
         portraitPass=try pipeline("screenVS","portraitFS")
         #else
         portraitPass=try? pipeline("screenVS","portraitFS")
@@ -562,23 +589,32 @@ class Renderer {
         airVolume=try Self.daylight(d)
         flatVolume=try Self.windowLight(d)
         leaves=try leafTexture(load);needles=try cedarTexture(load)
+        var materials=[URL]()
         for name in ["forest_ground_04","wood_table_001","rocky_terrain_02","grass_path_2","bark_brown_02","mossy_rock","weathered_brown_planks","stony_dirt_path","asphalt_02"] {
             for type in ["diff","nor_gl","arm"] {
                 let fine=name=="stony_dirt_path"
                 let soil=fine || name=="asphalt_02" || name=="forest_ground_04" || name=="grass_path_2"
                 let resolution=fine && type != "arm" ? "4k":soil ? "2k":"1k"
                 let path=url.appendingPathComponent(name+"_"+type+"_"+resolution+".jpg")
-                maps.append(try load.newTexture(URL:path,options:[.SRGB:false,.generateMipmaps:true]))
+                materials.append(path)
             }
         }
-        maps.append(try load.newTexture(URL:url.appendingPathComponent("asphalt_02_disp_2k.jpg"),
-                                             options:[.SRGB:false,.generateMipmaps:true]))
+        materials.append(url.appendingPathComponent("asphalt_02_disp_2k.jpg"))
+        #if MOBILE
+        (surfaceBank,maps)=try SurfaceBank.load(materials,commands)
+        #else
+        maps=try materials.map {try load.newTexture(URL:$0,options:[.SRGB:false,.generateMipmaps:true])}
+        #endif
         var border=[P]()
         let m=Mesh(instanced:true); m.terrain(); m.nature{border.append($0)}
         perimeter=border
         worldBatch=Batch(m,d)
         water=try WaterSheet(d,m.riffles,lib,currents)
+        #if MOBILE
+        shade=texture(2048,2048,.depth32Float)
+        #else
         shade=texture(4096,4096,.depth32Float)
+        #endif
     }
     #if !SAVER
     // A second optical centre needs its own depth, pose interpolation, mesh
@@ -602,6 +638,9 @@ class Renderer {
         coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter;northernShore=r.northernShore
         coastalPerimeter=r.coastalPerimeter;seafloor=r.seafloor;tile=r.tile
         baySpan=r.baySpan;bayCenter=r.bayCenter;maps=r.maps
+        #if MOBILE
+        surfaceBank=r.surfaceBank
+        #endif
         woodlandFloor=r.woodlandFloor;port=r.port;station=r.station;waterworksBatch=r.waterworksBatch
         tiles=r.tiles;parcelRoots=r.parcelRoots;forests=r.forests
         shade=texture(2048,2048,.depth32Float)
@@ -1172,7 +1211,15 @@ class Renderer {
         }
         // Retain the HDR scene for the whole near drinking stroke. Avoid
         // creating a new 4K texture every time the column pinches off.
+        #if targetEnvironment(simulator)
+        // streamFS reads this image in place of tile memory even at a distance.
+        let throughLap=true
+        if behindImage?.width != w || behindImage?.height != h {
+            behindImage=texture(w,h,.rgba16Float)
+        }
+        #else
         let throughLap=dynamic.lapCenters.contains{distance_squared($0,camera.eye)<1.44}
+        #endif
         if u.dive.w>0 || u.dive.z<0 || throughLap {
             if bedImage?.width != w || bedImage?.height != h {
                 bedImage=texture(w,h,.rgba16Float)
@@ -1453,21 +1500,25 @@ class Renderer {
             let crop=pass==0 ? window:basin ? washArea:nil
             if let crop {e.setScissorRect(crop)}
             e.setFragmentTexture(airVolume,index:28)
-            e.setFragmentTexture(flatVolume,index:36)
-            e.setFragmentTexture(patches.atlas ?? maps[0],index:37)
-            e.setFragmentTexture(dermis,index:38)
-            e.setFragmentTexture(undertone,index:39)
-            e.setFragmentTexture(ocular,index:40)
+            e.setFragmentTexture(flatVolume,index:detailSlot(36))
+            e.setFragmentTexture(patches.atlas ?? maps[0],index:detailSlot(37))
+            e.setFragmentTexture(dermis,index:detailSlot(38))
+            e.setFragmentTexture(undertone,index:detailSlot(39))
+            e.setFragmentTexture(ocular,index:detailSlot(40))
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
                 e.setFragmentBytes(bytes.baseAddress!,length:bytes.count,index:2)
             }
             e.setFragmentTexture(leaves,index:23);e.setFragmentTexture(needles,index:24)
             e.setFragmentTexture(shade,index:0)
-            e.setFragmentTexture(solarDepth ?? shade,index:31)
+            e.setFragmentTexture(solarDepth ?? shade,index:detailSlot(31))
+            #if MOBILE
+            e.setFragmentTexture(surfaceBank,index:1)
+            #else
             e.setFragmentTextures(Array(maps.prefix(21)),range:1..<22)
+            #endif
             e.setFragmentTextures(Array(maps[21..<24]),range:25..<28)
-            e.setFragmentTextures(Array(maps[24..<27]),range:32..<35)
+            e.setFragmentTextures(Array(maps[24..<27]),range:detailSlot(32)..<detailSlot(35))
             e.setFragmentTexture(footpathMask ?? maps[0],index:29)
             e.setFragmentTexture(main && window != nil ? ref:maps[0],index:22)
             e.setFragmentTexture(main ? waterMirror ?? maps[0]:maps[0],index:30)
@@ -1629,6 +1680,24 @@ class Renderer {
                 if main {e.setDepthStencilState(less)}
             }
             if main {
+                #if targetEnvironment(simulator)
+                func preserveBackground() {
+                    guard let behindImage else { return }
+                    e.endEncoding()
+                    let copy=cmd.makeBlitCommandEncoder()!
+                    copy.copy(from:color,to:behindImage)
+                    copy.endEncoding()
+                    e=encoder(color,depth,resume:true)
+                    e.setDepthStencilState(less)
+                    e.setFragmentTexture(behindImage,index:10)
+                    e.setFragmentTexture(shade,index:0)
+                    e.setFragmentTexture(solarDepth ?? shade,index:detailSlot(31))
+                    e.setFragmentTexture(footpathMask ?? maps[0],index:29)
+                    e.setFragmentTexture(waterMirror ?? maps[0],index:30)
+                    e.setFragmentTexture(bedImage ?? maps[0],index:detailSlot(35))
+                }
+                preserveBackground()
+                #endif
                 fittings.glaze(e,fin,fins:true)
                 if !pools.isEmpty {
                     e.setRenderPipelineState(film)
@@ -1653,10 +1722,13 @@ class Renderer {
                     e=encoder(color,depth,resume:true)
                     e.setDepthStencilState(less)
                     e.setFragmentTexture(shade,index:0)
-                    e.setFragmentTexture(solarDepth ?? shade,index:31)
+                    e.setFragmentTexture(solarDepth ?? shade,index:detailSlot(31))
                     e.setFragmentTexture(window != nil ? ref:maps[0],index:22)
                 }
-                e.setFragmentTexture(bedImage ?? maps[0],index:35)
+                e.setFragmentTexture(bedImage ?? maps[0],index:detailSlot(35))
+                #if targetEnvironment(simulator)
+                e.setFragmentTexture(bedImage,index:10)
+                #endif
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
                 if !world.setting.volcano && underground.mode==0 && u.dive.x<=1 &&
@@ -1667,6 +1739,9 @@ class Renderer {
                     water.bubbles(e,spray)
                     e.setDepthStencilState(less)
                 }
+                #if targetEnvironment(simulator)
+                preserveBackground()
+                #endif
                 // The river used this slot for its flow field. Windows on
                 // early workshops can be present before a bridge is built.
                 e.setFragmentTexture(waterMirror ?? maps[0],index:30)
@@ -1754,7 +1829,7 @@ class Renderer {
         if overlay {
             e.setFragmentTexture(shade,index:0)
             e.setFragmentTexture(depth,index:1)
-            e.setFragmentTexture(solarDepth ?? shade,index:31)
+            e.setFragmentTexture(solarDepth ?? shade,index:detailSlot(31))
             groom?.lashes(e,batches,&u,lensView,separate:true,foreground:true)
         }
         e.setFragmentTexture(power>0 ? farBlur:maps[0],index:4)

@@ -283,10 +283,17 @@ static float3 groundFromSpace(texture2d<float> relief,float3 n,float3 localN,
     float2 lonLat=float2(atan2(n.z,n.x),asin(clamp(n.y,-1.,1.)));
     float2 uv=lonLat*float2(.159154943,-.318309886)+.5;
     float mip=max(0.,log2(max(.1,range*1.3/(3.7*pixels*max(.09,dh)))));
+#if defined(SATOYAMA_MOBILE)
+    mip=max(0.,mip-1.);
+#endif
     float alt=relief.sample(terrain,uv,level(mip)).r*255.-128.;
     float weight=smoothstep(-1.2,1.15,alt);
     float ht=alt*abs(alt)*.6944;
+#if defined(SATOYAMA_MOBILE)
+    float2 ds=exp2(mip)/float2(relief.get_width(),relief.get_height());
+#else
     float2 ds=float2(.0000926,.0001852)*exp2(mip);
+#endif
     float ridge=relief.sample(terrain,uv+ds,level(mip)).r-
                 relief.sample(terrain,uv-ds,level(mip)).r;
     float3 field=n*6371.;

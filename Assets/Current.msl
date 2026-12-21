@@ -479,11 +479,12 @@ inline float waterFootprint(float4 position,float2 slope,constant U& u) {
     return area<.0001 ? 1. : min(1.,sqrt(max(width2.x,width2.y))/area);
 }
 
-fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
+fragment half4 streamFS(FlowPoint in [[stage_in]],BEHIND(bottom),
     constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
     depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
     texture2d<float> bedMap [[texture(29)]],texture2d<float> rapids [[texture(30)]],
-    depth2d<float> fineShade [[texture(31)]],texture2d<float> underWater [[texture(35)]]) {
+    depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]],texture2d<float> underWater [[texture(DETAIL_SLOT(35))]]) {
+    LOAD_BEHIND(bottom)
     float3 p=in.p;
     if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
     float2 q=p.xz;
@@ -794,7 +795,8 @@ vertex Suspended planktonVS(uint i [[vertex_id]],uint id [[instance_id]],constan
     float3 light=float3(.531,.779,.671)*scatter*(.018+u.sun.w)*exp(-d*.43);
     return {center,uv,light};
 }
-fragment half4 planktonFS(Suspended in [[stage_in]],half4 under [[color(0)]]) {
+fragment half4 planktonFS(Suspended in [[stage_in]],BEHIND(under)) {
+    LOAD_BEHIND(under)
     float r=dot(in.offset,in.offset);
     float cover=.21*(1.-smoothstep(.019,.866,r))+.49*exp(-7.4*r);
     return half4(under.rgb+half3(in.light*cover),under.a);
@@ -856,8 +858,9 @@ vertex SprayPoint sprayVS(uint i [[vertex_id]],uint id [[instance_id]],constant 
     if(under)cover*=exp(-d*.66);
     return {clip,uv,p,cover};
 }
-fragment half4 sprayFS(SprayPoint in [[stage_in]],half4 under [[color(0)]],constant U& u [[buffer(1)]],
-                      depth2d<float> shadow [[texture(0)]],depth2d<float> fineShade [[texture(31)]]) {
+fragment half4 sprayFS(SprayPoint in [[stage_in]],BEHIND(under),constant U& u [[buffer(1)]],
+                      depth2d<float> shadow [[texture(0)]],depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]]) {
+    LOAD_BEHIND(under)
     float2 uv=in.offset;
     float r2=dot(uv,uv);
     if(r2>=1.)discard_fragment();

@@ -469,7 +469,14 @@ final class Soundscape {
     }
 
     func start() {
-        let library = BirdClipLibrary.load()
+        start(with: BirdClipLibrary.load())
+    }
+
+    #if MOBILE
+    var mobileEngine: AVAudioEngine { engine }
+    #endif
+
+    func start(with library: BirdClipLibrary) {
         let hasRealBirds = library.isLoaded
         let format = AVAudioFormat(standardFormatWithSampleRate: BirdClipLibrary.sampleRate, channels: 2)!
 
@@ -771,7 +778,15 @@ final class Soundscape {
         source = node
         engine.attach(node)
         do {
+            #if os(iOS)
+            if #available(iOS 27.0, *) {
+                try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+            } else {
+                engine.connect(node, to: engine.mainMixerNode, format: format)
+            }
+            #else
             try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+            #endif
             try engine.start()
         } catch {
             NSLog("Audio unavailable %@", error.localizedDescription)

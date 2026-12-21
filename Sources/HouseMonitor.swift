@@ -67,6 +67,7 @@ struct DeskScreen {
     func hit(_ eye:V,_ ray:V)->Bool {point(eye,ray) != nil}
 }
 
+#if !MOBILE
 extension Game {
     // The direct route from Z and a click on a physical lid in E use
     // the same circuit, including the same check at the replay instant.
@@ -128,3 +129,4 @@ extension Game {
         return title+"　"+when+stamp+"　Tab 切替　"+expand+"　Esc 戻る"
     }
 }
+#endif

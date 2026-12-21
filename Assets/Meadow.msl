@@ -251,7 +251,7 @@ using Sedge=metal::mesh<Sheath,void,208,240,metal::topology::triangle>;
 }
 
 fragment half4 grassFS(Sheath in [[stage_in]],constant U& u [[buffer(1)]],
-                      depth2d<float> shade [[texture(0)]],depth2d<float> nearMap [[texture(31)]]) {
+                      depth2d<float> shade [[texture(0)]],depth2d<float> nearMap [[texture(DETAIL_SLOT(31))]]) {
     float3 v=normalize(u.eye.xyz-in.p),n=normalize(float3(in.normal)),l=u.sun.xyz;
     if(dot(n,v)<0.)n=-n;
     float day=u.sun.w,rain=u.time.y;

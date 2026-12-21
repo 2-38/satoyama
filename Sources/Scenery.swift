@@ -1,6 +1,8 @@
 import Foundation
 import simd
+#if !MOBILE
 import ScreenSaver
+#endif
 
 // A render snapshot. No names, dialogue, action IDs, genealogy, model state,
 // coordinates on the globe, file references or user-entered strings.
@@ -420,6 +422,7 @@ struct Scenery:Codable {
         w.population=max(4,residents.count);w.familyLife()
         return w
     }
+    #if !MOBILE
     static func preferences(_ test:UUID?=nil)->ScreenSaverDefaults? {
         let module=test.map{suite+".test."+$0.uuidString} ?? suite
         return ScreenSaverDefaults(forModuleWithName:module)
@@ -432,6 +435,7 @@ struct Scenery:Codable {
         _=prefs?.synchronize()
         return (prefs?.data(forKey:key),prefs?.bool(forKey:motionKey) ?? false)
     }
+    #endif
     func encoded()->Data? {
         // Never leave an old village on screen just because the 36 motion
         // samples for a large population no longer fit the preferences budget.
@@ -452,7 +456,7 @@ struct Scenery:Codable {
     }
 }
 
-#if !SAVER
+#if !SAVER && !MOBILE
 // Single-process studies must not create ByHost files in the user's
 // preferences. Only an explicit --saver-fixture UUID needs persistence
 // across processes. All three destinations use the same writer below.

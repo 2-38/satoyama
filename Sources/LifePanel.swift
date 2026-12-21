@@ -1,12 +1,6 @@
 import AppKit
 
 extension World {
-    func lifeMember(_ id: Int?) -> Resident? {
-        guard let id, let members = lineage?.members, members.indices.contains(id),
-              members[id].id == id else { return nil }
-        return members[id]
-    }
-
     fileprivate var lifeRoster: [Int] {
         people.compactMap { a in
             guard a.species == 0, let member = lifeMember(a.identity), member.alive else { return nil }

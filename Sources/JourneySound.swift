@@ -158,6 +158,7 @@ struct JourneySound {
         air=0.004+0.028*rush
     }
 
+    #if !MOBILE
     init(_ w:World,_ view:Excursion?,fraction:Float,paused:Bool,rate:Int) {
         self.init()
         guard let v=view else {return}
@@ -204,6 +205,7 @@ struct JourneySound {
         default:break
         }
     }
+    #endif
 }
 
 // 48 kHz. Two noise streams share a low frequency source and diverge in

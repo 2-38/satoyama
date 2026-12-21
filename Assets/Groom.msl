@@ -340,7 +340,7 @@ float3 restFace(V a) {
     }
 }
 fragment half4 peachFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
-                      depth2d<float> lightMap [[texture(0)]],depth2d<float> headMap [[texture(31)]]) {
+                      depth2d<float> lightMap [[texture(0)]],depth2d<float> headMap [[texture(DETAIL_SLOT(31))]]) {
     float edge=abs(in.local.x),r=in.local.y;
     float cover=smoothstep(-.71,.71,r-edge)-smoothstep(-.71,.71,-r-edge);
     float3 view=normalize(u.eye.xyz-in.p);
@@ -435,11 +435,11 @@ inline half4 strandLight(StrandOut in,constant U& u,
     return half4(half3(shade)+in.lantern,half(coverage));
 }
 fragment half4 ribbonFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
-                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]]) {
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(DETAIL_SLOT(31))]]) {
     return strandLight(in,u,lightMap,headMap);
 }
 fragment half4 fringeFS(StrandOut in [[stage_in]],constant U& u [[buffer(1)]],
-                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(31)]],
+                        depth2d<float> lightMap [[texture(0)]], depth2d<float> headMap [[texture(DETAIL_SLOT(31))]],
                         depth2d<float> solid [[texture(1)]]) {
     if(in.position.z>=solid.read(uint2(in.position.xy))) return half4(0.);
     return strandLight(in,u,lightMap,headMap);
@@ -1021,7 +1021,7 @@ inline void writeFibers(FiberMesh out,device const V *v,constant U &u,device con
     writeFibers<LockTuft,true>(out,v,u,ix,patch,meter,active,group,tid);
 }
 fragment half4 coatFS(GuardHair in [[stage_in]],constant U& u [[buffer(1)]],depth2d<float> shadows [[texture(0)]],
-                     depth2d<float> fineShade [[texture(31)]]) {
+                     depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]]) {
     float3 v=normalize(u.eye.xyz-in.p);
     float3 n=float3(in.normal),l=u.sun.xyz;
     float day=u.sun.w,rain=u.time.y;

@@ -970,8 +970,9 @@ vertex Out awnVS(uint j [[vertex_id]],uint id [[instance_id]],device const V *v 
     Out o={surfacePosition(p,u),p,n,a.c*b.tint,a.n.w,float2(0.)};
     return signedStrand(o,a.p.w*scale,u);
 }
-fragment half4 awnFS(Out in [[stage_in]],half4 below [[color(0)]],constant U& u [[buffer(1)]],
-                      depth2d<float> wide [[texture(0)]],depth2d<float> spot [[texture(31)]]) {
+fragment half4 awnFS(Out in [[stage_in]],BEHIND(below),constant U& u [[buffer(1)]],
+                      depth2d<float> wide [[texture(0)]],depth2d<float> spot [[texture(DETAIL_SLOT(31))]]) {
+    LOAD_BEHIND(below)
     if(u.cave.x==1. && in.p.z>u.cave.y)discard_fragment();
     float3 eye=normalize(u.eye.xyz-in.p),n=normalize(in.n);
     float r=in.local.y, edge=abs(in.local.x);
@@ -1033,8 +1034,9 @@ inline float4 windowDrops(float2 q,float pitch,float t) {
 }
 // Two-sided geometric panes. Only the entering surface composites the
 // image, leaving the dashboard, seats and far scenery in the same frame.
-fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],constant U& u [[buffer(1)]],
+fragment half4 windscreenFS(Out in [[stage_in]], BEHIND(below),constant U& u [[buffer(1)]],
                              texture2d<float> closeMirror [[texture(30)]]) {
+    LOAD_BEHIND(below)
     if(u.cave.x==1. && in.p.z>u.cave.y)discard_fragment();
     float3 eye=normalize(u.eye.xyz-in.p);
     float3 n=normalize(in.n);
@@ -1207,7 +1209,8 @@ fragment half4 windscreenFS(Out in [[stage_in]], half4 below [[color(0)]],consta
 // Small transparent caps on the ridges of the upper leaf surface.
 // Fetch the shaded blade at the point of contact. Attenuate the far side,
 // then add a narrow transmitted arc and a reflected patch of sky.
-fragment half4 dropFS(Out in [[stage_in]],half4 leaf [[color(0)]],constant U& u [[buffer(1)]]) {
+fragment half4 dropFS(Out in [[stage_in]],BEHIND(leaf),constant U& u [[buffer(1)]]) {
+    LOAD_BEHIND(leaf)
     float3 n=normalize(in.n),eye=normalize(u.eye.xyz-in.p);
     float nv=dot(n,eye);
     if(nv<=0. || in.c.y<-.12)discard_fragment();
@@ -1234,8 +1237,9 @@ fragment half4 dropFS(Out in [[stage_in]],half4 leaf [[color(0)]],constant U& u 
 
 // The web between the rays filters the opaque scene already in the tile.
 // Preserve the split near the ends as a sub-pixel fold at middle distance.
-fragment half4 membraneFS(Out in [[stage_in]],half4 under [[color(0)]],constant U& u [[buffer(1)]],
-                          depth2d<float> wide [[texture(0)]],depth2d<float> fine [[texture(31)]]) {
+fragment half4 membraneFS(Out in [[stage_in]],BEHIND(under),constant U& u [[buffer(1)]],
+                          depth2d<float> wide [[texture(0)]],depth2d<float> fine [[texture(DETAIL_SLOT(31))]]) {
+    LOAD_BEHIND(under)
     if(u.cave.x==1. && in.p.z>u.cave.y) discard_fragment();
     float3 n=normalize(in.n),view=normalize(u.eye.xyz-in.p);
     n=dot(n,view)<0. ? -n:n;
