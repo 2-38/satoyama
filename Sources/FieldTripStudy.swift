@@ -7,6 +7,10 @@ func fieldTripStudy(_ r:Renderer)throws {
     let north=args.contains("--north")
     let g=Study.observationGame(r,Archive())
     let panel=g.horizonPanel
+    let stops=args.contains("--stops")
+    let changes=FieldStops(stops ? [.electric,.war,.recovery,.propeller,.jet,.express,.desktop,.notebook,.street,.phone]:[])
+    let future=FieldStops(stops ? [.urban,.stationPower,.shuttle]:[])
+    let frameLimit=stops ? 14500:6100
     let dest=args.firstIndex(of:"--out").flatMap{args.dropFirst($0+1).first}.map{URL(fileURLWithPath:$0)}
     if let dest {try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)}
     let firstDate=Date(timeIntervalSince1970:1_797_224_400)
@@ -40,6 +44,13 @@ func fieldTripStudy(_ r:Renderer)throws {
         }
         func now()->Int {g.world.season?.elapsed ?? 0}
         func mark(_ t:Int)->Bool {j==t}
+        if scene==5 && !changes.finished || scene==8 && !future.finished {
+            (scene==5 ? changes:future).step(g,log)
+            origin=i+1
+            if press==i || i%4==0 {g.refresh()}
+            r.steadyDaylight = !g.frozen && g.effectiveRate>=86400
+            return (g.world,1)
+        }
         switch scene {
         case 0:
             if mark(0) {g.command(25);log("地球儀を開く")}
@@ -99,7 +110,12 @@ func fieldTripStudy(_ r:Renderer)throws {
             }
         case 6:
             if mark(18) {click(panel.primary,"上空から見渡す");Study.press(g,space)}
-            if mark(86) {
+            if stops && (mark(109) || mark(200)) {
+                Study.press(g,"\t",code:48)
+                Study.require(g.excursion?.destination == .town(.drone,mark(109) ? 1:2))
+                log(mark(109) ? "Tab　ドローンを追う":"Tab　機体のそばへ")
+            }
+            if mark(stops ? 280:86) {
                 Study.press(g,"\u{1b}",code:53)
                 Study.require(g.excursion==nil && !g.frozen)
                 g.chooseSpeed(Season.rates.count-1);log("1週間／秒");next()
@@ -113,7 +129,7 @@ func fieldTripStudy(_ r:Renderer)throws {
                 log("満1年");next()
             }
         case 8:
-            if mark(45) {Study.press(g,"z");log("Z　時代と交通")}
+            if mark(45) && !g.showHorizons {Study.press(g,"z");log("Z　時代と交通")}
             if mark(76) {click(Study.value(panel.routes.last),"宇宙旅行を選ぶ")}
             if mark(129) {
                 click(panel.primary,"3651日目まで早送り")
@@ -151,7 +167,17 @@ func fieldTripStudy(_ r:Renderer)throws {
             }
             if mark(41+27*30) {Study.press(g,"\t",code:48);log("Tab　船窓")}
             if mark(41+33*30) {Study.press(g,"\t",code:48);log("Tab　並走")}
-            if mark(41+39*30) {
+            if stops {
+                let points=[(39,"周回"),(45,"夕暮れ"),(51,"夜の地球"),(57,"夜明け")]
+                if let (_,title)=points.first(where:{mark(41+$0.0*30)}) {
+                    let time=Study.value(g.excursion).age
+                    let goal=SpaceVoyage.next(time)
+                    Study.press(g,"\r",code:36)
+                    Study.require(goal.1==title && g.excursion?.age==goal.0)
+                    log("Return　"+title)
+                }
+            }
+            if mark(41+(stops ? 63:39)*30) {
                 Study.press(g,"\u{1b}",code:53)
                 Study.require(g.excursion==nil && now()==3650*Season.day)
                 log("Esc　村に戻る");next()
@@ -166,9 +192,9 @@ func fieldTripStudy(_ r:Renderer)throws {
     if args.contains("--capture"),let dest {
         let small=args.contains("--small")
         try watchMovie(g,to:dest.appendingPathComponent("field-trip.mp4"),width:small ? 1920:3840,
-                       height:small ? 1080:2160,frames:6100,finished:{done},frameAt:sample)
+                       height:small ? 1080:2160,frames:frameLimit,finished:{done},frameAt:sample)
     } else {
-        for i in 0..<6100 {
+        for i in 0..<frameLimit {
             try autoreleasepool {
                 _=try sample(i)
                 _=g.excursionFrame(g.world,1,dt)
@@ -180,4 +206,187 @@ func fieldTripStudy(_ r:Renderer)throws {
     Study.require(done && g.world.horizons.spaceTravel && g.window==nil && g.testing)
     if let dest {try transcript.write(to:dest.appendingPathComponent("timeline.tsv"),atomically:true,encoding:.utf8)}
     print("FIELD_TRIP_OK",g.world.tick,g.world.day)
+}
+
+// Extended trip. Every stop opens a real row and uses its enabled buttons.
+// Waiting for express advance is the only wall-clock dependent part.
+private final class FieldStops {
+    typealias Era = Horizons.Chapter
+    let stops:[Era]
+    var index=0, age=0
+    enum Phase {case selecting, travelling, visiting, seeking, reading}
+    var phase=Phase.selecting
+    var finished:Bool {index==stops.count}
+    init(_ stops:[Era]) {self.stops=stops}
+
+    func step(_ g:Game,_ log:(String,NSView?)->Void) {
+        let era=stops[index],panel=g.horizonPanel,dt=1/30.0
+        let f=age
+        age+=1
+        func move(_ to:Phase) {phase=to;age=0}
+        func key(_ ch:String,_ code:UInt16,_ name:String,shift:Bool=false) {
+            log(name,nil);Study.press(g,ch,shift:shift,code:code)
+        }
+        func click(_ button:NSButton) {
+            Study.require(!button.isHidden && button.isEnabled,era.title+"　"+button.title)
+            log(button.title,button)
+            button.performClick(nil)
+        }
+        func entry()->NSButton {
+            let doc=Study.value(panel.scroll.documentView)
+            return Study.value(doc.subviews.compactMap{$0 as? NSButton}.first{$0.tag==era.rawValue})
+        }
+        func leave() {
+            if !g.frozen {Study.press(g," ")}
+            if !g.showHorizons {key("z",6,"Z　年表へ")}
+            Study.require(g.showHorizons && g.frozen && g.targetEra==nil && g.excursion==nil)
+            index+=1;move(.selecting)
+        }
+        func elapsed()->Int {Study.value(g.world.season).elapsed}
+        switch phase {
+        case .selecting:
+            if era == .urban {
+                // Hold a clear view of the first anniversary, then take the
+                // route button for today's aircraft without changing the date.
+                if f==0 {Study.require(g.frozen && g.world.horizons.days==365)}
+                if f==111 {key("z",6,"Z　今の街")}
+                if f==158 {
+                    let b=Study.value(panel.routes.first{$0.tag==TownLens.aircraft.rawValue})
+                    click(b)
+                    Study.require(g.excursion?.town == .aircraft)
+                    Study.press(g," ")
+                }
+                if f==263 {key("\t",48,"Tab　双発機から見た村")}
+                if f==355 {leave()}
+                if !g.frozen {g.advance(dt)}
+                return
+            }
+            if f==0 && !g.showHorizons {key("z",6,"Z　時代と交通")}
+            Study.require(g.showHorizons && g.targetEra==nil && g.frozen)
+            if f==12 {let b=entry();b.scrollToVisible(b.bounds)}
+            if f==28 {
+                let b=entry()
+                log(era.title,b);b.performClick(nil)
+            }
+            if f==61 {
+                click(panel.primary)
+                Study.require(g.targetEra==era)
+                move(.travelling)
+            }
+        case .travelling:
+            if era.rawValue>=730 && f==29 {click(panel.pace)}
+            let before=elapsed()
+            if g.expressCalendar {
+                let start=CACurrentMediaTime()
+                repeat {
+                    g.advance(dt)
+                    if g.targetEra==nil || elapsed()-before>=5*Season.day {break}
+                    Study.require(CACurrentMediaTime()-start<20,"calendar worker stopped")
+                    usleep(2_000)
+                } while true
+            } else {g.advance(dt)}
+            let year=elapsed()/Season.year
+            if before/Season.year != year {log("満\(year)年",nil)}
+            if g.targetEra==nil {
+                Study.require(g.frozen && elapsed()==era.rawValue*Season.day && g.world.horizons.reached(era))
+                log(era.title+"　\(era.rawValue+1)日目",nil)
+                move(.visiting)
+            }
+        case .visiting:
+            if f==26 {
+                click(era == .street ? panel.usage:panel.primary)
+                Study.require(g.excursion != nil && !g.showHorizons)
+                if era.subject?.moves==true && era != .stationPower {Study.press(g," ")}
+            }
+            if f<26 {return}
+            switch era {
+            case .electric,.express:
+                Study.require(g.excursion?.town == .railway)
+                if f==104 {key("\r",36,"Return　客車に乗る");Study.require(g.excursion?.trainSeat != nil)}
+                if f==196 {key("\t",48,"Tab　反対の窓")}
+                if f==275 {key("\r",36,"Return　駅へ");Study.require(g.excursion?.trainSeat==nil)}
+                if f==322 {leave()}
+            case .war,.recovery:
+                let dark=era == .war
+                Study.require(dark ? g.world.horizons.wartime:g.world.horizons.recovery)
+                if f==61 {key("\t",48,dark ? "Tab　運休中のホーム":"Tab　運転を再開した駅")}
+                if f==129 {
+                    key("\u{1b}",53,"Esc　村へ")
+                    g.chooseSpeed(Season.rates.count-2)
+                    if g.frozen {Study.press(g," ")}
+                }
+                if !g.frozen && elapsed()>=era.rawValue*Season.day+7*Season.hour {
+                    Study.press(g," ");g.chooseSpeed(0);log(dark ? "灯りを覆う夜":"明かりが戻った夜",nil)
+                }
+                if f==194 {
+                    key("e",14,"E　家の中へ")
+                    let plan=Study.value(RoomPlan(g.world,Study.value(g.excursion?.home)))
+                    Study.require(g.frozen && g.world.hour>=21 && g.world.blackout==dark && plan.blackout==dark)
+                    print("FIELD_HOME",era.title,g.world.clockLabel,plan.blackout)
+                }
+                if f==280 {leave()}
+            case .propeller,.jet:
+                Study.require(g.excursion?.town == .aircraft)
+                if f==127 {key("\t",48,"Tab　遠くから眺める")}
+                if f==192 {leave()}
+            case .desktop:
+                Study.require(g.excursion?.home != nil)
+                if f==118 {leave()}
+            case .notebook:
+                Study.require(g.excursion?.home != nil)
+                if f==110 {leave()}
+            case .street:
+                Study.require(g.excursion?.monitor != nil)
+                if f==120 {key("\r",36,"Return　橋の映像を拡大")}
+                if f==194 {key("\t",48,"Tab　大通りへ")}
+                if f==262 {key("\r",36,"Return　机の画面に戻る")}
+                if f==316 {leave()}
+            case .phone:
+                if f==26 {Study.require(g.excursion?.phone?.page == .rail)}
+                if f==106 {key("\t",48,"Tab　スマホから街頭へ")}
+                if f==171 {key("\u{f703}",124,"→　場所を替える")}
+                if f==239 {key("z",6,"Z　時代と交通")}
+                if f==260 {entry().performClick(nil)}
+                if f==293 {
+                    click(panel.usage)
+                    move(.seeking)
+                    return
+                }
+            case .stationPower:
+                Study.require(g.excursion?.destination == .town(.railway,4))
+                if f==129 {leave()}
+            case .shuttle:
+                Study.require(g.excursion?.town == .shuttle)
+                if f==180 {key("\t",48,"Tab　機内から")}
+                if f==320 {key("\t",48,"Tab　駅と海岸を見渡す")}
+                if f==415 {leave()}
+            default:Study.require(false,"no stop for "+era.title)
+            }
+            if !g.frozen {g.advance(dt)}
+        case .seeking:
+            if g.targetEra != nil {g.advance(dt)}
+            if g.targetEra==nil {
+                Study.require(g.frozen && elapsed()<(era.rawValue+2)*Season.day)
+                if g.excursion?.reading != nil {
+                    log("スマホを使う人",nil);move(.reading)
+                } else {log("この日は使う人がいません",nil);leave()}
+            }
+        case .reading:
+            if f==72 {
+                key("\r",36,"⇧Return　手元",shift:true)
+                Study.require(g.excursion?.reading?.angle == .hands)
+            }
+            if f==143 {
+                key("\r",36,"⇧Return　表情",shift:true)
+                Study.require(g.excursion?.reading?.angle == .face)
+            }
+            if f==223 {
+                let id=Study.value(g.excursion?.reading?.person)
+                key("n",45,"N　この人の人生")
+                Study.require(g.showLife && g.lifePanel.visibleID==id && g.excursion?.reading?.person==id)
+            }
+            if f==350 {key("n",45,"N　部屋に戻る")}
+            if f==375 {leave()}
+        }
+    }
 }

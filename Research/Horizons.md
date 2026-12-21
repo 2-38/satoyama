@@ -96,6 +96,7 @@ APP=Satoyama.app/Contents/MacOS/Satoyama
 "$APP" --report shuttle --out /tmp/satoyama-shuttle
 "$APP" --report decade --express
 "$APP" --report field-trip --small --sound --capture --out /tmp/satoyama-journey
+"$APP" --report field-trip --stops --small --sound --capture --out /tmp/satoyama-journey-stops
 ```
 
 - `horizons` は日付の直前の端数、早送り中の停止・復帰、同じ刻みでの編集、留守分の扱い、戦時を再生して現在へ戻るところを検査する。
@@ -103,3 +104,4 @@ APP=Satoyama.app/Contents/MacOS/Satoyama
 - `decade` は初日から満10年まで Z で進み、1週/秒と同じ刻みの参照計算と、村・記録・再生キャッシュを含む保存前の状態を照合する。`--express` は「さらに速く」を使う。`--draw` も指定すると進行中の各コマを非表示の画面へ描く。所要時間は環境により変わる。
 - `monitor --terminal` は満5年の村で、各カメラの映像を机の画面に投影して元の映像と比べる。駅の発着場を表す点は海辺では4個目、`--inland` では3個目で光る。
 - `field-trip` は地球儀と村の操作を一つの村でたどる。撮影中の最初の年は早送りをさらに2倍または3倍に短縮し、2年目以降の長い区間は数日おきの状態を収める。操作の時点を `timeline.tsv` に残す。`--capture` を外すと操作と節目だけを確認する。
+- `--stops` では同じ村の途中の時代にも立ち寄る。電車の窓、戦時と復旧後の夜、旅客機、高速鉄道、家庭のパソコン、机から見た街頭の映像、スマホを使う人、ドローン、満1年を迎えた村と双発機、駅の発電、空の連絡便を順番に見て宇宙へ向かう。宇宙では Return で夕暮れ、夜、夜明けに移る。途中で等速に戻す時間が違うため、停止しない経路と同じ日でも刻みや人口が違うことがある。広島湾と `--north` の函館湾で、窓の覆いの有無と、スマホを使う住民の肩越し、手元、表情の切り替えと、N でその本人を開く操作を調べる。
