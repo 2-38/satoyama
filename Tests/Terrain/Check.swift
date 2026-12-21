@@ -206,15 +206,15 @@ import simd
                 print("  tree \(conifer ? "cedar" : "broadleaf") L\(level): \(tris) tris, y=[\(String(format: "%.2f", minY)),\(String(format: "%.2f", maxY))], layers=\(crownY.count)")
             }
             let rm = Mesh()
-            rm.mountainTreeReflection(conifer)
+            rm.distantMountainTree(conifer)
             let rTris = rm.i.count / 3
-            Study.require(rTris >= 8 && rTris <= 16, "reflection tree tris=\(rTris) outside [8,16]")
+            Study.require(rTris >= 8 && rTris <= 16, "distant tree tris=\(rTris) outside [8,16]")
             var rInward = 0
             for t in stride(from: 0, to: rm.i.count, by: 3) {
                 let a = rm.v[Int(rm.i[t])], b = rm.v[Int(rm.i[t + 1])], c = rm.v[Int(rm.i[t + 2])]
                 if dot(cross(b.p.xyz - a.p.xyz, c.p.xyz - a.p.xyz), a.n.xyz + b.n.xyz + c.n.xyz) > 0 { rInward += 1 }
             }
-            Study.require(rInward == 0, "reflection tree \(conifer ? "cedar" : "broadleaf") has \(rInward) inverted faces")
+            Study.require(rInward == 0, "distant tree \(conifer ? "cedar" : "broadleaf") has \(rInward) inverted faces")
         }
 
         // Verify forest placement on volcano flank behind Hub 0 (formerly carved bald by 148m circle).

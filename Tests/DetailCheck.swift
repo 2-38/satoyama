@@ -6843,6 +6843,7 @@ class SaverSurface:NSObject {
         args.removeAll{$0.hasPrefix("--")}
         let lightGrid=CommandLine.arguments.contains("--sun-grid")
         let receipts=CommandLine.arguments.contains("--ledger")
+        var failedWaterScenes=[String]()
         let catalog=receipts ? subjects:scenes
         Study.require(Set(catalog).count==catalog.count,"duplicate scene or model key")
         if args.isEmpty {args=catalog}
@@ -7386,13 +7387,19 @@ class SaverSurface:NSObject {
                         }
                         // Compare steady-state passes with the same sampler state.
                         // Also report the very first render separately.
-                        let trimmed=mirrorTest ? sample(false):clipped
-                        if mirrorTest {
-                            var cold=0
-                            for i in trimmed.indices where trimmed[i] != clipped[i] {
-                                cold=max(cold,abs(Int(trimmed[i])-Int(clipped[i])))
-                            }
-                            print("cold-repeat",key,cold)
+                        var trimmed=sample(false)
+                        var cold=0,coldCount=0
+                        for i in trimmed.indices where trimmed[i] != clipped[i] {
+                            let d=abs(Int(trimmed[i])-Int(clipped[i]))
+                            cold=max(cold,d)
+                            if d>1 {coldCount+=1}
+                        }
+                        print("cold-repeat",key,cold,"changed>1",coldCount)
+                        if cold>1 {
+                            // A freshly populated sampler can vary for the first two
+                            // identical draws. Prime both passes before the comparison.
+                            _=sample(true)
+                            trimmed=sample(false)
                         }
                         let whole=sample(true)
                         var changed=0,maximum=0
@@ -7402,7 +7409,7 @@ class SaverSurface:NSObject {
                             if d>1 {changed+=1}
                         }
                         print("water-check",key,w.tide,"changed>1",changed,"max",maximum)
-                        if !waterAudit {Study.require(maximum<=1)}
+                        if !waterAudit && maximum>1 {failedWaterScenes.append(key)}
                     } else if let raw {
                         buffer.withUnsafeMutableBytes { b in
                             out.getBytes(b.baseAddress!,bytesPerRow:width*4,from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
@@ -7425,6 +7432,10 @@ class SaverSurface:NSObject {
             if let sun=renderer.currentWindow {print("sun",key,"mm",sun.x*1000,"strength",sun.z)}
             print("time",key,frames,"cpu",stats(cpu),"gpu",stats(gpu),"serial",stats(wall))
             fflush(stdout)
+        }
+        if testSheet && !waterAudit {
+            print("water catalog",args.count,"failed",failedWaterScenes.count)
+            Study.require(failedWaterScenes.isEmpty,"water mismatch: "+failedWaterScenes.joined(separator:", "))
         }
     }
 }

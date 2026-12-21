@@ -464,6 +464,21 @@ inline float4 breakingWater(float2 q,float t,float4 wake,float footprint) {
 }
 
 
+// World metres covered by one pixel along the two image axes. Finite
+// differences of interpolated positions depend on which helper fragments
+// survive at a tile boundary. Project the two tangents of the same displaced
+// surface as streamVS, then take the longest column of the inverse Jacobian.
+// Use the geometric slopes before the fragment-only capillary waves.
+inline float waterFootprint(float4 position,float2 slope,constant U& u) {
+    float2 ndc=position.xy/u.screen.xy*float2(2.,-2.)+float2(-1.,1.);
+    float4 tx=u.vp[0]+u.vp[1]*slope.x, tz=u.vp[2]+u.vp[1]*slope.y;
+    float2 pixel=.5*u.screen.xy*position.w;
+    float2 ex=pixel*(tx.xy-ndc*tx.w), ez=pixel*(tz.xy-ndc*tz.w);
+    float2 width2=ex*ex+ez*ez;
+    float area=abs(ex.x*ez.y-ex.y*ez.x);
+    return area<.0001 ? 1. : min(1.,sqrt(max(width2.x,width2.y))/area);
+}
+
 fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     constant U& u [[buffer(1)]],constant float4 *patch [[buffer(3)]],
     depth2d<float> shadows [[texture(0)]],texture2d<float> reflection [[texture(22)]],
@@ -494,7 +509,7 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],half4 bottom [[color(0)]],
     float n1=noise(flow*float2(13.,7.)),n2=noise(flow*float2(7.,14.)+.41*t);
     float turbulence=.63+lee.x+.89*lee.y+.52*in.activity.y;
     slope+=float2(n1-.5,n2-.5)*.105*turbulence*close;
-    float skim=max(length(dfdx(q)),length(dfdy(q)));
+    float skim=waterFootprint(in.position,u.dive.z>0. ? float2(0.):in.slope,u);
     float reach=rapidReach(q,u)*close;
     float aeration=reach*max(.68*lee.x,lee.y);
     float suds=0.;

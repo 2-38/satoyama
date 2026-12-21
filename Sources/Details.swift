@@ -706,7 +706,7 @@ final class DetailLibrary {
     private var leafDraws=Set<Int>()
     private var solidDraws=Set<Int>()
     private var template=[Int:Batch]()
-    private var reflectionTemplate=[Piece:Batch]()
+    private var distantTemplate=[Piece:Batch]()
     private var fringes=[Int:Batch]()
     private var close=[[Placement]](repeating:[],count:Piece.allCases.count*4)
     private var main=[(Batch,MTLBuffer,Int,Int)]()
@@ -879,12 +879,12 @@ final class DetailLibrary {
         self.headland=headland;self.headlandClip=headlandClip
         self.coast=coast;self.coastClip=coastClip
     }
-    func reflectionModel(_ piece:Piece)->Batch {
-        if let mesh=reflectionTemplate[piece] {return mesh}
+    func distantModel(_ piece:Piece)->Batch {
+        if let mesh=distantTemplate[piece] {return mesh}
         let m=Mesh()
-        m.mountainTreeReflection(piece == .mountainCedar)
+        m.distantMountainTree(piece == .mountainCedar)
         let b=Batch(m,device,template:true)
-        reflectionTemplate[piece]=b
+        distantTemplate[piece]=b
         return b
     }
     func model(_ index:Int)->Batch {
@@ -962,7 +962,7 @@ final class DetailLibrary {
                     for (first,count,shape) in parts.spans {
                         let j=shape.rawValue*4
                         directL0.append((parts.transforms,first,count,j,ultraFar))
-                        let triCount = (ultraFar ? reflectionModel(shape) : model(j)).count/3
+                        let triCount = (ultraFar ? distantModel(shape) : model(j)).count/3
                         submitted[j] += triCount*count
                     }
                     continue
@@ -1003,7 +1003,7 @@ final class DetailLibrary {
                     } else {
                         directL0.append((parts.transforms,bin.start,count,j,ultraFar))
                     }
-                    let triCount = (ultraFar ? reflectionModel(shape) : model(j)).count/3
+                    let triCount = (ultraFar ? distantModel(shape) : model(j)).count/3
                     submitted[j] += triCount*count
                     continue
                 }
@@ -1176,7 +1176,7 @@ final class DetailLibrary {
                 if state !== current {current=state;e.setRenderPipelineState(state)}
                 setCull(.back)
                 e.setVertexBuffer(buffer,offset:0,index:3)
-                let b = ultraFar ? reflectionModel(Piece.allCases[index/4]) : model(index)
+                let b = ultraFar ? distantModel(Piece.allCases[index/4]) : model(index)
                 issue(b,n,from)
             }
         } else {
@@ -1197,9 +1197,13 @@ final class DetailLibrary {
                             e.setVertexBuffer(p.transforms,offset:0,index:3)
                             let state = cut ? forestClip : forest
                             if state !== current {current=state;e.setRenderPipelineState(state)}
-                            setCull(.front)
+                            // The trunk ends are open. In reflected views the slant
+                            // from a treetop down to a cut end can expose its inner wall.
+                            setCull(.none)
                             for (first,count,shape) in p.spans {
-                                issue(reflectionModel(shape),count,first)
+                                // Match the three-tier L0 crown and trunk used by the
+                                // unculled pass. An ultra-far proxy loses a tier in still water.
+                                issue(model(shape.rawValue*4),count,first)
                             }
                             continue
                         }
@@ -1212,7 +1216,7 @@ final class DetailLibrary {
                         guard last>first else {return}
                         let piece=Piece.allCases[index/4]
                         let isMountainTree = piece == .mountainCedar || piece == .mountainBroadleaf
-                        let b = isMountainTree ? reflectionModel(piece) : model(index)
+                        let b = model(index)
                         let state:MTLRenderPipelineState
                         if isMountainTree {
                             state = (masked || cut) ? forestClip : forest
@@ -1238,8 +1242,7 @@ final class DetailLibrary {
                             state = masked ? surface : solid
                         }
                         if state !== current {current=state;e.setRenderPipelineState(state)}
-                        // Planar Y-mirror reverses winding, so .front culls backfaces of closed CW solids.
-                        setCull(isMountainTree ? .front : .none)
+                        setCull(.none)
                         issue(b,last-first,first)
                     }
                     for bin in p.chunks {
@@ -1252,8 +1255,10 @@ final class DetailLibrary {
                         if lens.vessel && shape == .basinWater {continue}
                         let fish=shape.swimming
                         let j=shape.rawValue*4+(dive && fish ? 1:0)
-                        // A wet road has an additional per-pixel material test.
-                        let test=cut || side==0 || (lens.vessel && bin.center.y-bin.radius<0.71)
+                        // The two-sided noren filters the crest and seam with fwidth.
+                        // Keep the reference pipeline's derivative coverage even when
+                        // the whole bin clears the water plane. Roads also test wetness.
+                        let test=cut || side==0 || shape == .screen || (lens.vessel && bin.center.y-bin.radius<0.71)
                         if index != j || last != bin.start || test != masked {
                             emit();first=bin.start;index=j;masked=test
                         }

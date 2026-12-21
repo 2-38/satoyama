@@ -897,9 +897,9 @@ extension Mesh {
         }
     }
 
-    // Ultra-lean 12-triangle closed outward-CW silhouette for the half-resolution rippled
-    // planar water reflection pass (preserves species contour & per-tree colour at 1/4 cost).
-    func mountainTreeReflection(_ conifer: Bool) {
+    // A closed, outward-CW silhouette for the most distant primary view only.
+    // A still lake can reveal the full L0 canopy even outside the main view.
+    func distantMountainTree(_ conifer: Bool) {
         let core = V(repeating: 1)
         func puff(_ o: V, _ span: V, _ phase: Float, _ gain: Float) {
             let sides = 3, rings = 2
