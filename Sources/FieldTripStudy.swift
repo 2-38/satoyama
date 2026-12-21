@@ -214,6 +214,7 @@ private final class FieldStops {
     typealias Era = Horizons.Chapter
     let stops:[Era]
     var index=0, age=0
+    private var evening:(room:HouseVisit,clock:String)?
     enum Phase {case selecting, travelling, visiting, seeking, reading}
     var phase=Phase.selecting
     var finished:Bool {index==stops.count}
@@ -256,7 +257,10 @@ private final class FieldStops {
                     Study.require(g.excursion?.town == .aircraft)
                     Study.press(g," ")
                 }
-                if f==263 {key("\t",48,"Tab　双発機から見た村")}
+                if f==263 {
+                    key("\t",48,"Tab　双発機を遠くから眺める")
+                    Study.require(g.excursion?.destination == .town(.aircraft,1))
+                }
                 if f==355 {leave()}
                 if !g.frozen {g.advance(dt)}
                 return
@@ -320,9 +324,15 @@ private final class FieldStops {
                 }
                 if f==194 {
                     key("e",14,"E　家の中へ")
-                    let plan=Study.value(RoomPlan(g.world,Study.value(g.excursion?.home)))
+                    let room=Study.value(g.excursion?.home)
+                    let plan=Study.value(RoomPlan(g.world,room))
                     Study.require(g.frozen && g.world.hour>=21 && g.world.blackout==dark && plan.blackout==dark)
-                    print("FIELD_HOME",era.title,g.world.clockLabel,plan.blackout)
+                    if dark {evening=(room,g.world.clockLabel)}
+                    else {
+                        Study.require(evening?.room==room && evening?.clock==g.world.clockLabel,
+                                      "the two evenings must show the same floor at the same time")
+                    }
+                    print("FIELD_HOME",era.title,g.world.clockLabel,plan.blackout,room)
                 }
                 if f==280 {leave()}
             case .propeller,.jet:
@@ -346,7 +356,10 @@ private final class FieldStops {
                 if f==106 {key("\t",48,"Tab　スマホから街頭へ")}
                 if f==171 {key("\u{f703}",124,"→　場所を替える")}
                 if f==239 {key("z",6,"Z　時代と交通")}
-                if f==260 {entry().performClick(nil)}
+                if f==260 {
+                    let b=entry()
+                    log("スマートフォンの行を選ぶ",b);b.performClick(nil)
+                }
                 if f==293 {
                     click(panel.usage)
                     move(.seeking)
