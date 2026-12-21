@@ -827,6 +827,14 @@ extension IndoorDevice {
     }
 
     fileprivate func draw(_ m:Mesh,_ scale:Float,_ id:Int,_ detail:Bool) {
+        if lit>0 {
+            let phone=kind == .smartphone
+            let center=canvas.at(0,0,canvas.t*0.5+0.0012*unit)*scale
+            let x=canvas.x*(canvas.w*scale*(phone ? 0.464:0.476))
+            let y=canvas.y*(canvas.h*scale*(phone ? 0.473:0.432))
+            let glow:V=phone ? V(0.745,1.03,1.19):V(0.503,0.608,0.698)
+            m.panelLight(center,x,y,canvas.n,glow*(lit*lit))
+        }
         func on(_ p:Panel)->Painter {Painter(m:m,plane:p,scale:scale,detail:detail)}
         switch kind {
         case .smartphone:phone(on(canvas),id)

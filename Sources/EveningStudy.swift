@@ -24,7 +24,7 @@ func eveningStudy(_ r:Renderer)throws {
         r.fraction=1;r.visiting=place;r.camera=lens
         try capture(r,g.world,out.appendingPathComponent(name+".png").path,small ? 1536:3840,small ? 864:2160)
     }
-    var moments=[(Archive,HomeObservation,HomeObservation)]()
+    var moments=[(Archive,HomeObservation)]()
     a.advanceCalendar(Season.day*322-1)
     Study.require(HomeObservation.tabletop(a.world,.desktop)==nil)
     let stations:[(Int,Horizons.Chapter,HomeDesk.Computer,String)]=[
@@ -110,6 +110,16 @@ func eveningStudy(_ r:Renderer)throws {
         g.mouseUp(with:event)
         try Study.frame(g)
         Study.require(g.lastView?.viewpointPose==detail.lens.viewpointPose,"click the device")
+        let portrait=Study.value(plan.observing(g.world,seat,angle:.face))
+        for next in [portrait,who,detail] {
+            Study.press(g,"\r",shift:true,code:36)
+            try Study.frame(g)
+            Study.require(g.excursion?.reading?.person==g.world.people[seat.index].identity &&
+                          g.excursion?.reading?.angle==next.angle && g.excursion?.monitor==nil)
+            Study.require(g.lastView?.viewpointPose==next.lens.viewpointPose,"⇧↵ room lens")
+        }
+        try shot(name+"-portrait",place,portrait.lens)
+        try testDisplaySpill(r,g.world,place,portrait.lens,name,small)
         // Looking up a user starts in coarse time. On returning to natural
         // speed the resident must not leave just because the clock changed.
         var resumed=g.archive
@@ -130,10 +140,22 @@ func eveningStudy(_ r:Renderer)throws {
         print("TECH_FOLLOW",north,name,identity,"24 seconds, device click ok")
         try shot(name,place,current)
         try shot(name+"-close",place,detail.lens)
+        if args.contains("--light") {
+            let reading=Study.value(RoomActivity(plan,g.world,seat,1))
+            let d=DomesticPose(g.world,seat.index,1,reading.settled,reading.resting,
+                               activity:reading.choice,intensity:reading.interest)
+            let yaw=plan.shell.angle+seat.yaw
+            let origin=plan.shell.map(seat.point)+up*d.pad
+            let p=origin+(up*0.696+dir(yaw)*0.207)*d.size
+            for side:Float in [-1,1] {
+                let lens=Camera(center:p,yaw:yaw+0.677*side,pitch:0.061,radius:0.612*d.size)
+                try shot(name+(side>0 ? "-right":"-left"),place,lens)
+            }
+        }
         try shot(name+"-room",place,plan.shell.view(aspect:16/9,angle:0.24))
         let saved=try e.encode(g.archive)
         let shared=try e.encode(Scenery(g.world,g.archive.region))
-        moments.append((g.archive,who,detail))
+        moments.append((g.archive,who))
         g.back()
         let inherited=g.archive.past(g.world.tick)
         let again=Study.value(HomeObservation.present(inherited.world,object))
@@ -149,10 +171,10 @@ func eveningStudy(_ r:Renderer)throws {
         Study.require(now==saved && scene==shared)
     }
     if let out,args.contains("--capture") {
-        let duration=378
+        let duration=516
         try watchMovie(g,to:out.appendingPathComponent("evening.mp4"),width:small ? 1920:3840,
                        height:small ? 1080:2160,frames:moments.count*duration) { i in
-            let (initial,medium,close)=moments[i/duration]
+            let (initial,medium)=moments[i/duration]
             let frame=i%duration
             if frame==0 {
                 g.install(initial)
@@ -160,7 +182,11 @@ func eveningStudy(_ r:Renderer)throws {
                 g.enterRoom(medium.place.lot,level:medium.place.floor)
             }
             if frame==84 {g.lookAtHomeObject(medium)}
-            if frame==205 {g.lookAtHomeObject(close)}
+            if frame==205 {Study.press(g,"\r",shift:true,code:36)}
+            if frame==335 {Study.press(g,"\r",shift:true,code:36)}
+            if frame==205 || frame==335 {
+                Study.require(g.excursion?.reading?.angle==(frame==205 ? .hands:.face))
+            }
             g.advance(1/30)
             if i%3==0 {g.refresh()}
             let f=Float(g.carry)
@@ -168,4 +194,54 @@ func eveningStudy(_ r:Renderer)throws {
         }
     }
     print("HOME_TECH_OK",north,moments.count)
+}
+
+// Compare the production pipeline with the physical screen still drawn,
+// only switching off the incident light. Do not move the lens or advance
+// the world. The portrait includes refined eye, hand and clothing meshes.
+private func testDisplaySpill(_ r:Renderer,_ w:World,_ place:HouseVisit,_ camera:Camera,
+                              _ name:String,_ small:Bool)throws {
+    let saved=(r.camera,r.visiting,r.displaySpill,r.directJoinery,r.fraction)
+    defer {(r.camera,r.visiting,r.displaySpill,r.directJoinery,r.fraction)=saved}
+    r.camera=camera;r.visiting=place;r.fraction=1
+    let width=small ? 1536:3840,height=width*9/16
+    let spec=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+    spec.storageMode = .shared
+    spec.usage=[.shaderRead,.renderTarget]
+    let target=Study.value(r.device.makeTexture(descriptor:spec))
+    func draw(_ light:Bool,_ direct:Bool)throws->[UInt8] {
+        r.displaySpill=light;r.directJoinery=direct
+        let command=r.draw(w,target)
+        command.commit();command.waitUntilCompleted()
+        if let error=command.error {throw error}
+        var bytes=[UInt8](repeating:0,count:width*height*4)
+        bytes.withUnsafeMutableBytes{target.getBytes($0.baseAddress!,bytesPerRow:width*4,
+            from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)}
+        return bytes
+    }
+    let dark=try draw(false,true)
+    let lit=try draw(true,true)
+    let serial=try draw(true,false)
+    var total=0,maximum=0,changed=0,clipped=0,deviation=0,error=0
+    for y in 0..<height {
+        for x in 0..<width {
+            let o=4*(x+y*width)
+            var gain=0,post=0
+            for c in 0..<3 {
+                let p=Int(lit[o+c]),delta=abs(p-Int(serial[o+c]))
+                deviation=max(deviation,delta);error+=delta
+                gain=max(gain,p-Int(dark[o+c]));post=max(post,p)
+            }
+            if x*10<width*3 || x*10>width*7 || y*20<height*3 || y*10>height*5 {continue}
+            total+=1
+            maximum=max(maximum,gain)
+            if gain>2 {changed+=1}
+            if gain>2 && post>=254 {clipped+=1}
+        }
+    }
+    let mae=Double(error)/Double(width*height*3)
+    print("HOME_LIGHT",name,width,"changed",changed,"over",total,"peak",maximum,"clip",clipped,
+          "serialMax",deviation,"serialMAE",mae)
+    Study.require(changed>total/100 && clipped<total/500,"screen lights the face")
+    Study.require(mae<0.004 && deviation<=5,"serial and parallel lighting")
 }

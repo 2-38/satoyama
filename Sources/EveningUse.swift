@@ -17,12 +17,52 @@ extension Horizons.Chapter {
     }
 }
 
+// Transient room views track the resident's identity, never the slot in
+// the actors array. The lens is steady while their eyes and hands move.
+struct ReadingView {
+    enum Angle {
+        case shoulder, hands, face
+        var next:Angle {
+            switch self {
+            case .shoulder:return .hands
+            case .hands:return .face
+            case .face:return .shoulder
+            }
+        }
+        var label:String {
+            switch self {
+            case .shoulder:return "肩越し"
+            case .hands:return "手元"
+            case .face:return "表情"
+            }
+        }
+    }
+    let person:Int
+    let object:DomesticActivity
+    let angle:Angle
+
+    func seat(_ w:World,_ plan:RoomPlan,_ fraction:Float)->RoomMat? {
+        guard let mat=plan.mats.first(where:{w.people[$0.index].identity==person}),
+              let pose=RoomActivity(plan,w,mat,fraction),pose.choice==object,pose.interest>0.96 else {return nil}
+        return mat
+    }
+}
+
+extension Excursion {
+    mutating func read(_ point:HomeObservation,in w:World) {
+        guard let i=point.actor,let id=w.people[i].identity else {reading=nil;return}
+        reading=ReadingView(person:id,object:point.object,angle:point.angle)
+        lens=point.lens
+    }
+}
+
 struct HomeObservation {
     let place:HouseVisit
     let lens:Camera
     let label:String
     let actor:Int?
     let object:DomesticActivity
+    var angle:ReadingView.Angle = .shoulder
 
     // Strong preference for the people actually using the object. A
     // momentary hand transition cannot start an automatic close-up.
@@ -68,6 +108,10 @@ struct HomeObservation {
 
 extension RoomPlan {
     func observing(_ w:World,_ seat:RoomMat,close:Bool,fraction:Float=1)->HomeObservation? {
+        observing(w,seat,angle:close ? .hands:.shoulder,fraction:fraction)
+    }
+    func observing(_ w:World,_ seat:RoomMat,angle:ReadingView.Angle,fraction:Float=1)->HomeObservation? {
+        let close=angle == .hands
         guard let action=RoomActivity(self,w,seat,fraction),action.interest>0.96,
               let who=w.resident(w.people[seat.index]) else {return nil}
         let pose=DomesticPose(w,seat.index,fraction,action.settled,action.resting,
@@ -84,7 +128,13 @@ extension RoomPlan {
         let yaw:Float=(close ? (laptop ? 2.687:2.635):2.411)*pose.handed
         let pitch:Float=close ? (laptop ? 0.477:0.723):0.566
         let distance:Float=close ? (phone ? 0.249:laptop ? 0.473:0.391):1.055
-        let lens=Camera(center:center,yaw:heading+yaw,pitch:pitch,radius:distance*pose.size)
+        var lens=Camera(center:center,yaw:heading+yaw,pitch:pitch,radius:distance*pose.size)
+        if angle == .face {
+            // Bias towards the near cheek. Keep the screen below the eyes
+            // and the lens within the seat's own lane, including the loft.
+            let focus=anchor+(up*0.696+z*0.207)*pose.size
+            lens=Camera(center:focus,yaw:heading+0.677*pose.handed,pitch:0.061,radius:0.612*pose.size)
+        }
         let doing:String
         switch action.choice {
         case .smartphone:doing="スマホ"
@@ -94,7 +144,7 @@ extension RoomPlan {
         case .idle:return nil
         }
         return HomeObservation(place:shell.visit,lens:lens,label:who.name+"　"+doing,
-                               actor:seat.index,object:action.choice)
+                               actor:seat.index,object:action.choice,angle:angle)
     }
 }
 
@@ -102,7 +152,22 @@ extension Game {
     func lookAtHomeObject(_ point:HomeObservation) {
         if effectiveRate>4 {chooseSpeed(0)}
         beginExcursion(.home(point.place),point.lens)
-        say(point.label+(point.actor==nil ? "　E 外へ":"　クリックで手元へ　E 外へ"),4)
+        excursion?.read(point,in:world)
+        say(point.label+(point.actor==nil ? "　E 外へ":"　⇧↵ 手元・表情　E 外へ"),4)
+    }
+
+    func changeReadingView() {
+        guard var view=excursion,view.monitor==nil,view.phone==nil,
+              let watch=view.reading,let at=view.home,let plan=RoomPlan(world,at),
+              let seat=watch.seat(world,plan,renderer.fraction),
+              let target=plan.observing(world,seat,angle:watch.angle.next,fraction:renderer.fraction)
+        else {return}
+        view.read(target,in:world)
+        view.manual=true
+        excursion=view
+        heldCameraKeys.removeAll()
+        until=0
+        refresh()
     }
 
     func homeObject(_ chapter:Horizons.Chapter) {

@@ -2006,8 +2006,55 @@ float roomOcclusion(float3 q,float3 n,constant U& u) {
     }
     return occl;
 }
+// One-sided, finite screens in the open room. Integrate the vector
+// irradiance by summing the great-circle edges of the projected panel.
+// Clamp after summation for a soft approximation at the receiver horizon.
+inline float3 panelEdge(float3 a,float3 b) {
+    float3 h=cross(a,b);
+    float s=max(1e-7,length(h));
+    return h*(atan2(s,dot(a,b))/s);
+}
+float3 displayBounce(int m,float3 albedo,float3 n,float3 p,float3 view,float gloss,
+                     constant float4 *contacts) {
+    float3 radiance=0.;
+    int start=int(contacts[0].y), count=int(contacts[0].z);
+    for(int i=0;i<count;i++) {
+        constant float4 *panel=contacts+start+5*i;
+        float3 c=panel[0].xyz-p;
+        float r2=dot(c,c), reach2=panel[0].w;
+        if(r2>=reach2)continue;
+        float3 front=panel[3].xyz;
+        float z=-dot(front,c);
+        if(z<=.0004)continue;
+        float3 x=panel[1].xyz,y=panel[2].xyz;
+        float3 a=normalize(c-x-y),b=normalize(c+x-y);
+        float3 d=normalize(c+x+y),e=normalize(c-x+y);
+        float3 flux=-(panelEdge(a,b)+panelEdge(b,d)+panelEdge(d,e)+panelEdge(e,a))*(.5/M_PI_F);
+        float incoming=saturate(dot(n,flux));
+        float3 reflected=albedo*incoming;
+        // A panel does not make a point glint. Intersect the reflection
+        // with the panel and apply a small roughness penumbra at the rim.
+        bool cornea=m==30;
+        if(cornea||gloss>.0) {
+            float3 ray=reflect(-view,n);
+            float cosine=-dot(ray,front);
+            if(cosine>.002 && dot(n,view)>0.) {
+                float3 hit=ray*(z/cosine)-c;
+                float u=abs(dot(hit,x)*panel[1].w), w=abs(dot(hit,y)*panel[2].w);
+                float blur=cornea ? .17:.57;
+                float patch=1.-smoothstep(1.-blur,1.+blur,max(u,w));
+                reflected+=patch*(cornea ? .33:.046*gloss)*smoothstep(0.,.3,cosine);
+            }
+        }
+        float fade=smoothstep(.0004,.0035,z)*(1.-smoothstep(.52,1.,r2/reach2));
+        radiance+=reflected*panel[4].rgb*(fade*3.);
+    }
+    return radiance;
+}
+
 float3 roomLighting(int m,float3 base,float3 n,float3 p,float3 v,float2 uv,
-                     float3 outdoor,float shadow,float ao,float pitch,constant U& u) {
+                     float3 outdoor,float shadow,float ao,float pitch,constant U& u,
+                     constant float4 *contacts) {
     float3 q=roomVector(p-u.sectionOrigin.xyz,u);
     float2 size=float2(u.sectionOrigin.w,u.sectionWall.z);
     float top=u.sectionWall.w;
@@ -2083,6 +2130,8 @@ float3 roomLighting(int m,float3 base,float3 n,float3 p,float3 v,float2 uv,
         float weight=day*.19+(1.-day)*.12;
         result=mix(result,outdoor,weight);
     }
+    if(contacts[0].z>.5 && m!=323 && m!=330)
+        result+=displayBounce(m,albedo,n,p,v,gloss,contacts);
     return result*roomOcclusion(q,norm,u)*clamp(ao,.48,1.);
 }
 
@@ -2090,6 +2139,7 @@ float3 roomLighting(int m,float3 base,float3 n,float3 p,float3 v,float2 uv,
 // the convex volume used by roomLighting. Only dry opaque millwork can
 // use this path. Preserve the same shadow taps, haze, and AO response.
 fragment float4 joineryFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+        constant float4 *contacts [[buffer(2)]],
         depth2d<float> shadow [[texture(0)]],depth2d<float> fineShade [[texture(31)]]) {
     float3 p=in.p,n=normalize(in.n),view=normalize(u.eye.xyz-p);
     int m=int(in.m+.5);
@@ -2098,7 +2148,7 @@ fragment float4 joineryFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     float sun=sunlight(p,n,.018,shadow,fineShade,u);
     VistaWeather vw=vistaWeather(u);
     sun*=cloudDapple(p,u,vw);
-    float3 color=roomLighting(m,in.c.rgb,n,p,view,in.local,float3(0.),sun,in.c.w,pitch,u);
+    float3 color=roomLighting(m,in.c.rgb,n,p,view,in.local,float3(0.),sun,in.c.w,pitch,u,contacts);
     float4 haze=aerialHaze(p,view,dist,m,u,vw);
     float response=1.-.48*sun*max(0.,dot(n,u.sun.xyz))*u.sun.w*(1.-u.time.y);
     return float4(mix(color,haze.rgb,haze.a),response*(1.-haze.a));
@@ -6647,8 +6697,12 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     }
     if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && (m<=3 || (m>=161 && m<=164)))
         color*=contactShadow(p,n,contacts);
-    if(fixedKind==0 && u.sectionOrigin.w>0. && u.eye.w>0.) {
-        color=roomLighting(m,base,n,p,view,in.local,color,sun,ao,grainPitch,u);
+    // Mesh-shader refinement replaces the original triangles at portrait
+    // distance. Keep the face, cornea, fingers and folds in the *same*
+    // room as their low-detail counterparts when the patch takes over.
+    if((fixedKind==0||fixedKind==31||fixedKind==30||fixedKind==118||fixedKind==33)
+       && u.sectionOrigin.w>0. && u.eye.w>0.) {
+        color=roomLighting(m,base,n,p,view,in.local,color,sun,ao,grainPitch,u,contacts);
     }
     // A display has its own luminance behind a glossy cover. Preserve
     // cover reflections but adapt the backlight after dusk, even indoors.

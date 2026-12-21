@@ -134,6 +134,16 @@ func letterStudy(_ r:Renderer)throws {
         try snap("room-"+String(index),steps[index].0)
         closeUp(index)
         try snap("hand-"+String(index),steps[index].0)
+        let id=steps[index].0
+        let at=g.world.tick
+        for angle in [ReadingView.Angle.face,.shoulder,.hands] {
+            Study.press(g,"\r",shift:true,code:36)
+            try Study.frame(g)
+            Study.require(g.world.tick==at && g.excursion?.letterActor==id &&
+                          g.excursion?.reading?.angle==angle && panel.visibleID==id &&
+                          g.excursion?.monitor==nil && g.frozen && !g.canRegisterViewpoint,
+                          "viewpoint changed the letter")
+        }
         present(index)
         Study.require(r.handsetNotes.activeIDs.isEmpty)
     }

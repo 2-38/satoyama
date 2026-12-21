@@ -143,6 +143,11 @@ extension Joinery {
         let ink=tint ? rgb(0x9cf8a0):rgb(0x203a43)
         let glass=tint ? rgb(0x10221b):rgb(0xaeb5a3)
         let active=desk.on
+        if active {
+            // Put the planar light just outside the curved phosphor coating.
+            m.panelLight(o+out*(curvature*1.52+0.0012),half,rise,out,
+                         tint ? V(0.067,0.29,0.123):V(0.44,0.49,0.38))
+        }
         let paper=active ? glass:(tint ? rgb(0x272c2c):rgb(0x747970))
         let material:Float=active ? 330:326
         func point(_ x:Float,_ y:Float,_ lift:Float)->V {

@@ -229,7 +229,8 @@ class Renderer {
     private var received:(post:Lookout,tick:Int)?
     private(set) var monitorTexture:MTLTexture?
     private(set) var monitorFrames=0
-    private var openRoom:(RoomCut,Batch)?
+    var displaySpill=true
+    private var openRoom:(RoomCut,Batch,[DisplayLight])?
     #endif
     private var distantFields:(Hinterland,Batch)?
     var tiles=[Int:(Int,Batch)]()
@@ -798,7 +799,7 @@ class Renderer {
                     Joinery(m:slice,cut:view).shell(world)
                     var batch=Batch(slice,device)
                     batch.parcels=view.classified(slice,batch.parcels)
-                    openRoom=(view,batch)
+                    openRoom=(view,batch,slice.displayLights)
                 }
                 if let openRoom {batches.append(openRoom.1)}
                 if room.shell.upper || (view.walls & 1)==0 {entries.append(j)}
@@ -1024,6 +1025,28 @@ class Renderer {
                 if opacity>0 {item.write(&contacts,opacity);contacts[0].x+=1}
             }
         }
+        #if !SAVER
+        if let plan=interior,displaySpill {
+            // Contacts begin with the number of feet and their variable
+            // length records. Store the light start index, then the count.
+            var lamps=openRoom?.2 ?? []
+            if let desk=plan.computer,desk.model == .notebook,
+               monitorChannel != nil,phone==nil,!desk.on {
+                let screen=DeskScreen(desk,plan.shell)
+                lamps.append(DisplayLight(center:screen.center,x:screen.x,y:screen.y,
+                                          emission:V(0.403,0.504,0.536)))
+            }
+            lamps.append(contentsOf:dynamic.displayLights)
+            if !lamps.isEmpty {
+                contacts[0].y=Float(contacts.count)
+                for patch in lamps.prefix(16) {
+                    patch.write(to:&contacts)
+                    contacts[0].z+=1
+                }
+                assert(contacts.count*MemoryLayout<F>.stride<4096)
+            }
+        }
+        #endif
         let rainTarget:Float=world.rain ? 1:0
         let currentWeatherKey=WeatherBlendKey(seed:world.setting.seed,era:world.era,volcano:world.setting.volcano,
             coastline:world.setting.coastline,wilderness:world.isWilderness,underground:underground.mode,globe:globe != nil)

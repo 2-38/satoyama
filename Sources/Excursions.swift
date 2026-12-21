@@ -20,6 +20,7 @@ struct Excursion {
     var monitor:MonitorVisit?
     var phone:VillagePhone?
     var letterActor:Int?
+    var reading:ReadingView?
     var phoneOrigin:VillagePhone.Origin?
     var holdingTrip=false
     var angle:Float=0,tilt:Float=0,magnification:Float=1
@@ -136,6 +137,11 @@ extension Game {
         case .home(let place):
             if let phone=view.phone {return phoneCaption(phone)}
             if let feed=view.monitor {return monitorCaption(feed,w)}
+            if let watch=view.reading {
+                let title=view.letterActor==nil ? "家の中":"過去の便り"
+                let hint=view.letterActor==nil ? "　E 外へ":"　T 現在へ"
+                return title+"　"+watch.angle.label+"　⇧↵ "+watch.angle.next.label+"へ"+hint
+            }
             if view.letterActor != nil {return "過去の便り　クリックで手元へ　E 外へ　T 現在へ"}
             guard let room=RoomShell(w,place),let layout=HouseLayout(w,place.lot) else {return nil}
             let here=layout.guests.filter{layout.floor(for:$0)==place.floor}
@@ -188,6 +194,11 @@ extension Game {
         case .home(let place):
             guard RoomShell(w,place) != nil else {
                 finishExcursion();say("この住まいに入れなくなったため外に戻りました");return nil
+            }
+            if let watch=view.reading,view.phone==nil,view.monitor==nil,
+               let plan=RoomPlan(w,place),watch.seat(w,plan,fraction)==nil {
+                view.reading=nil
+                view.lens=plan.shell.view(aspect:frameAspect)
             }
             if var phone=view.phone {
                 guard RoomPlan(w,place)?.computer?.phone==true else {
@@ -323,7 +334,7 @@ extension Game {
                 let width:Float=chapter == .phone ? 0.106:0.263
                 if along>0 && length(lens.center-o-d*along)<width {
                     if chapter == .phone {pickPhone(lens);return}
-                    view.lens=lens;view.manual=true;excursion=view;refresh()
+                    view.reading=nil;view.lens=lens;view.manual=true;excursion=view;refresh()
                     return
                 }
             }
@@ -342,10 +353,17 @@ extension Game {
             if along>0 && cost<0.68 && cost<score {focus=subject;score=cost;target=mat}
         }
         if let chosen=target,let detail=room.observing(world,chosen,close:true,fraction:renderer.fraction) {
-            view.lens=detail.lens
+            if let watch=view.reading,watch.angle != .shoulder,
+               watch.person==world.people[chosen.index].identity,watch.object==detail.object {
+                changeReadingView()
+                return
+            }
+            view.read(detail,in:world)
         } else if let focus {
+            view.reading=nil
             view.lens=Camera(center:focus,yaw:view.lens.yaw,pitch:0.40,radius:2.70)
         } else if e.clickCount>=2 {
+            view.reading=nil
             view.lens=room.shell.view(aspect:frameAspect)
         } else {return}
         view.manual=true

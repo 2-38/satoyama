@@ -3,6 +3,29 @@ import simd
 struct Vertex {
     var p,n,c:F
 }
+// The emitting rectangle uses the same local frame as its pixels. The
+// winding determines which side can light a cheek or a fingertip.
+struct DisplayLight {
+    let center,x,y,emission:V
+    var normal:V {normalize(cross(x,y))}
+    var span:Float {max(length(x),length(y))}
+    func write(to rows:inout [F]) {
+        let reach=0.48+5.4*span
+        rows.append(F(center,reach*reach))
+        rows.append(F(x,1/length_squared(x)))
+        rows.append(F(y,1/length_squared(y)))
+        rows.append(F(normal,span))
+        rows.append(F(emission,0))
+    }
+}
+
+extension Mesh {
+    func panelLight(_ center:V,_ x:V,_ y:V,_ facing:V,_ light:V) {
+        let h=dot(cross(x,y),facing)<0 ? -x:x
+        displayLights.append(DisplayLight(center:base+rotate(center),x:rotate(h),y:rotate(y),emission:light))
+    }
+}
+
 // One contact hull per close character. Foot locations are the same
 // articulated positions used to draw the paws and shoes.
 struct Footprint {
@@ -58,6 +81,7 @@ class Mesh {
     var accessibleEntry=false
     var doorTrace:((Float,V,Float,ArraySlice<Vertex>)->Void)?
     var footprints = [Footprint]()
+    var displayLights=[DisplayLight]()
     var handTrace:((Float,V,V,V,V?,Float,V)->Void)?
     var v = [Vertex](), i = [UInt32]()
     var base = V.zero, right = east, forward = south

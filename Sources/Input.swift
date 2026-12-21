@@ -143,7 +143,11 @@ extension Game {
             return
         }
         if excursion?.home != nil && (event.keyCode==36 || event.keyCode==76) {
-            if !event.isARepeat {toggleMonitor()}
+            if !event.isARepeat {
+                if event.modifierFlags.contains(.shift),excursion?.reading != nil,excursion?.monitor==nil {
+                    changeReadingView()
+                } else {toggleMonitor()}
+            }
             return
         }
         if excursion?.town == .spacecraft && (key=="p" || event.keyCode==36 || event.keyCode==76) {

@@ -544,19 +544,6 @@ extension Mesh {
                 points[i].p=F(point+room*local,v.p.w)
                 points[i].n=axis(v.n)
                 if material==30 {points[i].c=axis(v.c)}
-                if let item=d.device,abs(material-31)<0.08 || (cloth && q.y>0) {
-                    let to=item.canvas.p-local/d.size
-                    let range=length_squared(to)
-                    if item.lit>0 && range>0.00016 && range<0.49 {
-                        // Skin and cloth have a pigment colour. The hand
-                        // and iris channels carry coordinates instead.
-                        let ray=to/sqrt(range)
-                        let source=sat(-dot(ray,item.canvas.n))
-                        let receive=sat(dot(d.frame*v.n.xyz,ray))
-                        let gain=item.lit*source*receive*smooth(0.49,0.042,range)
-                        points[i].c+=F(0.012,0.038,0.057,0)*gain
-                    }
-                }
                 if d.baby && (cloth || material==9) {
                     // A continuous dye across the sleeves, body and feet.
                     let row=0.5+0.5*cos(77*q.y)

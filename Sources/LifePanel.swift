@@ -596,6 +596,7 @@ final class LifePanel: NSView {
         // would dismiss the panel and lose its saved selection and scroll.
         game.releaseFollow()
         game.excursion=Excursion(destination:.home(point.place),lens:point.lens,letterActor:id)
+        game.excursion?.read(point,in:w)
         return true
     }
 

@@ -76,6 +76,7 @@ private extension Mesh {
         }
         parts.append(contentsOf:m.parts)
         footprints.append(contentsOf:m.footprints)
+        if !m.displayLights.isEmpty {displayLights.append(contentsOf:m.displayLights)}
         lapCenters.append(contentsOf:m.lapCenters)
         for p in m.pelts {
             pelts.append(Pelt(start:p.start+index,faces:p.faces,root:p.root,direction:p.direction,kind:p.kind))
