@@ -2154,7 +2154,21 @@ fragment float4 joineryFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
     return float4(mix(color,haze.rgb,haze.a),response*(1.-haze.a));
 }
 
-fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
+// Project one local wing sample to its radial cell and marking coordinates.
+inline float2 scaleCoordinates(float2 q,float band) {
+    float scale=mix(.32,1.,smoothstep(.06,.47,q.y));
+    float cells=10.*(.518+(q.x-.518-.06*sin(3.141593*q.y))/scale);
+    float edge=band+.054*sin(3.141593*fract(cells))-.086*smoothstep(.45,.92,q.x);
+    return float2(cells,length(float2((fract(cells)-.5)*1.36,(q.y-.45*edge-.50)*5.63)));
+}
+struct SurfaceIn {
+    float4 position [[position]];
+    float3 p,n;
+    float4 c;
+    float m;
+    interpolant<float2,interpolation::perspective> local;
+};
+fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
   constant float4 *contacts [[buffer(2)]],
   depth2d<float> shadow [[texture(0)]],array<texture2d<float>,21> maps [[texture(1)]],
   texture2d<float> reflection [[texture(22)]],texture2d<float> leaf [[texture(23)]],texture2d<float> cedar [[texture(24)]],
@@ -2164,6 +2178,7 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
   texture3d<float> roomLight [[texture(36)]],texture2d<float> atlas [[texture(37)]],
   texture2d<float> dermis [[texture(38)]],
   texture2d<float> undertone [[texture(39)]],texture2d<float> ocular [[texture(40)]]) {
+    Out in={hit.position,hit.p,hit.n,hit.c,hit.m,hit.local.interpolate_at_center()};
     float3 p=in.p, n=normalize(in.n), view=normalize(u.eye.xyz-p), l=u.sun.xyz;
     if(fixedKind==0 || fixedKind == -2 || fixedKind == -3 || fixedKind == -8 ||
        fixedKind == -10 || fixedKind == -11 || fixedKind == -12 || fixedKind == -14 || fixedKind == -15) {
@@ -4617,20 +4632,31 @@ fragment float4 sceneFS(Out in [[stage_in]],constant U& u [[buffer(1)]],
         float u=q.x,v=q.y;
         if(dot(n,view)<0.)n=-n;
         float b=mix(.54,.904,saturate((in.c.w-.52)/.42));
-        float vScale=mix(.32,1.,smoothstep(.06,.47,v));
-        float cells=10.*(.518+(u-.518-.06*sin(3.141593*v))/vScale);
-        float detail=1.-smoothstep(.21,.73,fwidth(cells));
+
+        // Tiny overlapping scales can lose neighbouring helper lanes. For
+        // the Y / X comparison, repeated draws of an identical butterfly
+        // must resolve the same pattern even at the edge of a triangle.
+        // Sample the same primitive at +/- 1/4 px and estimate the width
+        // toward its paired pixel in the 2 x 2 shading quad.
+        float2 spanX=(hit.local.interpolate_at_offset(float2(.75,.5))-hit.local.interpolate_at_offset(float2(.25,.5)))*2.;
+        float2 spanY=(hit.local.interpolate_at_offset(float2(.5,.75))-hit.local.interpolate_at_offset(float2(.5,.25)))*2.;
+        float2 side=select(float2(1.),float2(-1.),(uint2(in.position.xy)&1u)!=0u);
+        float2 coord=scaleCoordinates(q,b);
+        float2 footprint=abs(scaleCoordinates(q+spanX*side.x,b)-coord)+abs(scaleCoordinates(q+spanY*side.y,b)-coord);
+        float cells=coord.x;
+        float widthV=abs(spanX.y)+abs(spanY.y);
+        float detail=1.-smoothstep(.21,.73,footprint.x);
         float between=sin(3.141593*fract(cells));
         float nearEdge=b+.054*between-.086*smoothstep(.45,.92,u);
         float border=smoothstep(nearEdge-.014,nearEdge+.013,v);
         float skew=clamp(v,0.,1.)*.7;
-        float vein=1.-smoothstep(.035,.158+fwidth(cells)*.39,between);
-        float vein2=1.-smoothstep(.014,.042+fwidth(v),abs(v-.53-.09*sin(6.*u)));
-        float spot=length(float2((fract(cells)-.5)*1.36,(v-.45*nearEdge-.50)*5.63));
-        float freckles=(1.-smoothstep(.182,.248+fwidth(spot)*.41,spot))*smoothstep(.2,.26,u);
+        float vein=1.-smoothstep(.035,.158+footprint.x*.39,between);
+        float vein2=1.-smoothstep(.014,.042+widthV,abs(v-.53-.09*sin(6.*u)));
+        float spot=coord.y;
+        float freckles=(1.-smoothstep(.182,.248+footprint.y*.41,spot))*smoothstep(.2,.26,u);
         float crown=m==95 ? smoothstep(.09,.14,u)*(1.-smoothstep(.44,.57,u)):0.;
         float ridge=smoothstep(.13,.33,v)*detail;
-        float pattern=1.-smoothstep(.021,.032+fwidth(v)*.39,abs(v-.49-.061*cos(u*27.)));
+        float pattern=1.-smoothstep(.021,.032+widthV*.39,abs(v-.49-.061*cos(u*27.)));
         float dust=noise(float2(u*286.,v*217.));
         float3 ground=base*(.67+.42*v+.21*dust);
         ground*=1.-(.65*vein+.18*vein2)*ridge;
