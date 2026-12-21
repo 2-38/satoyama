@@ -4,21 +4,58 @@ Pass the two output directories in that order. Read only original 4K PNGs.
 This tests the rendered result, including depth and the Metal compiler.
 """
 import argparse
+import math
 from pathlib import Path
 import struct
 import subprocess
 
+IMAGE_WIDTH = 3840
+IMAGE_HEIGHT = 2160
+_IHDR_PREFIX = (
+    b"\x89PNG\r\n\x1a\n"
+    + struct.pack(">I4sII", 13, b"IHDR", IMAGE_WIDTH, IMAGE_HEIGHT)
+)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_percentage(value):
+    return (isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and 0 <= value <= 100
+            and math.isfinite(value))
+
+
+def _validate_box(path, box):
+    try:
+        x, y, right, bottom = box
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{path}: invalid crop box {box!r}") from exc
+    if (not all(_is_int(coord) for coord in (x, y, right, bottom))
+            or x < 0 or y < 0
+            or right <= x or bottom <= y
+            or right > IMAGE_WIDTH or bottom > IMAGE_HEIGHT):
+        raise ValueError(
+            f"{path}: crop box {box!r} must be within "
+            f"0..{IMAGE_WIDTH} x 0..{IMAGE_HEIGHT} with positive size"
+        )
+    return x, y, right - x, bottom - y
+
 
 def check(folder, name, box, min_sky, min_green):
     path = folder / (name + ".png")
+    if not _is_percentage(min_sky) or not _is_percentage(min_green):
+        raise ValueError(
+            f"{path}: thresholds min_sky={min_sky!r}, min_green={min_green!r} "
+            f"must be finite percentages in 0..100"
+        )
+    x, y, width, height = _validate_box(path, box)
     with path.open("rb") as stream:
         header = stream.read(24)
-    if (header[:8] != b"\x89PNG\r\n\x1a\n"
-            or header[12:16] != b"IHDR"
-            or header[16:24] != struct.pack(">II", 3840, 2160)):
+    if header != _IHDR_PREFIX:
         raise ValueError(f"{path}: expected the original 3840 x 2160 PNG")
-    x, y, right, bottom = box
-    width, height = right - x, bottom - y
     raw = subprocess.check_output([
         "ffmpeg", "-nostdin", "-v", "error", "-i", str(path),
         "-vf", f"crop={width}:{height}:{x}:{y},format=rgb24",
