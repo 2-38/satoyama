@@ -21,18 +21,14 @@ final class Overlay:NSView {
     var scrollContainers=[NSScrollView]()
     var interactiveContainers=[NSView]()
     override func hitTest(_ point:NSPoint)->NSView? {
-        guard bounds.contains(point) else {return nil}
-        let v=super.hitTest(point)
-        if v is NSButton || v is NSSlider || v is FamilyChart || v is NSScroller {return v}
-        for container in interactiveContainers where !container.isHidden && container.frame.contains(point) {
-            return v ?? container
-        }
-        for scroll in scrollContainers where !scroll.isHidden && scroll.frame.contains(point) {
-            return v ?? scroll
-        }
-        return subviews.contains(where:{ view in
-            !view.isHidden && view.frame.contains(point) && !passthroughViews.contains(where:{$0===view})
-        }) ? self:nil
+        guard let hit=super.hitTest(point),hit !== self else {return nil}
+        if hit is NSButton || hit is NSSlider || hit is FamilyChart || hit is NSScroller {return hit}
+        // The room around a note or statistic remains part of the scene.
+        // Test ancestry, not a scroll view's frame in a panel's coordinates.
+        if passthroughViews.contains(where:{ hit === $0 || hit.isDescendant(of:$0) }) {return nil}
+        if interactiveContainers.contains(where:{ hit === $0 || hit.isDescendant(of:$0) }) {return hit}
+        if scrollContainers.contains(where:{ hit === $0 || hit.isDescendant(of:$0) }) {return hit}
+        return self
     }
     override func mouseDown(with event:NSEvent) {}
     override func mouseUp(with event:NSEvent) {}

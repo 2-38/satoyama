@@ -124,6 +124,7 @@ extension Game {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || reduceMotion { finishCreation() }
     }
     func finishCreation(){
+        locationPicker?.performClose(nil);locationPicker=nil
         requestID=UUID()
         creation=nil;renderer.globe=nil;renderer.transition=0;creatingAt=nil
         renderer.resetWeatherBlend()
@@ -152,18 +153,7 @@ extension Game {
         case "s":g.seed=UInt64.random(in:1...99999999)
         case "z":g.zoom=Double(6371*2.44*0.72)/g.width
         case "e":
-            let alert=NSAlert();alert.messageText="緯度、経度、横幅 km、シード"
-            let box=NSTextField(string:"\(g.lat), \(g.lon), \(g.width), \(g.seed)")
-            box.frame=CGRect(x:0,y:0,width:370,height:28);alert.accessoryView=box
-            alert.addButton(withTitle:"設定");alert.addButton(withTitle:"戻る")
-            let answer=alert.runModal()
-            window?.makeFirstResponder(self)
-            if answer == .alertFirstButtonReturn {
-                let parts=box.stringValue.split(separator:",").map{$0.trimmingCharacters(in:.whitespaces)}
-                if parts.count==4,let lat=Double(parts[0]),let lon=Double(parts[1]),let width=Double(parts[2]),let seed=UInt64(parts[3]),abs(lat)<=90,abs(lon)<=180,(3...2800).contains(width) {
-                    g.center(lat,lon);g.width=width;g.seed=seed
-                } else {regionMessage="範囲を確認してください　幅3〜2800 km";refresh();return}
-            }
+            presentLocation(g);return
         case "\r":beginWorld();return
         default:return
         }
@@ -180,8 +170,10 @@ extension Game {
         slotCache[path]=(mod,size,label)
         return label
     }
-    func slots(_ sender:NSButton){
-        let menu=NSMenu()
+    func populateVillageSlots(_ menu:NSMenu){
+        // Saved worlds use their own tags. Do not revalidate a file's title
+        // through the play/pause menu action (both use tag 6).
+        menu.autoenablesItems=false
         func add(_ name:String,_ tag:Int)->NSMenuItem {
             let i=menu.addItem(withTitle:name,action:#selector(worldAction(_:)),keyEquivalent:"")
             i.target=self;i.tag=tag;return i
@@ -196,7 +188,11 @@ extension Game {
                 }
             }
         }
-        if menu.items.isEmpty {_=add("保存した世界はありません",-1);menu.items[0].target=nil;menu.items[0].action=nil}
+        if menu.items.isEmpty {_=add("保存した世界はありません",-1);menu.items[0].target=nil;menu.items[0].action=nil;menu.items[0].isEnabled=false}
+    }
+    func slots(_ sender:NSButton){
+        let menu=NSMenu(title:"保存した世界")
+        populateVillageSlots(menu)
         menu.popUp(positioning:nil,at:.zero,in:sender)
         window?.makeFirstResponder(self)
     }
@@ -204,7 +200,8 @@ extension Game {
         switch item.tag {
         case 1:presentAtlas()
         case 6:
-            if let path=item.representedObject as? URL,path != store.url {
+            if !testing,creation==nil,replay==nil,watchPanel==nil,
+               let path=item.representedObject as? URL,path != store.url {
                 guard readonly || save() else {return}
                 let next=Store(url:path)
                 if let a=try? next.load() {

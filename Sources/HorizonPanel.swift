@@ -168,7 +168,8 @@ private final class EraButton:NSButton {
     private let mark=NSImageView()
     private let name=NSTextField(labelWithString:"")
     private let date=NSTextField(labelWithString:"")
-    private let trailing=NSTextField(labelWithString:"")
+    private let currentLabel=NSTextField(labelWithString:"現在")
+    private let recordedSymbol=NSImageView()
     init(_ chapter:Horizons.Chapter) {
         super.init(frame:.zero)
         point=chapter;tag=point.rawValue
@@ -177,8 +178,14 @@ private final class EraButton:NSButton {
         mark.imageScaling = .scaleProportionallyUpOrDown
         addSubview(mark)
         name.stringValue=point.title;date.stringValue=point.period
-        date.alignment = .right;trailing.alignment = .center
-        for text in [name,date,trailing] {
+        date.alignment = .right
+        currentLabel.alignment = .center
+        recordedSymbol.image=NSImage(systemSymbolName:"clock.arrow.circlepath",accessibilityDescription:nil)
+        recordedSymbol.imageScaling = .scaleProportionallyUpOrDown
+        recordedSymbol.setAccessibilityElement(false)
+        mark.setAccessibilityElement(false)
+        addSubview(recordedSymbol)
+        for text in [name,date,currentLabel] {
             text.lineBreakMode = .byTruncatingTail
             text.setAccessibilityElement(false)
             addSubview(text)
@@ -187,13 +194,14 @@ private final class EraButton:NSButton {
     required init?(coder:NSCoder){fatalError()}
     override func hitTest(_ point:NSPoint)->NSView? {super.hitTest(point)==nil ? nil:self}
     override func draw(_ dirtyRect:NSRect) {
+        guard selected || isHighlighted else {return}
         let rect=bounds.insetBy(dx:1,dy:1)
-        let bg=NSBezierPath(roundedRect:rect,xRadius:9*scale,yRadius:9*scale)
-        if selected || isHighlighted {
-            NSColor.systemTeal.withAlphaComponent(isHighlighted ? 0.43:0.25).setFill()
+        let bg=NSBezierPath(roundedRect:rect,xRadius:10*scale,yRadius:10*scale)
+        (selected ? NSColor.selectedContentBackgroundColor : NSColor.quaternaryLabelColor).setFill()
+        bg.fill()
+        if isHighlighted {
+            NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.16).setFill()
             bg.fill()
-            NSColor.systemTeal.withAlphaComponent(0.64).setStroke()
-            bg.lineWidth=1;bg.stroke()
         }
     }
     func place(_ rect:NSRect,_ k:CGFloat,_ now:Horizons,_ current:Horizons.Chapter,_ entry:News?) {
@@ -201,21 +209,26 @@ private final class EraButton:NSButton {
         selected=point==current
         passed=now.reached(point);recorded=entry != nil
         let active=now.chapter==point
-        let tone:NSColor=selected || active ? .systemTeal:passed ? .labelColor:.secondaryLabelColor
-        mark.contentTintColor=tone
-        name.textColor=passed || selected ? .labelColor:.secondaryLabelColor
-        date.textColor = .secondaryLabelColor
-        trailing.textColor = tone
-        name.font = .systemFont(ofSize:13*k,weight:selected ? .bold:.medium)
-        date.font = .monospacedDigitSystemFont(ofSize:11*k,weight:.regular)
-        trailing.font = .systemFont(ofSize:11*k,weight:.semibold)
-        trailing.stringValue=active ? "今":recorded ? "↶":passed ? "·":"○"
+        let ink:NSColor=selected ? .alternateSelectedControlTextColor:.labelColor
+        let muted:NSColor=selected ? .alternateSelectedControlTextColor:.inspectorCaption
+        name.textColor=ink
+        date.textColor=muted
+        currentLabel.textColor=ink
+        mark.contentTintColor=passed ? ink:muted
+        recordedSymbol.contentTintColor=muted
+        name.font = .systemFont(ofSize:13*k,weight:selected || active ? .semibold:.regular)
+        date.font = .monospacedDigitSystemFont(ofSize:12*k,weight:.regular)
+        currentLabel.font = .systemFont(ofSize:11*k,weight:.semibold)
         let right=bounds.width
         let y=bounds.midY
         mark.frame=NSRect(x:11*k,y:y-8*k,width:16*k,height:16*k)
-        name.frame=NSRect(x:36*k,y:y-9*k,width:right-186*k,height:18*k)
-        date.frame=NSRect(x:right-151*k,y:y-8*k,width:111*k,height:16*k)
-        trailing.frame=NSRect(x:right-36*k,y:y-8*k,width:32*k,height:16*k)
+        name.frame=NSRect(x:37*k,y:y-10*k,width:right-199*k,height:20*k)
+        date.frame=NSRect(x:right-162*k,y:y-9*k,width:114*k,height:18*k)
+        currentLabel.frame=NSRect(x:right-42*k,y:y-8*k,width:36*k,height:16*k)
+        currentLabel.isHidden = !active
+        recordedSymbol.frame=NSRect(x:right-31*k,y:y-7*k,width:14*k,height:14*k)
+        recordedSymbol.isHidden = active || !recorded
+        setAccessibilityValue(selected ? "選択中":"未選択")
         let state=active ? "現在":recorded ? "記録あり":passed ? "到達済み":"これから"
         setAccessibilityLabel(point.title+"、"+point.period+"、"+state)
         toolTip=point.description
@@ -238,6 +251,7 @@ final class HorizonPanel:NSView {
     let scroll=NSScrollView()
     private let doc=EraDocument()
     private let rows=Horizons.Chapter.allCases.map(EraButton.init)
+    private let rule=NSBox()
     private let line=NSTextField(labelWithString:"")
     private let detail=NSTextField(wrappingLabelWithString:"")
     private let note=NSTextField(labelWithString:"")
@@ -254,6 +268,9 @@ final class HorizonPanel:NSView {
     override func scrollWheel(with event:NSEvent) {scroll.scrollWheel(with:event)}
     func prepare(_ game:Game) {
         self.game=game
+        setAccessibilityLabel("時代と交通")
+        rule.boxType = .separator
+        addSubview(rule)
         for field in [title,info,caption,period,line,detail,note] {
             addSubview(field)
             field.isSelectable=false
@@ -262,10 +279,10 @@ final class HorizonPanel:NSView {
             if field !== detail {field.lineBreakMode = .byTruncatingTail}
         }
         detail.maximumNumberOfLines=3
-        info.textColor = .secondaryLabelColor
-        note.textColor = .secondaryLabelColor
-        caption.textColor = .secondaryLabelColor
-        period.textColor = .secondaryLabelColor
+        info.textColor = .inspectorCaption
+        note.textColor = .inspectorCaption
+        caption.textColor = .inspectorCaption
+        period.textColor = .inspectorCaption
         period.alignment = .right
         scroll.drawsBackground=false;scroll.hasVerticalScroller=true
         scroll.autohidesScrollers=true;scroll.borderType = .noBorder
@@ -283,15 +300,18 @@ final class HorizonPanel:NSView {
         progress.maxValue=1
         progress.setAccessibilityLabel("目標日までの進み具合")
         for b in routes+[primary,secondary,back,usage,pace] {
-            b.target=self;b.bezelStyle = .rounded;b.controlSize = .regular
+            b.target=self;b.bezelStyle = .flexiblePush;b.controlSize = .regular;b.borderShape = .capsule
             b.setButtonType(.momentaryPushIn)
             addSubview(b)
         }
+        VillageControl.primary(primary)
         for (b,mode) in zip(routes,TownLens.allCases) {
             b.tag=mode.rawValue;b.action=#selector(watch(_:))
             b.image=NSImage(systemSymbolName:mode.icon,accessibilityDescription:mode.action)
             b.imagePosition = .imageAbove;b.imageScaling = .scaleProportionallyDown
-            b.isBordered=false;b.title=mode.title
+            b.bezelStyle = .accessoryBarAction
+            b.isBordered=false;b.showsBorderOnlyWhileMouseInside=false
+            b.title=mode.title
             b.setAccessibilityLabel(mode.action)
         }
         usage.action=#selector(watchUse(_:))
@@ -363,8 +383,8 @@ final class HorizonPanel:NSView {
     }
     func update(_ g:Game,_ available:NSRect,_ scale:CGFloat) {
         let now=g.world.horizons
-        let k=max(0.75,min(scale,available.width/382,available.height/388))
-        let w=min(available.width,395*k),h=min(available.height,783*k)
+        let k=max(0.82,min(scale,available.width/406,available.height/367))
+        let w=min(available.width,418*k),h=min(available.height,822*k)
         frame=NSRect(x:available.maxX-w,y:available.maxY-h,width:w,height:h)
         if frame.size != panelSize {panelSize=frame.size;reveal=true}
         let focus=pinned ?? now.chapter ?? .steam
@@ -376,41 +396,48 @@ final class HorizonPanel:NSView {
         let key="\(w) \(h) \(k) \(focus.rawValue) \(now.days) \(now.industry) \(live) \(ready) \(g.archive.serial) \(entry?.tick ?? -1) \(g.targetEra?.rawValue ?? -1) \(g.expressCalendar) \(g.calendarOrigin ?? -1) \(g.hasUnappliedAbsence) \(g.readonly) \(g.replay?.world.tick ?? -1)"
         if key==stamp {return};stamp=key
         let destination=entry?.tick ?? g.eraTick(focus)
-        let small=h<500*k
-        let top:CGFloat=small ? 45:95
+        let compact=h<500*k
+        let top:CGFloat=compact ? 86:104
         let pad=18*k,bw=w-2*pad,second:CGFloat=106*k
         func label(_ l:NSTextField,_ y:CGFloat,_ size:CGFloat,_ weight:NSFont.Weight,_ value:String,_ height:CGFloat=21) {
             l.frame=NSRect(x:pad,y:y*k,width:bw,height:height*k)
             l.font = .systemFont(ofSize:size*k,weight:weight)
             l.stringValue=value
+            l.toolTip=value
         }
-        label(title,12,17,.semibold,"時代と交通",26)
-        title.frame.size.width=142*k
-        label(info,15,12,.medium,(live ? "":"過去　")+"\(now.days+1)日目")
-        info.frame.origin.x=155*k;info.frame.size.width=max(1,w-292*k)
+        label(title,12,18,.semibold,"時代と交通",26)
+        title.frame.size.width=116*k
+        label(info,16,13,.medium,(live ? "":"過去  ")+"\(now.days+1)日目")
+        info.frame.origin.x=131*k;info.frame.size.width=max(1,w-266*k)
         back.isHidden=live
-        back.frame=NSRect(x:w-121*k,y:9*k,width:80*k,height:28*k)
-        let itemWidth=bw/CGFloat(routes.count)
+        back.frame=NSRect(x:w-132*k,y:9*k,width:85*k,height:28*k)
+        // Keep all six destinations available, even in a 900-point
+        // window. Only the number of visible timeline entries changes.
+        let itemWidth=(bw+8*k)/CGFloat(routes.count)
         for (i,lens) in TownLens.allCases.enumerated() {
             let b=routes[i]
-            b.isHidden=small
             let reached=now.reached(lens.gate)
             b.isEnabled=ready
-            b.contentTintColor=reached ? .systemTeal:.secondaryLabelColor
+            b.contentTintColor=reached ? .labelColor:.secondaryLabelColor
             b.setAccessibilityLabel(reached ? lens.action:lens.title+"が始まる時代を年表に表示")
             b.font = .systemFont(ofSize:11*k,weight:.medium)
-            b.frame=NSRect(x:pad+CGFloat(i)*itemWidth,y:41*k,width:itemWidth,height:44*k)
+            b.symbolConfiguration=NSImage.SymbolConfiguration(pointSize:15*k,weight:.medium)
+            b.frame=NSRect(x:pad-4*k+CGFloat(i)*itemWidth,y:(compact ? 41:47)*k,width:itemWidth,height:(compact ? 41:48)*k)
             b.toolTip=reached ? lens.action:"年表で見る　産業が発達した村の\(lens.gate.rawValue+1)日目以降"
         }
-        label(caption,top,11,.medium,"村の変化",18)
-        label(period,top,11,.medium,"参考にした時代",18)
-        period.frame.size.width=bw-34*k
-        let rowHeight:CGFloat=33*k
-        let footer=h-160*k
-        let room=max(2,floor((footer-(top+32)*k)/rowHeight))
-        let rowH=min(37*k,(footer-(top+32)*k)/room)
-        if rowH<=0 {return}
-        scroll.frame=NSRect(x:pad-6*k,y:(top+21)*k,width:bw+12*k,height:room*rowH)
+        label(caption,top,12,.medium,"村の変化",18)
+        caption.frame.size.width=150*k
+        label(period,top,12,.medium,"時代の目安",18)
+        period.frame.origin.x=w-pad-169*k
+        period.frame.size.width=126*k
+        let rowHeight:CGFloat=(compact ? 32:36)*k
+        let footer=h-164*k
+        let listHeight=footer-(top+34)*k
+        let room=max(2,min(CGFloat(rows.count),floor(listHeight/rowHeight)))
+        let rowH=listHeight/room
+        guard rowH>0 else {return}
+        rule.frame=NSRect(x:pad,y:footer-7*k,width:bw,height:1)
+        scroll.frame=NSRect(x:pad-7*k,y:(top+21)*k,width:bw+14*k,height:listHeight)
         doc.frame=NSRect(x:0,y:0,width:scroll.contentSize.width,height:rowH*CGFloat(rows.count))
         for (i,r) in rows.enumerated() {
             let item=news(g,r.point)
@@ -463,7 +490,7 @@ final class HorizonPanel:NSView {
         if g.targetEra==nil,entry==nil,destination != nil {
             message="\(focus.rawValue+1)日目の村を再生　実際の普及時期は村ごとに異なります"
         }
-        label(note,y+(progress.isHidden ? 82:75),11.5,.medium,message)
+        label(note,y+(progress.isHidden ? 82:75),12,.regular,message)
         let monitor=focus == .street && now.streetCamera
         let find=live && !g.readonly && !g.hasUnappliedAbsence && focus.handheld(now) != nil
         let window=focus.subject == .railway && focus != .stationPower && focus != .war &&
@@ -482,9 +509,12 @@ final class HorizonPanel:NSView {
         secondary.toolTip=entry?.title ?? "時代の目安となる日を、この村の記録から再生します"
         secondary.isHidden=destination==nil || g.targetEra != nil
         secondary.isEnabled=ready && destination != nil && destination != g.replay?.world.tick
-        primary.frame=NSRect(x:pad-4*k,y:footer+108*k,width:bw+8*k-(secondary.isHidden && pace.isHidden ? 0:second+6*k),height:38*k)
-        secondary.frame=NSRect(x:w-pad-second+4*k,y:footer+108*k,width:second-6*k,height:38*k)
+        primary.frame=NSRect(x:pad,y:footer+111*k,width:bw-(secondary.isHidden && pace.isHidden ? 0:second+4*k),height:36*k)
+        secondary.frame=NSRect(x:w-pad-second+4*k,y:footer+111*k,width:second-6*k,height:36*k)
         pace.frame=secondary.frame
-        for b in [secondary,primary,pace] {b.font = .systemFont(ofSize:13*k,weight:.medium)}
+        for b in [secondary,primary,pace] {
+            b.font = .systemFont(ofSize:13*k,weight:b===primary ? .semibold:.medium)
+            b.setAccessibilityLabel(b.title)
+        }
     }
 }

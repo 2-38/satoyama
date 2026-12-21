@@ -6,10 +6,8 @@ extension Game {
         else if agentSocket==nil {agentSocket=AgentSocket(self,test:testing)}
         agentMode=agentSocket==nil ? 0:level
         say(level != agentMode ? "接続を開けませんでした":"外部AI　"+agentModes[agentMode])
-        buttons[28]?.title="AI連携 "+["切","観察","世話","全操作"][agentMode]
-        buttons[28]?.wantsLayer=true
-        buttons[28]?.layer?.cornerRadius=13
-        buttons[28]?.layer?.backgroundColor=(agentMode==3 ? NSColor.systemRed.withAlphaComponent(0.72):agentMode==0 ? .clear:NSColor.black.withAlphaComponent(0.52)).cgColor
+        buttons[28]?.contentTintColor=agentMode==3 ? .systemRed:.labelColor
+        buttons[28]?.setAccessibilityLabel("外部AIの"+agentModes[agentMode]+"を停止")
     }
     func observe(_ section:String)->Object {
         let w=world

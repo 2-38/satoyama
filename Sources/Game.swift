@@ -20,6 +20,7 @@ final class Game:MTKView,MTKViewDelegate {
     var pending:Checkpoint?
     var store:Store
     var creation:Globe?,regionPreview:Region?,creatingAt:Double?
+    var locationPicker:NSPopover?
     var requestID=UUID(),regionMessage="",volcanic=false
     private(set) var systemReducesMotion=false
     private var localReduction=false
@@ -31,6 +32,7 @@ final class Game:MTKView,MTKViewDelegate {
         guard !systemReducesMotion else {say("Macの設定で視差効果を減らしています");return}
         localReduction.toggle()
         sceneryFeed.setTravel(localReduction)
+        applyMaterial()
     }
     var prefixReady=false,modelReady=false,nextProbe=0.0,probeTask:Task<Void,Never>?
     var studyFreeBytes:Int64?
@@ -126,7 +128,20 @@ final class Game:MTKView,MTKViewDelegate {
         follow=nil;followSpringRadius=nil
     }
     private var followLift:Float=0,followAngle:Float=0
-    var speed=0,frozen=false,hudHidden=false,tool=0
+    var speed=0,frozen=false,tool=0
+    private var toolbarWasVisible=false
+    var hudHidden=false {
+        didSet {
+            guard hudHidden != oldValue, let bar=window?.toolbar else {return}
+            if hudHidden {
+                toolbarWasVisible=bar.isVisible
+                if toolbarWasVisible {bar.isVisible=false}
+            } else if toolbarWasVisible {
+                bar.isVisible=true
+                toolbarWasVisible=false
+            }
+        }
+    }
     var follow:Int? {
         didSet {
             if follow==nil && oldValue != nil {renderer.clearPortrait();portraitMode=false}
@@ -156,9 +171,10 @@ final class Game:MTKView,MTKViewDelegate {
     var cursor=NSPoint.zero
     let sceneryFeed:SceneryFeed
     var readonly=false, testing=false
-    var plates=[(NSView,NSGlassEffectView)]()
+    var plates=[(NSView,GlassIsland)]()
     let chart=FamilyChart()
-    let hud=Overlay(), info=NSTextField(labelWithString:""), note=NSTextField(labelWithString:"")
+    let ecologyInspector=EcologyInspector(frame:.zero)
+    let hud=Overlay(), info=VillageSummary(frame:.zero), note=NSTextField(wrappingLabelWithString:"")
     let conversationPanel=ConversationPanel()
     let journalPanel=JournalPanel()
     let lineagePanel=LineagePanel()
@@ -192,11 +208,9 @@ final class Game:MTKView,MTKViewDelegate {
     var activeMoment:MomentReplaySession?
     var pendingMoment:PendingMomentJump?
     var autoTalkEnd:Double?
-    let log=NSTextField(wrappingLabelWithString:""), logScroll=PassiveScrollView(), controls=NSView(), top=NSView(), globeBar=NSView()
+    let log=NSTextField(wrappingLabelWithString:""), logScroll=PassiveScrollView(), controls=ControlShelf(frame:.zero), top=NSView(), globeBar=ControlShelf(frame:.zero)
     let scrub=NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
     var buttons=[Int:NSButton](), globeButtons=[Int:NSButton](), summaryOpen=false
-    private var lastToolStyle = -1
-    private var lastToolScale:CGFloat=0
     private var lastChartKey = -1,lastChartID:Int?
     private var lastLayoutKey=""
     lazy var preferences=Preferences(self)
@@ -265,153 +279,38 @@ final class Game:MTKView,MTKViewDelegate {
         hud.frame=bounds
         alignGlass()
     }
-    private final class FlippedDocView:NSView {
+    final class FlippedDocView:NSView {
         override var isFlipped:Bool {true}
     }
-    private let logDoc=FlippedDocView()
-    func alignGlass(){
-        let k=guiScale, past=replay != nil
-        let size=13*k
-        let font=NSFont.monospacedDigitSystemFont(ofSize:size,weight:.medium)
-        info.font=font;note.font=font
-        var x:CGFloat=9*k
-        func place(_ id:Int,_ width:CGFloat,_ gap:CGFloat=2) {
-            guard let b=buttons[id] else{return}
-            b.isHidden=false;b.font=font
-            b.frame=NSRect(x:x,y:6*k,width:width*k,height:34*k)
-            x+=(width+gap)*k
-        }
-        for id in [1,2,0,8,900,352] { buttons[id]?.isHidden=true }
-        place(40,(past ? 161:152)+(world.day>=1000 ? 13:0),8);place(6,38);place(7,effectiveRate>=3600 ? 78:55,8)
-        if past {
-            scrub.frame=NSRect(x:x,y:9*k,width:190*k,height:28*k);x+=200*k
-            place(8,90)
-        } else if tool>=3 {place(0,142)}
-        else if renderer.underground.mode==0 {
-            place(8,36,4)
-            place(900,74,6)
-            if world.season != nil && !world.setting.volcano && bounds.width>722*k {place(352,72,6)}
-            place(1,79);place(2,64)
-            if tool==1 || tool==2 {place(0,68)}
-        }
-        else {place(0,104)}
-        x+=7*k
-        controls.frame=NSRect(x:(bounds.width-x)/2,y:16,width:x,height:46*k)
-        // Globe creation bar (native Glass controls)
-        var gx:CGFloat=9*k
-        for (id,w,gap) in [(911,74,4),(912,74,6),(913,86,6),(914,72,8),(915,134,6),(916,64,2)] as [(Int,CGFloat,CGFloat)] {
-            guard let b=globeButtons[id] else {continue}
-            b.font=font
-            b.frame=NSRect(x:gx,y:6*k,width:w*k,height:34*k)
-            gx+=(w+gap)*k
-        }
-        gx+=7*k
-        globeBar.frame=NSRect(x:(bounds.width-gx)/2,y:16,width:gx,height:46*k)
-        top.frame=NSRect(x:18,y:bounds.height-18-40*k,width:185*k,height:40*k)
-        buttons[28]?.frame=top.bounds;buttons[28]?.font=font
-        info.frame=NSRect(x:18,y:top.isHidden ? bounds.height-18-56*k:top.frame.minY-66*k,width:425*k,height:56*k)
-        buttons[901]?.isHidden = info.isHidden || creation != nil
-        buttons[901]?.frame=NSRect(x:info.frame.maxX-34,y:info.frame.maxY-34,width:28,height:28)
-        buttons[340]?.isHidden = info.isHidden || creation != nil
-        buttons[340]?.font=font
-        buttons[340]?.frame=NSRect(x:info.frame.maxX+8,y:info.frame.minY+10*k,width:88*k,height:36*k)
-        let activeBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY:(!controls.isHidden ? controls.frame.maxY:16)
-        let nWidth=min(bounds.width-36,max(180*k,note.intrinsicContentSize.width+36*k))
-        note.frame=NSRect(x:(bounds.width-nWidth)/2,y:activeBarMaxY+9,width:nWidth,height:29*k)
-        let barHeight=note.isHidden ? activeBarMaxY:note.frame.maxY
-        let ch=chart.contentHeight
-        let scale=min(k,(bounds.height-barHeight-34)/ch)
-        chart.frame=NSRect(x:bounds.width-420*scale-18,y:bounds.height-ch*scale-18,width:420*scale,height:ch*scale)
-        chart.bounds=NSRect(x:0,y:0,width:420,height:ch)
-        logScroll.isHidden=log.isHidden
-        if !log.isHidden {
-            let w:CGFloat=368
-            let contentW=w-18
-            let needed=ceil(log.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:contentW,height:4000)).height)+24
-            let visibleH=min(max(90,bounds.height-barHeight-34),max(90,needed))
-            logScroll.frame=NSRect(x:bounds.width-w-18,y:bounds.height-18-visibleH,width:w,height:visibleH)
-            let docH=max(visibleH,needed)
-            logDoc.frame=NSRect(x:0,y:0,width:w,height:docH)
-            log.frame=NSRect(x:9,y:0,width:contentW,height:docH)
-        }
-        if !conversationPanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            conversationPanel.update(self,space,min(k,1.2))
-        }
-        if !journalPanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            journalPanel.update(self,available:space,scale:min(k,1.15))
-        }
-        if !horizonPanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            horizonPanel.update(self,space,min(k,1.15))
-        }
-        if !waterBudgetPanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            waterBudgetPanel.update(self,space,min(k,1.2))
-        }
-        if !lineagePanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            lineagePanel.update(self,available:space,scale:min(k,1.15))
-        }
-        if !lifePanel.isHidden {
-            let space=NSRect(x:18,y:barHeight+16,width:max(1,bounds.width-36),height:max(1,bounds.height-barHeight-34))
-            lifePanel.update(self,available:space,scale:min(k,1.15))
-        }
-        let details:[NSView]=[journalPanel,lineagePanel,lifePanel,horizonPanel,waterBudgetPanel,conversationPanel,chart,logScroll]
-        if let detail=details.first(where:{!$0.isHidden})?.frame {
-            buttons[41]?.isHidden=false
-            buttons[41]?.frame=NSRect(x:detail.maxX-37,y:detail.maxY-37,width:32,height:32)
-        } else {buttons[41]?.isHidden=true}
-        for (view,plate) in plates {
-            plate.isHidden=view.isHidden
-            if plate.frame != view.frame {plate.frame=view.frame}
-        }
-    }
+    let logDoc=FlippedDocView()
     @objc func updateMaterial(_ notification:Notification?=nil){
         systemReducesMotion=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         applyMaterial()
         if notification != nil {preferences.sync()}
     }
-    func applyMaterial(solidTest:Bool=false,contrastTest:Bool=false){
-        let ws=NSWorkspace.shared
-        let solid=solidTest || ws.accessibilityDisplayShouldReduceTransparency
-        let contrast=contrastTest || ws.accessibilityDisplayShouldIncreaseContrast
-        for (_,plate) in plates {
-            plate.tintColor=NSColor.black.withAlphaComponent(contrast ? 0.78:0.41)
-            plate.contentView?.layer?.backgroundColor=(solid ? NSColor(white:0.12,alpha:1):NSColor.black.withAlphaComponent(contrast ? 0.66:0.40)).cgColor
-            plate.contentView?.layer?.cornerRadius=plate.cornerRadius
-        }
-    }
-    func panel(_ view:NSView,passthrough:Bool=false) {
-        let plate=NSGlassEffectView()
-        plate.cornerRadius=view===note ? 14:21
-        let fill=NSView();fill.wantsLayer=true;plate.contentView=fill
-        hud.addSubview(plate);hud.addSubview(view)
-        plates.append((view,plate))
-        if passthrough {
-            hud.passthroughViews.append(plate)
-            hud.passthroughViews.append(view)
-        }
-    }
     func buildHUD(){
         addSubview(hud)
         localReduction=sceneryFeed.reduceTravel
-        hud.appearance=NSAppearance(named:.darkAqua)
         chart.game=self;panel(chart);chart.isHidden=true
-        for label in [info,note] {
-            panel(label,passthrough:true);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
-            label.textColor = .labelColor;label.alignment = .center
-        }
+        panel(info,passthrough:true)
+        panel(note,passthrough:true)
+        note.textColor = .labelColor
+        note.alignment = .center
+        note.maximumNumberOfLines=3
+        note.lineBreakMode = .byWordWrapping
         log.font=NSFont.systemFont(ofSize:13,weight:.medium)
         log.textColor = .labelColor;log.alignment = .center
         logScroll.drawsBackground=false;logScroll.borderType = .noBorder
         logScroll.hasVerticalScroller=true;logScroll.autohidesScrollers=true
         logDoc.addSubview(log)
         logScroll.documentView=logDoc
+        ecologyInspector.prepare(self)
+        panel(ecologyInspector);ecologyInspector.isHidden=true
+        hud.interactiveContainers.append(ecologyInspector)
         panel(logScroll);logScroll.isHidden=true;log.isHidden=true
         hud.scrollContainers.append(logScroll)
         conversationPanel.prepare(self);panel(conversationPanel);conversationPanel.isHidden=true
+        hud.interactiveContainers.append(conversationPanel)
         journalPanel.prepare(self);panel(journalPanel);journalPanel.isHidden=true
         hud.interactiveContainers.append(journalPanel)
         horizonPanel.prepare(self);panel(horizonPanel);horizonPanel.isHidden=true
@@ -424,116 +323,10 @@ final class Game:MTKView,MTKViewDelegate {
         hud.interactiveContainers.append(lineagePanel)
         lifePanel.prepare(self);panel(lifePanel);lifePanel.isHidden=true
         hud.interactiveContainers.append(lifePanel)
-        panel(top);panel(controls)
-        panel(globeBar);globeBar.isHidden=true
-        func add(_ id:Int,_ label:String,_ icon:String="",_ title:String="",speedPopup:Bool=false){
-            let b:NSButton
-            if speedPopup {
-                let sb=SpeedButton(title:title,target:self,action:#selector(choose(_:)))
-                sb.onRightClick={ [weak self] btn in self?.showSpeedPopup(btn) }
-                b=sb
-            } else {
-                b=NSButton(title:title,target:self,action:#selector(choose(_:)))
-            }
-            b.isBordered=false;b.tag=id;b.toolTip=label;b.setAccessibilityLabel(label)
-            b.contentTintColor = .white
-            if !icon.isEmpty {
-                b.image=NSImage(systemSymbolName:icon,accessibilityDescription:label)
-                b.imagePosition=title.isEmpty ? .imageOnly:.imageLeading
-            }
-            (id==41 || id==901 || id==340 ? hud:id==28 ? top:controls).addSubview(b)
-            buttons[id]=b
-        }
-        add(40,"世界の統計","chart.bar","時刻")
-        add(6,"一時停止","pause.fill");add(7,"進行速度","","×1",speedPopup:true)
-        add(8,"過去を再生（T）","clock.arrow.circlepath","")
-        add(900,"観察・視点を切り替える","binoculars"," 観察")
-        add(352,"時代と交通を開く　Z","clock.arrow.circlepath"," 時代")
-        add(1,"食べ物を置く","takeoutbag.and.cup.and.straw"," 食事")
-        add(2,"水を置く","drop"," 水")
-        add(0,"操作を解除","xmark"," 解除")
-        add(28,"外部AI連携を停止","stop.circle"," 外部AIを停止")
-        add(41,"詳細を閉じる","xmark.circle.fill")
-        add(901,"統計を閉じる","xmark.circle.fill")
-        add(340,"7日間の水収支を開く","drop.fill"," 水収支")
-        if let wb=buttons[340] {panel(wb)}
-        for (id,label,icon,title) in [(911,"広島湾を選ぶ","","広島湾"),(912,"函館湾を選ぶ","","函館湾"),(913,"火山の有無を切り替える","mountain.2"," 火山無"),(914,"座標と範囲を入力","mappin.and.ellipse"," 座標…"),(915,"この場所で新しい世界を作成","checkmark.circle.fill"," この場所で作成"),(916,"元の世界に戻る","xmark"," 戻る")] {
-            let b=NSButton(title:title,target:self,action:#selector(choose(_:)))
-            b.isBordered=false;b.tag=id;b.toolTip=label;b.setAccessibilityLabel(label)
-            b.contentTintColor = .white
-            if !icon.isEmpty {
-                b.image=NSImage(systemSymbolName:icon,accessibilityDescription:label)
-                b.imagePosition = .imageLeading
-            }
-            if id==915 {
-                b.wantsLayer=true;b.layer?.cornerRadius=13
-                b.layer?.backgroundColor=NSColor.systemBlue.withAlphaComponent(0.75).cgColor
-            }
-            globeBar.addSubview(b)
-            globeButtons[id]=b
-        }
-        scrub.target=self;scrub.action=#selector(seek);scrub.isContinuous=true
-        scrub.setAccessibilityLabel("過去の時点")
-        controls.addSubview(scrub)
+        panel(top)
+        installShelves()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial(_:)),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         updateMaterial();refresh();resize()
-    }
-    func showSpeedPopup(_ sender:NSButton) {
-        let menu=NSMenu()
-        for (idx,rate) in rates.enumerated() {
-            let item=menu.addItem(withTitle:Season.speedLabel(Int(rate)),action:#selector(menuCommand(_:)),keyEquivalent:"")
-            item.target=self;item.tag=60+idx;item.state=speed==idx ? .on:.off
-        }
-        menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
-        window?.makeFirstResponder(self)
-    }
-    func showObservePopup(_ sender:NSButton) {
-        let menu=NSMenu()
-        func addItem(_ title:String,_ tag:Int,_ enabled:Bool=true,_ checked:Bool=false) {
-            let i=menu.addItem(withTitle:title,action:#selector(menuCommand(_:)),keyEquivalent:"")
-            i.target=self;i.tag=tag;i.isEnabled=enabled;i.state=checked ? .on:.off
-        }
-        addItem("前の視点へ戻る　⌘[",200,viewpoints.history.canGoBack)
-        addItem("次の視点へ進む　⌘]",201,viewpoints.history.canGoForward)
-        addItem("この視点を登録　⌘D",202,canRegisterViewpoint)
-        let savedSub=NSMenu(title:"登録した視点")
-        savedSub.delegate=self
-        menu.addItem(withTitle:savedSub.title,action:nil,keyEquivalent:"").submenu=savedSub
-        let tourSub=NSMenu(title:"登録視点の巡回")
-        tourSub.delegate=self
-        menu.addItem(withTitle:tourSub.title,action:nil,keyEquivalent:"").submenu=tourSub
-        menu.addItem(.separator())
-        addItem("全景　G",9)
-        addItem(world.hasBridge ? "橋のそば　R":"川のそば　R",10)
-        addItem("住民を追う　L",42,world.population>0,follow != nil && !portraitMode)
-        addItem("住民の人生　N",343,canOpenLifePanel,showLife)
-        addItem(portraitMode && follow != nil ? "次の住民や犬猫の顔を見る　⇧L":"住民や犬猫の顔を見る　⇧L",52,!world.people.isEmpty,portraitMode && follow != nil)
-        addItem("野生動物を追う　V",20,true,wildlifeID != nil)
-        addItem("野鳥を追う　O",43,!Watch.slots(world).isEmpty,watchBird)
-        menu.addItem(.separator())
-        for title in ["野生動物を選ぶ","野鳥を選ぶ","港を眺める","小さな景色"] {
-            let sub=NSMenu(title:title)
-            sub.delegate=self
-            menu.addItem(withTitle:title,action:nil,keyEquivalent:"").submenu=sub
-        }
-        menu.addItem(.separator())
-        addItem("家系図　K",23,true,genealogy != nil)
-        addItem("できごと　J",11,true,journal)
-        addItem("住民の相談　A",26,true,showTalk)
-        addItem("図鑑　Y",22,true,guide)
-        addItem("生態系　B",19,true,census)
-        addItem("水収支（7日）",340,true,showWaterBudget)
-        addItem("ため池・水路を見る",341,world.waterworksSpec.active,false)
-        addItem("渓流と水中　⇧R",346,canGoOut,excursion?.river != nil)
-        addItem("時代と交通　Z",352,canOpenHorizons,showHorizons)
-        for lens in TownLens.allCases where world.horizons.reached(lens.gate) {
-            addItem(lens.action,lens.rawValue,canGoOut,excursion?.town==lens)
-        }
-        addItem("住まいを見る",342,canObserveHomes,false)
-        addItem(excursion?.home==nil ? "家の中を見る　E":"外に戻る　E",344,canVisitRoom,excursion?.home != nil)
-        if canChangeStorey {addItem("階を移る　⇧E",345,true,false)}
-        menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.height+6),in:sender)
-        window?.makeFirstResponder(self)
     }
     func closeDetails(cancelLifeJump:Bool=true){
         // A calendar request can run for years. Closing its controls
@@ -549,7 +342,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func back(){
         if creation != nil {finishCreation()}
-        else if !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !lineagePanel.isHidden || !waterBudgetPanel.isHidden || showLife || showHorizons {
+        else if census || !log.isHidden || !chart.isHidden || !conversationPanel.isHidden || !journalPanel.isHidden || !lineagePanel.isHidden || !waterBudgetPanel.isHidden || showLife || showHorizons {
             if pendingMoment != nil {cancelMomentJump()}
             closeDetails()
         }
@@ -592,7 +385,13 @@ final class Game:MTKView,MTKViewDelegate {
         closeLook=nil;follow=nil;followSpringRadius=nil
     }
     @objc func menuCommand(_ sender:NSMenuItem){command(sender.tag)}
-    @objc func choose(_ sender:NSButton){ command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag);window?.makeFirstResponder(self) }
+    @objc func choose(_ sender:NSButton) {
+        if journalPanel.queryField.currentEditor() != nil {
+            guard finishedJournalQuery, window?.makeFirstResponder(self) == true else { return }
+        }
+        command(sender.tag==0 && renderer.underground.mode != 0 ? 9:sender.tag)
+        if locationPicker?.isShown != true {window?.makeFirstResponder(self)}
+    }
     func command(_ j:Int){
         if j==346 {openRiver();return}
         if let lens=TownLens(rawValue:j) {showTown(lens);return}
@@ -856,37 +655,35 @@ final class Game:MTKView,MTKViewDelegate {
         top.isHidden=agentMode==0;controls.isHidden=creation != nil
         globeBar.isHidden = creation==nil || creatingAt != nil
         info.isHidden=creation==nil && !summaryOpen
-        if let g=creation {
+        if creation != nil {
             conversationPanel.isHidden=true
             journalPanel.isHidden=true
             waterBudgetPanel.isHidden=true
             horizonPanel.isHidden=true
             lineagePanel.isHidden=true
             lifePanel.isHidden=true
+            ecologyInspector.isHidden=true
             log.isHidden=true;scrub.isHidden=true;note.isHidden=false
-            info.stringValue=String(format:"%.5f°, %.5f°　幅 %.1f km　種 %llu\n%@",g.lat,g.lon,g.width,g.seed,regionMessage)
-            globeButtons[913]?.title=volcanic ? " 火山有":" 火山無"
-            note.stringValue=creatingAt != nil ? "世界を生成中　クリック / 空白キーでスキップ":"ドラッグで回転・クリックで選択　± 範囲　Z 寄る　↵ 作成　Esc 戻る"
+            globeButtons[913]?.title=volcanic ? "火山あり":"火山なし"
+            globeButtons[913]?.setAccessibilityLabel(volcanic ? "火山を外す":"火山を追加")
+            note.stringValue=creatingAt != nil ? "世界を生成中　クリックかスペースでスキップ":"ドラッグで回転　クリックで場所を選択　＋／− で範囲を変更"
             lastLayoutKey=""
             alignGlass()
             return
         }
+        validateShelf()
         let stamp=w.clockLabel
-        let view=(effectiveRate>=86_400 && !frozen ? "昼景":w.rain ? "雨":"晴")
-        let numbers=w.isWilderness ? "野生動物 \(w.ecology.animals.count)匹　住民はまだいません":"人口 \(w.population)人　定員 \(w.housing)人　 食料 \(Int(w.food))　 水 \(Int(w.water))　 技術 \(Int(w.tech))"
-        let infoText="\(replay==nil ? "現在":"過去")　〈\(w.settlement)〉　\(w.day)日目 \(stamp)　\(view)\n"+numbers
-        if info.stringValue != infoText {info.stringValue=infoText}
-        let when=jump.map{" … "+$0.date} ?? " \(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
+        let when=jump.map{"… "+$0.date} ?? "\(replay==nil ? "":"過去 ")\(w.day)日目  \(stamp)"
         if buttons[40]?.title != when {
             buttons[40]?.title=when
             buttons[40]?.setAccessibilityLabel("世界の統計"+when)
         }
         let cancelLabel=tool>=3 ? actions[tool]+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
-        if buttons[0]?.title != " "+cancelLabel {
+        if buttons[0]?.title != cancelLabel {
             buttons[0]?.setAccessibilityLabel(cancelLabel)
-            buttons[0]?.title=" "+cancelLabel
+            buttons[0]?.title=cancelLabel
         }
-        let aiTitle=" 外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
+        let aiTitle="外部AI "+["切","観察","世話","全操作"][agentMode]+" ・停止"
         if buttons[28]?.title != aiTitle {buttons[28]?.title=aiTitle}
         let speedLabel=expressCalendar ? "最速":Season.speedLabel(effectiveRate,short:true)
         if buttons[7]?.title != speedLabel {
@@ -896,7 +693,7 @@ final class Game:MTKView,MTKViewDelegate {
         let speedTip=expressCalendar ? "計算できる速さで進む　クリックで等速・右クリックで速度選択":effectiveRate>=3600 ? Season.speedLabel(effectiveRate)+"　クリックで等速・右クリックで速度選択":"倍率を切り替える（F）・右クリックで速度一覧"
         if buttons[7]?.toolTip != speedTip {buttons[7]?.toolTip=speedTip}
         buttons[1]?.isEnabled=replay==nil;buttons[2]?.isEnabled=replay==nil
-        let pastTitle=replay==nil ? "":" 現在へ"
+        let pastTitle=replay==nil ? "":"現在へ"
         let pastTip=replay==nil ? "過去を再生（T）":"現在へ戻る（T）"
         if buttons[8]?.toolTip != pastTip {
             buttons[8]?.title=pastTitle
@@ -912,33 +709,13 @@ final class Game:MTKView,MTKViewDelegate {
             buttons[6]?.image=NSImage(systemSymbolName:frozen ? "play.fill":"pause.fill",accessibilityDescription:pauseTitle)
             buttons[6]?.imagePosition = .imageOnly
         }
-        if lastToolStyle != tool || lastToolScale != guiScale {
-            lastToolStyle=tool;lastToolScale=guiScale
-            for j in 0...4 {
-                guard let b=buttons[j] else {continue}
-                b.wantsLayer=true;b.layer?.cornerRadius=13*guiScale
-                b.layer?.backgroundColor=(j==tool ? NSColor.black.withAlphaComponent(0.65):NSColor.clear).cgColor
-                if j==1 || j==2 {
-                    b.image=NSImage(systemSymbolName:j==tool ? "checkmark.circle.fill":j==1 ? "takeoutbag.and.cup.and.straw":"drop",accessibilityDescription:b.toolTip)
-                }
-                b.contentTintColor = .white
-                b.setAccessibilityValue(j==tool ? "選択中":"未選択")
-            }
-        }
         scrub.isHidden=replay==nil
         if replay != nil {
             scrub.minValue=Double(archive.migration?.world.tick ?? 0);scrub.maxValue=Double(max(archive.world.tick,1));scrub.doubleValue=Double(jump?.target ?? w.tick)
         }
         var nextLogHidden = true
         var nextLogText = ""
-        if census {
-            let regional=w.community.values.filter{$0>0.072}.count
-            nextLogHidden=false
-            let eco=w.ecology
-            nextLogText="\n生き物　地域個体群 \(regional)種\n"+Species.allCases.map{ s in
-                s.name+"　"+String(eco.animals.filter{$0.species==s}.count)
-            }.joined(separator:"\n")+"\n出生 \(eco.count.births)　捕食 \(eco.count.caught)\n餓死 \(eco.count.starved)　老衰 \(eco.count.aged)\n草 \(Int(eco.grass))　水生餌 \(Int(eco.plankton))"
-        }
+        ecologyInspector.isHidden = !census
         if let s=genealogy {nextLogHidden=s.group==0;nextLogText="\n"+s.text(w)}
         if autoTalkEnd != nil,let window {
             let cursor=hud.convert(window.mouseLocationOutsideOfEventStream,from:nil)
@@ -1031,8 +808,8 @@ final class Game:MTKView,MTKViewDelegate {
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}
-        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(effectiveRate>=3600)|\(w.day>=1000)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(showTalk)|\(journal)|\(guide)|\(showWaterBudget)|\(showLife)|\(showHorizons)|\(renderer.compareLineage ?? -1)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
-        if layoutKey != lastLayoutKey || logChanged || noteChanged || showTalk || journal || guide || showWaterBudget || showLife || showHorizons {
+        let layoutKey="\(bounds.width)x\(bounds.height)|\(tool)|\(replay != nil)|\(speedLabel)|\(when.count)|\(jump != nil)|\(pendingMoment != nil)|\(w.setting.volcano)|\(w.season != nil)|\(agentMode>0)|\(info.isHidden)|\(chart.isHidden)|\(log.isHidden)|\(census)|\(showTalk)|\(journal)|\(guide)|\(showWaterBudget)|\(showLife)|\(showHorizons)|\(renderer.compareLineage ?? -1)|\(renderer.underground.mode)|\(note.isHidden)|\(note.stringValue.count)"
+        if layoutKey != lastLayoutKey || !info.isHidden || logChanged || census || noteChanged || showTalk || journal || guide || showWaterBudget || showLife || showHorizons {
             lastLayoutKey=layoutKey
             alignGlass()
         }

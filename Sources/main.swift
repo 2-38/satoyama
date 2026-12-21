@@ -15,11 +15,12 @@ final class Application:NSObject,NSApplicationDelegate,NSWindowDelegate {
             }
             let renderer=try Renderer(device)
             game=Game(renderer,test)
-            window=NSWindow(contentRect:game.frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+            window=NSWindow(contentRect:game.frame,styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
             if bench { window.setContentSize(NSSize(width:1920,height:1080)) }
             window.title="里山"
             window.minSize=NSSize(width:900,height:560)
             window.contentView=game;window.delegate=self;game.installMenus()
+            game.installVillageToolbar(in:window)
             window.isReleasedWhenClosed=false
             window.center()
             if !test { window.setFrameAutosaveName("Satoyama") }

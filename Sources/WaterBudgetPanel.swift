@@ -58,24 +58,15 @@ final class WaterBudgetPanel: NSView {
         override func draw(_ dirtyRect: NSRect) {
             guard !points.isEmpty else { return }
             let b = bounds
-            let alphaBoost: CGFloat = highContrast ? 0.14 : 0.0
-
-            // Subtle translucent card container matching Satoyama dark glass aesthetic
-            NSColor(white: 1.0, alpha: 0.055 + alphaBoost * 0.4).setFill()
-            NSBezierPath(roundedRect: b, xRadius: 10, yRadius: 10).fill()
-            NSColor(white: 1.0, alpha: 0.14 + alphaBoost).setStroke()
-            let border = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-            border.lineWidth = 1.0
-            border.stroke()
-
-            let padX: CGFloat = 12
-            let headerFont = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            let legendFont = NSFont.systemFont(ofSize: 10.0, weight: .regular)
-            let numFont = NSFont.monospacedDigitSystemFont(ofSize: 10.0, weight: .semibold)
-            let dayFont = NSFont.monospacedDigitSystemFont(ofSize: 10.0, weight: .regular)
-            let dayBoldFont = NSFont.monospacedDigitSystemFont(ofSize: 10.0, weight: .semibold)
-            let softInk = NSColor.white.withAlphaComponent(highContrast ? 1.0 : 0.78)
-            let brightInk = NSColor.white
+            let padX: CGFloat = 2
+            let headerFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            let legendFont = NSFont.systemFont(ofSize: 11, weight: .regular)
+            let numFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+            let daySize: CGFloat = points.contains { $0.day > 9999 } ? 10 : 11
+            let dayFont = NSFont.monospacedDigitSystemFont(ofSize: daySize, weight: .regular)
+            let dayBoldFont = NSFont.monospacedDigitSystemFont(ofSize: daySize, weight: .semibold)
+            let softInk = highContrast ? NSColor.labelColor : NSColor.inspectorCaption
+            let brightInk = NSColor.labelColor
 
             // Top row: unit label (left) + shape-based legend (right)
             let titleStr = NSAttributedString(
@@ -93,11 +84,11 @@ final class WaterBudgetPanel: NSView {
             legendStr.draw(at: NSPoint(x: b.width - padX - legendStr.size().width, y: 6.5))
 
             // Plot geometry
-            let axisLeft: CGFloat = padX + 22
+            let axisLeft: CGFloat = padX + 26
             let plotRight: CGFloat = b.width - padX
             let plotW = max(40, plotRight - axisLeft)
-            let plotTop: CGFloat = 38
-            let plotBottom: CGFloat = 78
+            let plotTop: CGFloat = 50
+            let plotBottom: CGFloat = 102
             let plotH = plotBottom - plotTop
 
             let peak = points.map(\.water).max() ?? 0
@@ -106,13 +97,13 @@ final class WaterBudgetPanel: NSView {
             // Top scale tick & sluice threshold (30) subtle reference line
             let capLabel = NSAttributedString(
                 string: "\(Int(yMax))",
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .regular),
-                             .foregroundColor: NSColor.white.withAlphaComponent(highContrast ? 0.85 : 0.50)]
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular),
+                             .foregroundColor: softInk]
             )
             capLabel.draw(at: NSPoint(x: axisLeft - capLabel.size().width - 4, y: plotTop - 5))
 
             let ref30Y = plotBottom - CGFloat(30.0 / yMax) * plotH
-            NSColor.white.withAlphaComponent(highContrast ? 0.34 : 0.16).setStroke()
+            NSColor.labelColor.withAlphaComponent(highContrast ? 0.34 : 0.16).setStroke()
             let refPath = NSBezierPath()
             refPath.lineWidth = 0.8
             refPath.setLineDash([3, 3], count: 2, phase: 0)
@@ -122,13 +113,13 @@ final class WaterBudgetPanel: NSView {
 
             let refLabel = NSAttributedString(
                 string: "30",
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .regular),
-                             .foregroundColor: NSColor.white.withAlphaComponent(highContrast ? 0.85 : 0.52)]
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular),
+                             .foregroundColor: softInk]
             )
             refLabel.draw(at: NSPoint(x: axisLeft - refLabel.size().width - 4, y: ref30Y - 5.5))
 
             // Baseline
-            NSColor.white.withAlphaComponent(highContrast ? 0.50 : 0.28).setStroke()
+            NSColor.labelColor.withAlphaComponent(highContrast ? 0.50 : 0.28).setStroke()
             let basePath = NSBezierPath()
             basePath.lineWidth = 1.0
             basePath.move(to: NSPoint(x: axisLeft, y: plotBottom))
@@ -149,11 +140,11 @@ final class WaterBudgetPanel: NSView {
                 let fillCol: NSColor
                 let strokeCol: NSColor
                 if p.pondReleased {
-                    fillCol = NSColor(calibratedRed: 0.24, green: 0.72, blue: 0.82, alpha: p.inProgress ? 0.55 : 0.88)
-                    strokeCol = NSColor(calibratedRed: 0.62, green: 0.94, blue: 1.0, alpha: 0.95)
+                    fillCol = NSColor.controlAccentColor.withAlphaComponent(p.inProgress ? 0.50 : 0.90)
+                    strokeCol = highContrast ? .labelColor : .controlAccentColor
                 } else {
-                    fillCol = NSColor(calibratedRed: 0.54, green: 0.66, blue: 0.76, alpha: p.inProgress ? 0.45 : 0.74)
-                    strokeCol = NSColor.white.withAlphaComponent(p.inProgress ? 0.85 : (highContrast ? 0.75 : 0.42))
+                    fillCol = NSColor.systemGray.withAlphaComponent(p.inProgress ? 0.25 : 0.60)
+                    strokeCol = p.inProgress || highContrast ? .labelColor : .secondaryLabelColor
                 }
 
                 let barPath = NSBezierPath(roundedRect: rect, xRadius: 3.0, yRadius: 3.0)
@@ -172,10 +163,10 @@ final class WaterBudgetPanel: NSView {
                 // Value label above bar (never overlaps header)
                 let valStr = NSAttributedString(
                     string: String(format: "%.1f", abs(p.water) < 0.05 ? 0 : p.water),
-                    attributes: [.font: numFont, .foregroundColor: p.pondReleased ? NSColor(calibratedRed: 0.78, green: 0.97, blue: 1.0, alpha: 1.0) : brightInk]
+                    attributes: [.font: numFont, .foregroundColor: brightInk]
                 )
                 let valSize = valStr.size()
-                let valY = max(21.5, rect.minY - valSize.height - (p.pondReleased ? 8.5 : 2.0))
+                let valY = max(24, rect.minY - valSize.height - (p.pondReleased ? 8.5 : 2.0))
                 valStr.draw(at: NSPoint(x: cx - valSize.width * 0.5, y: valY))
 
                 // Non-color shape marker (crisp filled diamond) directly above pond-release bars
@@ -188,7 +179,7 @@ final class WaterBudgetPanel: NSView {
                     diamond.line(to: NSPoint(x: cx, y: dy + r))
                     diamond.line(to: NSPoint(x: cx - r, y: dy))
                     diamond.close()
-                    NSColor(calibratedRed: 0.76, green: 0.97, blue: 1.0, alpha: 1.0).setFill()
+                    brightInk.setFill()
                     diamond.fill()
                 }
 
@@ -206,6 +197,142 @@ final class WaterBudgetPanel: NSView {
         }
     }
 
+    /// Keep every day's totals aligned. The full measured breakdown is an
+    /// expansion of the selected row, inside the same scroll view.
+    final class DailyRow: NSButton {
+        private let indicator = NSImageView()
+        private let totals = (0..<5).map { _ in NSTextField(labelWithString:"") }
+        private let rule = NSBox()
+        private(set) var expanded=false
+        private static let headings=["日付", "入った量", "出た量", "増減", "備蓄"]
+
+        override init(frame:NSRect) {
+            super.init(frame:frame)
+            title=""
+            isBordered=false
+            rule.boxType = .separator
+            addSubview(rule)
+            addSubview(indicator)
+            indicator.setAccessibilityElement(false)
+            indicator.contentTintColor = .secondaryLabelColor
+            for (index,label) in totals.enumerated() {
+                label.alignment=index==0 ? .left:.right
+                label.setAccessibilityElement(false)
+                addSubview(label)
+            }
+        }
+        required init?(coder:NSCoder){ fatalError() }
+
+        override func hitTest(_ point:NSPoint) -> NSView? {super.hitTest(point)==nil ? nil:self}
+        func present(_ rect:NSRect,record:WaterDayRecord?,today:Int,expanded:Bool) {
+            func quantity(_ amount:Float,signed:Bool=false) -> String {
+                abs(amount)<0.005 ? "0.00":String(format:signed ? "%+.2f":"%.2f",amount)
+            }
+            frame=rect
+            self.expanded=expanded
+            let values:[String]
+            if let r=record {
+                tag=r.day
+                let state=r.day==today ? "・集計中" : r.partial ? "・途中":""
+                values=["\(r.day)日目"+state,quantity(r.totalIn),quantity(r.totalOut),
+                        quantity(r.actualDelta,signed:true),String(format:"%.1f",abs(r.endWater)<0.05 ? 0:r.endWater)]
+                let action=expanded ? "内訳を閉じる":"内訳を表示"
+                let label=zip(DailyRow.headings,values).map{$0+" "+$1}.joined(separator:"、")
+                setAccessibilityLabel(label)
+                setAccessibilityValue(expanded ? "展開中":"折りたたみ")
+                setAccessibilityHelp(action)
+                toolTip="\(tag)日目の"+action
+                indicator.image=VillageControl.symbol(expanded ? "chevron.down":"chevron.forward")
+                indicator.frame=NSRect(x:0,y:bounds.midY-6,width:11,height:12)
+            } else {
+                values=DailyRow.headings
+                isEnabled=false
+                setAccessibilityElement(false)
+            }
+            rule.frame=NSRect(x:0,y:bounds.maxY-1,width:rect.width,height:1)
+            indicator.isHidden=record==nil
+            let column=(bounds.width-144)/4
+            for i in totals.indices {
+                let label=totals[i]
+                let body=record != nil
+                label.stringValue=values[i]
+                label.font = .monospacedDigitSystemFont(ofSize:body ? 13:12,weight:expanded || i==4 ? .semibold:.regular)
+                label.textColor=body ? .labelColor:.inspectorCaption
+                label.frame=NSRect(x:i==0 ? 17 : 144+CGFloat(i-1)*column,y:bounds.midY-10,
+                                   width:i==0 ? 125:column,height:20)
+            }
+        }
+    }
+
+    /// A single VoiceOver value retains the precision and order of the text
+    /// report. Visual columns use the same measurements, without parsing prose.
+    final class DayBreakdown: NSView {
+        let incoming = NSTextField(wrappingLabelWithString: "")
+        let outgoing = NSTextField(wrappingLabelWithString: "")
+        private let notes = NSTextField(wrappingLabelWithString: "")
+        private let separator = NSBox()
+        private var lastDetail = ""
+        override var isFlipped: Bool { true }
+
+        override init(frame: NSRect) {
+            super.init(frame:frame)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.staticText)
+            for label in [incoming, outgoing, notes] {
+                label.font = .monospacedDigitSystemFont(ofSize:13, weight:.regular)
+                label.setAccessibilityElement(false)
+                addSubview(label)
+            }
+            separator.boxType = .separator
+            addSubview(separator)
+        }
+        required init?(coder:NSCoder) { fatalError() }
+
+        func present(_ entry: WaterBudgetReport.Entry, at p: NSPoint, width: CGFloat) {
+            if lastDetail == entry.detail && frame.width == width {
+                if frame.origin != p { setFrameOrigin(p) }
+                return
+            }
+            lastDetail = entry.detail
+            setAccessibilityLabel("\(entry.record.day)日目の内訳")
+            setAccessibilityValue(entry.detail)
+
+            let gap: CGFloat = 34
+            let column = floor((width-gap)/2)
+            func fill(_ label: NSTextField, _ title: String, _ rows: [WaterBudgetReport.Amount], x: CGFloat) {
+                let style = NSMutableParagraphStyle()
+                style.tabStops = [NSTextTab(textAlignment:.right, location:column-6)]
+                style.minimumLineHeight = 20
+                style.lineBreakMode = .byWordWrapping
+                let all = ([title] + rows.map { $0.label + "\t" + $0.value }).joined(separator:"\n")
+                let text = NSMutableAttributedString(string:all, attributes:[
+                    .paragraphStyle:style, .foregroundColor:NSColor.labelColor,
+                    .font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.regular)
+                ])
+                text.addAttributes([.font:NSFont.systemFont(ofSize:12,weight:.semibold),
+                                    .foregroundColor:NSColor.inspectorCaption],range:NSRange(location:0,length:title.utf16.count))
+                label.attributedStringValue = text
+                label.frame = NSRect(x:x,y:8,width:column,height:WaterBudgetPanel.measuredHeight(label,column))
+            }
+            fill(incoming, "入った量", entry.incoming, x:0)
+            fill(outgoing, "出た量", entry.outgoing, x:column+gap)
+            let bottom = max(incoming.frame.maxY,outgoing.frame.maxY)
+            separator.frame = NSRect(x:column+gap/2,y:8,width:1,height:bottom-12)
+            notes.stringValue = ([entry.balance] + entry.notes).joined(separator:"\n")
+            notes.textColor = .inspectorCaption
+            notes.frame = NSRect(x:0,y:bottom+4,width:width,height:WaterBudgetPanel.measuredHeight(notes,width))
+            frame = NSRect(origin:p,size:NSSize(width:width,height:notes.frame.maxY+6))
+        }
+    }
+
+    private weak var game:Game?
+    private let headings=DailyRow(frame:.zero)
+    let days=(0..<7).map{_ in DailyRow(frame:.zero)}
+    let breakdown=DayBreakdown(frame:.zero)
+    private var expandedDay:Int?
+    private var showRow=false
+    private var activeWorld:UUID?
+    private var lastPast=false
     let title = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
     let trendStrip = TrendStripView()
@@ -213,6 +340,7 @@ final class WaterBudgetPanel: NSView {
     let scroll = PassiveScrollView()
     private let doc = FlippedDocView()
     let divider = NSBox()
+    let scrollHint = NSTextField(labelWithString:"上下にスクロール")
     let observePond = NSButton()
     let toggleRoutes = NSButton()
     private var lastDetail = ""
@@ -221,7 +349,8 @@ final class WaterBudgetPanel: NSView {
     override var isFlipped: Bool { true }
 
     func prepare(_ game: Game) {
-        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        self.game=game
+        title.font = .systemFont(ofSize: 18, weight: .semibold)
         title.textColor = .labelColor
         title.alignment = .left
         title.isSelectable = false
@@ -234,7 +363,7 @@ final class WaterBudgetPanel: NSView {
         addSubview(subtitle)
 
         trendStrip.isHidden = true
-        addSubview(trendStrip)
+        doc.addSubview(trendStrip)
 
         body.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = .labelColor
@@ -248,21 +377,34 @@ final class WaterBudgetPanel: NSView {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         doc.addSubview(body)
+        doc.addSubview(headings)
+        doc.addSubview(breakdown)
+        for row in days {
+            row.target=self
+            row.action=#selector(showDetails(_:))
+            doc.addSubview(row)
+        }
         scroll.documentView = doc
         addSubview(scroll)
 
         divider.boxType = .separator
         addSubview(divider)
+        scrollHint.font = .systemFont(ofSize:12)
+        scrollHint.textColor = .inspectorCaption
+        addSubview(scrollHint)
 
         for (tag, btn, label, icon, tip) in [
             (341, observePond, "ため池・水路を見る", "water.waves", "ため池の水面・量水標・水路へ視点を移動"),
-            (44, toggleRoutes, "水の経路 (W)", "drop.triangle", "地下浸透と水の流れを表示切替")
+            (44, toggleRoutes, "水の経路 (W)", "arrow.triangle.branch", "地下浸透と水の流れを表示切替")
         ] {
             btn.tag = tag
             btn.title = label
             btn.target = game
             btn.action = #selector(Game.choose(_:))
-            btn.bezelStyle = .push
+            btn.bezelStyle = .flexiblePush
+            btn.borderShape = .capsule
+            btn.imageHugsTitle = true
+            if btn === observePond { VillageControl.primary(btn) }
             btn.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)
             btn.imagePosition = .imageLeading
             btn.controlSize = .regular
@@ -273,64 +415,27 @@ final class WaterBudgetPanel: NSView {
         setAccessibilityLabel("水収支（7日）")
     }
 
-    private func styledDetail(_ raw: String, strong: Bool) -> NSAttributedString {
-        let out = NSMutableAttributedString()
-        let lines = raw.components(separatedBy: "\n")
-        let headFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        let subFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .regular)
-        let summaryFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-        let sectionFont = NSFont.systemFont(ofSize: 11.0, weight: .semibold)
-        let releaseFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .semibold)
+    @objc private func showDetails(_ row:DailyRow) {
+        expandedDay=expandedDay==row.tag ? nil:row.tag
+        showRow=true
+        game?.refresh()
+    }
 
-        let fullWhite = NSColor.white
-        let bodyWhite = NSColor.white.withAlphaComponent(strong ? 1.0 : 0.86)
-        let metaWhite = NSColor.white.withAlphaComponent(strong ? 0.96 : 0.74)
-        let releaseTint = NSColor(calibratedRed: 0.68, green: 0.95, blue: 1.0, alpha: 1.0)
+    private static func measuredHeight(_ text:NSTextField,_ width:CGFloat) -> CGFloat {
+        ceil(text.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:width,height:4000)).height)+4
+    }
 
-        for (i, line) in lines.enumerated() {
-            let text = (i < lines.count - 1) ? (line + "\n") : line
-            let para = NSMutableParagraphStyle()
-            para.lineBreakMode = .byWordWrapping
-            let font: NSFont
-            let color: NSColor
-            if line.hasPrefix("■ ") {
-                font = headFont
-                color = fullWhite
-                para.paragraphSpacingBefore = 7.0
-                para.paragraphSpacing = 1.5
-            } else if line.hasPrefix("直近") {
-                font = sectionFont
-                color = metaWhite
-                para.paragraphSpacingBefore = 2.0
-                para.paragraphSpacing = 2.0
-            } else if line.hasPrefix("  ") {
-                font = subFont
-                color = bodyWhite
-                para.lineSpacing = 1.2
-                para.paragraphSpacing = 0.5
-            } else if line.isEmpty {
-                font = subFont
-                color = metaWhite
-                para.maximumLineHeight = 4.0
-            } else {
-                font = summaryFont
-                color = fullWhite.withAlphaComponent(strong ? 1.0 : 0.94)
-                para.lineSpacing = 1.5
-            }
-            let chunk = NSMutableAttributedString(string: text, attributes: [
-                .font: font,
-                .foregroundColor: color,
-                .paragraphStyle: para
-            ])
-            // Gently highlight active pond-release amounts in the breakdown without altering raw text
-            if let range = line.range(of: #"ため池放流 [0-9]+\.[0-9]+"#, options: .regularExpression),
-               !line[range].hasSuffix(" 0.00") {
-                let nsRange = NSRange(range, in: line)
-                chunk.addAttributes([.foregroundColor: releaseTint, .font: releaseFont], range: nsRange)
-            }
-            out.append(chunk)
+    private func styledSummary(_ raw: String, strong: Bool) -> NSAttributedString {
+        let result = NSMutableAttributedString(string:raw, attributes:[
+            .font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium),
+            .foregroundColor:NSColor.labelColor
+        ])
+        if let range = raw.range(of:"\n\n",options:.backwards) {
+            result.addAttributes([.font:NSFont.systemFont(ofSize:12,weight:.semibold),
+                                  .foregroundColor:strong ? NSColor.labelColor:NSColor.inspectorCaption],
+                                 range:NSRange(range.upperBound..<raw.endIndex,in:raw))
         }
-        return out
+        return result
     }
 
     func update(_ game: Game, _ available: NSRect, _ scale: CGFloat) {
@@ -339,10 +444,10 @@ final class WaterBudgetPanel: NSView {
         let report = w.waterBudgetReport(replay: past)
 
         let groupWidth: CGFloat = 500
-        let inset: CGFloat = 16
+        let inset: CGFloat = 20
         let span = groupWidth - inset * 2
         let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let secondary = NSColor.white.withAlphaComponent(strong ? 1 : 0.84)
+        let secondary = strong ? NSColor.labelColor : NSColor.inspectorCaption
 
         let titleText = past ? "水収支（過去再生）" : "水収支（7日）"
         if title.stringValue != titleText { title.stringValue = titleText }
@@ -367,34 +472,66 @@ final class WaterBudgetPanel: NSView {
         trendStrip.points = trendPoints
         trendStrip.isHidden = trendPoints.isEmpty
 
-        if report.detail != lastDetail || strong != lastStrong {
-            lastDetail = report.detail
+        if activeWorld != game.archive.id || lastPast != past {
+            expandedDay=nil
+            activeWorld=game.archive.id
+            lastPast=past
+            scroll.contentView.scroll(to:.zero)
+        }
+        if let expandedDay,!report.entries.contains(where:{$0.record.day==expandedDay}) {self.expandedDay=nil}
+        if report.summary != lastDetail || strong != lastStrong {
+            lastDetail = report.summary
             lastStrong = strong
-            body.attributedStringValue = styledDetail(report.detail, strong: strong)
+            body.attributedStringValue = styledSummary(report.summary, strong: strong)
         }
 
         var y: CGFloat = 12
-        title.frame = NSRect(x: inset, y: y, width: span - 34, height: 20)
-        y += 22
-        subtitle.frame = NSRect(x: inset, y: y, width: span, height: 17)
-        y += 22
+        title.frame = NSRect(x: inset, y: y, width: span - 34, height: 25)
+        y += 27
+        subtitle.frame = NSRect(x: inset, y: y, width: span, height: 20)
+        y += 24
 
+        // Let the chart scroll with the measurements. Even at minimum height
+        // the selected day can then be read without hiding the window controls.
+        let contentWidth=span-14
         if !trendStrip.isHidden {
-            let stripH: CGFloat = 98
-            trendStrip.frame = NSRect(x: inset, y: y, width: span, height: stripH)
-            y += stripH + 10
+            trendStrip.frame=NSRect(x:0,y:0,width:contentWidth,height:124)
         }
-
-        let bodySize = body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: span - 12, height: 4000))
-        let docH = ceil(bodySize.height) + 12
-        let footerH: CGFloat = 52
-        let minBodyH: CGFloat = trendStrip.isHidden ? 72 : 120
-        let maxBodyH = max(minBodyH, available.height / max(0.2, scale) - y - footerH - 8)
-        let scrollH = min(maxBodyH, max(minBodyH, docH))
-
-        scroll.frame = NSRect(x: inset, y: y, width: span, height: scrollH)
-        doc.frame = NSRect(x: 0, y: 0, width: span, height: max(scrollH, docH))
-        body.frame = NSRect(x: 0, y: 0, width: span - 12, height: docH)
+        body.frame=NSRect(x:0,y:trendStrip.isHidden ? 0 : trendStrip.frame.maxY+8,
+                          width:contentWidth,height:Self.measuredHeight(body,contentWidth))
+        var docH=body.frame.maxY+7
+        var revealRect=NSRect.zero
+        headings.isHidden=report.entries.isEmpty
+        breakdown.isHidden=expandedDay==nil
+        if !headings.isHidden {
+            headings.present(NSRect(x:0,y:docH,width:contentWidth,height:28),record:nil,today:w.day,expanded:false)
+            docH+=28
+        }
+        for (index,row) in days.enumerated() {
+            row.isHidden = !report.entries.indices.contains(index)
+            guard !row.isHidden else {continue}
+            let entry=report.entries[index]
+            let expanded=expandedDay==entry.record.day
+            row.present(NSRect(x:0,y:docH,width:contentWidth,height:36),record:entry.record,today:w.day,expanded:expanded)
+            docH+=36
+            if expanded {
+                breakdown.present(entry,at:NSPoint(x:16,y:docH),width:contentWidth-16)
+                docH=breakdown.frame.maxY+8
+                revealRect=row.frame.union(breakdown.frame)
+            }
+        }
+        let footerH:CGFloat=56
+        let maxBodyH=max(80,available.height/max(0.2,scale)-y-footerH)
+        let limit=min(maxBodyH,max(68,docH))
+        let edge=days.last { !$0.isHidden && $0.frame.maxY<=limit }?.frame.maxY
+        let scrollH=breakdown.isHidden && docH>limit ? edge ?? limit : limit
+        scroll.frame=NSRect(x:inset,y:y,width:span,height:scrollH)
+        doc.frame=NSRect(x:0,y:0,width:scroll.contentSize.width,height:max(scrollH,docH))
+        if showRow && !revealRect.isEmpty {
+            revealRect.size.height=min(revealRect.height,scrollH)
+            doc.scrollToVisible(revealRect)
+        }
+        showRow=false
         y += scrollH + 8
 
         divider.frame = NSRect(x: inset, y: y, width: span, height: 1)
@@ -407,10 +544,14 @@ final class WaterBudgetPanel: NSView {
             : "農村の時代からため池と水路が整備されます"
         toggleRoutes.title = game.renderer.showWater ? "水の経路を隠す (W)" : "水の経路 (W)"
 
+        toggleRoutes.setAccessibilityLabel(toggleRoutes.title)
         let w1 = min(220, ceil(observePond.fittingSize.width) + 10)
         let w2 = min(220, ceil(toggleRoutes.fittingSize.width) + 10)
         observePond.frame = NSRect(x: groupWidth - inset - w1, y: y, width: w1, height: 32)
         toggleRoutes.frame = NSRect(x: max(inset, observePond.frame.minX - 8 - w2), y: y, width: w2, height: 32)
+        let hintWidth=toggleRoutes.frame.minX-inset-8
+        scrollHint.isHidden=docH<=scrollH || hintWidth<scrollHint.fittingSize.width
+        scrollHint.frame=NSRect(x:inset,y:y+7,width:max(0,hintWidth),height:18)
         y += 40
 
         let k = max(0.1, min(scale, available.width / groupWidth, available.height / y))

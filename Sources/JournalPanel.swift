@@ -1,162 +1,132 @@
 import AppKit
 
-/// Interactive row button representing a single `JournalEntry`, keyed strictly by `News.number`.
+/// The entire row is one action, including the text and icon.
 final class JournalRowButton: NSButton {
-    private(set) var eventNumber: Int = -1
+    private(set) var eventNumber = -1
     private(set) var entry: JournalEntry?
-    private let metaLabel = NSTextField(labelWithString: "")
-    private let badgeLabel = NSTextField(labelWithString: "")
-    private let titleLabel = NSTextField(wrappingLabelWithString: "")
+    private let symbol = NSImageView()
+    private let meta = NSTextField(labelWithString: "")
+    private let badge = NSTextField(labelWithString: "")
+    private let summary = NSTextField(wrappingLabelWithString: "")
+    private var selected = false
+    private var activity = ""
 
     override var isFlipped: Bool { true }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         isBordered = false
         title = ""
-        wantsLayer = true
-        layer?.cornerRadius = 10
-
-        metaLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-        metaLabel.lineBreakMode = .byTruncatingTail
-        metaLabel.maximumNumberOfLines = 1
-        metaLabel.isSelectable = false
-
-        badgeLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
-        badgeLabel.alignment = .right
-        badgeLabel.lineBreakMode = .byTruncatingTail
-        badgeLabel.maximumNumberOfLines = 1
-        badgeLabel.isSelectable = false
-
-        titleLabel.font = .systemFont(ofSize: 13.5, weight: .medium)
-        titleLabel.lineBreakMode = .byWordWrapping
-        titleLabel.maximumNumberOfLines = 2
-        titleLabel.isSelectable = false
-
-        for label in [metaLabel, badgeLabel, titleLabel] {
-            addSubview(label)
+        symbol.symbolConfiguration = .init(pointSize: 15, weight: .medium)
+        symbol.setAccessibilityElement(false)
+        meta.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+        meta.textColor = .inspectorCaption
+        badge.font = .systemFont(ofSize: 11, weight: .medium)
+        badge.alignment = .right
+        summary.font = .systemFont(ofSize: 13)
+        summary.textColor = .labelColor
+        summary.maximumNumberOfLines = 2
+        for item in [meta, badge, summary] {
+            item.lineBreakMode = .byTruncatingTail
+            addSubview(item)
         }
+        summary.lineBreakMode = .byWordWrapping
+        addSubview(symbol)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // Ensure clicks anywhere on the row hit this button directly rather than child labels.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, bounds.contains(point) else { return nil }
-        return self
+        // NSView receives a point in its superview's coordinates, including after a scroll.
+        super.hitTest(point) == nil ? nil : self
     }
 
-    func configure(
-        entry: JournalEntry,
-        selected: Bool,
-        replaying: Bool,
-        loading: Bool,
-        highContrast: Bool,
-        width: CGFloat
-    ) -> CGFloat {
-        self.entry = entry
-        self.eventNumber = entry.number
-
-        let replayable = entry.replayability.isReplayable
-        let primaryAlpha: CGFloat = replayable ? 1.0 : (highContrast ? 0.80 : 0.60)
-        let secondaryAlpha: CGFloat = replayable ? (highContrast ? 0.94 : 0.76) : (highContrast ? 0.72 : 0.50)
-
-        metaLabel.textColor = NSColor.white.withAlphaComponent(secondaryAlpha)
-        titleLabel.textColor = NSColor.white.withAlphaComponent(primaryAlpha)
-
-        var meta = "\(entry.stampLabel)　\(entry.categoryName)"
-        if entry.sameTickCount > 1 {
-            meta += "・同時刻\(entry.sameTickCount)件"
-        }
-        metaLabel.stringValue = meta
-        titleLabel.stringValue = entry.title
-
-        var badges = [String]()
-        if loading {
-            badges.append("移動中…")
-        } else if replaying {
-            badges.append("表示中")
-        }
-        if entry.isReturnHeadline {
-            badges.append("見出し")
-        } else if entry.isMilestone {
-            badges.append("節目")
-        }
-        if let unreplayable = entry.replayability.badgeText {
-            badges.append(unreplayable)
-        }
-        let badgeText = badges.joined(separator: "・")
-        badgeLabel.stringValue = badgeText
-        badgeLabel.isHidden = badgeText.isEmpty
-        if loading || replaying {
-            badgeLabel.textColor = NSColor.systemCyan
-        } else if entry.isReturnHeadline {
-            badgeLabel.textColor = NSColor.systemYellow
-        } else if !replayable {
-            badgeLabel.textColor = NSColor.systemOrange
+    override func draw(_ dirtyRect: NSRect) {
+        if selected || isHighlighted {
+            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 9, yRadius: 9).fill()
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 3, y: 11, width: 3, height: bounds.height - 22),
+                         xRadius: 1.5, yRadius: 1.5).fill()
         } else {
-            badgeLabel.textColor = NSColor.white.withAlphaComponent(highContrast ? 0.92 : 0.74)
+            NSColor.separatorColor.setFill()
+            NSRect(x: 38, y: bounds.maxY - 1, width: bounds.width - 46, height: 1).fill()
         }
+        super.draw(dirtyRect)
+    }
 
-        let insetX: CGFloat = 10
-        let insetY: CGFloat = 7
-        let innerW = max(120, width - insetX * 2)
-        let badgeW: CGFloat = badgeLabel.isHidden ? 0 : min(124, ceil(badgeLabel.intrinsicContentSize.width) + 4)
-        let metaW = max(60, innerW - (badgeW > 0 ? badgeW + 6 : 0))
+    func setSelected(_ value: Bool) {
+        guard value != selected else { return }
+        selected = value
+        symbol.contentTintColor = value || !activity.isEmpty ? .controlAccentColor : .secondaryLabelColor
+        setAccessibilityValue(activity.isEmpty && selected ? "選択中" : activity)
+        needsDisplay = true
+    }
 
-        metaLabel.frame = NSRect(x: insetX, y: insetY, width: metaW, height: 15)
-        if !badgeLabel.isHidden {
-            badgeLabel.frame = NSRect(x: width - insetX - badgeW, y: insetY, width: badgeW, height: 15)
+    private func symbolName(_ e: JournalEntry, replaying: Bool, loading: Bool) -> String {
+        if loading { return "hourglass" }
+        if replaying { return "pause.circle.fill" }
+        if !e.replayability.isReplayable { return "lock" }
+        if e.isReturnHeadline { return "bookmark.fill" }
+        switch e.category {
+        case 0: return "person.2"
+        case 1: return "house"
+        case 2: return "exclamationmark.triangle"
+        case 3: return "drop"
+        case 4: return "hammer"
+        case 5: return "heart"
+        case 6: return "figure.child"
+        case 7: return "leaf"
+        case 8: return "bubble.left.and.bubble.right"
+        default: return "clock"
         }
+    }
 
-        let titleSize = titleLabel.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: innerW, height: 48))
-        let titleH = min(38, max(18, ceil(titleSize.height) + 1))
-        titleLabel.frame = NSRect(x: insetX, y: insetY + 18, width: innerW, height: titleH)
+    func configure(_ e: JournalEntry, replaying: Bool, loading: Bool, width: CGFloat) -> CGFloat {
+        entry = e
+        eventNumber = e.number
+        activity = loading ? "移動中" : replaying ? "表示中" : ""
+        let name = symbolName(e, replaying: replaying, loading: loading)
+        symbol.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        symbol.contentTintColor = selected || !activity.isEmpty ? .controlAccentColor : .secondaryLabelColor
+        let same = e.sameTickCount > 1 ? "・同時刻\(e.sameTickCount)件" : ""
+        meta.stringValue = "\(e.stampLabel)　\(e.categoryName)\(same)"
+        let milestone = e.isReturnHeadline ? "見出し" : e.isMilestone ? "節目" : ""
+        badge.stringValue = [activity, milestone, e.replayability.badgeText ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: "・")
+        badge.textColor = activity.isEmpty ? .inspectorCaption : .labelColor
+        summary.stringValue = e.title
 
-        let totalH = insetY + 18 + titleH + insetY
+        let start: CGFloat = 38
+        let span = width - start - 9
+        let badgeW = badge.stringValue.isEmpty ? 0 : ceil(badge.intrinsicContentSize.width) + 10
+        meta.frame = NSRect(x: start, y: 7, width: span - badgeW - 3, height: 16)
+        badge.frame = NSRect(x: start + span - badgeW, y: 7, width: badgeW, height: 16)
+        let h = min(37, max(18, ceil(summary.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: span, height: 40)).height) + 1))
+        summary.frame = NSRect(x: start, y: 25, width: span, height: h)
+        let total = 25 + h + 8
+        symbol.frame = NSRect(x: 12, y: floor((total - 22) / 2), width: 21, height: 22)
 
-        // Native Liquid Glass tonal highlight states.
-        if loading || replaying {
-            layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(highContrast ? 0.44 : 0.30).cgColor
-            layer?.borderColor = NSColor.systemCyan.withAlphaComponent(highContrast ? 0.95 : 0.72).cgColor
-            layer?.borderWidth = highContrast ? 1.5 : 1.0
-        } else if selected {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(highContrast ? 0.24 : 0.16).cgColor
-            layer?.borderColor = NSColor.white.withAlphaComponent(highContrast ? 0.85 : 0.46).cgColor
-            layer?.borderWidth = highContrast ? 1.5 : 1.0
-        } else if entry.isReturnHeadline {
-            layer?.backgroundColor = NSColor.systemYellow.withAlphaComponent(highContrast ? 0.16 : 0.10).cgColor
-            layer?.borderColor = NSColor.systemYellow.withAlphaComponent(highContrast ? 0.55 : 0.32).cgColor
-            layer?.borderWidth = 1.0
-        } else {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(highContrast ? 0.08 : 0.045).cgColor
-            layer?.borderColor = NSColor.white.withAlphaComponent(highContrast ? 0.20 : 0.08).cgColor
-            layer?.borderWidth = highContrast ? 0.75 : 0.5
-        }
-
-        var accessibility = "\(entry.stampLabel) \(entry.categoryName) \(entry.title)"
-        if entry.sameTickCount > 1 { accessibility += " 同時刻\(entry.sameTickCount)件" }
-        if !badgeText.isEmpty { accessibility += " \(badgeText)" }
-        setAccessibilityLabel(accessibility)
-        setAccessibilityValue(loading ? "移動中" : replaying ? "表示中" : selected ? "選択中" : "")
-        let help = entry.replayability.explanation ?? "クリックまたはReturnキーでこの時点の村を静止再生します"
+        setAccessibilityLabel("\(meta.stringValue) \(e.title) \(badge.stringValue)")
+        setAccessibilityValue(activity.isEmpty && selected ? "選択中" : activity)
+        let help = e.replayability.explanation ?? "クリックまたはReturnキーでこの時点の村を静止再生します"
         setAccessibilityHelp(help)
-        toolTip = help
-
-        return totalH
+        toolTip = "\(meta.stringValue)\n\(e.title)\n\(help)"
+        return total
     }
 }
 
 /// Native Liquid Glass interactive Journal (`J`) panel supporting full retained history (up to 200 items),
 /// date & kind filtering, IME-safe day/text query, registered viewpoint selection, keyboard navigation,
 /// headline milestone highlight, and immediate return to present.
-final class JournalPanel: NSView, NSTextFieldDelegate {
+final class JournalPanel: NSView, NSSearchFieldDelegate {
     private final class FlippedDocView: NSView {
         override var isFlipped: Bool { true }
     }
 
     weak var game: Game?
 
+    private let headingIcon = NSImageView()
     let titleLabel = NSTextField(labelWithString: "できごと")
     let countLabel = NSTextField(labelWithString: "")
     let returnButton = NSButton()
@@ -173,10 +143,10 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
     let headlineTitleLabel = NSTextField(wrappingLabelWithString: "")
     let headlineActionButton = NSButton()
 
-    let scopeButtons: [NSButton] = JournalScope.allCases.map { _ in NSButton() }
+    let scopeControl = NSSegmentedControl()
     let kindPopup = NSPopUpButton()
     let datePopup = NSPopUpButton()
-    let queryField = NSTextField()
+    let queryField = NSSearchField()
     let clearFilterButton = NSButton()
     let cameraPopup = NSPopUpButton()
 
@@ -197,6 +167,7 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
     private var cameraPopupIDs = [UUID?]()
     private var lastCatalogKey = ""
     private var lastRenderKey = ""
+    private weak var selectedRow: JournalRowButton?
     private var lastRowKey = ""
     private var lastKindPopupKey = ""
     private var lastDatePopupKey = ""
@@ -218,21 +189,21 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
     func prepare(_ game: Game) {
         self.game = game
 
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        headingIcon.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+        headingIcon.symbolConfiguration = .init(pointSize: 17, weight: .medium)
+        headingIcon.contentTintColor = .secondaryLabelColor
+        headingIcon.setAccessibilityElement(false)
+        addSubview(headingIcon)
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.textColor = .labelColor
-        titleLabel.isSelectable = false
         addSubview(titleLabel)
 
         countLabel.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
-        countLabel.textColor = NSColor.white.withAlphaComponent(0.76)
-        countLabel.isSelectable = false
+        countLabel.textColor = .inspectorCaption
         addSubview(countLabel)
 
         returnButton.title = "現在へ"
-        returnButton.isBordered = false
-        returnButton.wantsLayer = true
-        returnButton.layer?.cornerRadius = 12
-        returnButton.contentTintColor = .white
+        returnButton.bezelStyle = .rounded
         returnButton.font = .systemFont(ofSize: 12.5, weight: .semibold)
         returnButton.image = NSImage(systemSymbolName: "forward.end.fill", accessibilityDescription: "現在へ戻る")
         returnButton.imagePosition = .imageLeading
@@ -249,13 +220,10 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         }
 
         // Active replay / loading status strip
-        statusBanner.wantsLayer = true
-        statusBanner.layer?.cornerRadius = 10
         statusLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         statusLabel.textColor = .labelColor
         statusLabel.maximumNumberOfLines = 2
         statusLabel.lineBreakMode = .byWordWrapping
-        statusLabel.isSelectable = false
         cancelJumpButton.title = "中止"
         cancelJumpButton.bezelStyle = .rounded
         cancelJumpButton.controlSize = .small
@@ -275,17 +243,13 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         statusBanner.addSubview(lineageActionButton)
         addSubview(statusBanner)
 
-        // Return headline milestone highlight card
-        headlineBanner.wantsLayer = true
-        headlineBanner.layer?.cornerRadius = 10
+        // Return headline milestone highlight
         headlineTagLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        headlineTagLabel.textColor = .systemYellow
-        headlineTagLabel.isSelectable = false
+        headlineTagLabel.textColor = .inspectorCaption
         headlineTitleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         headlineTitleLabel.textColor = .labelColor
         headlineTitleLabel.maximumNumberOfLines = 2
         headlineTitleLabel.lineBreakMode = .byWordWrapping
-        headlineTitleLabel.isSelectable = false
         headlineActionButton.bezelStyle = .rounded
         headlineActionButton.controlSize = .small
         headlineActionButton.target = self
@@ -296,21 +260,14 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         headlineBanner.addSubview(headlineActionButton)
         addSubview(headlineBanner)
 
-        // Scope buttons
-        for (idx, scope) in JournalScope.allCases.enumerated() {
-            let btn = scopeButtons[idx]
-            btn.tag = scope.rawValue
-            btn.title = scope.title
-            btn.isBordered = false
-            btn.wantsLayer = true
-            btn.layer?.cornerRadius = 9
-            btn.font = .systemFont(ofSize: 12.5, weight: .medium)
-            btn.contentTintColor = .white
-            btn.target = self
-            btn.action = #selector(selectedScope(_:))
-            btn.setAccessibilityLabel("表示範囲 \(scope.title)")
-            addSubview(btn)
-        }
+
+        scopeControl.segmentCount = JournalScope.allCases.count
+        scopeControl.trackingMode = .selectOne
+        scopeControl.segmentDistribution = .fillEqually
+        scopeControl.target = self
+        scopeControl.action = #selector(selectedScope(_:))
+        scopeControl.setAccessibilityLabel("表示範囲")
+        addSubview(scopeControl)
 
         // Kind & date popups
         kindPopup.controlSize = .small
@@ -332,10 +289,10 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         // Day / keyword query field (IME-safe)
         queryField.controlSize = .small
         queryField.font = .systemFont(ofSize: 12)
-        queryField.placeholderString = "日(例:17, 10-50)・語句"
+        queryField.placeholderString = "日付・語句で検索"
         queryField.isEditable = true
         queryField.isSelectable = true
-        queryField.bezelStyle = .roundedBezel
+        queryField.sendsSearchStringImmediately = true
         queryField.focusRingType = .default
         queryField.delegate = self
         queryField.setAccessibilityLabel("日付や語句で絞り込み")
@@ -366,12 +323,12 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
         listScroll.documentView = listDoc
+        listScroll.setAccessibilityLabel("できごと")
         addSubview(listScroll)
 
         emptyLabel.font = .systemFont(ofSize: 13)
-        emptyLabel.textColor = NSColor.white.withAlphaComponent(0.74)
+        emptyLabel.textColor = .inspectorCaption
         emptyLabel.alignment = .center
-        emptyLabel.isSelectable = false
         emptyResetButton.title = "絞り込みを解除"
         emptyResetButton.bezelStyle = .rounded
         emptyResetButton.controlSize = .small
@@ -382,16 +339,14 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         addSubview(emptyResetButton)
 
         noticeLabel.font = .systemFont(ofSize: 11.5)
-        noticeLabel.textColor = NSColor.white.withAlphaComponent(0.76)
+        noticeLabel.textColor = .inspectorCaption
         noticeLabel.maximumNumberOfLines = 2
         noticeLabel.lineBreakMode = .byWordWrapping
-        noticeLabel.isSelectable = false
         addSubview(noticeLabel)
 
         hintLabel.font = .systemFont(ofSize: 11)
-        hintLabel.textColor = NSColor.white.withAlphaComponent(0.68)
+        hintLabel.textColor = .inspectorCaption
         hintLabel.lineBreakMode = .byTruncatingTail
-        hintLabel.isSelectable = false
         addSubview(hintLabel)
 
         setAccessibilityLabel("できごとの一覧")
@@ -492,7 +447,6 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
             }
         }
 
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let bookmarkKey = game.viewpoints.bookmarks.map { "\($0.id.uuidString):\($0.name)" }.joined(separator: "|")
         let pendingNumber = game.pendingMoment?.request.origin.journalEventNumber ?? -1
         let activeNumber = game.activeMoment?.origin.journalEventNumber ?? -1
@@ -502,18 +456,17 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         let resolvedLineageID = resolvedLineage?.id ?? -1
         let renderKey = [
             catalogKey,
-            "\(game.journalSelectedEvent ?? -1)",
             "\(activeNumber):\(activeLabel)",
             "\(pendingNumber):\(pendingLabel)",
             "\(resolvedLineageID)",
             "\(inPast)",
             "\(game.journalCameraBookmarkID?.uuidString ?? "")",
             bookmarkKey,
-            "\(highContrast)",
-            "\(Int(available.width))x\(Int(available.height)):\(Int(scale * 100))"
+            "\(available):\(scale)"
         ].joined(separator: "|")
 
         if renderKey == lastRenderKey {
+            selectRow(game.journalSelectedEvent)
             // Fast path: during live or T playback when list/layout did not change,
             // only refresh the 1-line replay status clock if in T scrubbing mode.
             if inPast && game.activeMoment == nil && game.pendingMoment == nil {
@@ -529,300 +482,204 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         let savedScrollOrigin = listScroll.contentView.bounds.origin
 
         let panelW: CGFloat = 396
-        let inset: CGFloat = 15
-        let span = panelW - inset * 2
-        var y: CGFloat = 14
+        let inset: CGFloat = 16
+        let span = panelW - 2 * inset
+        let maxHeight = available.height / max(0.5, scale)
+        let compact = maxHeight < 450
+        let spacing: CGFloat = compact ? 4 : 7
 
-        // 1. Header row (leaving 38pt on right for Game's shared close button `buttons[41]`)
-        titleLabel.frame = NSRect(x: inset, y: y, width: 84, height: 22)
-        let countText: String
-        if cat.entries.count == cat.totalVisibleCount {
-            countText = "\(cat.totalVisibleCount)件"
-        } else {
-            countText = "\(cat.entries.count) / \(cat.totalVisibleCount)件"
-        }
-        countLabel.stringValue = countText
-        countLabel.textColor = NSColor.white.withAlphaComponent(highContrast ? 0.94 : 0.76)
-        countLabel.frame = NSRect(x: inset + 84, y: y + 3, width: 92, height: 18)
-
+        // Keep the trailing 48 pt clear for the panel's shared close control.
+        headingIcon.frame = NSRect(x: inset, y: 12, width: 21, height: 22)
+        titleLabel.frame = NSRect(x: inset + 28, y: 11, width: 75, height: 24)
+        countLabel.stringValue = cat.entries.count == cat.totalVisibleCount
+            ? "\(cat.totalVisibleCount)件" : "\(cat.entries.count) / \(cat.totalVisibleCount)件"
+        countLabel.frame = NSRect(x: inset + 106, y: 15, width: 82, height: 19)
         returnButton.isHidden = !inPast
-        if inPast {
-            returnButton.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(highContrast ? 0.92 : 0.78).cgColor
-            returnButton.layer?.borderColor = NSColor.white.withAlphaComponent(highContrast ? 0.85 : 0.25).cgColor
-            returnButton.layer?.borderWidth = highContrast ? 1.2 : 0.5
-            let retW: CGFloat = 86
-            returnButton.frame = NSRect(x: panelW - 44 - retW, y: y - 2, width: retW, height: 26)
-        }
-        y += 30
+        returnButton.frame = NSRect(x: panelW - 140, y: 10, width: 92, height: 26)
+        var y: CGFloat = 44
 
-        headerDivider.frame = NSRect(x: inset, y: y, width: span, height: 1)
-        y += 9
-
-        // 2. Active replay / loading status strip
+        // Only the content of the two notices changes. Neither draws another surface.
         statusBanner.isHidden = !inPast
+        statusLineageBranchID = nil
         if inPast {
-            let isLoading = game.pendingMoment != nil
-            cancelJumpButton.isHidden = !isLoading
-            let linkedBranch = isLoading ? nil : resolvedLineage
-            statusLineageBranchID = linkedBranch?.id
-            lineageActionButton.isHidden = linkedBranch == nil
-            if let linked = linkedBranch {
-                let isFish = (linked.kind ?? .butterfly) == .fish
-                let ready = !isFish && LineageComparison.evaluate(in: game.world, branchID: linked.id).isReady
-                lineageActionButton.title = isFish ? "水中観察（Y）" : (ready ? "系統樹で比較（Y）" : "系統樹（Y）")
-                lineageActionButton.toolTip = isFish
+            let loading = game.pendingMoment != nil
+            cancelJumpButton.isHidden = !loading
+            let linked = loading ? nil : resolvedLineage
+            statusLineageBranchID = linked?.id
+            lineageActionButton.isHidden = linked == nil
+            if let linked {
+                let fish = (linked.kind ?? .butterfly) == .fish
+                let ready = !fish && LineageComparison.evaluate(in: game.world, branchID: linked.id).isReady
+                lineageActionButton.title = fish ? "水中観察（Y）" : ready ? "系統樹で比較（Y）" : "系統樹（Y）"
+                lineageActionButton.toolTip = fish
                     ? "小魚「\(linked.name)」を系統樹（Y）で開き、分岐日の水中を観察します"
                     : "蝶「\(linked.name)」を系統樹（Y）で開きます"
             }
-            let text = computeStatusText(game, cat)
-            statusLabel.stringValue = text
-            let actionW: CGFloat = isLoading ? 56 : (linkedBranch != nil ? 114 : 0)
-            let labelW = span - 20 - (actionW > 0 ? actionW + 8 : 0)
-            let h = min(36, max(18, ceil(statusLabel.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: labelW, height: 48)).height) + 1))
-            let bannerH = max(32, h + 14)
-            statusBanner.frame = NSRect(x: inset, y: y, width: span, height: bannerH)
-            statusBanner.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(highContrast ? 0.34 : 0.22).cgColor
-            statusBanner.layer?.borderColor = NSColor.systemCyan.withAlphaComponent(highContrast ? 0.85 : 0.45).cgColor
-            statusBanner.layer?.borderWidth = highContrast ? 1.2 : 0.8
-            statusLabel.frame = NSRect(x: 10, y: (bannerH - h) * 0.5, width: labelW, height: h)
-            if isLoading {
-                cancelJumpButton.frame = NSRect(x: span - 10 - actionW, y: (bannerH - 22) * 0.5, width: actionW, height: 22)
-            } else if linkedBranch != nil {
-                lineageActionButton.frame = NSRect(x: span - 10 - actionW, y: (bannerH - 22) * 0.5, width: actionW, height: 22)
-            }
-            y += bannerH + 8
-        } else {
-            statusLineageBranchID = nil
+            statusLabel.stringValue = computeStatusText(game, cat)
+            let w: CGFloat = loading ? 56 : linked != nil ? 122 : 0
+            let textW = span - w - (w > 0 ? 6 : 0)
+            let h = textHeight(statusLabel, width: textW)
+            let bh = max(26, h)
+            statusBanner.frame = NSRect(x: inset, y: y, width: span, height: bh)
+            statusLabel.frame = NSRect(x: 0, y: floor((bh - h) / 2), width: textW, height: h)
+            let action = loading ? cancelJumpButton : lineageActionButton
+            action.frame = NSRect(x: span - w, y: floor((bh - 24) / 2), width: w, height: 24)
+            y += bh + spacing
         }
 
-        // 3. Return headline milestone highlight card
+        headlineBanner.isHidden = cat.visibleHeadline == nil
         if let hl = cat.visibleHeadline {
-            headlineBanner.isHidden = false
-            headlineTagLabel.stringValue = "見出しの節目（\(hl.gapLabel)）"
-            let dayPrefix = hl.day.map { "\($0)日目　" } ?? ""
-            headlineTitleLabel.stringValue = dayPrefix + hl.title
-
-            let actionTitle: String
-            let actionEnabled: Bool
+            headlineTagLabel.stringValue = "見出しの節目　\(hl.gapLabel)"
+            headlineTitleLabel.stringValue = (hl.day.map { "\($0)日目　" } ?? "") + hl.title
             switch hl {
             case .recorded(_, _, _, _, _, let replayability):
-                if replayability.isReplayable {
-                    actionTitle = "この時へ"
-                    actionEnabled = true
-                } else {
-                    actionTitle = "再生不可"
-                    actionEnabled = false
-                }
+                headlineActionButton.title = replayability.isReplayable ? "この時へ" : "再生不可"
+                headlineActionButton.isEnabled = replayability.isReplayable
             case .evicted:
-                actionTitle = "一覧外"
-                actionEnabled = false
+                headlineActionButton.title = "一覧外"
+                headlineActionButton.isEnabled = false
             }
-            headlineActionButton.title = actionTitle
-            headlineActionButton.isEnabled = actionEnabled
-
-            let btnW: CGFloat = 76
-            let textW = span - 20 - btnW - 8
-            let titleH = min(36, max(18, ceil(headlineTitleLabel.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: textW, height: 48)).height) + 1))
-            let bannerH = 8 + 14 + 3 + titleH + 8
-            headlineBanner.frame = NSRect(x: inset, y: y, width: span, height: bannerH)
-            headlineBanner.layer?.backgroundColor = NSColor.systemYellow.withAlphaComponent(highContrast ? 0.22 : 0.13).cgColor
-            headlineBanner.layer?.borderColor = NSColor.systemYellow.withAlphaComponent(highContrast ? 0.72 : 0.40).cgColor
-            headlineBanner.layer?.borderWidth = highContrast ? 1.2 : 0.8
-            headlineTagLabel.frame = NSRect(x: 10, y: 7, width: textW, height: 14)
-            headlineTitleLabel.frame = NSRect(x: 10, y: 24, width: textW, height: titleH)
-            headlineActionButton.frame = NSRect(x: span - 10 - btnW, y: (bannerH - 22) * 0.5, width: btnW, height: 22)
-            y += bannerH + 8
-        } else {
-            headlineBanner.isHidden = true
+            let textW = span - 87
+            let h = textHeight(headlineTitleLabel, width: textW)
+            let bh = h + 17
+            headlineBanner.frame = NSRect(x: inset, y: y, width: span, height: bh)
+            headlineTagLabel.frame = NSRect(x: 0, y: 0, width: textW, height: 16)
+            headlineTitleLabel.frame = NSRect(x: 0, y: 17, width: textW, height: h)
+            headlineActionButton.frame = NSRect(x: span - 80, y: floor((bh - 24) / 2), width: 80, height: 24)
+            y += bh + spacing
         }
 
-        // 4. Scope pills
-        let scopeGap: CGFloat = 6
-        let scopeW = floor((span - scopeGap * 2) / 3)
-        for (idx, scope) in JournalScope.allCases.enumerated() {
-            let btn = scopeButtons[idx]
-            let active = game.journalFilter.scope == scope
-            let suffix: String
+        for scope in JournalScope.allCases {
+            let caption: String
             switch scope {
-            case .all: suffix = "(\(cat.totalVisibleCount))"
-            case .milestones: suffix = "(\(cat.milestoneVisibleCount))"
-            case .recent12: suffix = ""
+            case .all: caption = "\(scope.title)  \(cat.totalVisibleCount)"
+            case .milestones: caption = "\(scope.title)  \(cat.milestoneVisibleCount)"
+            case .recent12: caption = scope.title
             }
-            btn.title = suffix.isEmpty ? scope.title : "\(scope.title) \(suffix)"
-            btn.font = .systemFont(ofSize: 12, weight: active ? .semibold : .regular)
-            btn.layer?.backgroundColor = (active
-                ? NSColor.white.withAlphaComponent(highContrast ? 0.30 : 0.20)
-                : NSColor.white.withAlphaComponent(highContrast ? 0.10 : 0.06)).cgColor
-            btn.layer?.borderColor = (active
-                ? NSColor.white.withAlphaComponent(highContrast ? 0.88 : 0.50)
-                : NSColor.white.withAlphaComponent(highContrast ? 0.25 : 0.10)).cgColor
-            btn.layer?.borderWidth = active ? (highContrast ? 1.4 : 1.0) : 0.6
-            btn.setAccessibilityValue(active ? "選択中" : "未選択")
-            btn.frame = NSRect(x: inset + CGFloat(idx) * (scopeW + scopeGap), y: y, width: scopeW, height: 26)
+            scopeControl.setLabel(caption, forSegment: scope.rawValue)
         }
-        y += 32
+        scopeControl.selectedSegment = game.journalFilter.scope.rawValue
+        scopeControl.frame = NSRect(x: inset, y: y, width: span, height: 26)
+        y += 26 + spacing
 
-        // 5. Category + Period popups (rebuilt only when their own items/selection change)
+        // Match the popup columns to the search field and viewpoint picker.
         rebuildKindPopup(cat: cat, selectedCategory: game.journalFilter.category)
         rebuildDatePopup(cat: cat, selectedDate: game.journalFilter.date)
-        let popupGap: CGFloat = 8
-        let halfW = floor((span - popupGap) * 0.5)
-        kindPopup.frame = NSRect(x: inset, y: y, width: halfW, height: 24)
-        datePopup.frame = NSRect(x: inset + halfW + popupGap, y: y, width: span - halfW - popupGap, height: 24)
-        y += 30
+        rebuildCameraPopup(game: game)
+        let leftW: CGFloat = 197
+        let rightX = inset + leftW + 8
+        let rightW = span - leftW - 8
+        kindPopup.frame = NSRect(x: inset, y: y, width: leftW, height: 24)
+        datePopup.frame = NSRect(x: rightX, y: y, width: rightW, height: 24)
+        y += 24 + spacing
 
-        // 6. Query field + Camera viewpoint popup (never disturb active editor / IME!)
         if !suppressQuerySync && queryField.currentEditor() == nil && queryField.stringValue != game.journalFilter.query {
             suppressQuerySync = true
             queryField.stringValue = game.journalFilter.query
             suppressQuerySync = false
         }
-        rebuildCameraPopup(game: game)
-        let showClear = !game.journalFilter.isDefault
-        clearFilterButton.isHidden = !showClear
-        let clearW: CGFloat = showClear ? 46 : 0
-        let clearGap: CGFloat = showClear ? 5 : 0
-        let cameraW: CGFloat = 152
-        let queryW = max(100, span - cameraW - 8 - clearW - clearGap)
-        queryField.frame = NSRect(x: inset, y: y, width: queryW, height: 24)
-        if showClear {
-            clearFilterButton.frame = NSRect(x: inset + queryW + clearGap, y: y + 1, width: clearW, height: 22)
-        }
-        cameraPopup.frame = NSRect(x: inset + span - cameraW, y: y, width: cameraW, height: 24)
-        y += 32
+        let clear = !game.journalFilter.isDefault && !cat.entries.isEmpty
+        clearFilterButton.isHidden = !clear
+        queryField.frame = NSRect(x: inset, y: y, width: leftW, height: 24)
+        clearFilterButton.frame = NSRect(x: 205, y: 11, width: 48, height: 24)
+        cameraPopup.frame = NSRect(x: rightX, y: y, width: rightW, height: 24)
+        y += 24 + spacing + 2
+        headerDivider.frame = NSRect(x: inset, y: y, width: span, height: 1)
+        y += 3
 
-        // 7. Compute footer height first so scroll view fits strictly within available bounds
         var notices = [String]()
         if cat.evictedCount > 0 {
             notices.append("古い\(cat.evictedCount)件は履歴上限（200件）により一覧外です")
         } else if cat.hasEarlierEvicted {
             notices.append("さらに古い記録は履歴上限（200件）により一覧外です")
         }
-        if let mDay = cat.migrationBoundaryDay,
-           cat.entries.contains(where: { !$0.replayability.isReplayable }) {
-            notices.append("旧版移行前（\(mDay)日目以前）は再生不可です")
+        if let day = cat.migrationBoundaryDay, cat.entries.contains(where: { !$0.replayability.isReplayable }) {
+            notices.append("旧版移行前（\(day)日目以前）は再生不可です")
         }
-        let noticeText = notices.joined(separator: " / ")
-        noticeLabel.isHidden = noticeText.isEmpty
-        var footerH: CGFloat = 10 + 16 + 10 // divider + hint + bottom pad
-        var noticeH: CGFloat = 0
-        if !noticeText.isEmpty {
-            noticeLabel.stringValue = noticeText
-            noticeLabel.textColor = NSColor.white.withAlphaComponent(highContrast ? 0.92 : 0.74)
-            noticeH = ceil(noticeLabel.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: span, height: 60)).height) + 2
-            footerH += noticeH + 4
-        }
+        noticeLabel.stringValue = notices.joined(separator: "\n")
+        noticeLabel.isHidden = notices.isEmpty
+        let noticeH = notices.isEmpty ? 0 : textHeight(noticeLabel, width: span) + 2
+        let footerH = spacing + noticeH + 27
 
-        // Compute row heights (only rebuild rows when row content/selection/style actually changed)
-        let listW = span
-        let rowContentW = listW - 14 // leave room for overlay scroller
-        let rowKey = [
-            catalogKey,
-            "\(game.journalSelectedEvent ?? -1)",
-            "\(activeNumber)",
-            "\(pendingNumber)",
-            "\(inPast)",
-            "\(highContrast)"
-        ].joined(separator: "|")
-
-        var docY: CGFloat
-        if rowKey == lastRowKey {
-            docY = visibleRowButtons.last.map { $0.frame.maxY + 6 } ?? 2
-        } else {
+        // Selection changes update two rows, never reflow the whole history.
+        let listW = panelW - 16
+        let rowKey = "\(catalogKey)|\(activeNumber):\(pendingNumber):\(game.replay != nil)"
+        if rowKey != lastRowKey {
             lastRowKey = rowKey
             rowRebuildCount += 1
-            docY = 2
-            let rowGap: CGFloat = 6
-
-            if cat.entries.isEmpty {
-                for r in rowPool { r.isHidden = true }
-                visibleRowButtons = []
-            } else {
-                while rowPool.count < cat.entries.count {
-                    let row = JournalRowButton(frame: .zero)
-                    row.target = self
-                    row.action = #selector(pressedRow(_:))
-                    listDoc.addSubview(row)
-                    rowPool.append(row)
-                }
-                var activeRows = [JournalRowButton]()
-                activeRows.reserveCapacity(cat.entries.count)
-                for (i, entry) in cat.entries.enumerated() {
-                    let row = rowPool[i]
-                    row.isHidden = false
-                    let isSelected = game.journalSelectedEvent == entry.number
-                    let isLoading = pendingNumber == entry.number
-                    let isReplaying = !isLoading && activeNumber == entry.number && game.replay != nil
-                    let h = row.configure(
-                        entry: entry,
-                        selected: isSelected,
-                        replaying: isReplaying,
-                        loading: isLoading,
-                        highContrast: highContrast,
-                        width: rowContentW
-                    )
-                    row.frame = NSRect(x: 0, y: docY, width: rowContentW, height: h)
-                    docY += h + rowGap
-                    activeRows.append(row)
-                }
-                for i in cat.entries.count..<rowPool.count {
-                    rowPool[i].isHidden = true
-                }
-                visibleRowButtons = activeRows
+            while rowPool.count < cat.entries.count {
+                let row = JournalRowButton(frame: .zero)
+                row.target = self
+                row.action = #selector(pressedRow(_:))
+                listDoc.addSubview(row)
+                rowPool.append(row)
             }
+            visibleRowButtons = Array(rowPool.prefix(cat.entries.count))
+            var top: CGFloat = 0
+            let rowW = listW - 16
+            for (index, entry) in cat.entries.enumerated() {
+                let row = visibleRowButtons[index]
+                row.isHidden = false
+                let loading = pendingNumber == entry.number
+                let replaying = !loading && activeNumber == entry.number && game.replay != nil
+                let h = row.configure(entry, replaying: replaying, loading: loading, width: rowW)
+                row.frame = NSRect(x: 0, y: top, width: rowW, height: h)
+                top += h
+            }
+            for row in rowPool.dropFirst(cat.entries.count) { row.isHidden = true }
         }
+        selectRow(game.journalSelectedEvent)
 
-        let desiredListH: CGFloat = cat.entries.isEmpty ? 92 : min(390, max(120, docY + 4))
-        let maxContentH = max(280, available.height / max(0.5, scale))
-        let availableListH = max(92, maxContentH - y - footerH)
-        let listH = min(desiredListH, availableListH)
-
+        let docH = visibleRowButtons.last?.frame.maxY ?? 0
+        let desiredH = cat.entries.isEmpty ? 94 : min(420, max(96, docH))
+        let limit = min(desiredH, max(64, maxHeight - y - footerH))
+        // On opening, finish at the last whole event before the keyboard
+        // hints. Continuous scrolling remains pixel-precise.
+        let edge = visibleRowButtons.prefix { $0.frame.maxY <= limit }.last?.frame.maxY
+        let listH = docH > limit ? (edge ?? limit) : limit
         listScroll.isHidden = cat.entries.isEmpty
         emptyLabel.isHidden = !cat.entries.isEmpty
         emptyResetButton.isHidden = !cat.entries.isEmpty || game.journalFilter.isDefault
-
         if cat.entries.isEmpty {
-            emptyLabel.frame = NSRect(x: inset, y: y + 18, width: span, height: 22)
-            if !emptyResetButton.isHidden {
-                emptyResetButton.frame = NSRect(x: inset + (span - 132) * 0.5, y: y + 48, width: 132, height: 24)
-            }
+            let mid = y + floor(listH / 2)
+            emptyLabel.frame = NSRect(x: inset, y: mid - (emptyResetButton.isHidden ? 10 : 24), width: span, height: 20)
+            emptyResetButton.frame = NSRect(x: (panelW - 140) / 2, y: mid + 2, width: 140, height: 24)
         } else {
-            let docH = max(listH, docY + 4)
-            listScroll.frame = NSRect(x: inset, y: y, width: listW, height: listH)
-            if listDoc.frame.size != NSSize(width: listW, height: docH) {
-                listDoc.frame = NSRect(x: 0, y: 0, width: listW, height: docH)
-            }
-            let maxScrollY = max(0, docH - listH)
-            let clampedY = max(0, min(savedScrollOrigin.y, maxScrollY))
-            if abs(listScroll.contentView.bounds.origin.y - clampedY) > 0.5 {
-                listScroll.contentView.scroll(to: NSPoint(x: 0, y: clampedY))
+            listScroll.frame = NSRect(x: 12, y: y, width: listW, height: listH)
+            listDoc.frame = NSRect(x: 0, y: 0, width: listScroll.contentSize.width, height: max(listH, docH))
+            let clamped = max(0, min(savedScrollOrigin.y, docH - listH))
+            if abs(listScroll.contentView.bounds.origin.y - clamped) > 0.5 {
+                listScroll.contentView.scroll(to: NSPoint(x: 0, y: clamped))
                 listScroll.reflectScrolledClipView(listScroll.contentView)
             }
         }
 
-        y += listH + 8
-
-        // 8. Footer
+        y += listH
         footerDivider.frame = NSRect(x: inset, y: y, width: span, height: 1)
-        y += 7
-        if !noticeLabel.isHidden {
-            noticeLabel.frame = NSRect(x: inset, y: y, width: span, height: noticeH)
-            y += noticeH + 4
-        }
-        hintLabel.textColor = NSColor.white.withAlphaComponent(highContrast ? 0.88 : 0.66)
-        hintLabel.frame = NSRect(x: inset, y: y, width: span, height: 15)
-        y += 22
-
+        y += spacing
+        noticeLabel.frame = NSRect(x: inset, y: y, width: span, height: noticeH)
+        hintLabel.frame = NSRect(x: inset, y: y + noticeH, width: span, height: 16)
+        y += noticeH + 27
         let k = max(0.1, min(scale, available.width / panelW, available.height / y))
-        let content = NSSize(width: panelW * k, height: y * k)
-        frame = NSRect(
-            x: available.maxX - content.width,
-            y: available.maxY - content.height,
-            width: content.width,
-            height: content.height
-        )
+        frame = NSRect(x: available.maxX - panelW * k, y: available.maxY - y * k, width: panelW * k, height: y * k)
         bounds = NSRect(x: 0, y: 0, width: panelW, height: y)
     }
+
+    private func textHeight(_ label: NSTextField, width: CGFloat) -> CGFloat {
+        let size = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 50))
+        return min(38, max(17, ceil(size.height) + 1))
+    }
+
+    private func selectRow(_ eventNumber: Int?) {
+        if selectedRow?.eventNumber == eventNumber && selectedRow?.isHidden != true { return }
+        let row = eventNumber.flatMap { rowButton(forEventNumber: $0) }
+        if row !== selectedRow {
+            selectedRow?.setSelected(false)
+            selectedRow = row
+            row?.setSelected(true)
+        }
+    }
+
 
     private func rebuildKindPopup(cat: JournalCatalog, selectedCategory: Int?) {
         let countsPart = JournalCatalog.categoryNames.indices.map { "\($0):\(cat.categoryCounts[$0] ?? 0)" }.joined(separator: ",")
@@ -951,8 +808,8 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
         game.window?.makeFirstResponder(game)
     }
 
-    @objc private func selectedScope(_ sender: NSButton) {
-        guard let game, let scope = JournalScope(rawValue: sender.tag) else { return }
+    @objc private func selectedScope(_ sender: NSSegmentedControl) {
+        guard let game, let scope = JournalScope(rawValue: sender.selectedSegment) else { return }
         game.journalFilter.scope = scope
         lastRenderKey = ""
         scrollListToTop()
@@ -1021,7 +878,8 @@ final class JournalPanel: NSView, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         guard !suppressQuerySync, let game else { return }
-        if let editor = obj.userInfo?["NSFieldEditor"] as? NSTextView, editor.hasMarkedText() {
+        let editor = (obj.userInfo?["NSFieldEditor"] as? NSTextView) ?? (queryField.currentEditor() as? NSTextView)
+        if editor?.hasMarkedText() == true {
             return
         }
         game.journalFilter.query = queryField.stringValue

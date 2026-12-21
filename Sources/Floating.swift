@@ -17,32 +17,29 @@ final class WatchingPanel:NSPanel {
     }
 }
 final class WatchHover:NSView {
-    let plate=NSGlassEffectView()
+    let plate=GlassIsland(interactive:true)
+    let bar=NSStackView()
     weak var game:Game?
     private(set) var pauseButton:NSButton?
     init(_ game:Game) {
         self.game=game
         super.init(frame:game.bounds)
         autoresizingMask=[.width,.height]
-        let bar=NSStackView()
         bar.orientation = .horizontal
-        bar.edgeInsets=NSEdgeInsets(top:4,left:7,bottom:4,right:7)
-        plate.contentView=bar;plate.appearance=NSAppearance(named:.darkAqua);plate.cornerRadius=18
-        plate.tintColor=NSColor.black.withAlphaComponent(0.5)
-        bar.wantsLayer=true;bar.layer?.cornerRadius=18
-        bar.layer?.backgroundColor=NSColor.black.withAlphaComponent(0.68).cgColor
+        bar.spacing = 4
+        bar.edgeInsets=NSEdgeInsets(top:5,left:8,bottom:5,right:8)
+        bar.setAccessibilityLabel("小窓の操作")
+        plate.body.addSubview(bar)
+        applyMaterial()
         addSubview(plate)
         for (id,symbol,title) in [(9,"mountain.2","全景"),(42,"person.crop.circle","住民を追跡"),(20,"pawprint","動物を追跡"),(6,game.frozen ? "play.fill":"pause.fill","一時停止・再開"),(35,"arrow.up.left.and.arrow.down.right","本画面へ")] {
-            let b=NSButton(image:NSImage(systemSymbolName:symbol,accessibilityDescription:title)!,target:self,action:#selector(action(_:)))
-            b.isBordered=false;b.tag=id;b.toolTip=title
-            b.contentTintColor = .white
-            if id==35 {
-                b.title="戻す"
-                b.imagePosition = .imageLeading
-            }
+            let b=NSButton(title:"",target:self,action:#selector(action(_:)))
+            b.tag=id
+            VillageControl.prepare(b,label:title,icon:symbol,title:id==35 ? "戻す":"")
+            VillageControl.size(b,1)
             if id==6 {pauseButton=b}
-            b.widthAnchor.constraint(equalToConstant:id==35 ? 68:30).isActive=true
-            b.heightAnchor.constraint(equalToConstant:30).isActive=true
+            b.widthAnchor.constraint(equalToConstant:id==35 ? 75:32).isActive=true
+            b.heightAnchor.constraint(equalToConstant:32).isActive=true
             bar.addArrangedSubview(b)
         }
         plate.isHidden=true
@@ -54,9 +51,22 @@ final class WatchHover:NSView {
         let symbol=game.frozen ? "play.fill":"pause.fill"
         let title=game.frozen ? "再開":"一時停止"
         b.toolTip=title
+        b.setAccessibilityLabel(title)
         b.image=NSImage(systemSymbolName:symbol,accessibilityDescription:title)
     }
-    override func layout(){super.layout();plate.frame=NSRect(x:max(10,bounds.width-244),y:bounds.height-50,width:232,height:38)}
+    func applyMaterial(opaque:Bool=false,contrast:Bool=false){
+        let ws=NSWorkspace.shared
+        plate.material(opaque:opaque || ws.accessibilityDisplayShouldReduceTransparency,
+                       contrast:contrast || ws.accessibilityDisplayShouldIncreaseContrast,
+                       reducedMotion:game?.reduceMotion == true)
+    }
+    override func layout() {
+        super.layout()
+        let size=bar.fittingSize
+        plate.fit(NSRect(x:bounds.maxX-size.width-12,y:bounds.maxY-size.height-12,
+                         width:size.width,height:size.height),radius:size.height/2)
+        bar.frame=plate.body.bounds
+    }
     override func mouseEntered(with event:NSEvent){syncState();plate.isHidden=false}
     override func mouseExited(with event:NSEvent){plate.isHidden=true}
     override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}

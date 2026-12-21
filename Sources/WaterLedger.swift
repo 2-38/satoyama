@@ -253,10 +253,38 @@ struct WaterLedger: Codable, Equatable {
     }
 }
 
+/// Presentation only. Preserve the complete report for exports and audits,
+/// and give the inspector structured day boundaries without parsing the text.
+struct WaterBudgetReport {
+    struct Amount {
+        let label: String
+        let value: String
+        init(_ label: String, _ value: String) {
+            self.label=label
+            self.value=value
+        }
+        var text: String { label + " " + value }
+    }
+    struct Entry {
+        let record: WaterDayRecord
+        let incoming, outgoing: [Amount]
+        let balance: String
+        let notes: [String]
+        let detail: String
+    }
+    let headline: String
+    let summary: String
+    let entries: [Entry]
+    var hasMeasurements: Bool { !entries.isEmpty }
+    var detail: String {
+        ([summary] + entries.map(\.detail)).joined(separator: "\n")
+    }
+}
+
 extension World {
     // Pure Japanese 7-day water budget summary used by both the main-game panel
     // and headless verification tests. Never invents data for pre-v10 or classic worlds.
-    func waterBudgetReport(replay: Bool = false) -> (headline: String, detail: String, hasMeasurements: Bool) {
+    func waterBudgetReport(replay: Bool = false) -> WaterBudgetReport {
         guard let ledger = waterLedger, hasWaterworks else {
             let reason: String
             if season == nil {
@@ -266,7 +294,7 @@ extension World {
             } else {
                 reason = "旧形式の世界です。時間を1刻み進めると水収支の実測記録とため池・水路が有効になります（現在の備蓄 \(String(format: "%.1f", water)) / 180）。"
             }
-            return ("水収支　実測記録なし", reason, false)
+            return WaterBudgetReport(headline:"水収支　実測記録なし",summary:reason,entries:[])
         }
 
         let spec = waterworksSpec
@@ -326,7 +354,10 @@ extension World {
             return c == 0 ? "0.0" : String(format: "-%.1f", c)
         }
 
+        let summary = lines.joined(separator: "\n")
+        var entries = [WaterBudgetReport.Entry]()
         for r in recent {
+            lines.removeAll(keepingCapacity: true)
             let tag = r.day == day ? "進行中" : (r.partial ? "途中" : "完了")
             lines.append(String(
                 format: "■ %d日目（%d月・%@） %.1f → %.1f（差 %@ / 残差 %@）",
@@ -335,31 +366,32 @@ extension World {
                 fmtSigned(r.actualDelta), fmtResidual(r.residual)
             ))
             var inParts = [
-                "川・湧水 \(fmtMag2(r.riverSpringIn))",
-                "水汲み \(fmtMag2(r.streamFetchIn))",
-                "雨水 \(fmtMag2(r.rainCatchIn))"
+                WaterBudgetReport.Amount("川・湧水", fmtMag2(r.riverSpringIn)),
+                WaterBudgetReport.Amount("水汲み", fmtMag2(r.streamFetchIn)),
+                WaterBudgetReport.Amount("雨水", fmtMag2(r.rainCatchIn))
             ]
             if r.pondReleaseIn > 0.0005 || r.pondCapacity > 0 {
-                inParts.append("ため池放流 \(fmtMag2(r.pondReleaseIn))")
+                inParts.append(WaterBudgetReport.Amount("ため池放流", fmtMag2(r.pondReleaseIn)))
             }
-            if r.giftIn > 0.0005 { inParts.append("贈り物 \(fmtMag2(r.giftIn))") }
-            if r.settlementIn > 0.0005 { inParts.append("開拓・返却 \(fmtMag2(r.settlementIn))") }
+            if r.giftIn > 0.0005 { inParts.append(WaterBudgetReport.Amount("贈り物", fmtMag2(r.giftIn))) }
+            if r.settlementIn > 0.0005 { inParts.append(WaterBudgetReport.Amount("開拓・返却", fmtMag2(r.settlementIn))) }
             let inTot = clean(max(0, r.totalIn), 0.005)
             let inLead = inTot == 0 ? "0.00" : String(format: "+%.2f", inTot)
-            lines.append("  入 \(inLead)｜\(inParts.joined(separator: " / "))")
+            lines.append("  入 \(inLead)｜\(inParts.map(\.text).joined(separator: " / "))")
 
             var outParts = [
-                "生活 \(fmtMag2(r.domesticOut))",
-                "自動灌漑 \(fmtMag2(r.autoIrrigationOut))",
-                "手作業 \(fmtMag2(r.manualIrrigationOut))",
-                "蒸発 \(fmtMag2(r.storageEvapOut))"
+                WaterBudgetReport.Amount("生活", fmtMag2(r.domesticOut)),
+                WaterBudgetReport.Amount("自動灌漑", fmtMag2(r.autoIrrigationOut)),
+                WaterBudgetReport.Amount("手作業", fmtMag2(r.manualIrrigationOut)),
+                WaterBudgetReport.Amount("蒸発", fmtMag2(r.storageEvapOut))
             ]
-            if r.settlementOut > 0.0005 { outParts.append("転入・普請 \(fmtMag2(r.settlementOut))") }
-            if r.hazardOut > 0.0005 { outParts.append("災害・解体 \(fmtMag2(r.hazardOut))") }
+            if r.settlementOut > 0.0005 { outParts.append(WaterBudgetReport.Amount("転入・普請", fmtMag2(r.settlementOut))) }
+            if r.hazardOut > 0.0005 { outParts.append(WaterBudgetReport.Amount("災害・解体", fmtMag2(r.hazardOut))) }
             let outTot = clean(max(0, r.totalOut), 0.005)
             let outLead = outTot == 0 ? "0.00" : String(format: "-%.2f", outTot)
-            lines.append("  出 \(outLead)｜\(outParts.joined(separator: " / "))")
+            lines.append("  出 \(outLead)｜\(outParts.map(\.text).joined(separator: " / "))")
 
+            let notesOffset = lines.count
             if r.overflowClamped > 0.0005 || r.shortfallUnmet > 0.0005 {
                 let ov = clean(max(0, r.overflowClamped), 0.005)
                 let sh = clean(max(0, r.shortfallUnmet), 0.005)
@@ -377,7 +409,13 @@ extension World {
                     fmtPondOut(r.pondReleasePhys * k), fmtPondOut(r.pondSpillOut * k)
                 ))
             }
+            let balance = String(format: "%d月・%@　備蓄 %.1f → %.1f　残差 %@",
+                                 r.calendarMonth, tag, clean(r.startWater, 0.05), clean(r.endWater, 0.05),
+                                 fmtResidual(r.residual))
+            entries.append(.init(record:r, incoming:inParts, outgoing:outParts, balance:balance,
+                                 notes:lines.dropFirst(notesOffset).map { $0.trimmingCharacters(in:.whitespaces) },
+                                 detail:lines.joined(separator:"\n")))
         }
-        return (head, lines.joined(separator: "\n"), true)
+        return WaterBudgetReport(headline:head,summary:summary,entries:entries)
     }
 }

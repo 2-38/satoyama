@@ -151,14 +151,68 @@ final class LifePanel: NSView {
         }
     }
 
+    private struct Status: Equatable {
+        let action: String
+        var needs: [String] = []
+        var symbol: String {
+            switch action {
+            case "畑仕事": return "leaf"
+            case "水飲み": return "drop"
+            case "ごはん": return "fork.knife"
+            case "普請": return "hammer"
+            case "休息", "休憩", "ひと休み", "夜の休息": return "bed.double"
+            case "交流", "相談", "頼む", "返事", "聞く": return "bubble.left.and.bubble.right"
+            case "荷運び": return "shippingbox"
+            case "見守る": return "eye"
+            case "待ち合わせ": return "clock"
+            case "受け取る", "水を渡す", "食事を渡す": return "hand.raised"
+            case "転出": return "suitcase"
+            case "故人": return "book.closed"
+            case "避難": return "exclamationmark.triangle"
+            case "追跡できません": return "person"
+            default: return "figure.walk"
+            }
+        }
+    }
+
     private struct Entry: Equatable {
         let caption: String
         let heading: String
         var body = ""
-        var accent: NSColor = .systemMint
+        var symbol = "book"
         var fraction: CGFloat?
         var link: Link?
         var activities: [String] = []
+    }
+
+    private static func feelingSymbol(_ mood: LifeMood) -> String {
+        switch mood {
+        case .joy: return "face.smiling"
+        case .calm: return "leaf"
+        case .pride: return "star"
+        case .worry: return "cloud"
+        case .sadness: return "cloud.rain"
+        case .lonely: return "moon"
+        }
+    }
+
+    private static func memorySymbol(_ kind: LifeEvent) -> String {
+        switch kind {
+        case .married: return "heart"
+        case .born, .childBorn: return "figure.and.child.holdinghands"
+        case .arrived, .moved: return "suitcase"
+        case .firstHouse, .rebuilt, .lostHome: return "house"
+        case .achieved, .fulfilled: return "checkmark.circle"
+        case .practiced, .chosePurpose, .changedGoal: return "flag"
+        case .adopted, .entrustedPet, .welcomedPet: return "pawprint"
+        case .met: return "person.2"
+        case .walked: return "figure.walk"
+        case .gaveMeal, .receivedMeal, .shortFood: return "fork.knife"
+        case .gaveWater, .receivedWater, .shortWater: return "drop"
+        case .sentNews, .sentReply: return "paperplane"
+        case .readNews, .readReply: return "envelope.open"
+        default: return "clock"
+        }
     }
 
     /// A small, value-only description of what is actually visible. Advancing a tick
@@ -169,16 +223,63 @@ final class LifePanel: NSView {
         let selected, available, tracking, past, loading: Bool
         let page: Page
         let entries: [Entry]
+        var status: Status?
     }
 
     private final class Document: NSView {
         override var isFlipped: Bool { true }
     }
 
+    /// The time axis belongs to the row so that scrolling never leaves
+    /// a marker behind, even if a new memory is inserted above the reader.
+    private final class Row: NSView {
+        var separator: CGFloat?
+        var axis: (CGFloat, CGFloat, Bool, Bool)?
+        override var isFlipped: Bool { true }
+        override func draw(_ rect: NSRect) {
+            let path = NSBezierPath()
+            NSColor.separatorColor.setStroke()
+            path.lineWidth = 1
+            if let left = separator {
+                path.move(to: NSPoint(x: left, y: 0.5))
+                path.line(to: NSPoint(x: bounds.maxX, y: 0.5))
+            }
+            if let (x, center, first, last) = axis {
+                if !first {
+                    path.move(to: NSPoint(x: x, y: 0))
+                    path.line(to: NSPoint(x: x, y: center - 13))
+                }
+                if !last {
+                    path.move(to: NSPoint(x: x, y: center + 13))
+                    path.line(to: NSPoint(x: x, y: bounds.maxY))
+                }
+            }
+            path.stroke()
+        }
+    }
+
+    private final class Pages: NSView {
+        var selection = NSRect.zero {
+            didSet { if oldValue != selection { needsDisplay = true } }
+        }
+        override func draw(_ rect: NSRect) {
+            NSColor.quaternaryLabelColor.setFill()
+            let radius = bounds.height / 2
+            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            NSColor.labelColor.setFill()
+            let h = selection.height / 2
+            NSBezierPath(roundedRect: selection, xRadius: h, yRadius: h).fill()
+        }
+    }
+
     private final class JumpButton: NSButton {
         var link: Link?
         var memberID: Int?
         var archiveID: UUID?
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(bounds, cursor: .pointingHand)
+        }
     }
 
     private weak var game: Game?
@@ -201,6 +302,10 @@ final class LifePanel: NSView {
     let previousButton = NSButton(), nextButton = NSButton(), personButton = NSButton()
     let followButton = NSButton(), returnButton = NSButton()
     let tabs = Page.allCases.map { _ in NSButton() }
+    private let face = ResidentPortrait()
+    private let statusIcons = (0..<3).map { _ in NSImageView() }
+    private let statusLabels = (0..<3).map { _ in NSTextField(labelWithString: "") }
+    private let pages = Pages()
     let scroll = PassiveScrollView()
     private let document = Document()
     override var isFlipped: Bool { true }
@@ -436,13 +541,6 @@ final class LifePanel: NSView {
     }
 
     private func portrait(_ m: Resident, life: ResidentLife, in w: World) -> [Entry] {
-        let moodColor: NSColor
-        switch life.mood {
-        case .calm: moodColor = .systemMint
-        case .pride, .joy: moodColor = .systemYellow
-        case .worry: moodColor = .systemOrange
-        case .sadness, .lonely: moodColor = .systemCyan
-        }
         let strength = min(100, max(0, life.strength))
         let moodTitle = m.alive ? "気持ち" : "最後に記録した気持ち"
         var explanation = Self.feelingReason(life, on: w.day)
@@ -450,7 +548,7 @@ final class LifePanel: NSView {
             explanation += "\n" + outlook
         }
         var feeling = Entry(caption: strength == 0 ? moodTitle : "\(moodTitle)　強さ \(strength) / 100",
-                            heading: life.mood.label, body: explanation, accent: moodColor)
+                            heading: life.mood.label, body: explanation, symbol: Self.feelingSymbol(life.mood))
         if let cause = life.feeling {
             feeling.body = "\(life.changedAt)日目　" + explanation
             if let memory = life.memories.last(where: {
@@ -480,7 +578,7 @@ final class LifePanel: NSView {
         if let fulfillment { purposeText += "\n\(fulfillment.day)日目に人生の目標を達成" }
         var purpose = Entry(caption: "人生の目標　" + progressText,
                             heading: life.purpose.label, body: purposeText,
-                            accent: fulfillment != nil ? .systemYellow : .systemCyan,
+                            symbol: fulfillment != nil ? "checkmark.circle" : "flag",
                             fraction: CGFloat(life.purposeFraction))
         if let fulfillment, fulfillment.tick < w.tick { purpose.link = .visit(fulfillment) }
 
@@ -491,7 +589,7 @@ final class LifePanel: NSView {
         let progress = "\(life.progress) / \(life.target)\(life.goal.unit)"
         let goal = Entry(caption: "\(goalTitle)　\(span)　　\(progress)",
                          heading: life.goal.label, body: "きっかけ　\(life.goalReason)\n取り組み　\(life.goal.detail)",
-                         fraction: CGFloat(life.progress) / CGFloat(max(1, life.target)))
+                         symbol: "scope", fraction: CGFloat(life.progress) / CGFloat(max(1, life.target)))
         let labels: [LifeGoal: String] = [.learn: "村で学ぶ", .fields: "畑仕事", .craft: "家づくり",
                                         .family: "家族と過ごす", .friends: "仲間と過ごす", .water: "水の世話"]
         let experience = LifeGoal.allCases.compactMap { kind -> String? in
@@ -502,7 +600,7 @@ final class LifePanel: NSView {
         }
         var entries = [feeling]
         if let note=w.shelterNote(m) {
-            var shelter=Entry(caption: "暮らし", heading: "家を直すあいだ", body: note, accent: .systemOrange)
+            var shelter=Entry(caption: "暮らし", heading: "家を直すあいだ", body: note, symbol: "house")
             if let loss=life.memories.last(where:{$0.kind == .lostHome && $0.lot == life.lostAddress}),
                loss.tick < w.tick { shelter.link = .visit(loss) }
             entries.append(shelter)
@@ -513,7 +611,7 @@ final class LifePanel: NSView {
             let title = m.alive ? "もう一つの気持ち" : "同じ頃の気持ち"
             var second = Entry(caption: "\(title)　強さ \(other.strength) / 100",
                                heading: other.mood.label, body: "\(other.day)日目　" + reason,
-                               accent: other.mood.positive ? .systemYellow : other.mood == .worry ? .systemOrange : .systemCyan)
+                               symbol: Self.feelingSymbol(other.mood))
             if let event, event.tick < w.tick { second.link = .visit(event) }
             entries.append(second)
         }
@@ -523,7 +621,7 @@ final class LifePanel: NSView {
             var change = Entry(caption: "\(choice.day)日目　成人して選んだ道",
                                heading: "きっかけは\(choice.days)日間の\(what)",
                                body: "以前の目標　\(choice.previous.label)\n取り組んだ年数　通算\(choice.years)年",
-                               accent: .systemMint)
+                               symbol: "point.topleft.down.to.point.bottomright.curvepath")
             if let event = life.memories.first(where: { $0.kind == .chosePurpose && $0.tick == choice.tick }),
                event.tick < w.tick { change.link = .visit(event) }
             entries.append(change)
@@ -532,7 +630,7 @@ final class LifePanel: NSView {
         if let echo=w.earlierExperience(m) {
             var old = Entry(caption: echo.cue + "にまつわる記憶",
                             heading: echo.record.text(in: w), body: "\(echo.record.day)日目",
-                            accent: .systemMint)
+                            symbol: "clock.arrow.circlepath")
             old.link = .visit(echo.record)
             entries.append(old)
         }
@@ -540,12 +638,12 @@ final class LifePanel: NSView {
            life.memories.contains(arrived.memory) {
             entries.insert(Entry(caption: arrived.memory.note == nil ? "この時の記憶" : "この時の便り",
                                  heading: arrived.memory.text(in: w), body: arrived.memory.phoneLine,
-                                 accent: .systemCyan), at: 0)
+                                 symbol: Self.memorySymbol(arrived.memory.kind)), at: 0)
         }
         if life.achieved > 0 || !experience.isEmpty {
             let heading = done ? "" : (past.map { "\($0.day)日目　\($0.text(in: w))" } ?? "")
             entries.append(Entry(caption: "これまでの経験　目標達成 \(life.achieved)回",
-                                 heading: heading, accent: .systemYellow, activities: experience))
+                                 heading: heading, symbol: "chart.bar", activities: experience))
         }
         return entries
     }
@@ -570,10 +668,9 @@ final class LifePanel: NSView {
             let selected=event.tick==w.tick
             let caption=memoryStamps[event.tick] ?? "\(event.day)日目"
             let exact=event.tick >= (game.archive.migration?.world.tick ?? 0)
-            let sent=event.kind == .sentNews || event.kind == .sentReply
             rows.append(Entry(caption:caption+(selected ? "　この時刻":""),
                               heading:event.text(in:w),body:event.phoneLine,
-                              accent:sent ? .systemMint:.systemCyan,link:!selected && exact ? .visit(event):nil))
+                              symbol:Self.memorySymbol(event.kind),link:!selected && exact ? .visit(event):nil))
         }
         if rows.isEmpty {
             rows.append(Entry(caption:"スマホの便り",heading:"この人の便りはまだありません",
@@ -630,7 +727,7 @@ final class LifePanel: NSView {
             if selected { caption += "　再生中" }
             return Entry(caption: caption, heading: event.text(in: w),
                          body: exact ? "" : "この時点の村は再生できません。",
-                         accent: achieved ? .systemYellow : .systemMint,
+                         symbol: Self.memorySymbol(event.kind),
                          link: !selected && exact ? .visit(event) : nil)
         }
     }
@@ -667,7 +764,7 @@ final class LifePanel: NSView {
                 }
             }
             return Entry(caption: caption, heading: "\(relative.name)　#\(id + 1)",
-                         body: detail, accent: .systemCyan, link: .relative(id))
+                         body: detail, symbol: "person", link: .relative(id))
         }
         if !entries.isEmpty { return entries }
         return [Entry(caption: "つながり", heading: "家族や交流の記録はありません",
@@ -697,10 +794,11 @@ final class LifePanel: NSView {
         }
         let actor = w.lifeActor(m.id)
         let action = actor.map { w.people[$0].intent } ?? (m.died != nil ? "故人" : (m.departed != nil ? "転出" : "追跡できません"))
-        var description = "#\(m.id + 1)　\(m.age(w.familyTime))歳　第\(m.generation)世代　\(action)"
+        let description = "#\(m.id + 1)　\(m.age(w.familyTime))歳　第\(m.generation)世代"
+        var status = Status(action: action)
         if let i = actor, i == game.follow, !game.portraitMode {
             let person = w.people[i]
-            description += "　空腹 \(Int(person.hunger * 100))%　渇き \(Int(person.thirst * 100))%"
+            status.needs = ["空腹 \(Int(person.hunger * 100))%", "渇き \(Int(person.thirst * 100))%"]
         }
         let rows: [Entry]
         if page == .ties {
@@ -721,18 +819,31 @@ final class LifePanel: NSView {
         }
         return Sheet(title: title, name: m.name, subtitle: description, count: count, selected: true,
                      available: actor != nil, tracking: actor != nil && actor == game.follow, past: past,
-                     loading: false, page: page, entries: rows)
+                     loading: false, page: page, entries: rows, status: status)
     }
 
     // MARK: - Native controls and a scrolling, self-sizing document
 
-    private func style(_ button: NSButton, _ text: String, _ action: Selector, _ tip: String) {
-        button.isBordered = false
+    private var muted: NSColor {
+        // Dates, ages and counts still carry information when the window
+        // is inactive. Leave the quieter secondary tint for the symbols.
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .labelColor : .inspectorCaption
+    }
+
+    private func style(_ button: NSButton, _ text: String, _ action: Selector, _ tip: String,
+                       icon: String? = nil, plain: Bool = false) {
         button.title = text
-        button.wantsLayer = true
-        button.contentTintColor = .white
-        button.layer?.cornerRadius = 10
-        button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        button.bezelStyle = .flexiblePush
+        button.borderShape = .capsule
+        button.isBordered = !plain
+        button.showsBorderOnlyWhileMouseInside = false
+        button.contentTintColor = .labelColor
+        button.imageHugsTitle = true
+        button.imageScaling = .scaleProportionallyDown
+        if let icon {
+            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            button.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
+        }
         button.target = self
         button.action = action
         button.toolTip = tip
@@ -741,33 +852,38 @@ final class LifePanel: NSView {
 
     func prepare(_ game: Game) {
         self.game = game
-        title.textColor = .white
-        subtitle.textColor = NSColor.white.withAlphaComponent(0.84)
+        setAccessibilityLabel("住民の人生")
+        title.textColor = .inspectorCaption
+        subtitle.textColor = .inspectorCaption
         scrollHint.alignment = .center
-        scrollHint.textColor = NSColor.white.withAlphaComponent(0.8)
+        scrollHint.textColor = .inspectorCaption
         addSubview(scrollHint)
-        for field in [title, subtitle] {
+        for field in [title, subtitle] + statusLabels {
             field.lineBreakMode = .byTruncatingTail
             addSubview(field)
         }
-        style(previousButton, "", #selector(previous), "前の住民へ（⇧Tab）")
-        style(nextButton, "", #selector(nextPerson), "次の住民へ（Tab）")
-        previousButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "前")
-        nextButton.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "次")
-        style(personButton, "", #selector(showPeople), "住民を選ぶ")
-        personButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+        addSubview(face)
+        for icon in statusIcons {
+            icon.setAccessibilityElement(false)
+            addSubview(icon)
+        }
+        style(previousButton, "", #selector(previous), "前の住民へ（⇧Tab）", icon: "chevron.left", plain: true)
+        style(nextButton, "", #selector(nextPerson), "次の住民へ（Tab）", icon: "chevron.right", plain: true)
+        style(personButton, "", #selector(showPeople), "住民を選ぶ", icon: "chevron.down", plain: true)
         personButton.imagePosition = .imageTrailing
-        personButton.imageHugsTitle = true
-        style(followButton, "追う", #selector(toggleTracking), "この住民を追う")
-        style(returnButton, "現在へ", #selector(returnOrCancel), "現在の村に戻る")
+        personButton.alignment = .left
+        style(followButton, "追う", #selector(toggleTracking), "この住民を追う", icon: "viewfinder")
+        style(returnButton, "現在へ", #selector(returnOrCancel), "現在の村に戻る", icon: "arrow.uturn.backward")
         for button in [previousButton, nextButton, personButton, followButton, returnButton] {
             addSubview(button)
         }
+        pages.setAccessibilityLabel("表示する内容")
+        addSubview(pages)
         for p in Page.allCases {
             let tab = tabs[p.rawValue]
-            style(tab, p.title, #selector(choosePage(_:)), p.title)
+            style(tab, p.title, #selector(choosePage(_:)), p.title, plain: true)
             tab.tag = p.rawValue
-            addSubview(tab)
+            pages.addSubview(tab)
         }
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
@@ -775,7 +891,15 @@ final class LifePanel: NSView {
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.documentView = document
+        scroll.setAccessibilityLabel("人生の記録")
         addSubview(scroll)
+    }
+
+    private func image(_ view: NSImageView, _ symbol: String, _ size: CGFloat, _ color: NSColor) {
+        view.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        view.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
+        view.contentTintColor = color
+        view.imageScaling = .scaleProportionallyDown
     }
 
     private func label(_ text: String, font: NSFont, color: NSColor, in parent: NSView,
@@ -794,64 +918,88 @@ final class LifePanel: NSView {
         return field.frame.maxY
     }
 
-    private func card(_ entry: Entry, y: CGFloat, width: CGFloat, scale k: CGFloat, compact: Bool) -> CGFloat {
-        let row = Document()
-        row.wantsLayer = true
-        row.layer?.cornerRadius = 13 * k
-        row.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.075).cgColor
-        let pad = 13 * k
-        let wide = max(1, width - 2 * pad)
-        let inset: CGFloat = (compact ? 6 : 10) * k
-        var pos = inset
-        let right: CGFloat = entry.link != nil ? 81 * k : 0
-        pos = label(entry.caption, font: .monospacedDigitSystemFont(ofSize: 12 * k, weight: .semibold),
-                    color: entry.accent, in: row, x: pad, y: pos, width: wide - right)
-        pos = label(entry.heading, font: .systemFont(ofSize: (entry.link == nil ? 16 : 14) * k, weight: .semibold),
-                    color: .white, in: row, x: pad, y: pos + 2 * k, width: wide - right)
+    private func row(_ entry: Entry, at index: Int, of count: Int, y: CGFloat, width: CGFloat,
+                     scale k: CGFloat, compact: Bool) -> Row {
+        let row = Row()
+        let inset: CGFloat = (compact ? 7 : 11) * k
+        let timeline = page == .memories || page == .letters
+        let caption = NSFont.monospacedDigitSystemFont(ofSize: 13 * k, weight: .medium)
+        let left: CGFloat
+        if case .relative(let id) = entry.link, let game {
+            let portrait = ResidentPortrait(frame: NSRect(x: 0, y: inset, width: 40 * k, height: 40 * k))
+            portrait.show(game, id)
+            row.addSubview(portrait)
+            left = 49 * k
+        } else {
+            let icon = NSImageView(frame: NSRect(x: 0, y: inset, width: 22 * k, height: 19 * k))
+            icon.setAccessibilityElement(false)
+            image(icon, entry.symbol, 15 * k, timeline && index > 0 ? .secondaryLabelColor : .controlAccentColor)
+            row.addSubview(icon)
+            left = 29 * k
+            if timeline { row.axis = (icon.frame.midX, icon.frame.midY, index == 0, index == count - 1) }
+        }
+        if index > 0 { row.separator = left }
+        let span = max(1, width - left)
+        let linkWidth = max(92, 84 * k)
+        let textWidth = span - (entry.link != nil ? linkWidth + 2 * k : 0)
+        var pos = label(entry.caption, font: caption, color: muted, in: row, x: left, y: inset, width: textWidth)
+        if !entry.heading.isEmpty {
+            pos = label(entry.heading, font: .systemFont(ofSize: (entry.link == nil || !timeline ? 16 : 14.5) * k,
+                                                       weight: .semibold),
+                        color: .labelColor, in: row, x: left, y: pos + 2 * k, width: textWidth)
+        }
         if let link = entry.link {
             let jump = JumpButton()
             jump.archiveID = archiveID
             jump.memberID = selectedID
             jump.link = link
-            style(jump, link.title, #selector(useLink(_:)), "\(entry.caption)　\(entry.heading)　\(link.title)")
-            jump.font = .systemFont(ofSize: 12 * k, weight: .semibold)
-            jump.frame = NSRect(x: width - pad - 72 * k, y: (pos - 20 * k) / 2, width: 72 * k, height: 30 * k)
+            let mark: String
+            switch link {
+            case .relative: mark = "chevron.right"
+            case .visit: mark = "clock.arrow.circlepath"
+            }
+            style(jump, link.title, #selector(useLink(_:)), "\(entry.caption)　\(entry.heading)　\(link.title)",
+                  icon: mark, plain: true)
+            jump.font = .systemFont(ofSize: 13 * k, weight: .medium)
+            jump.imagePosition = .imageTrailing
+            jump.frame = NSRect(x: width - linkWidth, y: max(inset, (pos + inset - 32 * k) / 2),
+                                width: linkWidth, height: 32 * k)
             row.addSubview(jump)
+            pos = max(pos, jump.frame.maxY)
         }
         if let value = entry.fraction {
-            let bar = NSView(frame: NSRect(x: pad, y: pos + (compact ? 4 : 7) * k, width: wide, height: 5 * k))
-            bar.wantsLayer = true
-            bar.layer?.cornerRadius = bar.bounds.height / 2
-            bar.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.15).cgColor
-            let fill = NSView(frame: NSRect(x: 0, y: 0, width: wide * min(1, max(0, value)), height: bar.bounds.height))
-            fill.wantsLayer = true
-            fill.layer?.cornerRadius = min(fill.bounds.height, fill.bounds.width) / 2
-            fill.layer?.backgroundColor = entry.accent.cgColor
-            bar.addSubview(fill)
+            let bar = NSProgressIndicator(frame: NSRect(x: left, y: pos + 2 * k, width: span, height: 10 * k))
+            bar.style = .bar
+            bar.controlSize = .small
+            bar.isIndeterminate = false
+            bar.minValue = 0
+            bar.maxValue = 1
+            bar.doubleValue = Double(min(1, max(0, value)))
+            bar.setAccessibilityLabel(entry.caption)
             row.addSubview(bar)
-            pos = bar.frame.maxY + (compact ? 0 : 3) * k
+            pos = bar.frame.maxY
         }
         if !entry.body.isEmpty {
-            pos = label(entry.body, font: .systemFont(ofSize: 13 * k), color: NSColor.white.withAlphaComponent(0.89),
-                        in: row, x: pad, y: pos + 4 * k, width: wide)
+            pos = label(entry.body, font: .systemFont(ofSize: 13.5 * k), color: .labelColor,
+                        in: row, x: left, y: pos + 4 * k, width: span)
         }
-        // Keep a task and its cumulative day count together, even at the minimum window size.
-        let half = (wide - 8 * k) / 2
+        // Keep a task and its cumulative day count together at the minimum window size.
+        let half = (span - 8 * k) / 2
         for i in stride(from: 0, to: entry.activities.count, by: 2) {
-            let start = pos + 2 * k
+            let start = pos + 3 * k
             for j in i..<min(i + 2, entry.activities.count) {
-                let x = pad + CGFloat(j - i) * (half + 8 * k)
-                let end = label(entry.activities[j], font: .monospacedDigitSystemFont(ofSize: 12.5 * k, weight: .medium),
-                                color: .white, in: row, x: x, y: start, width: half)
+                let x = left + CGFloat(j - i) * (half + 8 * k)
+                let end = label(entry.activities[j], font: .monospacedDigitSystemFont(ofSize: 13 * k, weight: .medium),
+                                color: .labelColor, in: row, x: x, y: start, width: half)
                 pos = max(pos, end)
             }
         }
         row.frame = NSRect(x: 0, y: y, width: width, height: ceil(pos + inset))
-        document.addSubview(row)
-        return row.frame.maxY
+        return row
     }
 
-    private func renderEntries(_ entries: [Entry], area: NSRect, scale k: CGFloat) {
+    private func renderEntries(_ data: Sheet, area: NSRect, scale k: CGFloat, resized: Bool) {
+        let entries = data.entries
         // When new memories arrive while reading an older one, keep that row under the reader's eyes.
         var offset = savedOffset ?? scroll.contentView.bounds.minY
         var anchor: (link: Link, inset: CGFloat)?
@@ -861,17 +1009,40 @@ final class LifePanel: NSView {
                 break
             }
         }
-        for view in document.subviews { view.removeFromSuperview() }
+        // A passing animal or a change of task can insert a single memory
+        // between the goal and experience rows. Keep focus on the unchanged
+        // buttons and avoid rebuilding the fixed part of a live biography.
+        let stable = !resized && savedOffset == nil && page == .now && sheet?.page == page
+            && data.selected && sheet?.subtitle == data.subtitle && sheet?.past == data.past
+            && area.minY == scroll.frame.minY
         scroll.frame = area
         let width = max(1, scroll.contentSize.width - 9 * k)
         // At the minimum window height keep the type and the replay
-        // buttons full size. Take the space from card margins instead.
+        // buttons full size. Take the space from row margins instead.
         let compact = area.height < 340 * k
-        var y: CGFloat = 0
-        for entry in entries {
-            if let anchor, anchor.link == entry.link { offset = y + anchor.inset }
-            y = card(entry, y: y, width: width, scale: k, compact: compact) + (compact ? 6 : 9) * k
+        var reusable: [(first: Bool, entry: Entry, view: NSView)] = []
+        if stable, let old = sheet, document.frame.width == width {
+            reusable = zip(old.entries, document.subviews).enumerated().map { index, pair in
+                (index == 0, pair.0, pair.1)
+            }
         }
+        var rows: [NSView] = []
+        var y: CGFloat = 0
+        for (index, entry) in entries.enumerated() {
+            if let anchor, anchor.link == entry.link { offset = y + anchor.inset }
+            let view: NSView
+            if let match = reusable.firstIndex(where: {
+                $0.first == (index == 0) && $0.entry == entry
+            }) {
+                view = reusable.remove(at: match).view
+                if view.frame.minY != y { view.setFrameOrigin(NSPoint(x: 0, y: y)) }
+            } else {
+                view = row(entry, at: index, of: entries.count, y: y, width: width, scale: k, compact: compact)
+            }
+            rows.append(view)
+            y = view.frame.maxY
+        }
+        document.subviews = rows
         // Hug short records. For longer lists start with complete rows and
         // a visible scroll hint instead of clipping the next line in half.
         let natural = document.subviews.last?.frame.maxY ?? y
@@ -884,9 +1055,9 @@ final class LifePanel: NSView {
         if overflow {
             let count = page == .now ? "" : "全\(entries.count)件　"
             scrollHint.stringValue = count + "上下にスクロール"
-            scrollHint.font = .systemFont(ofSize: 11.5 * k, weight: .medium)
+            scrollHint.font = .systemFont(ofSize: 12.5 * k, weight: .medium)
             scrollHint.frame = NSRect(x: area.minX, y: scroll.frame.maxY + 6 * k,
-                                      width: area.width - 9 * k, height: 18 * k)
+                                      width: area.width - 9 * k, height: 19 * k)
         }
         document.frame = NSRect(x: 0, y: 0, width: width, height: max(scroll.contentSize.height, natural))
         let clipped = max(0, min(offset, document.bounds.height - scroll.contentSize.height))
@@ -906,11 +1077,11 @@ final class LifePanel: NSView {
         }
         settle(game)
         let data = makeSheet(game)
-        let width = min(available.width, max(362, min(426 * scale, available.width * 0.41)))
+        let width = min(available.width, max(374, min(426 * scale, available.width * 0.41)))
         let height = min(available.height, (data.page == .now ? 785 : 655) * scale)
         let k = min(scale, width / 356, max(0.7, height / 300))
-        let size = NSSize(width: width, height: height)
-        let resized = lastSize != size || lastScale != k
+        let availableSize = NSSize(width: width, height: height)
+        let resized = lastSize != availableSize || lastScale != k
         // Keep the in-flight percentage out of Sheet. Reading the real
         // replay counter should only repaint this fixed-width title.
         let heading = game.jump.map { "\(data.title)　移動中　\($0.progressPercent)%" } ?? data.title
@@ -923,66 +1094,126 @@ final class LifePanel: NSView {
             if point != frame.origin { setFrameOrigin(point) }
             return
         }
-        lastSize = size
+        lastSize = availableSize
         lastScale = k
-        let inset = 15 * k, span = width - 2 * inset
-        let mint = NSColor.systemMint.withAlphaComponent(0.25).cgColor
-        let quiet = NSColor.white.withAlphaComponent(0.09).cgColor
-        title.font = .monospacedDigitSystemFont(ofSize: 14 * k, weight: .semibold)
-        title.frame = NSRect(x: inset, y: 12 * k, width: max(1, width - inset - 44 - (data.past ? 80 * k : 0)), height: 21 * k)
+        let compact = height < 500 * k
+        let inset = (compact ? 15 : 18) * k
+        let span = width - 2 * inset
+        let noResidents = !data.selected && data.count == 0
+        let right = width - inset
+        let titleY = max(12 * k, 13)
+        title.textColor = data.selected ? muted : .labelColor
+        title.font = .monospacedDigitSystemFont(ofSize: (data.selected ? 13 : 15) * k, weight: .medium)
+        title.frame = NSRect(x: inset, y: titleY, width: max(1, width - inset - 45 - (data.past ? 95 * k : 0)),
+                             height: 22 * k)
         returnButton.isHidden = !data.past
-        returnButton.title = data.loading && game.pendingMoment != nil ? "中止" : "現在へ"
+        let cancel = data.loading && game.pendingMoment != nil
+        returnButton.title = cancel ? "中止" : "現在へ"
+        returnButton.image = NSImage(systemSymbolName: cancel ? "stop.fill" : "arrow.uturn.backward",
+                                     accessibilityDescription: nil)
         returnButton.setAccessibilityLabel(returnButton.title)
         returnButton.toolTip = returnButton.title
-        returnButton.font = .systemFont(ofSize: 12 * k, weight: .semibold)
-        returnButton.frame = NSRect(x: width - 44 - 76 * k, y: 8 * k, width: 76 * k, height: 28 * k)
-        returnButton.layer?.backgroundColor = mint
-        let compact = height < 500 * k
-        let step = 32 * k, gap = 5 * k, row = (compact ? 38 : 43) * k
-        previousButton.frame = NSRect(x: inset, y: row, width: step, height: step)
-        followButton.frame = NSRect(x: width - inset - 80 * k, y: row, width: 80 * k, height: step)
-        nextButton.frame = NSRect(x: followButton.frame.minX - gap - step, y: row, width: step, height: step)
-        personButton.frame = NSRect(x: previousButton.frame.maxX + gap, y: row,
-                                    width: nextButton.frame.minX - previousButton.frame.maxX - 2 * gap, height: step)
+        returnButton.font = .systemFont(ofSize: 13 * k, weight: .medium)
+        returnButton.frame = NSRect(x: width - 45 - 94 * k, y: max(8, 8 * k), width: 94 * k, height: 31 * k)
+
+        let row = (compact ? 37 : 42) * k
+        let size = (compact ? 47 : 52) * k
+        face.frame = NSRect(x: inset, y: row, width: size, height: size)
+        face.show(game, data.selected ? selectedID : nil, selected: data.tracking)
+        let textX = face.frame.maxX + 9 * k
+        let edge = max(34, 31 * k)
+        let heightOfButton = 32 * k
+        let actionY = max(42, row + (size - heightOfButton) / 2)
+        let followWidth = (data.available ? 92 : 98) * k
+        followButton.frame = NSRect(x: right - followWidth, y: actionY, width: followWidth, height: heightOfButton)
+        nextButton.frame = NSRect(x: followButton.frame.minX - 5 * k - edge, y: actionY, width: edge, height: heightOfButton)
+        previousButton.frame = NSRect(x: nextButton.frame.minX - edge, y: actionY, width: edge, height: heightOfButton)
         previousButton.isEnabled = data.count > 1 || (data.count == 1 && !data.available)
         nextButton.isEnabled = previousButton.isEnabled
         personButton.title = data.name
         personButton.setAccessibilityLabel(data.name + "　住民を選ぶ")
+        personButton.toolTip = data.name + "　住民を選ぶ"
         personButton.isEnabled = data.count > 0 || data.selected
-        personButton.font = .systemFont(ofSize: 16 * k, weight: .semibold)
-        followButton.font = .systemFont(ofSize: 13 * k, weight: .semibold)
+        let nameWidth = max(1, previousButton.frame.minX - textX)
+        personButton.font = .systemFont(ofSize: 20 * k, weight: .semibold)
+        let measured = personButton.intrinsicContentSize.width
+        if measured > nameWidth {
+            personButton.font = .systemFont(ofSize: max(15, 20 * (nameWidth - 4) / measured) * k, weight: .semibold)
+        }
+        personButton.frame = NSRect(x: textX, y: row - k, width: nameWidth, height: 29 * k)
+        followButton.font = .systemFont(ofSize: 13 * k, weight: .medium)
         followButton.isEnabled = data.available
         followButton.title = data.tracking ? "追跡中" : (data.available ? "追う" : "記録のみ")
+        followButton.image = data.available ? NSImage(systemSymbolName: data.tracking ? "scope" : "viewfinder",
+                                                       accessibilityDescription: nil) : nil
+        followButton.imagePosition = data.available ? .imageLeading : .noImage
         followButton.toolTip = data.tracking ? "追跡をやめる" : followButton.title
         followButton.setAccessibilityLabel(followButton.toolTip)
-        followButton.layer?.backgroundColor = data.tracking ? mint : quiet
-        subtitle.font = .systemFont(ofSize: 12.5 * k, weight: .medium)
+        followButton.state = data.tracking ? .on : .off
+        followButton.bezelColor = data.tracking ? .controlAccentColor : nil
+        followButton.tintProminence = data.tracking ? .secondary : .automatic
+
+        subtitle.font = .monospacedDigitSystemFont(ofSize: 13 * k, weight: .regular)
+        subtitle.textColor = muted
         subtitle.stringValue = data.subtitle
         subtitle.toolTip = data.subtitle
-        let desired = subtitle.intrinsicContentSize.width
-        if desired > span {
-            subtitle.font = .systemFont(ofSize: max(10, 12.5 * (span - 2) / desired) * k, weight: .medium)
+        if subtitle.intrinsicContentSize.width > nameWidth {
+            subtitle.stringValue = data.subtitle.replacingOccurrences(of: "　", with: " ")
         }
-        subtitle.frame = NSRect(x: inset, y: row + step + (compact ? 3 : 7) * k, width: span, height: 20 * k)
-        let tabsY = subtitle.frame.maxY + (compact ? 2 : 5) * k
-        let tabWidth = (span - gap * CGFloat(tabs.count-1)) / CGFloat(tabs.count)
-        for (i, button) in tabs.enumerated() {
-            let selected = i == page.rawValue
-            button.frame = NSRect(x: inset + (tabWidth + gap) * CGFloat(i), y: tabsY, width: tabWidth, height: 30 * k)
+        subtitle.frame = NSRect(x: textX, y: row + 28 * k, width: nameWidth,
+                                height: 20 * k)
+        let statusY = row + size + (compact ? 5 : 8) * k
+        let status = data.status.map { [$0.action] + $0.needs } ?? []
+        // Reserve both full readings even at 0%. Neither icon moves as a
+        // percentage changes and the last digit stays clear of the cell inset.
+        let statusFont = NSFont.monospacedDigitSystemFont(ofSize: 13 * k, weight: .regular)
+        let reading = (["空腹 100%", "渇き 100%"] as [NSString]).map {
+            ceil($0.size(withAttributes: [.font: statusFont]).width + 8 * k)
+        }.max() ?? 0
+        var end = right
+        for i in statusLabels.indices.reversed() {
+            let field = statusLabels[i], icon = statusIcons[i]
+            field.isHidden = !status.indices.contains(i)
+            icon.isHidden = field.isHidden
+            if field.isHidden { continue }
+            field.font = statusFont
+            field.textColor = .labelColor
+            field.stringValue = status[i]
+            field.toolTip = status[i]
+            let symbol = i == 0 ? (data.status?.symbol ?? "person") : (i == 1 ? "fork.knife" : "drop")
+            image(icon, symbol, 13 * k, .secondaryLabelColor)
+            let x = i == 0 ? inset : end - reading - 22 * k
+            icon.frame = NSRect(x: x, y: statusY, width: 18 * k, height: 19 * k)
+            field.frame = NSRect(x: x + 22 * k, y: statusY, width: max(1, end - x - 22 * k), height: 20 * k)
+            end = x - (compact ? 13 : 21) * k
+        }
+
+        let tabsY = (data.status == nil ? row + size : statusY + 20 * k) + (compact ? 6 : 10) * k
+        pages.frame = NSRect(x: inset, y: tabsY, width: span, height: 33 * k)
+        let tabWidth = (span - 4 * k) / CGFloat(tabs.count)
+        for (index, button) in tabs.enumerated() {
+            let selected = index == page.rawValue
+            button.frame = NSRect(x: 2 * k + tabWidth * CGFloat(index), y: 2 * k, width: tabWidth, height: 29 * k)
             button.isEnabled = !data.loading
-            button.font = .systemFont(ofSize: 13 * k, weight: selected ? .bold : .regular)
-            button.layer?.backgroundColor = selected ? mint : quiet
+            if selected { pages.selection = button.frame }
+            let color: NSColor = selected ? .windowBackgroundColor : .labelColor
+            let font = NSFont.systemFont(ofSize: 13 * k, weight: selected ? .semibold : .regular)
+            button.state = selected ? .on : .off
+            button.contentTintColor = color
+            button.attributedTitle = NSAttributedString(string: Page.allCases[index].title,
+                                                        attributes: [.foregroundColor: color, .font: font])
             button.setAccessibilityLabel(button.title + (selected ? "　選択中" : ""))
         }
-        let noResidents = !data.selected && data.count == 0
         for control in [previousButton, personButton, nextButton, followButton] + tabs {
             control.isHidden = noResidents
         }
+        pages.isHidden = noResidents
         subtitle.isHidden = noResidents
-        let top = noResidents ? row : tabsY + 40 * k
-        if resized || savedOffset != nil || sheet?.entries != data.entries {
+        scrollHint.textColor = muted
+        let top = noResidents ? max(44, row) : pages.frame.maxY + (compact ? 4 : 7) * k
+        if resized || savedOffset != nil || sheet?.entries != data.entries || scroll.frame.minY != top {
             let area = NSRect(x: inset, y: top, width: span + 9 * k, height: max(1, height - top - 11 * k))
-            renderEntries(data.entries, area: area, scale: k)
+            renderEntries(data, area: area, scale: k, resized: resized)
         }
         let used = min(height, (scrollHint.isHidden ? scroll.frame.maxY : scrollHint.frame.maxY) + 11 * k)
         let box = NSRect(x: available.maxX - width, y: available.maxY - used, width: width, height: used)
@@ -993,7 +1224,9 @@ final class LifePanel: NSView {
     // Verify the real rendered rows through the offscreen study, without exposing mutable state.
     var renderedText: [String] {
         guard let sheet else { return [] }
-        return [title.stringValue, sheet.name, sheet.subtitle] + sheet.entries.flatMap { [$0.caption, $0.heading, $0.body] + $0.activities }
+        let status = sheet.status.map { [$0.action] + $0.needs } ?? []
+        return [title.stringValue, sheet.name, sheet.subtitle] + status +
+            sheet.entries.flatMap { [$0.caption, $0.heading, $0.body] + $0.activities }
     }
     var renderedMemoryTicks: [Int] {
         (sheet?.entries ?? []).compactMap {

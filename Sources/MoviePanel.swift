@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 final class MovieOptions: NSView {
     let period = NSPopUpButton(), duration = NSPopUpButton(), angle = NSPopUpButton()
     let sound = NSButton(checkboxWithTitle: "川や雨などの環境音を入れる", target: nil, action: nil)
-    private let summary = NSTextField(labelWithString: "")
+    private let interval = NSTextField(wrappingLabelWithString: "")
+    private let summary = NSTextField(wrappingLabelWithString: "")
+    private let symbol = NSImageView()
+    private let stack = NSStackView()
     private let earliest, last: Int
     let calendar:SeasonTimeline?
 
@@ -13,7 +16,7 @@ final class MovieOptions: NSView {
         self.calendar=calendar
         self.earliest = earliest
         self.last = last
-        super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 180))
+        super.init(frame: NSRect(x: 0, y: 0, width: 390, height: 196))
         func populate(_ control: NSPopUpButton, _ title: String, _ items: [(Int, String)]) {
             control.setAccessibilityLabel(title)
             control.target = self
@@ -33,38 +36,60 @@ final class MovieOptions: NSView {
         populate(angle, "視点", [(0, "今の視点で固定"), (2, "集落を見渡す"), (1, "全景で固定")])
         if closeUp { angle.selectItem(withTag: 2) }
         sound.state = audio ? .on : .off
-        summary.textColor = .secondaryLabelColor
-        summary.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        summary.maximumNumberOfLines = 2
-        summary.alignment = .center
+        symbol.contentTintColor = .secondaryLabelColor
+        symbol.setAccessibilityElement(false)
+        interval.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        summary.font = .systemFont(ofSize: NSFont.smallSystemFontSize + 1)
+        summary.textColor = .inspectorCaption
+        for label in [interval, summary] {
+            label.preferredMaxLayoutWidth = 354
+            label.alignment = .center
+        }
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "期間"), period],
-            [NSTextField(labelWithString: "長さ"), duration],
+            [NSTextField(labelWithString: "映す期間"), period],
+            [NSTextField(labelWithString: "動画の長さ"), duration],
             [NSTextField(labelWithString: "視点"), angle],
             [NSGridCell.emptyContentView, sound]
         ])
         grid.rowAlignment = .firstBaseline
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
-        grid.rowSpacing = 8
-        grid.columnSpacing = 12
-        let stack = NSStackView(views: [grid, summary])
+        grid.rowSpacing = 10
+        grid.columnSpacing = 14
+        // Keep the form centered independently of a longer date range below.
+        let formWidth = grid.widthAnchor.constraint(equalToConstant: ceil(grid.fittingSize.width))
+        formWidth.priority = NSLayoutConstraint.Priority(749)
+        formWidth.isActive = true
+        let mode = NSStackView(views: [symbol, summary])
+        mode.alignment = .centerY
+        mode.spacing = 6
+        for element in [grid, interval, mode] { stack.addArrangedSubview(element) }
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 12
+        stack.spacing = 4
+        stack.setCustomSpacing(16, after: grid)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            grid.widthAnchor.constraint(equalToConstant: 320),
-            summary.widthAnchor.constraint(equalToConstant: 376),
-            summary.heightAnchor.constraint(equalToConstant: 36),
+            interval.widthAnchor.constraint(equalToConstant: 354),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
         update()
-        setFrameSize(NSSize(width: 390, height: ceil(stack.fittingSize.height) + 22))
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    // NSSavePanel observes its accessory's frame. Measure again in the panel
+    // because it can supply different control metrics from the initial view.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { fitOptions() }
+    }
+
+    private func fitOptions() {
+        let height = ceil(stack.fittingSize.height) + 24
+        if height != frame.height { setFrameSize(NSSize(width: frame.width, height: height)) }
+    }
 
     var timeline: MovieTimeline? {
         MovieTimeline(earliest: earliest, through: last, days: period.selectedTag(), seconds: duration.selectedTag(),calendar:calendar)
@@ -73,17 +98,33 @@ final class MovieOptions: NSView {
     @objc func update() {
         guard let t = timeline else { return }
         let length = Double(t.frames) / Double(MovieTimeline.rate)
-        let interval = (calendar?.stamp(t.first) ?? MovieTimeline.stamp(t.first)) + " → " + (calendar?.stamp(t.last) ?? MovieTimeline.stamp(t.last))
-        let style = t.album == nil ? "選んだ期間を続けて映します" : "期間が長いため、正午の景色をつないで映します"
-        summary.stringValue = interval + String(format: "　%.1f秒", length) + "\n" + style
+        let first = calendar?.stamp(t.first) ?? MovieTimeline.stamp(t.first)
+        let last = calendar?.stamp(t.last) ?? MovieTimeline.stamp(t.last)
+        let seconds = String(format: "%.1f秒", length)
+        interval.stringValue = "\(first) → \(last)　\(seconds)"
+        interval.setAccessibilityLabel("\(first)から\(last)まで、\(seconds)")
+        let album = t.album != nil
+        symbol.image = NSImage(systemSymbolName: album ? "photo.stack" : "film", accessibilityDescription: nil)
+        summary.stringValue = album ? "期間が長いため、正午の景色をつないで映します" : "選んだ期間を続けて映します"
+        fitOptions()
     }
 }
 
 @MainActor final class MoviePanel: NSObject {
-    let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 152),
+    enum Phase {
+        case preparing, writing, cancelling, done, destinationChanged, failed
+    }
+
+    let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 454, height: 170),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    private let label = NSTextField(labelWithString: "")
+    private let symbol = NSImageView()
+    private let heading = NSTextField(labelWithString: "")
+    private let stack = NSStackView()
+    let filename = NSTextField(labelWithString: "")
+    let percentLabel = NSTextField(labelWithString: "")
+    let hint = NSTextField(wrappingLabelWithString: "")
     let bar = NSProgressIndicator(), action = NSButton()
+    private var phase = Phase.preparing
     private(set) var job: MovieJob?
     private var result: URL?
     private var afterStopping: (() -> Void)?
@@ -102,7 +143,8 @@ final class MovieOptions: NSView {
         ready?()
     }
 
-    private func setProgress(_ percent: Int) {
+    func setProgress(_ percent: Int) {
+        percentLabel.stringValue = "\(percent)%"
         NSAnimationContext.runAnimationGroup { group in
             group.duration = 0
             group.allowsImplicitAnimation = false
@@ -115,33 +157,91 @@ final class MovieOptions: NSView {
         window.title = "タイムラプス"
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
-        window.center()
+        window.tabbingMode = .disallowed
         let view = window.contentView!
-        label.frame = NSRect(x: 20, y: 103, width: 380, height: 24)
-        label.lineBreakMode = .byTruncatingMiddle
+        symbol.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .medium)
+        symbol.setAccessibilityElement(false)
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        filename.lineBreakMode = .byTruncatingMiddle
+        filename.textColor = .inspectorCaption
+        filename.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        percentLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        percentLabel.alignment = .right
+        percentLabel.setAccessibilityElement(false)
+        hint.preferredMaxLayoutWidth = 406
         bar.style = .bar
         bar.isIndeterminate = false
-        bar.frame = NSRect(x: 20, y: 76, width: 380, height: 16)
+        bar.minValue = 0
+        bar.maxValue = 100
         bar.setAccessibilityLabel("動画の書き出し")
         action.target = self
         action.action = #selector(pressed)
-        action.bezelStyle = .rounded
-        for element in [label, bar, action] { view.addSubview(element) }
+        let title = NSStackView(views: [symbol, heading, NSView(), percentLabel])
+        title.alignment = .centerY
+        let buttons = NSStackView(views: [NSView(), action])
+        action.setContentHuggingPriority(.required, for: .horizontal)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        for element in [title, filename, bar, hint, buttons] { stack.addArrangedSubview(element) }
+        stack.setCustomSpacing(6, after: title)
+        view.addSubview(stack)
+        for element in stack.arrangedSubviews {
+            element.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            stack.widthAnchor.constraint(equalToConstant: 406),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 22)
+        ])
+        window.initialFirstResponder = action
+        window.center()
     }
 
-    private func show(_ message: String, _ button: String) {
-        label.stringValue = message
-        action.title = button
-        action.sizeToFit()
-        action.setFrameOrigin(NSPoint(x: 400 - action.frame.width, y: 18))
-        action.isEnabled = true
+    func present(_ next: Phase, file: String? = nil, solid: Bool = false) {
+        phase = next
+        if let file {
+            filename.stringValue = file
+            filename.toolTip = file
+            filename.setAccessibilityLabel("ファイル名　" + file)
+        }
+        let icon: String
+        let failed = next == .destinationChanged || next == .failed
+        let complete = next == .done
+        switch next {
+        case .preparing:  icon = "film"; heading.stringValue = "書き出しを準備しています"
+        case .writing:    icon = "film"; heading.stringValue = "動画を書き出しています"
+        case .cancelling: icon = "stop.circle"; heading.stringValue = "書き出しを中止しています"
+        case .done:       icon = "checkmark.circle"; heading.stringValue = "書き出しました"
+        case .destinationChanged, .failed:
+            icon = "exclamationmark.triangle"
+            heading.stringValue = "動画を保存できませんでした"
+            hint.stringValue = next == .destinationChanged
+                ? "同名のファイルに変更があったため、保存を中止しました。"
+                : "保存先と空き容量を確認してください。"
+        }
+        symbol.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        symbol.contentTintColor = failed ? .systemOrange : .controlAccentColor
+        hint.isHidden = !failed
+        bar.isHidden = failed
+        percentLabel.isHidden = failed
+        action.isEnabled = next != .cancelling
+        action.title = complete ? "Finderで表示" : failed ? "閉じる" : "中止"
+        action.keyEquivalent = complete ? "\r" : "\u{1b}"
+        action.keyEquivalentModifierMask = []
+        action.bezelStyle = complete && !solid ? .glass : .push
+        action.tintProminence = complete ? .primary : .automatic
+        action.setAccessibilityLabel(action.title)
+        let top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
+        window.setContentSize(NSSize(width: 454, height: ceil(stack.fittingSize.height) + 44))
+        window.setFrameTopLeftPoint(top)
     }
 
     @objc private func pressed() {
         if let job {
             if job.cancel() {
-                label.stringValue = "書き出しを中止しています…"
-                action.isEnabled = false
+                present(.cancelling)
             }
         } else {
             if let url = result { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -164,7 +264,7 @@ final class MovieOptions: NSView {
         job = writer
         setProgress(0)
         let name = target.url.lastPathComponent
-        show("「\(name)」を準備しています…", "中止")
+        present(.preparing, file: name)
         window.makeKeyAndOrderFront(nil)
         ReplayWorker.run("movie", quality: .utility) { [weak self] in
             do {
@@ -172,7 +272,7 @@ final class MovieOptions: NSView {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.job === writer, !writer.isCancelled else { return }
                         self.setProgress(percent)
-                        self.label.stringValue = "「\(name)」を書き出しています…"
+                        if self.phase != .writing { self.present(.writing) }
                     }
                 }
                 MoviePanel.finishOnMain { [weak self] in
@@ -180,7 +280,8 @@ final class MovieOptions: NSView {
                     defer { self.ended() }
                     self.result = target.url
                     self.setProgress(100)
-                    self.show("「\(name)」を書き出しました", "Finderで表示")
+                    self.present(.done, solid: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+                                 || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
                 }
             } catch {
                 MoviePanel.finishOnMain { [weak self] in
@@ -190,8 +291,7 @@ final class MovieOptions: NSView {
                         self.window.orderOut(nil)
                     } else {
                         let changed = (error as? CocoaError)?.code == .fileWriteFileExists
-                        self.show(changed ? "同名のファイルに変更があったため、保存を中止しました"
-                                  : "保存できませんでした。保存先と空き容量を確認してください", "閉じる")
+                        self.present(changed ? .destinationChanged : .failed)
                         self.window.orderFront(nil)
                     }
                 }
