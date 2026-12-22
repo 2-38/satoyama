@@ -42,8 +42,9 @@ inline Trample trample(float3 p,constant float4 *contacts) {
 inline float pastureMargin(float2 q,constant float4 *sites) {
     float r=distance(q,float2(31.,7.))-1.29;
     for(int j=1;j<=int(sites[0].x);j++) {
-        float2 d=abs(q-sites[j].xy)-sites[j].zw;
-        r=min(r,max(d.x,d.y));
+        float4 site=sites[j];
+        float2 d=abs(q-site.xy);
+        r=min(r,site.w<0. ? length(d)-site.z : max(d.x-site.z,d.y-site.w));
     }
     return r;
 }

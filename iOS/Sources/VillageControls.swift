@@ -4,7 +4,7 @@ private extension DisasterKind {
     var symbol: String {
         switch self {
         case .explosion: return "burst.fill"
-        case .meteor: return "sparkle"
+        case .meteor, .heavyMeteor, .giantMeteor: return "sparkle"
         case .tsunami: return "water.waves"
         }
     }
@@ -115,12 +115,17 @@ struct VillageControls: View {
                 Button("食料と水", systemImage: "drop") { game.show(.water) }
                 if !game.reviewing {
                     Menu("災害", systemImage: "exclamationmark.triangle") {
-                        ForEach(DisasterKind.allCases, id: \.self) { kind in
-                            let coastalOnly = kind == .tsunami && !world.setting.coastline
-                            Button(coastalOnly ? "津波（海のある村で使えます）" : kind.actionTitle,
-                                   systemImage: kind.symbol) { game.prepareDisaster(kind) }
-                                .disabled(coastalOnly)
+                        Button(DisasterKind.explosion.actionTitle, systemImage: DisasterKind.explosion.symbol) {
+                            game.prepareDisaster(.explosion)
                         }
+                        Section("隕石の大きさ") {
+                            ForEach(DisasterKind.allCases.filter(\.isMeteor), id: \.self) { kind in
+                                Button(kind.actionTitle, systemImage: kind.symbol) { game.prepareDisaster(kind) }
+                            }
+                        }
+                        Button(world.setting.coastline ? DisasterKind.tsunami.actionTitle : "津波（海のある村で使えます）",
+                               systemImage: DisasterKind.tsunami.symbol) { game.prepareDisaster(.tsunami) }
+                            .disabled(!world.setting.coastline)
                     }
                     .disabled(!game.canStageDisaster)
                     Button("今すぐ保存", systemImage: "square.and.arrow.down") { game.save() }
@@ -152,9 +157,7 @@ struct VillageControls: View {
                     .labelStyle(.iconOnly).buttonStyle(.plain)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
-            Text(game.disasterTarget == nil
-                 ? (kind == .tsunami ? "沖から来る波を向ける場所をタップ" : "発生させる場所をタップ")
-                 : "村が被害を受ける場合があります。時間を等速で進めます。")
+            Text(disasterInstruction(kind))
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -172,6 +175,16 @@ struct VillageControls: View {
         .padding(.horizontal, 16).padding(.bottom, 12)
         .frame(maxWidth: 390)
         .glassEffect(in: .rect(cornerRadius: 24))
+    }
+
+    private func disasterInstruction(_ kind: DisasterKind) -> String {
+        if game.disasterTarget == nil {
+            return kind == .tsunami ? "沖から来る波を向ける場所をタップ" : "発生させる場所をタップ"
+        }
+        if kind.leavesCrater {
+            return "広い範囲に被害が及び、地面にクレーターが残ります。時間を等速で進めます。"
+        }
+        return "村が被害を受ける場合があります。時間を等速で進めます。"
     }
 
     @ViewBuilder private func transport(_ session: VillageSession) -> some View {

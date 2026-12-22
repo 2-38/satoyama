@@ -210,7 +210,7 @@ enum VillageTransfer {
                     guard streetAndSparrow.insert(action.kind).inserted else { throw Problem.modified }
                 }
             default:
-                guard format == Archive.disasterFormat, let kind = DisasterKind(rawValue: action.kind)
+                guard let kind = DisasterKind(rawValue: action.kind), format >= Archive.requiredFormat(for: kind)
                 else { throw Problem.incompatible }
                 guard kind.valid(action, coastal: coastal) else { throw Problem.modified }
             }

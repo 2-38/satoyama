@@ -401,6 +401,7 @@ extension Game {
     }
     func pick(_ e:NSEvent,allowBuildings:Bool?=nil)->P? {
         let (origin,d)=ray(e)
+        let current = world
         let buildings=allowBuildings ?? (tool>=3)
         let limit:Float=tool==4 ? 30:31
         let maxDepth=max(240,renderer.camera.radius*2.5)
@@ -416,10 +417,10 @@ extension Game {
         func hitAt(_ t:Float)->P? {
             let q=origin+d*t, p=P(q.x,q.z)
             guard max(abs(p.x),abs(p.y))<limit else {return nil}
-            if q.y<=floorY(p) {return p}
+            if q.y<=current.impactFloor(p) {return p}
             if buildings {
-                for j in world.lots.indices {
-                    if let h=lotHeight(j,p),q.y<=h {return p}
+                for j in current.lots.indices {
+                    if let h=current.roofHeight(j,p),q.y<=h {return p}
                 }
             }
             return nil
@@ -443,7 +444,7 @@ extension Game {
         guard creation==nil,replay==nil,renderer.underground.mode==0 else {renderer.preview = .zero;return}
         if let kind=armedDisaster {
             if let p=pick(event,allowBuildings:kind != .tsunami),world.canTriggerDisaster(kind,at:p) {
-                renderer.preview=F(pos(p),kind.previewRadius)
+                renderer.preview=F(V(p.x,world.impactFloor(p),p.y),kind.previewRadius)
             } else {renderer.preview = .zero}
             return
         }

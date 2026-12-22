@@ -54,6 +54,12 @@ final class Meadow {
                 reserve(w.site(j),1.68,1.61)
             }
         }
+        for crater in w.impactCraters ?? [] {
+            let radius = crater.radius * 0.96
+            if abs(crater.center.x-eye.x)<=radius+7, abs(crater.center.y-eye.z)<=radius+7 {
+                sites.append(F(crater.center.x,crater.center.y,radius,-1))
+            }
+        }
         sites[0].x=Float(sites.count-1)
         return sites
     }

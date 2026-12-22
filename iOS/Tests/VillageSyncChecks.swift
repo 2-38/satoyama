@@ -176,7 +176,7 @@ extension VillageChecks {
         try expect(source.format == 1 && ordinary.archive.format == 1 &&
                    bytes(ordinary.archive.world) == bytes(source.world), "ordinary village changed format during sync")
 
-        for kind in DisasterKind.allCases {
+        for kind in [DisasterKind.explosion, .meteor, .tsunami] {
             try expect(source.triggerDisaster(kind, at: P(6, 4)), "could not start \(kind)")
         }
         for _ in 0...DisasterKind.waveArrivalTick { source.forward() }
@@ -194,5 +194,22 @@ extension VillageChecks {
                    bytes(installed.archive.commands) == bytes(source.commands), "disaster sync changed state or events")
         try replay(installed.archive)
         print("VILLAGE_SYNC_DISASTERS_OK format 1 retained, format 2 synchronized")
+
+        let disasterBytes = try Data(contentsOf: installed.store.url)
+        let point = P(17, -5)
+        try expect(source.triggerDisaster(.giantMeteor, at: point), "giant meteor could not start")
+        for _ in 0..<DisasterKind.meteorImpactTick { source.forward() }
+        let third = try sync.publish(source)
+        let received = try VillageSync.install(sync.receive(third), in: local, at: now)
+        try expect(third.parent == second.id && received.archive.id == source.id && !received.keptLocal,
+                   "meteor did not continue the existing village")
+        try expect(received.archive.format == Archive.meteorFormat &&
+                   received.archive.world.impactGround(point) < ground(point) - 1,
+                   "meteor checkpoint did not retain the depression")
+        try expect(bytes(received.archive.world) == bytes(source.world) &&
+                   Data(contentsOf: installed.store.earlierWorld(installed.archive)) == disasterBytes,
+                   "meteor continuation changed state or lost the earlier file")
+        try replay(received.archive)
+        print("VILLAGE_SYNC_METEOR_OK format 2 retained, crater synchronized")
     }
 }

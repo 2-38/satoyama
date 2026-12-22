@@ -1,15 +1,22 @@
 import Foundation
 import simd
 
-enum DisasterKind: Int, CaseIterable {
+enum DisasterKind: Int, CaseIterable, Codable {
     case explosion = 21
     case meteor = 22
     case tsunami = 23
+    case heavyMeteor = 24
+    case giantMeteor = 25
+
+    var isMeteor: Bool { self == .meteor || leavesCrater }
+    var leavesCrater: Bool { self == .heavyMeteor || self == .giantMeteor }
 
     var title: String {
         switch self {
         case .explosion: return "爆発"
         case .meteor: return "隕石"
+        case .heavyMeteor: return "大型隕石"
+        case .giantMeteor: return "特大隕石"
         case .tsunami: return "津波"
         }
     }
@@ -18,6 +25,8 @@ enum DisasterKind: Int, CaseIterable {
         switch self {
         case .explosion: return "爆発が発生しました"
         case .meteor: return "隕石が落下しました"
+        case .heavyMeteor: return "大型隕石が落下しました"
+        case .giantMeteor: return "特大隕石が落下しました"
         case .tsunami: return "津波が発生しました"
         }
     }
@@ -26,6 +35,8 @@ enum DisasterKind: Int, CaseIterable {
         switch self {
         case .explosion: return "爆発を起こす"
         case .meteor: return "隕石を落とす"
+        case .heavyMeteor: return "大型隕石を落とす"
+        case .giantMeteor: return "特大隕石を落とす"
         case .tsunami: return "津波を起こす"
         }
     }
@@ -33,7 +44,7 @@ enum DisasterKind: Int, CaseIterable {
     func stage(at age: Int) -> String {
         switch self {
         case .explosion: return age < 8 ? "衝撃波" : "煙が広がる"
-        case .meteor:
+        case .meteor, .heavyMeteor, .giantMeteor:
             if age < Self.meteorImpactTick { return "接近中" }
             return age < Self.meteorImpactTick + 23 ? "衝突" : "衝突跡"
         case .tsunami:
@@ -52,6 +63,8 @@ enum DisasterKind: Int, CaseIterable {
         switch self {
         case .explosion: return 7
         case .meteor: return 9
+        case .heavyMeteor: return 13
+        case .giantMeteor: return 18
         case .tsunami: return Self.waveHalfWidth
         }
     }
@@ -60,11 +73,38 @@ enum DisasterKind: Int, CaseIterable {
         switch self {
         case .explosion: return 100
         case .meteor: return 90
+        case .heavyMeteor: return 115
+        case .giantMeteor: return 145
         case .tsunami: return 125
         }
     }
 
-    var lifetimeTicks: Int { self == .meteor ? 850 : activeTicks }
+    var lifetimeTicks: Int { isMeteor ? 850 : activeTicks }
+
+    var craterRadius: Float {
+        switch self {
+        case .heavyMeteor: return 6.8
+        case .giantMeteor: return 10.4
+        default: return 0
+        }
+    }
+
+    var craterDepth: Float {
+        switch self {
+        case .heavyMeteor: return 1.9
+        case .giantMeteor: return 3.1
+        default: return 0
+        }
+    }
+
+    var damageTicks: Int {
+        switch self {
+        case .meteor: return 360
+        case .heavyMeteor: return 560
+        case .giantMeteor: return 780
+        default: return 240
+        }
+    }
 
     func permits(_ p: P, coastal: Bool) -> Bool {
         p.x.isFinite && p.y.isFinite && abs(p.x) < 31 && abs(p.y) < 31
@@ -84,7 +124,100 @@ enum DisasterKind: Int, CaseIterable {
     }
 }
 
+struct ImpactCrater: Codable, Equatable {
+    let center: P
+    let kind: DisasterKind
+    let impactTick: Int
+    var radius: Float { kind.craterRadius }
+    var depth: Float { kind.craterDepth }
+
+    func displacement(at point: P) -> Float {
+        let fraction = distance_squared(center, point) / (radius * radius)
+        guard fraction < 1 else { return 0 }
+        let inner = 1 - fraction
+        let lip = smooth(0.64, 0.81, fraction) * (1 - smooth(0.81, 1, fraction))
+        return depth * (0.13 * lip - inner * inner)
+    }
+
+    func blocksWalking(_ point: P) -> Bool {
+        let limit = radius * 0.74
+        return distance_squared(center, point) < limit * limit
+    }
+
+    func overlaps(_ parcel: P) -> Bool {
+        let separation = simd_max(abs(parcel - center) - P(3.45, 3.1), P.zero)
+        return length(separation) < radius * 0.82
+    }
+}
+
 extension World {
+    func impactDisplacement(_ p: P) -> Float {
+        guard let impactCraters else { return 0 }
+        let edge = max(abs(p.x), abs(p.y))
+        guard edge < 36 else { return 0 }
+        var bowl: Float = 0
+        var lip: Float = 0
+        for crater in impactCraters {
+            let shift = crater.displacement(at: p)
+            bowl = min(bowl, shift)
+            lip = max(lip, shift)
+        }
+        return (bowl < 0 ? bowl : lip) * (1 - smooth(33.5, 36, edge))
+    }
+
+    func impactGround(_ p: P) -> Float { ground(p) + impactDisplacement(p) }
+
+    func impactFloor(_ p: P) -> Float {
+        let displacement = impactDisplacement(p)
+        if bridge(p) && impactBridgeDestroyed { return ground(p) + displacement }
+        if displacement != 0 && setting.coastline { return beach(p) + displacement }
+        return floorY(p) + displacement
+    }
+
+    var impactBridgeDestroyed: Bool {
+        impactCraters?.contains { crater in
+            let separation = simd_max(abs(crater.center) - P(3.4, 1.25), P.zero)
+            return length(separation) < crater.radius * 0.74
+        } ?? false
+    }
+
+    func craterBlocksLot(_ j: Int) -> Bool {
+        impactCraters?.contains { $0.overlaps(site(j)) } ?? false
+    }
+
+    mutating func keepWalkersOutsideCraters() {
+        guard let impactCraters else { return }
+        let limit: Float = 30.8
+        let turns: [Float] = [0, 0.20, -0.20, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95, .pi]
+        for i in people.indices where people[i].passage?.inside != true {
+            let position = people[i].p
+            guard impactCraters.contains(where: { $0.blocksWalking(position) }) else { continue }
+            var closest: P?
+            var separation = Float.infinity
+            for crater in impactCraters where crater.blocksWalking(position) {
+                let offset = position - crater.center
+                // Test the near side of the rim first, then wider angles
+                // when another crater or the village border blocks that side.
+                let bearing = atan2(offset.y, offset.x)
+                for turn in turns {
+                    let angle = bearing + turn
+                    let candidate = crater.center + P(cos(angle), sin(angle)) * (crater.radius * 0.74 + 0.02)
+                    let travel = distance_squared(candidate, position)
+                    if travel < separation && abs(candidate.x) <= limit && abs(candidate.y) <= limit
+                        && !impactCraters.contains(where: { $0.blocksWalking(candidate) }) {
+                        closest = candidate
+                        separation = travel
+                    }
+                }
+            }
+            if let closest {
+                people[i].p = closest
+                people[i].detour = nil
+            }
+        }
+    }
+
+
     func canTriggerDisaster(_ kind: DisasterKind, at p: P) -> Bool {
         kind.permits(p, coastal: setting.coastline)
     }
@@ -101,8 +234,8 @@ extension World {
             guard let kind = DisasterKind(rawValue: event.kind) else { continue }
             let age = tick - event.tick
             switch kind {
-            case .explosion, .meteor:
-                let impact = kind == .meteor ? DisasterKind.meteorImpactTick : 0
+            case .explosion, .meteor, .heavyMeteor, .giantMeteor:
+                let impact = kind.isMeteor ? DisasterKind.meteorImpactTick : 0
                 if (impact...impact + 85).contains(age) && distance(place, event.p) < kind.previewRadius + 9 {
                     return event.p
                 }
@@ -127,7 +260,7 @@ extension World {
             let age = tick - event.tick
             switch kind {
             case .explosion: break
-            case .meteor:
+            case .meteor, .heavyMeteor, .giantMeteor:
                 if age == DisasterKind.meteorImpactTick { impactSandboxDisaster(event, kind) }
             case .tsunami:
                 if (1...DisasterKind.waveTravelEndTick).contains(age) { floodSandboxDisaster(event, age: age) }
@@ -136,13 +269,18 @@ extension World {
     }
 
     private mutating func impactSandboxDisaster(_ event: Event, _ kind: DisasterKind) {
-        let duration = kind == .meteor ? 360 : 240
+        if kind.leavesCrater {
+            let crater = ImpactCrater(center: event.p, kind: kind, impactTick: tick)
+            if impactCraters == nil { impactCraters = [] }
+            impactCraters?.append(crater)
+        }
         var lost = 0
         for j in lots.indices {
             let separation = simd_max(abs(site(j) - event.p) - P(3.45, 3.1), P.zero)
-            if length(separation) <= kind.previewRadius && damageSandboxLot(j, duration: duration) {
+            if length(separation) <= kind.previewRadius && damageSandboxLot(j, duration: kind.damageTicks) {
                 lost += 1
             }
+            if kind.leavesCrater && craterBlocksLot(j) { lots[j].plan = .vacant }
         }
         let refugeRadius = kind.previewRadius + 5
         for j in people.indices where distance(people[j].p, event.p) < refugeRadius {
@@ -162,7 +300,7 @@ extension World {
             guard previous < q.y, q.y <= front else { continue }
             let lateral = abs(q.x - event.p.x) / width
             guard lateral < 1 else { continue }
-            let depth = (1 - lateral * lateral) * 1.65 - ground(q)
+            let depth = (1 - lateral * lateral) * 1.65 - ground(q) - impactDisplacement(q)
             let threshold: Float = lots[j].use == .tower ? 0.61 : lots[j].use == .farm ? 0.12 : 0.33
             if depth > threshold && damageSandboxLot(j, duration: 290) { lost += 1 }
         }

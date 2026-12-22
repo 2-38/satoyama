@@ -90,7 +90,7 @@ func disasterStudy(_ renderer: Renderer) throws {
     print("DISASTERS_OK",damaged(blast),damaged(meteor),damaged(flood))
 
     if args.contains("--clip") {
-        for kind in DisasterKind.allCases {
+        for kind in [DisasterKind.explosion, .meteor, .tsunami] {
             var sequence=city
             renderer.camera=kind == .tsunami ? water : inland
             let frames=kind == .tsunami ? 414 : 162

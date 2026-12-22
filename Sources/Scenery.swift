@@ -239,6 +239,7 @@ struct Scenery:Codable {
     var moment:Int?,plots:[Lot]?,figures:[Figure]?,wild:[Critter]?
     var districts:[District]?,hazards:[Hazard]?,ferry:Ferry?,weather:Atmosphere?
     var gifts:[Event]?,effects:[Event]?,heights:Data?,setting:Setting?
+    var impactCraters: [ImpactCrater]?
     // Local numeric-only tour viewpoints explicitly opted in for this world (max 3).
     // No names, UUIDs, geographic coordinates, person info, or history.
     var viewpoints:[TourPose]?
@@ -274,6 +275,7 @@ struct Scenery:Codable {
         if let list=w.ecology.nesting?.visualNests(),!list.isEmpty {sparrowNests=list}
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
+        impactCraters=w.impactCraters
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
         if let viewpoints {
             let valid = viewpoints.filter {
@@ -326,6 +328,14 @@ struct Scenery:Codable {
         var w=World(seed:seed,setting:config)
         w.season=season
         w.tick=moment ?? time;w.rain=rain;w.era=era
+        if let impactCraters {
+            guard w.tick >= DisasterKind.meteorImpactTick,
+                  impactCraters.allSatisfy({ crater in
+                      crater.kind.leavesCrater && crater.kind.permits(crater.center, coastal: coast)
+                          && (DisasterKind.meteorImpactTick...w.tick).contains(crater.impactTick)
+                  }) else { return nil }
+            w.impactCraters=impactCraters
+        }
         if let wagtails {
             guard terrain==1,season != nil,wagtails.valid else {return nil}
             w.wagtails=Wagtails(view:wagtails)

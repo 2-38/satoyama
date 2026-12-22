@@ -87,7 +87,7 @@ extension Mesh {
 }
 
 extension Mesh {
-    func disasterEffects(_ world: World, _ time: Float, _ eye: V) -> F {
+    func disasterEffects(_ world: World, _ time: Float, _ eye: V, _ debris: MeteorDebrisCache?=nil) -> F {
         var flash=F.zero
         for event in world.effects {
             guard let kind=DisasterKind(rawValue:event.kind) else { continue }
@@ -95,7 +95,13 @@ extension Mesh {
             let origin=pos(event.p)
             let distance=simd_distance(origin,eye)
             if let view=plumageView {
-                let bounds:Float = kind == .tsunami ? 64 : kind == .meteor && age<2 ? 52:18
+                let bounds:Float
+                switch kind {
+                case .tsunami: bounds=64
+                case .meteor: bounds=age<2 ? 52:18
+                case .heavyMeteor, .giantMeteor: bounds=age<2 ? 87:kind.previewRadius*1.8
+                case .explosion: bounds=18
+                }
                 let delta=origin-view.eye
                 if !view.sees(delta,dot(delta,view.direction),bounds) { continue }
             }
@@ -111,24 +117,37 @@ extension Mesh {
                     meteorScar(origin,impactAge,distance,event.tick)
                     light=disasterBurst(origin,impactAge,true,distance,event.tick)
                 }
+            case .heavyMeteor, .giantMeteor:
+                let size: Float = kind == .heavyMeteor ? 1.8 : 2.65
+                let impact = event.tick + DisasterKind.meteorImpactTick
+                let impactAge = time - 0.1 * Float(impact)
+                if world.tick < impact {
+                    light = fallingMeteor(origin, impactAge, distance, size: size)
+                } else {
+                    // The transient and the crater switch on the same committed simulation tick.
+                    light = disasterBurst(origin, max(0, impactAge), true, distance, event.tick,
+                                          strength: 1.27 * size, terrain: world)
+                }
             case .tsunami:
                 sandboxWave(event.p,age,distance,world.tide)
                 light = .zero
             }
             if light.w>flash.w { flash=light }
         }
+        if world.impactCraters?.isEmpty == false { (debris ?? MeteorDebrisCache()).draw(self,world,time,eye) }
         return flash
     }
 
     private func disasterRing(_ origin: V, _ radius: Float, _ width: Float,
-                              _ color: V, _ segments: Int, gaps: Bool=false) {
+                              _ color: V, _ segments: Int, gaps: Bool=false, terrain: World?=nil) {
         let first=start
         for j in 0...segments {
             let d=dir(Float(j)*tau/Float(segments))
             for r in [radius-width,radius+width] {
                 let p=origin+d*r
-                let height=floorY(P(p.x,p.z))
-                add(V(p.x,max(-0.07,height)+0.08,p.z),up,color,12)
+                let point=P(p.x,p.z)
+                let height=terrain?.impactFloor(point) ?? max(-0.07,floorY(point))
+                add(V(p.x,height+0.08,p.z),up,color,12)
             }
             if j>0 && (!gaps || j%4 != 0) {
                 let k=first+UInt32(j*2)
@@ -137,33 +156,33 @@ extension Mesh {
         }
     }
 
-    private func fallingMeteor(_ origin: V, _ age: Float, _ distance: Float) -> F {
+    private func fallingMeteor(_ origin: V, _ age: Float, _ distance: Float, size: Float=1) -> F {
         let axis=normalize(V(-0.52,0.76,-0.35))
         let lift = -age*(11-age*6)
-        let point=origin+axis*lift+up*0.65
+        let point=origin+axis*lift*sqrt(size)+up*0.65*size
         let detail=distance<45
         let range=0.91+0.11*sin(age*51)
-        oval(point,V(1.03,0.82,1.09)*range,rgb(0xff6c24),12,detail ? 14:10,0.20)
+        oval(point,V(1.03,0.82,1.09)*range*size,rgb(0xff6c24),12,detail ? 14:10,0.20)
         // The hot envelope leaves the dark, tumbling core visible on approach.
-        oval(point-axis*0.45,V(0.48,0.62,0.53),rgb(0x382922),3,detail ? 10:6,0.24)
+        oval(point-axis*0.45*size,V(0.48,0.62,0.53)*size,rgb(0x382922),3,detail ? 10:6,0.24)
         var rng=RNG(seed:421)
         let count=detail ? 62:30
         for j in 0..<count {
             let u=Float(j)/Float(count)
             let d=dir(rng.r(0,tau))*rng.r(0.25,1.55)
             let growth=0.42+u*0.94
-            let p=point+axis*(0.6+u*13.2)+d*growth+up*(u*u*1.7)
-            let tail=axis*(0.32+rng.r(0.1,1.5)*growth)
+            let p=point+(axis*(0.6+u*13.2)+d*growth+up*(u*u*1.7))*size
+            let tail=axis*(0.32+rng.r(0.1,1.5)*growth)*size
             let color=V(1,0.51-u*0.35,0.032)*(1-u*0.86)
-            rod(p,p+tail,0.19*(1-u)+0.017,0.009,color,12,4)
+            rod(p,p+tail,(0.19*(1-u)+0.017)*size,0.009*size,color,12,4)
             if j%5==0 {
-                let r=(0.28+0.64*u)*rng.r(0.8,1.24)
+                let r=(0.28+0.64*u)*rng.r(0.8,1.24)*size
                 oval(p,V(r,r*0.78,r),rgb(0x76675f)*0.81,17,6,0.19)
             }
         }
         let pulse=0.55+0.26*sin(age*17)
-        disasterRing(origin,2.7-age*1.35,0.055,rgb(0xff923b)*pulse,44,gaps:true)
-        return F(point,0.4)
+        disasterRing(origin,(2.7-age*1.35)*size,0.055*size,rgb(0xff923b)*pulse,44,gaps:true)
+        return F(point,0.4*size)
     }
 
     private func meteorScar(_ origin: V, _ age: Float, _ distance: Float, _ tick: Int) {
@@ -204,15 +223,16 @@ extension Mesh {
         for (p,rock) in rocks { oval(p,rock,stone*0.52,3,6,0.28) }
     }
 
-    private func disasterBurst(_ origin: V, _ age: Float, _ meteor: Bool, _ distance: Float, _ tick: Int) -> F {
+    private func disasterBurst(_ origin: V, _ age: Float, _ meteor: Bool, _ distance: Float, _ tick: Int,
+                               strength: Float?=nil, terrain: World?=nil) -> F {
         guard age<10 else { return .zero }
-        let scale: Float=meteor ? 1.55:1
+        let scale: Float=strength ?? (meteor ? 1.55:1)
         let detail=distance<50
         var rng=RNG(seed:UInt64(truncatingIfNeeded:tick) &+ (meteor ? 458:887))
         let pressure=1-smooth(0.12,0.74,age)
         if pressure>0.01 {
             let radius=(0.37+age*11)*scale
-            disasterRing(origin,radius,max(0.015,pressure*0.15),rgb(0xffba73)*pressure*0.63,detail ? 48:28)
+            disasterRing(origin,radius,max(0.015,pressure*0.15),rgb(0xffba73)*pressure*0.63,detail ? 48:28,terrain:terrain)
         }
         let hot=1-smooth(0.27,1.34,age)
         if hot>0.01 {
@@ -230,7 +250,7 @@ extension Mesh {
         // Independent streams keep the same curls and trajectories as the flash expires.
         rng=RNG(seed:UInt64(truncatingIfNeeded:tick) &+ 576)
         let count=detail ? 54:26
-        if age<3.7 {
+        if age<3.7 && terrain==nil {
             for j in 0..<count {
                 let heading=dir(rng.r(0,tau))
                 let outward=rng.r(0.6,6.9)*scale

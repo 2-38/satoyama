@@ -2,7 +2,7 @@ import simd
 import Foundation
 
 extension Mesh {
-    func streets(_ era:Int,_ plan:Paving.Plan?=nil) {
+    func streets(_ era:Int,_ plan:Paving.Plan?=nil,craters:[ImpactCrater]=[]) {
         let reach:Float=[12,21,21,30,30][era]
         let rows=[0,1,2,3,3][era]
         let asphalt=era>=3
@@ -35,7 +35,8 @@ extension Mesh {
             }
             return
         }
-        for part in plan?.parts ?? Paving.slabs {
+        let road=plan?.parts ?? Paving.slabs
+        for part in road.flatMap({$0.outside(craters)}) {
             if instanced {pave(part)}
             else if part.stripe {box(part.center,part.size,rgb(0xd5cfc3))}
             else {box(part.center,part.size,rgb(0x58595a),3)}
@@ -47,6 +48,7 @@ extension Mesh {
                     for (k,x) in Paving.lampPositions.enumerated() {
                         if plan?.lit(Paving.lane(s,row),k)==false {continue}
                         let root=V(s*x,0.58,z+Walkway.lampOffset*side)
+                        if craters.contains(where:{distance($0.center,P(root.x,root.z))<$0.radius*0.96}) {continue}
                         if instanced {
                             fit(.columnLamp,root+up*1.91,east*(-side),up,south*(-side),V(repeating:1),size:0.741,bounds:2.176)
                             continue
@@ -58,6 +60,39 @@ extension Mesh {
                     }
                 }
             }
+        }
+    }
+}
+
+private extension Paving.Slab {
+    func outside(_ craters:[ImpactCrater])->[Self] {
+        let alongX=size.x>size.z
+        let along=alongX ? center.x:center.z
+        let across=alongX ? center.z:center.x
+        let span=alongX ? size.x:size.z
+        let width=alongX ? size.z:size.x
+        var spans=[(along-span*0.5,along+span*0.5)]
+        var cut=false
+        for crater in craters {
+            let q=alongX ? crater.center.x:crater.center.y
+            let r=alongX ? crater.center.y:crater.center.x
+            let clearance=max(0,abs(r-across)-width*0.5)
+            let radius=crater.radius*0.96
+            guard clearance<radius else {continue}
+            let chord=sqrt(radius*radius-clearance*clearance)
+            let low=q-chord,high=q+chord
+            spans=spans.flatMap { a,b -> [(Float,Float)] in
+                guard a<high,b>low else {return [(a,b)]}
+                cut=true
+                return [(a,min(b,low)),(max(a,high),b)].filter{$0.1-$0.0>0.025}
+            }
+        }
+        if !cut {return [self]}
+        return spans.map { a,b in
+            let c=(a+b)*0.5
+            let location=alongX ? V(c,center.y,center.z):V(center.x,center.y,c)
+            let extent=alongX ? V(b-a,size.y,size.z):V(size.x,size.y,b-a)
+            return Paving.Slab(center:location,size:extent,stripe:stripe)
         }
     }
 }
@@ -110,9 +145,10 @@ struct MotorPose {
     }
 }
 extension Mesh {
-    func traffic(_ t:Float) {
+    func traffic(_ t:Float,_ craters:[ImpactCrater]=[]) {
         for j in 0..<14 where paving?.permitsCar(j) != false {
             let road=MotorPose(j,t)
+            if craters.contains(where:{distance($0.center,road.p)<$0.radius+1.0}) {continue}
             pose(V(road.p.x,RoadWheel.floor,road.p.y),road.yaw)
             let truck=road.model==0
             let wheels=MotorPose.axles(road.model)

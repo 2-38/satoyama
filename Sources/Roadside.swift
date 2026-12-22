@@ -62,9 +62,11 @@ struct Roadside {
         let age:Int,seed:UInt64
         let layout:Footpaths.Layout?
         let doors:UInt64
+        let craters:[ImpactCrater]
         init?(_ w:World,_ path:Footpaths?) {
             guard !w.setting.volcano,w.era<3,w.season==nil || path != nil else {return nil}
             age=w.era;seed=w.setting.seed;layout=path?.layout
+            craters=w.impactCraters ?? []
             doors=w.lots.indices.reduce(UInt64(0)){bits,i in
                 w.lots[i].key != 0 ? bits | (1<<i):bits
             }
@@ -103,6 +105,7 @@ struct Roadside {
                 let index=(iz+200)*400+ix+200
                 var local=RNG(seed:seed ^ (UInt64(index) &* 0x94d049bb133111eb))
                 let p=center+P(local.r(-0.077,0.077),local.r(-0.077,0.077))
+                if key.craters.contains(where:{distance_squared($0.center,p)<$0.radius*$0.radius*0.89}) {continue}
                 let edge=margin(p)
                 if edge < -0.121 || edge>=0.618 || abs(p.x)>30 || bank(p)<2.635 {continue}
                 if abs(p.x)<3.58 && abs(p.y)<1.57 {continue}

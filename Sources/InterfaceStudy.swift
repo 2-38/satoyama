@@ -321,6 +321,8 @@ private func checkVillageToolbar(_ game:Game,_ output:URL?) throws {
     let disasters=Study.value(actions[370] as? NSMenuToolbarItem)
     game.menuNeedsUpdate(disasters.menu)
     Study.require(disasters.menu.items.count==3)
+    let meteorSizes=Study.value(disasters.menu.items[1].submenu)
+    Study.require(meteorSizes.items.map(\.tag)==[DisasterKind.meteor, .heavyMeteor, .giantMeteor].map(\.menuTag))
     Study.require(game.validateToolbarItem(disasters))
     game.menuNeedsUpdate(picker.menu)
     Study.require(picker.menu.items.count==1 && !picker.menu.items[0].isEnabled && !picker.menu.autoenablesItems)

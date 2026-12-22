@@ -24,7 +24,7 @@ func disasterTests() throws {
 
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    for kind in DisasterKind.allCases {
+    for kind: DisasterKind in [.explosion, .meteor, .tsunami] {
         var copy = village
         let remote = Store(url: folder.appendingPathComponent("\(kind.rawValue).plist"))
         try remote.save(&copy)
@@ -32,11 +32,7 @@ func disasterTests() throws {
         let originalBytes = try Data(contentsOf: remote.url)
         let start = copy.world.tick
         let impact: Int
-        switch kind {
-        case .explosion: impact = 0
-        case .meteor: impact = DisasterKind.meteorImpactTick
-        case .tsunami: impact = DisasterKind.waveArrivalTick
-        }
+        impact = kind.isMeteor ? DisasterKind.meteorImpactTick : kind == .tsunami ? DisasterKind.waveArrivalTick : 0
         Study.require(copy.triggerDisaster(kind, at: target))
         Study.require(copy.format == Archive.disasterFormat && copy.validClock)
         if impact > 0 {

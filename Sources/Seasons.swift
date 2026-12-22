@@ -110,7 +110,7 @@ extension World {
         return eras[era]
     }
     var isWilderness: Bool {season != nil && season?.camp == nil}
-    var hasBridge: Bool {season == nil || era >= 1}
+    var hasBridge: Bool { (season == nil || era >= 1) && !impactBridgeDestroyed }
     var hasHarbour: Bool {season == nil || era >= 2}
     var hasTrails: Bool {season == nil || era >= 2}
     var hasPaths: Bool {season == nil || season?.settled != nil}
@@ -277,7 +277,7 @@ extension World {
     func chooseLand(_ use: Use, around camp: Int?) -> Int? {
         var best: Int?, score = -Float.infinity
         let fields = lots.indices.filter{ lots[$0].use != .vacant }
-        for j in lots.indices where lots[j].key == 0 {
+        for j in lots.indices where lots[j].key == 0 && !craterBlocksLot(j) {
             let p = site(j)
             let shore = bank(p)
             let orchard = use == .farm
@@ -369,7 +369,7 @@ extension World {
         guard !isWilderness else {return}
         for j in lots.indices where lots[j].damage>0 {
             lots[j].damage=max(0,lots[j].damage-2)
-            if lots[j].damage==0 {lots[j].work=5}
+            if lots[j].damage==0 && !craterBlocksLot(j) {lots[j].work=5}
         }
         let human=Float(population)
         let companions:Float=season?.households==nil ? 0:Float(people.count-population)
@@ -576,7 +576,7 @@ extension World {
             if renewal {beginRenewal(&s)}
             return
         }
-        var selected=homes.isEmpty && lots[camp].key==0 ? camp:chooseLand(target,around:camp)
+        var selected=homes.isEmpty && lots[camp].key==0 && !craterBlocksLot(camp) ? camp:chooseLand(target,around:camp)
         if renewal && target == .tower && selected==nil {
             target = .flat
             selected=chooseLand(.flat,around:camp)
@@ -656,6 +656,9 @@ extension World {
     func spanForActions(_ maximum:Int)->Int {
         guard maximum>1,season != nil else {return maximum}
         if gifts.contains(where:{tick-$0.tick<180}) || effects.contains(where:{$0.kind==4 && tick-$0.tick<22}) {return 1}
+        if effects.contains(where: {
+            DisasterKind(rawValue: $0.kind)?.leavesCrater == true && tick - $0.tick < DisasterKind.meteorImpactTick + 23
+        }) {return 1}
         guard let job=council,!job.complete else {return maximum}
         if job.phase==11,let slot=job.meeting.rendezvous {
             let until=untilAppointment(slot)

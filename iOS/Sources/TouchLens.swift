@@ -39,7 +39,7 @@ struct TouchProjection {
                     if let height = world.roofHeight(lot, p), q.y <= height { return (p, lot) }
                 }
             }
-            if q.y <= floorY(p) { return (p, nil) }
+            if q.y <= world.impactFloor(p) { return (p, nil) }
             return nil
         }
         var previous = depth

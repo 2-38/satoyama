@@ -1,12 +1,12 @@
 import simd
 import Foundation
 extension Mesh {
-    func effects(_ world:World,_ fraction:Float,_ eye:V)->F {
+    func effects(_ world:World,_ fraction:Float,_ eye:V,_ debris:MeteorDebrisCache?=nil)->F {
         var flash=F.zero
         let time=world.seconds+0.1*(fraction-1)
         hazards(world,time)
-        let sandboxFlash=disasterEffects(world,time,eye)
-        if world.era==4 { traffic(time) }
+        let sandboxFlash=disasterEffects(world,time,eye,debris)
+        if world.era==4 { traffic(time,world.impactCraters ?? []) }
         var rng=RNG(seed:421)
         for e in world.effects where e.kind==4 || e.kind==3 {
             let meteor=e.kind==4

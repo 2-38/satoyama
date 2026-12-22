@@ -245,23 +245,40 @@ enum VillageWalkthrough {
         session.pause()
         game.homeView()
         let before = session.live.commands.count
-        game.prepareDisaster(.explosion)
+        game.prepareDisaster(.giantMeteor)
         game.aimDisasterAtCenter()
         try check(game.disasterTarget != nil, "no disaster target at camera center")
         game.cancelDisaster()
         game.confirmDisaster()
         try check(session.live.commands.count == before, "cancelling wrote a disaster")
 
+        let giantSite = P(12, 6)
+        var crater: (point: P, originalHeight: Float)?
         for (index, kind) in DisasterKind.allCases.enumerated() {
             let frame = 74 + 3 * index
+            let name = String(describing: kind).lowercased()
             game.prepareDisaster(kind)
             let count = session.live.commands.count
             game.confirmDisaster()
             try check(session.live.commands.count == count, "disaster without a target")
-            game.tap(game.size * 0.5)
+            let tap: P
+            if kind == .giantMeteor {
+                let map = TouchProjection(game.lens.resolved(in: game.world), size: game.size)
+                guard let projected = map.screen(V(giantSite.x, game.world.impactFloor(giantSite), giantSite.y)) else {
+                    throw Fault("giant meteor site is outside the camera")
+                }
+                tap = projected
+            } else {
+                tap = game.size * 0.5
+            }
+            game.tap(tap)
             guard let target = game.disasterTarget else { throw Fault("map tap did not select \(kind)") }
+            if kind == .giantMeteor {
+                try check(distance(target, giantSite) < 0.05, "giant meteor tap selected a different site")
+                crater = (target, game.world.impactGround(target))
+            }
             try check(game.disasterMark != nil && session.live.commands.count == count, "target preview triggered \(kind)")
-            try await shot("\(frame)-\(kind)target", game)
+            try await shot("\(frame)-\(name)target", game)
             try checkCanvas(game)
             let tick = game.world.tick
             game.confirmDisaster()
@@ -269,22 +286,34 @@ enum VillageWalkthrough {
                       !session.paused && session.rate == 1, "disaster did not return to real time")
             try check(session.live.commands.last?.kind == kind.rawValue &&
                       game.world.activeSandboxDisaster?.p == target, "incorrect disaster command")
-            let opening = kind == .explosion ? 3 : kind == .meteor ? 8 : 32
+            let opening = kind == .explosion ? 3 : kind.isMeteor ? 8 : 32
             try await wait("disaster opening \(kind)") { game.world.tick >= tick + opening }
             session.pause()
-            try await shot("\(frame + 1)-\(kind)start", game)
+            try await shot("\(frame + 1)-\(name)start", game)
             game.play(1)
             let impact = kind == .explosion ? 28 :
-                kind == .meteor ? DisasterKind.meteorImpactTick + 3 : DisasterKind.waveArrivalTick
+                kind.isMeteor ? DisasterKind.meteorImpactTick + 3 : DisasterKind.waveArrivalTick
             try await wait("disaster stage \(kind)") { game.world.tick >= tick + impact }
             session.pause()
-            try await shot("\(frame + 2)-\(kind)impact", game)
+            try await shot("\(frame + 2)-\(name)impact", game)
         }
 
         game.save(quiet: true)
         let saved = try fingerprint(session.world)
         let disk = try game.shelf.open(session.slot)
-        try check(disk.format == Archive.disasterFormat && fingerprint(disk.world) == saved, "disasters lost on save")
+        try check(disk.format == Archive.meteorFormat && fingerprint(disk.world) == saved, "disasters lost on save")
+        guard let crater else { throw Fault("no giant meteor test site") }
+        let point = crater.point
+        let height = disk.world.impactGround(point)
+        try check(height < crater.originalHeight, "giant meteor did not leave a depression on disk")
+        let camera = Camera(center: V(point.x, 0, point.y), yaw: 0, pitch: 1.15, radius: 32)
+        let map = TouchProjection(camera, size: game.size)
+        let floor = disk.world.impactFloor(point)
+        guard let screen = map.screen(V(point.x, floor, point.y)),
+              let hit = map.terrain(screen, in: disk.world, buildings: false) else {
+            throw Fault("tap did not reach the saved crater floor")
+        }
+        try check(distance(hit.ground, point) < 0.02, "crater tap did not use the new terrain height")
         game.prepareDisaster(.meteor)
         game.aimDisasterAtCenter()
         game.review(0)
@@ -295,7 +324,7 @@ enum VillageWalkthrough {
         game.confirmDisaster()
         try check(game.disaster == nil && fingerprint(session.live.world) == saved, "replay changed live disaster state")
         game.present()
-        log("MOBILE_DISASTERS_OK target, confirm, cancel, save and replay")
+        log("MOBILE_DISASTERS_OK target, confirm, cancel, crater picking, save and replay")
     }
 
     private static func play(_ game: MobileGame) async throws {

@@ -80,7 +80,7 @@ final class MobileGame: ObservableObject {
     }
     var disasterMark: P? {
         guard let point = disasterTarget else { return nil }
-        let height = disasterTargetHome.flatMap { world.roofHeight($0, point) } ?? floorY(point)
+        let height = disasterTargetHome.flatMap { world.roofHeight($0, point) } ?? world.impactFloor(point)
         return TouchProjection(lens.resolved(in: world), size: size)
             .screen(V(point.x, height + 0.25, point.y))
     }

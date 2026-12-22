@@ -247,9 +247,14 @@ final class Soundscape {
         for event in world.effects {
             let age = world.tick - event.tick
             switch event.kind {
-            case 4, DisasterKind.meteor.rawValue:
+            case 4, DisasterKind.meteor.rawValue, DisasterKind.heavyMeteor.rawValue, DisasterKind.giantMeteor.rawValue:
                 let impact = age - DisasterKind.meteorImpactTick
-                if impact >= 0 { boom = max(boom, exp(-Float(impact) * 0.16)) }
+                if impact >= 0 {
+                    let strong = event.kind == DisasterKind.giantMeteor.rawValue
+                    let large = strong || event.kind == DisasterKind.heavyMeteor.rawValue
+                    let peak: Float = strong ? 1.23 : large ? 1.12 : 1
+                    boom = max(boom, peak * exp(-Float(impact) * (large ? 0.10 : 0.16)))
+                }
             case DisasterKind.explosion.rawValue:
                 if age >= 0 { boom = max(boom, exp(-Float(age) * 0.20)) }
             case DisasterKind.tsunami.rawValue:

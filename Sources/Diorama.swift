@@ -6,7 +6,9 @@ extension Mesh {
         var rng=RNG(seed:311)
         let walnut=rgb(0xae7849), brass=rgb(0xd4aa68)
         if !basin {
+        let first=v.count
         box(V(0,-2.25,0),V(72.72,2.76,72.72),walnut,2)
+        dioramaBox=first..<v.count
         for side in 0..<4 {
             pose(.zero,Float(side)*Float.pi/2)
             for (y,w,h,col):(Float,Float,Float,V) in [(-3.58,36.52,0.18,bark),(-3.34,36.39,0.052,brass),(-1.12,36.47,0.075,brass),(-0.93,36.56,0.24,walnut)] {

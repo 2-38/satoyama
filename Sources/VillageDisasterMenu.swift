@@ -10,7 +10,7 @@ extension DisasterKind {
     var menuSymbol: String {
         switch self {
         case .explosion: "burst"
-        case .meteor: "sparkles"
+        case .meteor, .heavyMeteor, .giantMeteor: "sparkles"
         case .tsunami: "water.waves"
         }
     }
@@ -18,7 +18,7 @@ extension DisasterKind {
     var targetingHint: String {
         switch self {
         case .explosion: "爆発させる場所をクリック"
-        case .meteor: "隕石の落下地点をクリック"
+        case .meteor, .heavyMeteor, .giantMeteor: title+"の落下地点をクリック"
         case .tsunami: "沖から来る波を向ける場所をクリック"
         }
     }
@@ -34,15 +34,25 @@ extension Game {
     }
 
     func populateDisasterMenu(_ menu: NSMenu) {
-        for kind in DisasterKind.allCases {
+        func addTool(_ kind: DisasterKind, to menu: NSMenu, label: String? = nil) {
             let coastalOnly = kind == .tsunami && !world.setting.coastline
-            let title = coastalOnly ? kind.actionTitle + "（海のある村で使えます）" : kind.actionTitle
+            let title = label ?? (coastalOnly ? kind.actionTitle + "（海のある村で使えます）" : kind.actionTitle)
             let item = menu.addItem(withTitle: title, action: #selector(menuCommand(_:)), keyEquivalent: "")
             item.tag = kind.menuTag
             item.target = self
             item.image = VillageControl.symbol(kind.menuSymbol)
             item.isEnabled = validateMenuItem(item)
         }
+        addTool(.explosion, to: menu)
+        let title = "隕石を落とす"
+        let sizes = NSMenu(title: title)
+        let meteor = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        meteor.image = VillageControl.symbol("sparkles")
+        meteor.submenu = sizes
+        addTool(.meteor, to: sizes, label: "標準")
+        addTool(.heavyMeteor, to: sizes, label: "大型")
+        addTool(.giantMeteor, to: sizes, label: "特大")
+        addTool(.tsunami, to: menu)
     }
 
     func armDisaster(_ kind: DisasterKind) {
@@ -62,10 +72,12 @@ extension Game {
             return
         }
         let village = archive.id
-        renderer.preview = F(pos(point), kind.previewRadius)
+        renderer.preview = F(V(point.x, world.impactFloor(point), point.y), kind.previewRadius)
         let alert = NSAlert()
         alert.messageText = kind.actionTitle + "？"
-        alert.informativeText = "村が被害を受ける場合があります。実行すると等速で進み、被害や復旧も村の記録に残ります。"
+        alert.informativeText = kind == .heavyMeteor || kind == .giantMeteor
+            ? "着弾で建物が壊れ、クレーターが残ります。確定すると等速で進みます。"
+            : "村が被害を受ける場合があります。実行すると等速で進み、被害や復旧も村の記録に残ります。"
         let cancel = alert.addButton(withTitle: "キャンセル")
         cancel.keyEquivalent = "\r"
         let run = alert.addButton(withTitle: "起こす")

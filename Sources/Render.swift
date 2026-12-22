@@ -79,10 +79,11 @@ struct Batch {
     let figures:Bool
     var parcels:[DrawRange]
     let masked:Bool
-    let parts:Parts?
+    var parts:Parts?
     let pelts:[Pelt]
     let patches:[Relief]
     let groundGrid:SoilGrid?
+    let dioramaBox:Range<Int>?
     var field:F?=nil
     var hills=false
     init(_ mesh:Mesh,_ device:MTLDevice, dynamic:Bool=false,template:Bool=false,
@@ -90,6 +91,7 @@ struct Batch {
         parcels=dynamic || template ? []:DrawRange.make(mesh)
         masked=dynamic && mesh.v.contains{DrawRange.masked($0.n.w)}
         pelts=mesh.pelts;patches=mesh.patches;groundGrid=mesh.groundGrid
+        dioramaBox=mesh.dioramaBox
         parts=mesh.parts.isEmpty ? nil:Parts(mesh.parts,device)
         count=mesh.i.count
         // Dynamic geometry changes on every frame. Check any other batch
@@ -168,12 +170,16 @@ class Renderer {
     private var paving:Paving.Plan?
     var currentPaving:Paving.Plan? {paving}
     private var grading:Grading?
+    private var impactLand:ImpactLand?
+    private var impactRoad:(craters:[ImpactCrater],batch:Batch)?
+    private let meteorDebris=MeteorDebrisCache()
     private func updatePaving(_ world:World) {
         let next=Paving.Layout(world)
         guard next != paving?.layout else {return}
         let old=paving
         paving=next.map(Paving.Plan.init)
         road=nil
+        impactRoad=nil
         for j in world.lots.indices where world.lots[j].key==0 && tiles[j] != nil {
             if (paving?.nearby(j) ?? []) != (old?.nearby(j) ?? []) {tiles[j]=nil}
         }
@@ -755,6 +761,7 @@ class Renderer {
         }
         #endif
         var batches=[coast==nil ? worldBatch:(coastalGround ?? worldBatch)]
+        let craters=world.impactCraters ?? []
         if world.setting.volcano {
             batches.removeAll()
             basin(&batches,world)
@@ -830,6 +837,11 @@ class Renderer {
         } else if !showLandscape {distantFields=nil}
         var entries=[Int]()
         for j in world.lots.indices {
+            if world.craterBlocksLot(j) {
+                tiles[j]=nil
+                parcelRoots[j]=nil
+                continue
+            }
             #if !SAVER
             if let room=interior,room.home.lot==j {
                 let view=RoomCut(room,camera.eye)
@@ -888,8 +900,19 @@ class Renderer {
         if fixedStreets && road?.0 != world.era {
             let roads=Mesh(instanced:true); roads.streets(world.era,paving)
             road=(world.era,Batch(roads,device))
+            impactRoad=nil
         }
-        if let road,fixedStreets { batches.append(road.1) }
+        if let road,fixedStreets {
+            if craters.isEmpty {batches.append(road.1)}
+            else {
+                if impactRoad?.craters != craters {
+                    let roads=Mesh(instanced:true)
+                    roads.streets(world.era,paving,craters:craters)
+                    impactRoad=(craters,Batch(roads,device))
+                }
+                if let impactRoad {batches.append(impactRoad.batch)}
+            }
+        }
         let wwKey=Mesh.waterworksStaticKey(world)
         if wwKey>0 {
             if waterworksBatch?.0 != wwKey {
@@ -908,6 +931,12 @@ class Renderer {
                 batches[slot].parcels=grading.parcels
             }
         } else {grading=nil}
+        if !craters.isEmpty,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
+            if impactLand?.source !== batches[slot].verts || impactLand?.craters != craters {
+                impactLand=ImpactLand(batches[slot],world,craters,device)
+            }
+            if let impactLand {batches[slot]=impactLand.batch}
+        } else {impactLand=nil}
         let dynamic=Mesh(instanced:true,strands:groom != nil)
         swap(&dynamic.v,&points);swap(&dynamic.i,&order)
         defer {
@@ -934,7 +963,7 @@ class Renderer {
         dynamic.poseHistory=poses
         dynamic.plumageView=ViewCone(camera,w,h,.zero)
         dynamic.paving=paving
-        blast=dynamic.effects(world,fraction,camera.eye)
+        blast=dynamic.effects(world,fraction,camera.eye,meteorDebris)
         #if DETAIL_STUDY || !SAVER
         stageClock?.lap("fx")
         #endif
@@ -1867,7 +1896,8 @@ extension Camera {
         if underwater {return self}
         var out=self
         let e=out.eye
-        let minY:Float=w.setting.volcano ? Cone.height(P(e.x,e.z))+0.45:floorY(P(e.x,e.z))+margin
+        let p=P(e.x,e.z)
+        let minY:Float=w.setting.volcano && w.impactDisplacement(p)==0 ? Cone.height(p)+0.45:w.impactFloor(p)+margin
         if e.y<minY && out.radius>0.05 {
             let needed=asin(max(-0.98,min(0.98,(minY-out.center.y)/out.radius)))
             if needed.isFinite {
@@ -1919,11 +1949,11 @@ extension Camera {
         for i in 1...steps {
             let r=best*(Float(i)/Float(steps))
             let p=center+ray*r
-            if p.y<floorY(P(p.x,p.z))+0.14 {
+            if p.y<w.impactFloor(P(p.x,p.z))+0.14 {
                 var lo=best*(Float(i-1)/Float(steps)),hi=r
                 for _ in 0..<6 {
                     let mid=(lo+hi)*0.5,q=center+ray*mid
-                    if q.y<floorY(P(q.x,q.z))+0.14 {hi=mid} else {lo=mid}
+                    if q.y<w.impactFloor(P(q.x,q.z))+0.14 {hi=mid} else {lo=mid}
                 }
                 best=min(best,max(0.24,lo-0.04))
                 break

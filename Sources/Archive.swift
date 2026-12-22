@@ -8,7 +8,12 @@ struct News:Codable {
 struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     static let disasterFormat = 2
-    static func supportsFormat(_ format: Int) -> Bool { format == 1 || format == disasterFormat }
+    static let meteorFormat = 3
+    static func supportsFormat(_ format: Int) -> Bool { (1...meteorFormat).contains(format) }
+
+    static func requiredFormat(for disaster: DisasterKind) -> Int {
+        disaster.leavesCrater ? meteorFormat : disasterFormat
+    }
 
     var lastWall:Int?
     var dynamics:Int?
@@ -57,12 +62,12 @@ struct Archive:Codable {
         let disaster = DisasterKind(rawValue: e.kind)
         if let disaster {
             guard e.tick == world.tick, disaster.valid(e, coastal: world.setting.coastline) else { return false }
-            format = Self.disasterFormat
+            format = max(format, Self.requiredFormat(for: disaster))
         }
         commands.append(e)
         world.act(e)
         if e.kind == 3 { record(2, "解体が行われました") }
-        if let disaster, disaster != .meteor { record(2, disaster.newsTitle) }
+        if let disaster, !disaster.isMeteor { record(2, disaster.newsTitle) }
         detect()
         return true
     }
@@ -216,8 +221,8 @@ struct Archive:Codable {
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }
         if !dry && world.water<5 { record(3,"深刻な水不足です") }
         if world.effects.contains(where:{$0.kind==4 && $0.tick+19==world.tick}) { record(2,"隕石が落下しました") }
-        for e in world.effects where e.kind == DisasterKind.meteor.rawValue && world.tick - e.tick == DisasterKind.meteorImpactTick {
-            record(2, DisasterKind.meteor.newsTitle)
+        for e in world.effects where world.tick - e.tick == DisasterKind.meteorImpactTick {
+            if let kind = DisasterKind(rawValue: e.kind), kind.isMeteor { record(2, kind.newsTitle) }
         }
         if let formerLots {recordHousingChanges(since:formerLots)}
         detect()
@@ -642,22 +647,41 @@ extension Archive {
     }
     private var validDisasterHistory: Bool {
         guard Self.supportsFormat(format) else { return false }
-        if format == Self.disasterFormat && !commands.contains(where: { DisasterKind(rawValue: $0.kind) != nil }) {
-            return false
+        let disasters = commands.enumerated().compactMap { offset, event -> (Int, Event, DisasterKind)? in
+            guard let kind = DisasterKind(rawValue: event.kind) else { return nil }
+            return (offset, event, kind)
         }
+        let required = disasters.reduce(1) { max($0, Self.requiredFormat(for: $1.2)) }
+        guard format == required else { return false }
         func valid(_ e: Event, in world: World) -> Bool {
             guard let kind = DisasterKind(rawValue: e.kind) else { return true }
-            return format == Self.disasterFormat && e.tick >= 0 && e.tick <= world.tick
+            return format >= Self.requiredFormat(for: kind) && e.tick >= 0 && e.tick <= world.tick
                 && kind.valid(e, coastal: world.setting.coastline)
         }
-        guard commands.allSatisfy({ valid($0, in: world) }),
-              world.effects.allSatisfy({ valid($0, in: world) }) else { return false }
-        if let migration, !migration.world.effects.allSatisfy({ valid($0, in: migration.world) }) {
-            return false
+        func validWorld(_ point: World, count: Int) -> Bool {
+            guard point.effects.allSatisfy({ valid($0, in: point) }) else { return false }
+            if format < Self.meteorFormat { return point.impactCraters == nil }
+            guard (0...commands.count).contains(count), (0...world.tick).contains(point.tick) else { return false }
+            var expected: [ImpactCrater] = []
+            var active: [Event] = []
+            for (index, event, kind) in disasters where index < count && kind.leavesCrater {
+                guard event.tick <= point.tick else { return false }
+                let age = point.tick - event.tick
+                if age >= DisasterKind.meteorImpactTick {
+                    expected.append(ImpactCrater(center: event.p, kind: kind,
+                                                 impactTick: event.tick + DisasterKind.meteorImpactTick))
+                }
+                if age <= kind.lifetimeTicks { active.append(event) }
+            }
+            let recorded = point.effects.filter { DisasterKind(rawValue: $0.kind)?.leavesCrater == true }
+            return point.impactCraters == (expected.isEmpty ? nil : expected)
+                && recorded.count == active.count
+                && zip(recorded, active).allSatisfy { $0.tick == $1.tick && $0.kind == $1.kind && $0.p == $1.p }
         }
-        return snapshots.allSatisfy { snapshot in
-            snapshot.world.effects.allSatisfy { valid($0, in: snapshot.world) }
-        }
+        guard disasters.allSatisfy({ valid($0.1, in: world) }),
+              validWorld(world, count: commands.count) else { return false }
+        if let migration, !validWorld(migration.world, count: migration.count) { return false }
+        return snapshots.allSatisfy { validWorld($0.world, count: $0.count) }
     }
 
     var validClock:Bool {
