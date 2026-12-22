@@ -161,6 +161,13 @@ final class VillageSession {
     }
 
     @discardableResult
+    func trigger(_ kind: DisasterKind, at point: P) -> Bool {
+        guard canAct, live.triggerDisaster(kind, at: point) else { return false }
+        play(1)
+        return true
+    }
+
+    @discardableResult
     func review(tick: Int) -> Bool {
         guard canAct, tick >= 0, tick <= live.world.tick,
               JournalCatalog.replayability(forTick: tick, in: live) == .exact else { return false }

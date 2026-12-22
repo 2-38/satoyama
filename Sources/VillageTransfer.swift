@@ -97,7 +97,7 @@ enum VillageTransfer {
                               progress: (Int) throws -> Void = { _ in }) throws -> Archive {
         let entry = try decode(data)
         guard entry.id == village, entry.revision == revision,
-              entry.migration == nil, entry.format == 1, entry.dynamics == 13,
+              entry.migration == nil, Archive.supportsFormat(entry.format), entry.dynamics == 13,
               entry.policy == Policy.shared.version, let region = standardRegion(entry.region?.name),
               let civil = entry.world.setting.origin,
               (-25_568...84_005).contains(civil.midnight), (0..<Season.day).contains(civil.time),
@@ -113,7 +113,8 @@ enum VillageTransfer {
               try canonical(region) == canonical(entry.region) else {
             throw VillageSync.Problem.unsupportedVillage
         }
-        try checkActions(entry.commands[...], stop: stop, withUpgrades: true)
+        try checkActions(entry.commands[...], stop: stop, format: entry.format,
+                         coastal: archive.world.setting.coastline, withUpgrades: true)
 
         // Use the desktop's initial sparrow and street rules and replay the
         // actual version boundaries, including a move from an older natural village.
@@ -154,6 +155,7 @@ enum VillageTransfer {
         }
         archive.id = entry.id
         archive.revision = entry.revision
+        archive.format = entry.format
         archive.world = playback.world
         archive.lastWall = anchor
         archive.lifePriorInactive = lives
@@ -177,8 +179,8 @@ enum VillageTransfer {
         return entry
     }
 
-    private static func checkActions(_ actions: ArraySlice<Event>, stop: Int,
-                                     withUpgrades: Bool = false) throws {
+    private static func checkActions(_ actions: ArraySlice<Event>, stop: Int, format: Int,
+                                     coastal: Bool, withUpgrades: Bool = false) throws {
         var last = 0
         var perTick = 0
         var upgrade = 14
@@ -207,7 +209,10 @@ enum VillageTransfer {
                 } else {
                     guard streetAndSparrow.insert(action.kind).inserted else { throw Problem.modified }
                 }
-            default: throw Problem.incompatible
+            default:
+                guard format == Archive.disasterFormat, let kind = DisasterKind(rawValue: action.kind)
+                else { throw Problem.incompatible }
+                guard kind.valid(action, coastal: coastal) else { throw Problem.modified }
             }
             last = action.tick
         }
@@ -219,7 +224,7 @@ enum VillageTransfer {
         let entry = try decode(data)
         let stop = entry.world.tick
         guard (0...tickLimit).contains(stop), entry.commands.count <= commandLimit else { throw Problem.size }
-        guard entry.format == 1, entry.dynamics == 13, entry.policy == Policy.shared.version,
+        guard Archive.supportsFormat(entry.format), entry.dynamics == 13, entry.policy == Policy.shared.version,
               let origin = entry.world.setting.origin,
               (-25_568...84_005).contains(origin.midnight), (0..<Season.day).contains(origin.time),
               entry.lifePriorInactive == [], entry.socialPriorInactive == [],
@@ -235,7 +240,9 @@ enum VillageTransfer {
               try canonical(copy.commands) == canonical(Array(entry.commands.prefix(prefix))) else {
             throw Problem.incompatible
         }
-        try checkActions(entry.commands.dropFirst(prefix), stop: stop)
+        try checkActions(entry.commands.dropFirst(prefix), stop: stop, format: entry.format,
+                         coastal: copy.world.setting.coastline)
+        copy.format = entry.format
 
         var index = prefix
         var lastPercent = -1
@@ -247,10 +254,7 @@ enum VillageTransfer {
             }
             while index < entry.commands.count && entry.commands[index].tick == tick {
                 let action = entry.commands[index]
-                copy.commands.append(action)
-                copy.world.act(action)
-                if action.kind == 3 { copy.record(2, "解体が行われました") }
-                copy.detect()
+                guard copy.applyRecordedAction(action) else { throw Problem.modified }
                 index += 1
             }
             if tick == stop { break }

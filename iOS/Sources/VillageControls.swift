@@ -1,5 +1,16 @@
 import SwiftUI
 
+private extension DisasterKind {
+    var symbol: String {
+        switch self {
+        case .explosion: return "burst.fill"
+        case .meteor: return "sparkle"
+        case .tsunami: return "water.waves"
+        }
+    }
+
+}
+
 struct VillageControls: View {
     @ObservedObject var game: MobileGame
     @Environment(\.verticalSizeClass) private var vertical
@@ -20,7 +31,9 @@ struct VillageControls: View {
                         .glassEffect(in: .rect(cornerRadius: 19)).allowsHitTesting(false)
                 }
                 Spacer(minLength: 0)
-                if let item = game.gift {
+                if let disaster = game.disaster {
+                    disasterControls(disaster)
+                } else if let item = game.gift {
                     HStack(spacing: 12) {
                         Label(item.title + "を置く場所をタップ", systemImage: item.symbol)
                             .font(.callout.weight(.medium))
@@ -30,6 +43,13 @@ struct VillageControls: View {
                     .padding(.leading, 20).padding(.trailing, 4)
                     .glassEffect(in: .capsule)
                 } else if game.showingScene && session.through == nil {
+                    if game.reviewProgress == nil,
+                       let event = world.activeSandboxDisaster, let kind = DisasterKind(rawValue: event.kind) {
+                        Label(kind.title + "・" + kind.stage(at: world.tick - event.tick), systemImage: kind.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .glassEffect(in: .capsule)
+                    }
                     if let subject = game.lens.subject { inspection(subject) }
                     else if let stop = session.goal?.stop {
                         Button(stop.title + "・停止", systemImage: "pause.fill", action: game.togglePause)
@@ -94,6 +114,15 @@ struct VillageControls: View {
             Section {
                 Button("食料と水", systemImage: "drop") { game.show(.water) }
                 if !game.reviewing {
+                    Menu("災害", systemImage: "exclamationmark.triangle") {
+                        ForEach(DisasterKind.allCases, id: \.self) { kind in
+                            let coastalOnly = kind == .tsunami && !world.setting.coastline
+                            Button(coastalOnly ? "津波（海のある村で使えます）" : kind.actionTitle,
+                                   systemImage: kind.symbol) { game.prepareDisaster(kind) }
+                                .disabled(coastalOnly)
+                        }
+                    }
+                    .disabled(!game.canStageDisaster)
                     Button("今すぐ保存", systemImage: "square.and.arrow.down") { game.save() }
                         .disabled(!game.ready)
                     if game.folderConnected {
@@ -111,6 +140,38 @@ struct VillageControls: View {
         .tint(.primary)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("村のメニュー")
+    }
+
+    private func disasterControls(_ kind: DisasterKind) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(kind.title, systemImage: kind.symbol).font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("やめる", systemImage: "xmark", action: game.cancelDisaster)
+                    .labelStyle(.iconOnly).buttonStyle(.plain)
+                    .frame(width: 44, height: 44).contentShape(.rect)
+            }
+            Text(game.disasterTarget == nil
+                 ? (kind == .tsunami ? "沖から来る波を向ける場所をタップ" : "発生させる場所をタップ")
+                 : "村が被害を受ける場合があります。時間を等速で進めます。")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("中央を選ぶ", systemImage: "scope", action: game.aimDisasterAtCenter)
+                    .buttonStyle(.glass).controlSize(.large)
+                    .accessibilityHint("画面の中央を発生場所に選びます")
+                Spacer(minLength: 0)
+                Button("発生させる", role: .destructive, action: game.confirmDisaster)
+                    .buttonStyle(.glassProminent).controlSize(.large).tint(.red)
+                    .disabled(game.disasterTarget == nil || !game.canStageDisaster)
+                    .accessibilityLabel(kind.title + "を発生させる")
+            }
+            .labelStyle(.titleOnly)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 12)
+        .frame(maxWidth: 390)
+        .glassEffect(in: .rect(cornerRadius: 24))
     }
 
     @ViewBuilder private func transport(_ session: VillageSession) -> some View {

@@ -145,6 +145,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if let kind = DisasterKind(rawValue: e.kind) { startSandboxDisaster(e, kind); return }
         if e.kind==20 {
             beginSocialLife()
             return
@@ -185,14 +186,7 @@ struct World:Codable {
             impact(e)
             // Paused demolition can be saved before the next simulation
             // tick. Resolve a vanished entrance exactly as in a live step.
-            if socialStart != nil {
-                for i in people.indices {
-                    guard let passage=people[i].passage,!builtDoor(passage.lot) else {continue}
-                    var p=people[i]
-                    _=atHome(&p)
-                    people[i]=p
-                }
-            }
+            clearDamagedEntrances()
         }
         for j in people.indices { people[j].next=tick }
     }
@@ -297,7 +291,9 @@ struct World:Codable {
         let rhythm=city && a.hunger<0.79 && a.thirst<0.79 && gift==nil && a.flee<=tick ? evening(human):.zero
         let choice=policy.sample(policy.trip,x,&rng,nature,rhythm)
         if a.flee>tick {
-            let source=hazards.last?.p ?? effects.last(where:{$0.kind>=3})?.p ?? .zero
+            let source=sandboxFlightSource(for:a.p) ?? hazards.last?.p ?? effects.last{
+                $0.kind>=3 && DisasterKind(rawValue:$0.kind)==nil
+            }?.p ?? .zero
             a.intent="避難"
             a.goal=socialStart==nil ? a.p+normalize(a.p-source+P(0.001,0))*9:clearStreet(a,j,source)
         } else if socialStart != nil,let h=householder(a),windingDown(a,h) {
@@ -409,6 +405,7 @@ struct World:Codable {
         if let origin=setting.origin {season?.advance(origin)}
         rolloverWaterLedger()
         environment()
+        stepSandboxDisasters()
         if season?.hydrology != nil {
             let prevDry = season?.dryTicks ?? 0
             season?.dryTicks = rain ? 0 : min(10_000, prevDry + 1)
@@ -430,7 +427,7 @@ struct World:Codable {
         }
         if tick%600==0 { for j in people.indices { people[j].next=tick } }
         for e in effects where e.kind==4 && e.tick+19==tick { impact(e) }
-        effects.removeAll{ tick-$0.tick>($0.kind==4 ? 1500:120) }
+        effects.removeAll{ tick-$0.tick>(DisasterKind(rawValue:$0.kind)?.lifetimeTicks ?? ($0.kind==4 ? 1500:120)) }
         gifts.removeAll{ tick-$0.tick>180 }
         if let current=season {
             if current.changedPulse {provisions()}

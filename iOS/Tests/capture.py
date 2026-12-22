@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--audio", action="store_true")
     parser.add_argument("--sync-fixture", type=Path, help="synthetic Mac shared directory for the in-app sync test")
     parser.add_argument("--sights", action="store_true")
+    parser.add_argument("--disasters", action="store_true", help="capture the disaster touch walkthrough")
     args = parser.parse_args()
     binary = os.environ.get("SIMCTL") or subprocess.check_output(["xcrun", "--find", "simctl"], text=True).strip()
     base = [binary, "--set", str(args.devices.resolve())]
@@ -112,6 +113,10 @@ def main():
         if args.video:
             recorder = subprocess.Popen([*base, "io", device, "recordVideo", "--codec=h264",
                                          str(args.out / "walkthrough.mov")])
+        if args.disasters:
+            session("disasters", *flags, "--disasters")
+            print("CAPTURE_OK", flush=True)
+            return
         if args.desktop:
             folder.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(args.desktop, folder / "desktop.plist")

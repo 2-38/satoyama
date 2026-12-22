@@ -168,6 +168,7 @@ targets:
           - Rookery.swift
           - RoomJoinery.swift
           - Scaffold.swift
+          - SandboxDisasters.swift
           - Scenery.swift
           - Seasons.swift
           - Shelf.swift

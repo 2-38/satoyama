@@ -7,6 +7,9 @@ struct News:Codable {
 }
 struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
+    static let disasterFormat = 2
+    static func supportsFormat(_ format: Int) -> Bool { format == 1 || format == disasterFormat }
+
     var lastWall:Int?
     var dynamics:Int?
     // Several world ticks can share one family timestamp. Record who had
@@ -35,16 +38,33 @@ struct Archive:Codable {
         commands.append(e);world.act(e)
     }
     @discardableResult
+    mutating func triggerDisaster(_ kind: DisasterKind, at p: P) -> Bool {
+        inject(kind.rawValue, p) != nil
+    }
+
+    @discardableResult
     mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil,legacy:Bool=false)->P? {
         var e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
         if kind==2 && !legacy {
             guard let place=world.bowlPosition(p,target:recipient) else {return nil}
             e.p=place;e.rim=true;e.cupReturn=true;e.name=request ?? "tap."+String(commands.count)
         }
-        commands.append(e); world.act(e)
-        if kind==3 { record(2,"解体が行われました") }
+        return applyRecordedAction(e) ? e.p : nil
+    }
+
+    @discardableResult
+    mutating func applyRecordedAction(_ e: Event) -> Bool {
+        let disaster = DisasterKind(rawValue: e.kind)
+        if let disaster {
+            guard e.tick == world.tick, disaster.valid(e, coastal: world.setting.coastline) else { return false }
+            format = Self.disasterFormat
+        }
+        commands.append(e)
+        world.act(e)
+        if e.kind == 3 { record(2, "解体が行われました") }
+        if let disaster, disaster != .meteor { record(2, disaster.newsTitle) }
         detect()
-        return e.p
+        return true
     }
     mutating func detect(){
         if !damaged && world.lots.contains(where:{$0.damage>0}) { damaged=true }
@@ -196,6 +216,9 @@ struct Archive:Codable {
         if pop<world.population && world.population%5==0 { record(0,"人口が\(world.population)人に達しました") }
         if !dry && world.water<5 { record(3,"深刻な水不足です") }
         if world.effects.contains(where:{$0.kind==4 && $0.tick+19==world.tick}) { record(2,"隕石が落下しました") }
+        for e in world.effects where e.kind == DisasterKind.meteor.rawValue && world.tick - e.tick == DisasterKind.meteorImpactTick {
+            record(2, DisasterKind.meteor.newsTitle)
+        }
         if let formerLots {recordHousingChanges(since:formerLots)}
         detect()
         if world.tick%600==0 {
@@ -340,7 +363,7 @@ struct Store {
     let url:URL
     func load() throws ->Archive {
         var a=try PropertyListDecoder().decode(Archive.self,from:Data(contentsOf:url))
-        guard a.format==1 && a.policy==Policy.shared.version, a.validClock else { throw StoreError.version }
+        guard a.policy==Policy.shared.version, a.validClock else { throw StoreError.version }
         if (a.dynamics ?? 1)<3 {
             if a.world.lineage==nil {a.world.familyLife()}
             a.migration=Snapshot(world:a.world,count:a.commands.count)
@@ -379,6 +402,7 @@ struct Store {
         if fm.fileExists(atPath:url.path) {
             let prior=try load()
             guard prior.id==a.id && prior.generation==a.generation && prior.revision==a.revision else { throw StoreError.conflict }
+            guard prior.format <= a.format else { throw StoreError.version }
             // A valid in-memory archive can still belong to the wrong side
             // of the saved boundary. Never backdate the upgrade or rewind it.
             let old=prior.dynamics ?? 1, new=a.dynamics ?? 1
@@ -395,7 +419,7 @@ struct Store {
                           start.tick-1==prior.world.tick else {throw StoreError.version}
                 }
             }
-            if (7...12).contains(old),new>old {try preserve(prior)}
+            if prior.format < a.format || ((7...12).contains(old) && new > old) {try preserve(prior)}
         }
         var result=a
         result.generation+=1; result.revision=UUID(); result.saved=Date()
@@ -616,8 +640,28 @@ extension Archive {
                 && (!followsSocial || validLifeRoster(point.world,since:socialElapsed,social:true))
         }
     }
+    private var validDisasterHistory: Bool {
+        guard Self.supportsFormat(format) else { return false }
+        if format == Self.disasterFormat && !commands.contains(where: { DisasterKind(rawValue: $0.kind) != nil }) {
+            return false
+        }
+        func valid(_ e: Event, in world: World) -> Bool {
+            guard let kind = DisasterKind(rawValue: e.kind) else { return true }
+            return format == Self.disasterFormat && e.tick >= 0 && e.tick <= world.tick
+                && kind.valid(e, coastal: world.setting.coastline)
+        }
+        guard commands.allSatisfy({ valid($0, in: world) }),
+              world.effects.allSatisfy({ valid($0, in: world) }) else { return false }
+        if let migration, !migration.world.effects.allSatisfy({ valid($0, in: migration.world) }) {
+            return false
+        }
+        return snapshots.allSatisfy { snapshot in
+            snapshot.world.effects.allSatisfy { valid($0, in: snapshot.world) }
+        }
+    }
+
     var validClock:Bool {
-        guard (dynamics ?? 1)<=13,validUpgradeHistory,world.validWagtails,
+        guard validDisasterHistory,(dynamics ?? 1)<=13,validUpgradeHistory,world.validWagtails,
               migration?.world.validWagtails != false,
               snapshots.allSatisfy({$0.world.validWagtails}) else {return false}
         if world.setting.origin==nil {return world.season==nil && lastWall==nil && validWaterworksState}

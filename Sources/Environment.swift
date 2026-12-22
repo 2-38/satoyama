@@ -152,7 +152,7 @@ extension World {
     }
     var precipitation:Float { setting.climate?.ppt[month] ?? 110 }
     var tide:Float {0.139*sin(seconds*tau/124.2)+0.041*cos(seconds*tau/120)}
-    var activeHazard:Bool { hazards.contains{ tick-$0.tick<275 } }
+    var activeHazard:Bool { hazards.contains{ tick-$0.tick<275 } || activeSandboxDisaster != nil }
     mutating func environment(){
         if let areas=districts {
             for k in areas.indices where areas[k].repair>0 {districts![k].repair-=1}

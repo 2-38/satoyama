@@ -5,6 +5,7 @@ extension Mesh {
         var flash=F.zero
         let time=world.seconds+0.1*(fraction-1)
         hazards(world,time)
+        let sandboxFlash=disasterEffects(world,time,eye)
         if world.era==4 { traffic(time) }
         var rng=RNG(seed:421)
         for e in world.effects where e.kind==4 || e.kind==3 {
@@ -69,6 +70,6 @@ extension Mesh {
                 blade(q,q+V(0.113,1,0)*streak,east*width,rgb(0xb0bfca),0)
             }
         }
-        return flash
+        return sandboxFlash.w > flash.w ? sandboxFlash : flash
     }
 }

@@ -18,6 +18,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
     }
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
+        if menu.title=="災害" {
+            populateDisasterMenu(menu)
+            return
+        }
         if menu.title=="保存した世界" {
             populateVillageSlots(menu)
             return
@@ -120,10 +124,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         edit.addItem(withTitle:"ペースト",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"すべてを選択",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+Season.rates.enumerated().map{(60+$0.offset,Season.speedLabel($0.element),"")}+[(-1,"",""),(8,"過去を再生　T",""),(46,"タイムラプスを書き出す…","")])
-        let care=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5",""),(-1,"","")])
-        let danger=NSMenu(title:"破壊")
-        care.addItem(withTitle:"破壊",action:nil,keyEquivalent:"").submenu=danger
-        populate(danger,[(3,"解体する場所を選ぶ　3",""),(4,"隕石の落下地点を選ぶ　4","")])
+        _=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5","")])
+        let disasters=group("災害",[])
+        populateDisasterMenu(disasters)
+        populate(disasters,[(-1,"",""),(3,"小規模な解体　3",""),(4,"小規模な隕石　4","")])
         let observe=group("観察",[])
         func addObserve(_ id:Int,_ label:String,_ key:String="",_ mods:NSEvent.ModifierFlags=[.command]) {
             let item=observe.addItem(withTitle:label,action:#selector(menuCommand(_:)),keyEquivalent:key)
@@ -192,6 +196,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         let id=item.tag
         if let key=NSApp.keyWindow,key !== window,id != 24 && id != 30 && id != 35 {return false}
         let editingText=hasActiveTextInput
+        if let kind=DisasterKind.menuTool(id) {
+            item.state=armedDisaster==kind ? .on:.off
+            return canUseDisasterTools && (kind != .tsunami || world.setting.coastline)
+        }
         if (360...362).contains(id) {
             guard canUseVillageSync && !editingText else { return false }
             return id==360 || VillageSync.hasFolder && !hasUnappliedAbsence &&

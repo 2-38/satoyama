@@ -4,7 +4,7 @@ import AppKit
 /// the toolbar's overflow menu. Keep file access out of toolbar validation.
 private enum VillageItem: Int, CaseIterable {
     case new = 25, open = 16, back = 200, forward = 201, register = 202
-    case small = 35, movie = 46, settings = 24, save = 14, overview = 9
+    case small = 35, movie = 46, settings = 24, save = 14, overview = 9, disasters = 370
 
     var identifier: NSToolbarItem.Identifier {
         .init("run.kan.satoyama.village.\(rawValue)")
@@ -22,6 +22,7 @@ private enum VillageItem: Int, CaseIterable {
         case .settings: ("設定", "gearshape", "里山の設定（⌘,）")
         case .save:     ("保存", "square.and.arrow.down", "世界を保存（⌘S）")
         case .overview: ("全景", "mountain.2", "全景を見る（G）")
+        case .disasters: ("災害", "burst", "爆発・隕石・津波を起こす")
         }
     }
 }
@@ -29,7 +30,7 @@ private enum VillageItem: Int, CaseIterable {
 private final class VillagePicker: NSMenuToolbarItem {
     weak var game: Game?
     override func validate() {
-        isEnabled = game?.toolbarAllows(16) == true
+        isEnabled = game?.toolbarAllows(tag) == true
     }
 }
 
@@ -48,7 +49,8 @@ extension Game: NSToolbarDelegate, NSToolbarItemValidation {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [VillageItem.new.identifier, VillageItem.open.identifier, .flexibleSpace,
          VillageItem.back.identifier, VillageItem.forward.identifier, VillageItem.register.identifier,
-         .space, VillageItem.small.identifier, VillageItem.movie.identifier, .space, VillageItem.settings.identifier]
+         .space, VillageItem.disasters.identifier, VillageItem.small.identifier,
+         VillageItem.movie.identifier, .space, VillageItem.settings.identifier]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -60,10 +62,10 @@ extension Game: NSToolbarDelegate, NSToolbarItemValidation {
         guard let action = VillageItem.allCases.first(where: { $0.identifier == identifier }) else {return nil}
         let item: NSToolbarItem
         let description = action.description
-        if action == .open {
+        if action == .open || action == .disasters {
             let picker = VillagePicker(itemIdentifier:identifier)
             picker.game = self
-            picker.menu = NSMenu(title: "保存した世界")
+            picker.menu = NSMenu(title: action == .open ? "保存した世界" : "災害")
             picker.menu.delegate = self
             picker.menu.autoenablesItems = false
             item = picker
@@ -84,6 +86,7 @@ extension Game: NSToolbarDelegate, NSToolbarItemValidation {
     fileprivate func toolbarAllows(_ tag: Int) -> Bool {
         guard window?.attachedSheet == nil, watchPanel == nil,
               VillageItem(rawValue:tag) != nil else { return false }
+        if tag == VillageItem.disasters.rawValue { return canUseDisasterTools }
         let item = NSMenuItem()
         item.tag = tag
         return validateMenuItem(item)

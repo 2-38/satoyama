@@ -110,6 +110,7 @@ import Foundation
         }
         if CommandLine.arguments.contains("--viewpoints") {try viewpointsTests();try viewpointTourTests();return}
         if CommandLine.arguments.contains("--journal") {try journalTests();return}
+        if CommandLine.arguments.contains("--disasters") {try disasterTests();return}
         if CommandLine.arguments.contains("--observe-integrate") {try observeIntegrationTests();return}
         if CommandLine.arguments.contains("--lineage") {
             let auditDir: URL? = {
@@ -133,6 +134,7 @@ import Foundation
         try viewpointsTests()
         try viewpointTourTests()
         try journalTests()
+        try disasterTests()
         try lineageTests()
         try sparrowTrials()
         try sparrowNestTrials()

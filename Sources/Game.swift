@@ -394,6 +394,7 @@ final class Game:MTKView,MTKViewDelegate {
         if locationPicker?.isShown != true {window?.makeFirstResponder(self)}
     }
     func command(_ j:Int){
+        if let kind=DisasterKind.menuTool(j) { armDisaster(kind); return }
         switch j {
         case 360: chooseVillageSyncFolder(); return
         case 361: handOffVillage(); return
@@ -686,7 +687,7 @@ final class Game:MTKView,MTKViewDelegate {
             buttons[40]?.title=when
             buttons[40]?.setAccessibilityLabel("世界の統計"+when)
         }
-        let cancelLabel=tool>=3 ? actions[tool]+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
+        let cancelLabel=tool>=3 ? (armedDisaster?.title ?? actions[tool])+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
         if buttons[0]?.title != cancelLabel {
             buttons[0]?.setAccessibilityLabel(cancelLabel)
             buttons[0]?.title=cancelLabel
@@ -805,6 +806,9 @@ final class Game:MTKView,MTKViewDelegate {
             let purpose=lastUseSearch != nil ? "家で使う時に停止":"\(target.rawValue+1)日目で停止"
             msg=(expressCalendar ? "最速で早送り中　":"早送り中　")+purpose+"　空白キーか Esc で中止"
         }
+        if msg.isEmpty,let event=w.activeSandboxDisaster,let kind=DisasterKind(rawValue:event.kind) {
+            msg=kind.title+"・"+kind.stage(at:w.tick-event.tick)
+        }
         if stats { msg=String(format:"%.1f fps　%d × %d",measured,Int(drawableSize.width),Int(drawableSize.height)) }
         if readonly { msg="保存データの競合または読込エラー　上書きを停止しました" }
         if let j=follow,w.people.indices.contains(j),let key=w.people[j].actorKey,
@@ -812,7 +816,9 @@ final class Game:MTKView,MTKViewDelegate {
             msg+="　給水を飲んだ "+String(Int(e.before*100))+"→"+String(Int(e.after*100))+"%"
         }
         if tool==1 || tool==2 {msg=actions[tool]+"　場所をクリック　右クリック / Esc で解除"}
-        if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　右クリック / Esc で解除"}
+        if let kind=armedDisaster {
+            msg=kind.targetingHint+"　右クリック / Esc で解除"
+        } else if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　右クリック / Esc で解除"}
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}

@@ -9,6 +9,7 @@ struct VillageFrame {
     let camera: Camera
     let framing: AnimalFraming?
     let visit: HouseVisit?
+    let preview: F
     let airborne: Bool
     let voyage: SpaceVoyage?
     let daylight: Bool
@@ -111,6 +112,7 @@ private final class VillagePainter: @unchecked Sendable {
                     return
                 }
                 renderer.visiting = frame.visit
+                renderer.preview = frame.preview
                 renderer.airborne = frame.airborne
                 renderer.voyage = frame.voyage
                 renderer.steadyDaylight = frame.daylight

@@ -53,6 +53,14 @@ struct VillageRoot: View {
                     .position(x: CGFloat(mark.x), y: CGFloat(mark.y))
                     .ignoresSafeArea().allowsHitTesting(false)
             }
+            if let mark = game.disasterMark {
+                Image(systemName: "scope")
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 3)
+                    .position(x: CGFloat(mark.x), y: CGFloat(mark.y))
+                    .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            }
             if let problem = game.graphicsError {
                 ContentUnavailableView("景色を表示できません", systemImage: "mountain.2",
                                        description: Text(problem))

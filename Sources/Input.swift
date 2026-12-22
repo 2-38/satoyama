@@ -441,6 +441,12 @@ extension Game {
     }
     func updatePreview(for event:NSEvent) {
         guard creation==nil,replay==nil,renderer.underground.mode==0 else {renderer.preview = .zero;return}
+        if let kind=armedDisaster {
+            if let p=pick(event,allowBuildings:kind != .tsunami),world.canTriggerDisaster(kind,at:p) {
+                renderer.preview=F(pos(p),kind.previewRadius)
+            } else {renderer.preview = .zero}
+            return
+        }
         switch tool {
         case 1:
             if let p=pick(event,allowBuildings:false) {renderer.preview=F(pos(p),0.65)}
@@ -517,6 +523,11 @@ extension Game {
             }
         }
         if tool>0 && replay==nil {
+            if let kind=armedDisaster {
+                guard let p=pick(event,allowBuildings:kind != .tsunami) else {say("集落の中を選んでください");return}
+                confirmDisaster(kind,at:p)
+                return
+            }
             guard let p=pick(event) else {say("集落の中を選んでください");return}
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
             if tool>=3 { tool=0;renderer.preview = .zero;updateToolCursor() }

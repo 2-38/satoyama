@@ -241,6 +241,63 @@ enum VillageWalkthrough {
         log("MOBILE_SYNC_OK same village \(mac.world.day) to \(restored.world.day)")
     }
 
+    private static func disasterCheck(_ game: MobileGame, _ session: VillageSession) async throws {
+        session.pause()
+        game.homeView()
+        let before = session.live.commands.count
+        game.prepareDisaster(.explosion)
+        game.aimDisasterAtCenter()
+        try check(game.disasterTarget != nil, "no disaster target at camera center")
+        game.cancelDisaster()
+        game.confirmDisaster()
+        try check(session.live.commands.count == before, "cancelling wrote a disaster")
+
+        for (index, kind) in DisasterKind.allCases.enumerated() {
+            let frame = 74 + 3 * index
+            game.prepareDisaster(kind)
+            let count = session.live.commands.count
+            game.confirmDisaster()
+            try check(session.live.commands.count == count, "disaster without a target")
+            game.tap(game.size * 0.5)
+            guard let target = game.disasterTarget else { throw Fault("map tap did not select \(kind)") }
+            try check(game.disasterMark != nil && session.live.commands.count == count, "target preview triggered \(kind)")
+            try await shot("\(frame)-\(kind)target", game)
+            try checkCanvas(game)
+            let tick = game.world.tick
+            game.confirmDisaster()
+            try check(game.disaster == nil && game.disasterTarget == nil &&
+                      !session.paused && session.rate == 1, "disaster did not return to real time")
+            try check(session.live.commands.last?.kind == kind.rawValue &&
+                      game.world.activeSandboxDisaster?.p == target, "incorrect disaster command")
+            let opening = kind == .explosion ? 3 : kind == .meteor ? 8 : 32
+            try await wait("disaster opening \(kind)") { game.world.tick >= tick + opening }
+            session.pause()
+            try await shot("\(frame + 1)-\(kind)start", game)
+            game.play(1)
+            let impact = kind == .explosion ? 28 :
+                kind == .meteor ? DisasterKind.meteorImpactTick + 3 : DisasterKind.waveArrivalTick
+            try await wait("disaster stage \(kind)") { game.world.tick >= tick + impact }
+            session.pause()
+            try await shot("\(frame + 2)-\(kind)impact", game)
+        }
+
+        game.save(quiet: true)
+        let saved = try fingerprint(session.world)
+        let disk = try game.shelf.open(session.slot)
+        try check(disk.format == Archive.disasterFormat && fingerprint(disk.world) == saved, "disasters lost on save")
+        game.prepareDisaster(.meteor)
+        game.aimDisasterAtCenter()
+        game.review(0)
+        try check(game.disaster == nil && game.disasterTarget == nil, "entered replay with pending disaster")
+        try await wait("disaster replay guard") { session.past != nil }
+        game.prepareDisaster(.meteor)
+        game.aimDisasterAtCenter()
+        game.confirmDisaster()
+        try check(game.disaster == nil && fingerprint(session.live.world) == saved, "replay changed live disaster state")
+        game.present()
+        log("MOBILE_DISASTERS_OK target, confirm, cancel, save and replay")
+    }
+
     private static func play(_ game: MobileGame) async throws {
         let initial = CACurrentMediaTime()
         try await wait("first frame", timeout: 150) { game.showingScene || game.graphicsError != nil }
@@ -282,6 +339,10 @@ enum VillageWalkthrough {
         try await wait("mounted") { game.showingScene && game.ready }
         try await shot("03-start", game)
         try checkCanvas(game)
+        if args.contains("--disasters") {
+            try await disasterCheck(game, session)
+            return
+        }
         if args.contains("--audio") { try audioCheck(game) }
         let radius = game.lens.camera.radius
         let yaw = game.lens.camera.yaw

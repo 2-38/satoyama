@@ -38,7 +38,11 @@ final class MobileGame: ObservableObject {
     @Published var syncMessage: String?
     @Published private(set) var folderConnected = VillageSync.hasFolder
     @Published var sheet: VillageSheet? {
-        didSet { lastTime = nil; dirty = true }
+        didSet {
+            lastTime = nil
+            dirty = true
+            if sheet != nil { cancelDisaster() }
+        }
     }
     @Published var gift: VillageSession.Gift?
     @Published var message: String?
@@ -47,10 +51,15 @@ final class MobileGame: ObservableObject {
     @Published var busy = false
     @Published private(set) var importJob: VillageImport?
     @Published var afternoon = true
-    @Published var controlsHidden = false
+    @Published var controlsHidden = false {
+        didSet { if controlsHidden { cancelDisaster() } }
+    }
     @Published var lifeID: Int?
     @Published var mark: P?
     private var markTime = 0.0
+    @Published private(set) var disaster: DisasterKind?
+    @Published private(set) var disasterTarget: P?
+    private var disasterTargetHome: Int?
 
     init(shelf: VillageShelf = .local, seed: UInt64 = .random(in: 1...999_999)) {
         selection = seed
@@ -66,6 +75,15 @@ final class MobileGame: ObservableObject {
     var canTouch: Bool { session != nil && sheet == nil && !busy && showingScene }
     var reviewing: Bool { session?.reviewing ?? false }
     var ready: Bool { session?.canAct == true && !busy }
+    var canStageDisaster: Bool {
+        ready && canTouch && !away && !controlsHidden && problem == nil && graphicsError == nil
+    }
+    var disasterMark: P? {
+        guard let point = disasterTarget else { return nil }
+        let height = disasterTargetHome.flatMap { world.roofHeight($0, point) } ?? floorY(point)
+        return TouchProjection(lens.resolved(in: world), size: size)
+            .screen(V(point.x, height + 0.25, point.y))
+    }
     var reviewProgress: Int? { session?.jump?.progressPercent }
     var status: String? {
         if busy { return "村を開いています" }
@@ -202,6 +220,7 @@ final class MobileGame: ObservableObject {
             let local: Archive
             let playing = session
             if let playing {
+                cancelDisaster()
                 playing.pause()
                 try playing.flush(at: Date())
                 local = playing.live
@@ -255,6 +274,7 @@ final class MobileGame: ObservableObject {
         controlsHidden = false
         lifeID = nil
         gift = nil
+        cancelDisaster()
         sheet = nil
         savedError = false
         lastSave = ProcessInfo.processInfo.systemUptime
@@ -276,6 +296,7 @@ final class MobileGame: ObservableObject {
         lens = .bay(aspect: aspect)
         mark = nil
         gift = nil
+        cancelDisaster()
         sheet = nil
         bannerJob?.cancel()
         message = nil
@@ -306,7 +327,10 @@ final class MobileGame: ObservableObject {
 
     func active(_ phase: ScenePhase, at date: Date = Date()) {
         lastTime = nil
-        if phase != .active { audio.suspend() }
+        if phase != .active {
+            audio.suspend()
+            cancelDisaster()
+        }
         switch phase {
         case .active:
             if away { session?.enter(at: date) }
@@ -415,8 +439,14 @@ final class MobileGame: ObservableObject {
             audio.update(world: world, camera: camera, indoors: lens.room != nil, sight: lens.sightCamera,
                          fraction: fraction, now: now)
         }
+        let preview: F
+        if let disaster, let target = disasterTarget {
+            preview = F(pos(target), disaster.previewRadius)
+        } else {
+            preview = .zero
+        }
         return VillageFrame(id: record.id, world: world, region: record.region, seed: record.origin,
-                            camera: camera, framing: lens.framing, visit: lens.room,
+                            camera: camera, framing: lens.framing, visit: lens.room, preview: preview,
                             airborne: lens.sightCamera?.sight.airborne ?? false, voyage: lens.sightCamera?.voyage,
                             daylight: session?.daylight ?? true, fraction: fraction, timestamp: now)
     }
@@ -437,12 +467,14 @@ final class MobileGame: ObservableObject {
             lens.pan(delta, height: size.y)
         } else { lens.orbit(delta) }
         dirty = true
+        if disasterTarget != nil { objectWillChange.send() }
     }
 
     func zoom(_ scale: Float) {
         guard canTouch else { return }
         lens.magnify(scale)
         dirty = true
+        if disasterTarget != nil { objectWillChange.send() }
     }
 
     func tap(_ point: P) {
@@ -450,6 +482,10 @@ final class MobileGame: ObservableObject {
         if controlsHidden { controlsHidden = false; return }
         guard lens.room == nil, lens.sightCamera == nil, reviewProgress == nil else { return }
         let projection = TouchProjection(lens.resolved(in: world), size: size)
+        if disaster != nil {
+            aimDisaster(at: point, using: projection)
+            return
+        }
         if let gift {
             guard let hit = projection.terrain(point, in: world, buildings: true), hit.home == nil,
                   let place = session?.give(gift, at: hit.ground) else {
@@ -478,12 +514,70 @@ final class MobileGame: ObservableObject {
 
     func prepare(_ item: VillageSession.Gift) {
         guard ready else { return }
+        cancelDisaster()
         if lens.subject != nil { disengage() }
         if lens.camera.radius > 90 { homeView() }
         gift = item
         sheet = nil
         message = nil
         changed()
+    }
+
+    func prepareDisaster(_ kind: DisasterKind) {
+        guard canStageDisaster, kind != .tsunami || world.setting.coastline else { return }
+        if lens.subject != nil { disengage() }
+        if lens.camera.radius > 90 { homeView() }
+        gift = nil
+        mark = nil
+        message = nil
+        cancelDisaster()
+        disaster = kind
+    }
+
+    func aimDisasterAtCenter() {
+        aimDisaster(at: size * 0.5, using: TouchProjection(lens.resolved(in: world), size: size))
+    }
+
+    private func aimDisaster(at point: P, using projection: TouchProjection) {
+        guard canStageDisaster, let disaster else { return }
+        guard let hit = projection.terrain(point, in: world, buildings: true),
+              world.canTriggerDisaster(disaster, at: hit.ground) else {
+            disasterTarget = nil
+            disasterTargetHome = nil
+            announce("村の地面か水辺を選んでください")
+            dirty = true
+            return
+        }
+        disasterTargetHome = hit.home
+        disasterTarget = hit.ground
+        message = nil
+        dirty = true
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: "場所を選びました")
+        }
+    }
+
+    func confirmDisaster() {
+        guard canStageDisaster, let disaster, let disasterTarget else { return }
+        guard session?.trigger(disaster, at: disasterTarget) == true else {
+            self.disasterTarget = nil
+            disasterTargetHome = nil
+            announce("発生できませんでした。場所を選び直してください")
+            dirty = true
+            return
+        }
+        cancelDisaster()
+        announce(disaster.title + "の演出を開始しました")
+        changed()
+    }
+
+    func cancelDisaster() {
+        if disaster != nil { disaster = nil }
+        if disasterTarget != nil {
+            disasterTarget = nil
+            dirty = true
+        }
+        disasterTargetHome = nil
     }
 
     func focus(_ subject: TouchLens.Subject) {
@@ -496,6 +590,7 @@ final class MobileGame: ObservableObject {
         lens = target
         if case .resident(let id) = subject { lifeID = id }
         gift = nil
+        cancelDisaster()
         sheet = nil
         changed()
     }
@@ -528,6 +623,7 @@ final class MobileGame: ObservableObject {
         if camp { lens = .camp(in: world, aspect: aspect) }
         else { lens = bay ? .bay(aspect: aspect) : .river(aspect: aspect) }
         gift = nil
+        cancelDisaster()
         sheet = nil
         changed()
     }
@@ -554,6 +650,7 @@ final class MobileGame: ObservableObject {
     func advance(to stop: VillageSession.Stop) {
         guard ready else { return }
         gift = nil
+        cancelDisaster()
         session?.fastForward(stop)
         sheet = nil
         changed()
@@ -566,6 +663,7 @@ final class MobileGame: ObservableObject {
         lens = .river(aspect: aspect)
         outside = nil
         gift = nil
+        cancelDisaster()
         sheet = nil
         changed()
     }

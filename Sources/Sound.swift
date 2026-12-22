@@ -242,11 +242,26 @@ final class Soundscape {
     static func mix(_ world: World, _ p: V) -> (F, Float) {
         let near = 1 / (1 + abs(p.x - stream(p.z)) * 0.19)
         let day: Float = world.hour > 5 && world.hour < 19 ? 1 : 0
-        let boom = world.effects.filter { $0.kind == 4 }.map { e -> Float in
-            let a = world.tick - e.tick - 19
-            return a < 0 ? 0 : exp(-Float(a) * 0.16)
-        }.max() ?? 0
-        return (F(near, world.rain ? 1 : 0, day, boom), world.setting.coastline ? 1 : 0)
+        var boom: Float = 0
+        var coast: Float = world.setting.coastline ? 1 : 0
+        for event in world.effects {
+            let age = world.tick - event.tick
+            switch event.kind {
+            case 4, DisasterKind.meteor.rawValue:
+                let impact = age - DisasterKind.meteorImpactTick
+                if impact >= 0 { boom = max(boom, exp(-Float(impact) * 0.16)) }
+            case DisasterKind.explosion.rawValue:
+                if age >= 0 { boom = max(boom, exp(-Float(age) * 0.20)) }
+            case DisasterKind.tsunami.rawValue:
+                if (0..<DisasterKind.tsunami.activeTicks).contains(age) {
+                    let front = DisasterKind.waveFront(at: event.p, age: Float(age))
+                    let nearWave = 1 / (1 + abs(front - p.z) * 0.15 + abs(event.p.x - p.x) * 0.09)
+                    coast = max(coast, 1 + nearWave * (1 - smooth(80, 125, Float(age))))
+                }
+            default: break
+            }
+        }
+        return (F(near, world.rain ? 1 : 0, day, boom), coast)
     }
 
     static func cameraRight(_ camera: Camera) -> V {

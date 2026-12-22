@@ -159,6 +159,40 @@ extension VillageChecks {
             try expect(old.dynamics == version && legacy.dynamics == 13 && bytes(read.world) == bytes(legacy.world) &&
                        bytes(read.commands) == bytes(legacy.commands), "migration v\(version)")
         }
+        try disasterSyncChecks(in: root.appendingPathComponent("disaster"), at: now)
         print("VILLAGE_SYNC_OK Mac/iPhone round trip, same identity, v7-v12 upgraded, offline branches, stale, pending, cancellation and failed writes")
+    }
+
+    private static func disasterSyncChecks(in root: URL, at now: Date) throws {
+        let shared = root.appendingPathComponent("shared")
+        let local = root.appendingPathComponent("mobile")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let sync = VillageSync(folder: shared)
+        var source = MobileLand.hiroshima.start(seed: 81, afternoon: true, now: now)
+        source.inject(1, P(6, 4))
+        let first = try sync.publish(source)
+        let ordinary = try VillageSync.install(sync.receive(first), in: local, at: now)
+        let priorBytes = try Data(contentsOf: ordinary.store.url)
+        try expect(source.format == 1 && ordinary.archive.format == 1 &&
+                   bytes(ordinary.archive.world) == bytes(source.world), "ordinary village changed format during sync")
+
+        for kind in DisasterKind.allCases {
+            try expect(source.triggerDisaster(kind, at: P(6, 4)), "could not start \(kind)")
+        }
+        for _ in 0...DisasterKind.waveArrivalTick { source.forward() }
+        let second = try sync.publish(source)
+        let rebuilt = try sync.receive(second)
+        let installed = try VillageSync.install(rebuilt, in: local, at: now)
+        try expect(second.parent == first.id && installed.archive.id == source.id && !installed.keptLocal,
+                   "disaster revision is not the next state of the village")
+        try expect(installed.store.url.resolvingSymlinksInPath() == ordinary.store.url.resolvingSymlinksInPath(),
+                   "disaster sync opened a separate local save")
+        try expect(Data(contentsOf: ordinary.store.earlierWorld(ordinary.archive)) == priorBytes,
+                   "disaster sync lost the prior file")
+        try expect(rebuilt.format == Archive.disasterFormat && installed.archive.format == Archive.disasterFormat &&
+                   bytes(installed.archive.world) == bytes(source.world) &&
+                   bytes(installed.archive.commands) == bytes(source.commands), "disaster sync changed state or events")
+        try replay(installed.archive)
+        print("VILLAGE_SYNC_DISASTERS_OK format 1 retained, format 2 synchronized")
     }
 }
