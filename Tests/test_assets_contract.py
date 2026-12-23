@@ -6,9 +6,13 @@ import copy
 import json
 import math
 from pathlib import Path
+import re
 import unittest
 
-ASSETS_DIR = Path(__file__).resolve().parents[1] / "Assets"
+REPO_DIR = Path(__file__).resolve().parents[1]
+ASSETS_DIR = REPO_DIR / "Assets"
+SOURCES_DIR = REPO_DIR / "Sources"
+
 
 # Fixed 288x144 grid uploaded by Sources/Atlas.swift (Atlas.tile) and indexed
 # with a 288-column stride by Sources/Coast.swift (BayRelief).
@@ -231,6 +235,154 @@ class AssetsContractTests(unittest.TestCase):
                     self.assertNotIn(row["name"], seen_names, f"duplicate species name in {filename}: {row['name']}")
                     seen_ids.add(row["id"])
                     seen_names.add(row["name"])
+
+    @staticmethod
+    def parse_guild_taxa(source: str) -> dict[str, set[str]]:
+        """Map taxon names special-cased in Taxon.guild to the groups of their `case`.
+
+        Handles `name == "X" || name == "Y"` comparisons and `["X", "Y"].contains(name)`
+        lists on a `case "Group", ...:` line; names are taken verbatim from the quotes.
+        """
+        refs: dict[str, set[str]] = {}
+        for line in source.splitlines():
+            match = re.match(r'\s*case\s+((?:"[^"]*"\s*,\s*)*"[^"]*")\s*:\s*return\s+(.*)', line)
+            if not match:
+                continue
+            groups = set(re.findall(r'"([^"]*)"', match.group(1)))
+            expression = match.group(2)
+            names = re.findall(r'\bname\s*==\s*"([^"]*)"', expression)
+            for listing in re.findall(r'\[((?:\s*"[^"]*"\s*,?)+)\s*\]\s*\.contains\(\s*name\s*\)', expression):
+                names.extend(re.findall(r'"([^"]*)"', listing))
+            for name in names:
+                refs.setdefault(name, set()).update(groups)
+        return refs
+
+    @staticmethod
+    def parse_isoya_taxa(source: str) -> set[str]:
+        names: set[str] = set()
+        for match in re.finditer(r'var taxon:String\s*\{([^\n]*)\}', source):
+            names.update(re.findall(r'"([^"]*)"', match.group(1)))
+        return names
+
+    def assert_taxon_references_resolve(
+        self,
+        tables: dict[str, list[dict]],
+        guild_refs: dict[str, set[str]],
+        isoya_names: set[str],
+    ) -> None:
+        self.assertGreaterEqual(len(guild_refs), 4, f"expected at least 4 guild-specific taxa in Community.swift, got {sorted(guild_refs)}")
+        self.assertGreaterEqual(len(isoya_names), 2, f"expected at least 2 Isoya taxa in BayFish.swift, got {sorted(isoya_names)}")
+        known = {row["name"] for rows in tables.values() for row in rows}
+        for name in sorted(set(guild_refs) | isoya_names):
+            self.assertTrue(name in known, f"{name} is named in Sources/ but missing from every regional species table")
+        # Taxon.guild only reaches a name comparison through its own case line, and
+        # the app reads each region's row separately, so check every row per table.
+        for filename, rows in tables.items():
+            for row in rows:
+                allowed = guild_refs.get(row["name"])
+                if allowed is not None:
+                    self.assertIn(
+                        row["group"],
+                        allowed,
+                        f"{filename}: {row['name']} has group {row['group']!r}; its Taxon.guild special case needs one of {sorted(allowed)}",
+                    )
+        # Isoya.visible looks the taxon up in w.community.taxa for the coastal
+        # (Hakodate) village and silently hides the fish when it is absent.
+        north = {row["name"] for row in tables["HakodateSpecies.json"]}
+        for name in sorted(isoya_names):
+            self.assertTrue(name in north, f"Isoya taxon {name} must be in HakodateSpecies.json")
+
+    def load_species_tables(self) -> dict[str, list[dict]]:
+        return {
+            filename: self.load_asset(filename)
+            for filename in ("HiroshimaSpecies.json", "HakodateSpecies.json")
+        }
+
+    def test_species_named_in_swift_sources_exist_in_regional_tables(self) -> None:
+        guild_refs = self.parse_guild_taxa((SOURCES_DIR / "Community.swift").read_text(encoding="utf-8"))
+        isoya_names = self.parse_isoya_taxa((SOURCES_DIR / "BayFish.swift").read_text(encoding="utf-8"))
+        self.assertEqual(
+            {name: sorted(groups) for name, groups in guild_refs.items() if name in {"Karaftohelix gainesi", "Sebastes nudus"}},
+            {
+                "Karaftohelix gainesi": ["Cephalopoda", "Elasmobranchii", "Gastropoda", "Malacostraca", "Staurozoa"],
+                "Sebastes nudus": ["unclassified"],
+            },
+        )
+        self.assert_taxon_references_resolve(self.load_species_tables(), guild_refs, isoya_names)
+
+    def test_swift_taxon_extraction_keeps_unusual_names_and_comparison_spacing(self) -> None:
+        source = (
+            'case "Gastropoda","Staurozoa":return name == "Missing species" || name=="Foo bar-baz"'
+            ' || name=="Sebastes nudus sp." ? 6:5\n'
+            '        case "unclassified":return [ "Alpha beta" , "Gamma delta"].contains( name ) ? 5:3\n'
+            '        case "Mammalia":return 7\n'
+        )
+        self.assertEqual(
+            self.parse_guild_taxa(source),
+            {
+                "Missing species": {"Gastropoda", "Staurozoa"},
+                "Foo bar-baz": {"Gastropoda", "Staurozoa"},
+                "Sebastes nudus sp.": {"Gastropoda", "Staurozoa"},
+                "Alpha beta": {"unclassified"},
+                "Gamma delta": {"unclassified"},
+            },
+        )
+        self.assertEqual(
+            self.parse_isoya_taxa('var taxon:String {self == .morid ? "Physiculus japonicus":"Sebastes nudus sp."}'),
+            {"Physiculus japonicus", "Sebastes nudus sp."},
+        )
+
+    def test_taxon_reference_contract_rejects_missing_or_unreachable_taxa(self) -> None:
+        tables = self.load_species_tables()
+        guild_refs = self.parse_guild_taxa((SOURCES_DIR / "Community.swift").read_text(encoding="utf-8"))
+        isoya_names = {"Physiculus japonicus", "Sebastes nudus"}
+        self.assert_taxon_references_resolve(tables, guild_refs, isoya_names)
+
+        def rejects(mutated: dict[str, list[dict]], refs: dict[str, set[str]] = guild_refs, isoya: set[str] = isoya_names) -> None:
+            with self.assertRaises(AssertionError):
+                self.assert_taxon_references_resolve(mutated, refs, isoya)
+
+        removed = copy.deepcopy(tables)
+        removed["HakodateSpecies.json"] = [
+            row for row in removed["HakodateSpecies.json"] if row["name"] != "Sebastes nudus"
+        ]
+        rejects(removed)
+
+        for name, bad_group in (
+            ("Physiculus japonicus", "Actinopterygii"),  # outside every special branch
+            ("Karaftohelix gainesi", "unclassified"),  # another special branch's group
+            ("Sebastes nudus", "Gastropoda"),  # another special branch's group
+        ):
+            with self.subTest(name=name, group=bad_group):
+                regrouped = copy.deepcopy(tables)
+                for row in regrouped["HakodateSpecies.json"]:
+                    if row["name"] == name:
+                        row["group"] = bad_group
+                rejects(regrouped)
+
+        # A healthy row in one region must not hide a broken row for the same name in another.
+        shadowed = copy.deepcopy(tables)
+        good = next(row for row in shadowed["HiroshimaSpecies.json"] if row["name"] == "Armadillidium vulgare")
+        shadowed["HakodateSpecies.json"].append(dict(good))
+        broken = next(row for row in shadowed["HiroshimaSpecies.json"] if row["name"] == "Armadillidium vulgare")
+        broken["group"] = "Aves"
+        rejects(shadowed)
+
+        moved = copy.deepcopy(tables)
+        moved["HiroshimaSpecies.json"].extend(
+            row for row in moved["HakodateSpecies.json"] if row["name"] == "Sebastes nudus"
+        )
+        moved["HakodateSpecies.json"] = [
+            row for row in moved["HakodateSpecies.json"] if row["name"] != "Sebastes nudus"
+        ]
+        rejects(moved)
+
+        rejects(tables, {})
+        # Unregistered names with unusual spellings added to the source must be rejected.
+        for extra in ("Sebastes nudus sp.", "Foo bar-baz", "Missing species"):
+            with self.subTest(extra=extra):
+                rejects(tables, {**guild_refs, extra: {"Gastropoda"}})
+                rejects(tables, guild_refs, isoya_names | {extra})
 
     def test_cedar_meshes_and_shoots_have_valid_geometry_indices(self) -> None:
         for filename in ("sugi.json", "sugiFar.json"):
