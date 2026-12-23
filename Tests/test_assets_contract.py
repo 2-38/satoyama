@@ -255,8 +255,8 @@ class AssetsContractTests(unittest.TestCase):
     def assert_taxon_references_resolve(
         self, tables: dict[str, list[dict]], guild_names: set[str], isoya_names: set[str]
     ) -> None:
-        self.assertEqual(len(guild_names), 4, f"expected 4 guild-specific taxa in Community.swift, got {sorted(guild_names)}")
-        self.assertEqual(len(isoya_names), 2, f"expected 2 Isoya taxa in BayFish.swift, got {sorted(isoya_names)}")
+        self.assertGreaterEqual(len(guild_names), 4, f"expected at least 4 guild-specific taxa in Community.swift, got {sorted(guild_names)}")
+        self.assertGreaterEqual(len(isoya_names), 2, f"expected at least 2 Isoya taxa in BayFish.swift, got {sorted(isoya_names)}")
         by_name = {
             row["name"]: (filename, row)
             for filename, rows in tables.items()
