@@ -14,6 +14,61 @@ MODERN_META = {
 }
 
 
+def _is_exact_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _same_json_id(actual, expected):
+    if expected is None:
+        return actual is None
+    if _is_exact_int(expected):
+        return _is_exact_int(actual) and actual == expected
+    if isinstance(expected, str):
+        return isinstance(actual, str) and actual == expected
+    return type(actual) is type(expected) and actual == expected
+
+
+def _split_lf_lines(text):
+    if not text:
+        return []
+    if text.endswith("\n"):
+        text = text[:-1]
+    return text.split("\n")
+
+
+def _require_error_reply(reply, label, req_id, code):
+    if (not isinstance(reply, dict)
+            or reply.get("jsonrpc") != "2.0"
+            or "id" not in reply
+            or not _same_json_id(reply["id"], req_id)
+            or "result" in reply):
+        raise SystemExit(
+            f"{label}: expected jsonrpc 2.0 error id={req_id!r} code={code}, got {reply!r}"
+        )
+    error = reply.get("error")
+    if (not isinstance(error, dict)
+            or not _is_exact_int(error.get("code"))
+            or error["code"] != code
+            or not isinstance(error.get("message"), str)):
+        raise SystemExit(
+            f"{label}: expected jsonrpc 2.0 error id={req_id!r} code={code}, got {reply!r}"
+        )
+    return error
+
+
+def _require_result_reply(reply, label, req_id):
+    if (not isinstance(reply, dict)
+            or reply.get("jsonrpc") != "2.0"
+            or "id" not in reply
+            or not _same_json_id(reply["id"], req_id)
+            or "error" in reply
+            or not isinstance(reply.get("result"), dict)):
+        raise SystemExit(
+            f"{label}: expected jsonrpc 2.0 result object id={req_id!r}, got {reply!r}"
+        )
+    return reply["result"]
+
+
 def run_cli(exe, *args):
     return subprocess.run([str(exe), *args], capture_output=True, text=True, timeout=15)
 
@@ -32,16 +87,36 @@ def run_mcp(exe, lines):
     )
     if proc.returncode != 0:
         raise SystemExit(f"mcp exited with {proc.returncode}: {proc.stderr}")
-    return [json.loads(row) for row in proc.stdout.splitlines()]
+    replies = []
+    for idx, row in enumerate(_split_lf_lines(proc.stdout)):
+        try:
+            decoded = json.loads(row)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"mcp reply[{idx}]: invalid JSON: {row!r}") from exc
+        if not isinstance(decoded, dict):
+            raise SystemExit(f"mcp reply[{idx}]: expected JSON object, got {decoded!r}")
+        replies.append(decoded)
+    return replies
 
 
 def has_expected_tools(entries):
-    names = [entry["name"] for entry in entries]
+    if not isinstance(entries, list):
+        return False
+    names = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return False
+        name = entry.get("name")
+        if not isinstance(name, str):
+            return False
+        names.append(name)
     return len(names) == len(EXPECTED_TOOLS) and set(names) == EXPECTED_TOOLS
 
 
 def check_feedback(text):
-    if "https://kan.2-38.com/feedback" not in text or "kandotrun/satoyama" not in text:
+    if (not isinstance(text, str)
+            or "https://kan.2-38.com/feedback" not in text
+            or "kandotrun/satoyama" not in text):
         raise SystemExit(f"missing project or feedback destination: {text!r}")
 
 
@@ -51,11 +126,14 @@ def check_help(exe):
         proc = run_cli(exe, *args)
         if proc.returncode != 0:
             raise SystemExit(f"help {args}: expected exit 0, got {proc.returncode}")
-        lines = proc.stdout.splitlines()
+        lines = _split_lf_lines(proc.stdout)
         if len(lines) != 2 or not lines[0].startswith("satoyama observe | satoyama mcp"):
             raise SystemExit(f"help {args}: unexpected output {proc.stdout!r}")
         check_feedback(lines[0])
-        tools = json.loads(lines[1])
+        try:
+            tools = json.loads(lines[1])
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"help {args}: invalid tools JSON {lines[1]!r}") from exc
         if not has_expected_tools(tools):
             raise SystemExit(f"help {args}: unexpected tools {tools}")
         checks += 1
@@ -85,8 +163,14 @@ def check_cli_errors(exe):
         proc = run_cli(exe, *args)
         if proc.returncode != 2:
             raise SystemExit(f"{args}: expected exit 2, got {proc.returncode}, out={proc.stdout!r}")
-        reply = json.loads(proc.stdout)
-        if reply.get("ok") is not False or fragment not in reply.get("error", ""):
+        try:
+            reply = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"{args}: invalid error JSON {proc.stdout!r}") from exc
+        if (not isinstance(reply, dict)
+                or reply.get("ok") is not False
+                or not isinstance(reply.get("error"), str)
+                or fragment not in reply["error"]):
             raise SystemExit(f"{args}: unexpected error payload {reply!r}")
     return len(cases)
 
@@ -131,35 +215,43 @@ def check_mcp_protocol(exe):
         (11, 11, -32602),
         (12, 12, -32602),
     ]
+    errors = {}
     for idx, req_id, code in expected_errors:
-        r = replies[idx]
-        if r.get("id") != req_id or r.get("error", {}).get("code") != code:
-            raise SystemExit(f"reply[{idx}]: expected id={req_id} code={code}, got {r}")
+        errors[idx] = _require_error_reply(replies[idx], f"reply[{idx}]", req_id, code)
         checks += 1
 
-    neg = replies[5]["error"]["data"]
-    if neg.get("supported") != ["2026-07-28"] or neg.get("requested") != "2100-01-01":
-        raise SystemExit(f"unexpected version negotiation data: {neg}")
+    neg = errors[5].get("data")
+    if (not isinstance(neg, dict)
+            or neg.get("supported") != ["2026-07-28"]
+            or neg.get("requested") != "2100-01-01"):
+        raise SystemExit(f"unexpected version negotiation data: {neg!r}")
     checks += 1
 
-    discover = replies[6]["result"]
-    server = discover["_meta"]["io.modelcontextprotocol/serverInfo"]
-    check_feedback(server.get("description", ""))
+    discover = _require_result_reply(replies[6], "reply[6]", 6)
+    meta = discover.get("_meta")
+    server = meta.get("io.modelcontextprotocol/serverInfo") if isinstance(meta, dict) else None
+    if not isinstance(server, dict):
+        raise SystemExit(f"unexpected server/discover serverInfo: {discover!r}")
+    check_feedback(server.get("description"))
     if (discover.get("supportedVersions") != ["2026-07-28"]
             or discover.get("cacheScope") != "private"
-            or discover.get("ttlMs") != 0
+            or not _is_exact_int(discover.get("ttlMs"))
+            or discover["ttlMs"] != 0
             or discover.get("resultType") != "complete"):
         raise SystemExit(f"unexpected server/discover result: {discover}")
     checks += 1
 
-    listing = replies[7]["result"]
-    if (not has_expected_tools(listing["tools"])
+    listing = _require_result_reply(replies[7], "reply[7]", 7)
+    if (not has_expected_tools(listing.get("tools"))
             or listing.get("cacheScope") != "private"
-            or listing.get("ttlMs") != 0):
+            or not _is_exact_int(listing.get("ttlMs"))
+            or listing["ttlMs"] != 0
+            or listing.get("resultType") != "complete"):
         raise SystemExit(f"unexpected modern tools/list result: {listing}")
     checks += 1
 
-    if replies[8]["result"].get("resultType") != "complete":
+    ping = _require_result_reply(replies[8], "reply[8]", 8)
+    if ping.get("resultType") != "complete":
         raise SystemExit(f"unexpected modern ping result: {replies[8]}")
     checks += 1
 
@@ -172,14 +264,17 @@ def check_mcp_protocol(exe):
     ])
     if len(legacy) != 4:
         raise SystemExit(f"expected 4 legacy replies, got {len(legacy)}")
-    if legacy[0]["result"].get("protocolVersion") != "2025-11-25":
+    init_result = _require_result_reply(legacy[0], "legacy[0]", 1)
+    if init_result.get("protocolVersion") != "2025-11-25":
         raise SystemExit(f"unexpected legacy initialize: {legacy[0]}")
-    check_feedback(legacy[0]["result"]["serverInfo"].get("description", ""))
-    if legacy[1].get("error", {}).get("code") != -32602:
-        raise SystemExit(f"expected -32602 for list params in legacy session, got {legacy[1]}")
-    if "result" not in legacy[2]:
-        raise SystemExit(f"expected ok ping with null params, got {legacy[2]}")
-    if not has_expected_tools(legacy[3]["result"]["tools"]):
+    server_info = init_result.get("serverInfo")
+    if not isinstance(server_info, dict):
+        raise SystemExit(f"unexpected legacy serverInfo: {legacy[0]}")
+    check_feedback(server_info.get("description"))
+    _require_error_reply(legacy[1], "legacy[1]", 2, -32602)
+    _require_result_reply(legacy[2], "legacy[2]", 3)
+    legacy_listing = _require_result_reply(legacy[3], "legacy[3]", 4)
+    if not has_expected_tools(legacy_listing.get("tools")):
         raise SystemExit(f"unexpected legacy tools/list: {legacy[3]}")
     checks += 4
     return checks
