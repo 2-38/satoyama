@@ -6,9 +6,20 @@ import copy
 import json
 import math
 from pathlib import Path
+import re
 import unittest
 
-ASSETS_DIR = Path(__file__).resolve().parents[1] / "Assets"
+REPO_DIR = Path(__file__).resolve().parents[1]
+ASSETS_DIR = REPO_DIR / "Assets"
+SOURCES_DIR = REPO_DIR / "Sources"
+
+# Taxon.guild (Sources/Community.swift) only gives these groups the special
+# guilds below when they are one of the named taxa, so each name must stay in
+# a table with a group that reaches that branch.
+SPECIAL_GUILD_GROUPS = {
+    "Malacostraca", "Gastropoda", "Elasmobranchii", "Cephalopoda", "Staurozoa",
+}
+UNCLASSIFIED_GROUP = "unclassified"
 
 # Fixed 288x144 grid uploaded by Sources/Atlas.swift (Atlas.tile) and indexed
 # with a 288-column stride by Sources/Coast.swift (BayRelief).
@@ -231,6 +242,89 @@ class AssetsContractTests(unittest.TestCase):
                     self.assertNotIn(row["name"], seen_names, f"duplicate species name in {filename}: {row['name']}")
                     seen_ids.add(row["id"])
                     seen_names.add(row["name"])
+
+    @staticmethod
+    def swift_taxon_literals(filename: str, *patterns: str) -> set[str]:
+        source = (SOURCES_DIR / filename).read_text(encoding="utf-8")
+        names: set[str] = set()
+        for pattern in patterns:
+            for match in re.finditer(pattern, source):
+                names.update(re.findall(r'"([A-Z][a-z]+ [a-z]+)"', match.group(0)))
+        return names
+
+    def assert_taxon_references_resolve(
+        self, tables: dict[str, list[dict]], guild_names: set[str], isoya_names: set[str]
+    ) -> None:
+        self.assertEqual(len(guild_names), 4, f"expected 4 guild-specific taxa in Community.swift, got {sorted(guild_names)}")
+        self.assertEqual(len(isoya_names), 2, f"expected 2 Isoya taxa in BayFish.swift, got {sorted(isoya_names)}")
+        by_name = {
+            row["name"]: (filename, row)
+            for filename, rows in tables.items()
+            for row in rows
+        }
+        for name in sorted(guild_names | isoya_names):
+            self.assertTrue(name in by_name, f"{name} is named in Sources/ but missing from every regional species table")
+        for name in sorted(guild_names):
+            row = by_name[name][1]
+            self.assertIn(
+                row["group"],
+                SPECIAL_GUILD_GROUPS | {UNCLASSIFIED_GROUP},
+                f"{name} has group {row['group']!r}, so its Taxon.guild special case is unreachable",
+            )
+        # Isoya.visible looks the taxon up in w.community.taxa for the coastal
+        # (Hakodate) village and silently hides the fish when it is absent.
+        north = {row["name"] for row in tables["HakodateSpecies.json"]}
+        for name in sorted(isoya_names):
+            self.assertTrue(name in north, f"Isoya taxon {name} must be in HakodateSpecies.json")
+
+    def test_species_named_in_swift_sources_exist_in_regional_tables(self) -> None:
+        tables = {
+            filename: self.load_asset(filename)
+            for filename in ("HiroshimaSpecies.json", "HakodateSpecies.json")
+        }
+        guild_names = self.swift_taxon_literals(
+            "Community.swift",
+            r'name==\"[^"]+\"(?:\s*\|\|\s*name==\"[^"]+\")*',
+            r'\[(?:"[^"]+",?)+\]\.contains\(name\)',
+        )
+        isoya_names = self.swift_taxon_literals("BayFish.swift", r'var taxon:String \{[^\n]*\}')
+        self.assert_taxon_references_resolve(tables, guild_names, isoya_names)
+
+    def test_taxon_reference_contract_rejects_missing_or_unreachable_taxa(self) -> None:
+        tables = {
+            filename: self.load_asset(filename)
+            for filename in ("HiroshimaSpecies.json", "HakodateSpecies.json")
+        }
+        guild_names = {"Karaftohelix gainesi", "Armadillidium vulgare", "Sebastes nudus", "Physiculus japonicus"}
+        isoya_names = {"Physiculus japonicus", "Sebastes nudus"}
+        self.assert_taxon_references_resolve(tables, guild_names, isoya_names)
+
+        removed = copy.deepcopy(tables)
+        removed["HakodateSpecies.json"] = [
+            row for row in removed["HakodateSpecies.json"] if row["name"] != "Sebastes nudus"
+        ]
+        with self.assertRaises(AssertionError):
+            self.assert_taxon_references_resolve(removed, guild_names, isoya_names)
+
+        regrouped = copy.deepcopy(tables)
+        for row in regrouped["HakodateSpecies.json"]:
+            if row["name"] == "Physiculus japonicus":
+                row["group"] = "Actinopterygii"
+        with self.assertRaises(AssertionError):
+            self.assert_taxon_references_resolve(regrouped, guild_names, isoya_names)
+
+        moved = copy.deepcopy(tables)
+        moved["HiroshimaSpecies.json"].extend(
+            row for row in moved["HakodateSpecies.json"] if row["name"] == "Sebastes nudus"
+        )
+        moved["HakodateSpecies.json"] = [
+            row for row in moved["HakodateSpecies.json"] if row["name"] != "Sebastes nudus"
+        ]
+        with self.assertRaises(AssertionError):
+            self.assert_taxon_references_resolve(moved, guild_names, isoya_names)
+
+        with self.assertRaises(AssertionError):
+            self.assert_taxon_references_resolve(tables, set(), isoya_names)
 
     def test_cedar_meshes_and_shoots_have_valid_geometry_indices(self) -> None:
         for filename in ("sugi.json", "sugiFar.json"):
