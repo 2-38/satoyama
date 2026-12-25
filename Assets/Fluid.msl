@@ -1,4 +1,6 @@
-// Real-time 256x256 virtual-pipe shallow-water simulation and surface shaders.
+// Real-time 256x256 virtual-pipe shallow-water simulation, crystal-clear mountain-stream
+// optics (Beer-Lambert + Snell refraction + dual-layer caustics + organic lacy foam),
+// 3D parabolic waterfall curtains, plunge-pool mist/spray, and sunlit summer forest motes.
 // Coupled with TerrainSculpt ([-32, 32] m, 0.25 m cell spacing).
 
 struct FluidParams {
@@ -121,8 +123,6 @@ kernel void fluidIntegrateCS(
     }
 
     // Upstream north river headwater reservoir (z in [24.5, 31.4]):
-    // maintains a steady mountain-stream hydraulic head (~+0.20 m, safely below the +0.56 m meadow)
-    // so carved channels, waterfalls, and split-flow riffles stay continuously supplied!
     if (p.y >= 24.5 && p.y <= 31.4 && bankD < 2.2) {
         float targetSurface = min(0.32, max(b0 + 0.34, 0.16 + 0.05 * fp.riverFlow));
         float curSurface = b0 + h1;
@@ -170,8 +170,15 @@ kernel void fluidIntegrateCS(
     float2 bedGrad = float2(bR - bL, bT - bB) / (2.0 * fp.dx);
     float slope = length(bedGrad);
 
+    // Active waterfall inflow ONLY where water physically pours from a higher cell (large flux inN).
+    float dropL = max(0.0, bL - b0) * smoothstep(0.0015, 0.012, inL);
+    float dropR = max(0.0, bR - b0) * smoothstep(0.0015, 0.012, inR);
+    float dropB = max(0.0, bB - b0) * smoothstep(0.0015, 0.012, inB);
+    float dropT = max(0.0, bT - b0) * smoothstep(0.0015, 0.012, inT);
+    float uphillDrop = max(max(dropL, dropR), max(dropB, dropT));
+
     float4 prevState = stateIn.read(gid);
-    float2 vel = mix(prevState.xy, float2(vx, vz), h1 > 0.002 ? 0.42 : 0.75);
+    float2 vel = mix(prevState.xy, float2(vx, vz), h1 > 0.002 ? 0.44 : 0.75);
     float speed = length(vel);
     float downhill = max(0.0, dot(vel, -bedGrad));
 
@@ -186,30 +193,33 @@ kernel void fluidIntegrateCS(
     float2 vB = stateIn.read(gB).xy;
     float2 vT = stateIn.read(gT).xy;
     float divV = ((vR.x - vL.x) + (vT.y - vB.y)) / (2.0 * fp.dx);
-    float plunge = max(0.0, -divV) * smoothstep(0.015, 0.14, h1);
+    float plunge = max(0.0, -divV) * smoothstep(0.018, 0.16, h1);
 
-    float wetMask = smoothstep(0.008, 0.036, h1);
-    float fallGen = smoothstep(0.24, 0.82, slope) * smoothstep(0.10, 0.55, downhill) * wetMask;
-    float rushGen = smoothstep(0.72, 1.65, speed) * wetMask;
-    float plungeGen = smoothstep(0.30, 1.15, plunge) * wetMask;
-    float foamGen = (fallGen * 2.8 + rushGen * 1.15 + plungeGen * 1.45) * fp.dt;
+    float wetMask = smoothstep(0.008, 0.042, h1);
+    float fallGen = max(
+        smoothstep(0.36, 0.95, slope) * smoothstep(0.24, 0.85, downhill) * wetMask,
+        smoothstep(0.08, 0.24, uphillDrop)
+    );
+    float rushGen = smoothstep(0.88, 1.85, speed) * wetMask;
+    float plungeGen = smoothstep(0.45, 1.35, plunge) * wetMask;
+    float foamGen = (fallGen * 2.8 + rushGen * 0.85 + plungeGen * 1.45) * fp.dt;
 
-    float foam = advectedFoam * exp(-fp.foamDecay * fp.dt) + foamGen;
-    foam = h1 > 0.004 ? saturate(foam) : 0.0;
+    float foam = advectedFoam * exp(-(fp.foamDecay * 1.15) * fp.dt) + foamGen;
+    foam = (h1 > 0.005 || uphillDrop > 0.06) ? saturate(foam) : 0.0;
 
-    // Wetness saturates underwater, wicks slightly along shore, dries slowly when exposed.
+    // Wetness saturates underwater and on waterfall rock faces, wicks gently along shore.
     float prevWet = fluidSanitize(prevState.w);
     float hNear = max(max(depthIn.read(gL).x, depthIn.read(gR).x),
                       max(depthIn.read(gB).x, depthIn.read(gT).x));
     float wetNear = max(max(stateIn.read(gL).w, stateIn.read(gR).w),
                         max(stateIn.read(gB).w, stateIn.read(gT).w));
     float wet = prevWet;
-    if (h1 > 0.0035) {
+    if (h1 > 0.003 || uphillDrop > 0.05) {
         wet = 1.0;
     } else if (hNear > 0.010) {
         wet = max(wet, 0.90);
     } else {
-        float wick = max(0.0, wetNear - 0.14) * 0.86;
+        float wick = max(0.0, wetNear - 0.15) * 0.85;
         wet = max(wick, max(0.0, wet - fp.wetDecay * fp.dt));
     }
     wet = saturate(max(wet, fp.rain * 0.52));
@@ -219,7 +229,7 @@ kernel void fluidIntegrateCS(
     infoOut.write(float4(h1, wet, delta, foam), gid);
 }
 
-// --- Dynamic Shallow-Water Surface Rendering ---
+// --- Dynamic Shallow-Water Surface & True 3D Leaping Waterfall Curtain ---
 
 struct FluidVert {
     float4 position [[position]];
@@ -227,6 +237,7 @@ struct FluidVert {
     float3 normal;
     float4 kin;   // (vx, vz, depth, foam)
     float2 grad;  // bedGrad (db/dx, db/dz)
+    float2 extra; // (curtainMask, crestBlend)
 };
 
 inline float2 fluidWorldToUV(float2 q) {
@@ -280,12 +291,92 @@ vertex FluidVert fluidVS(
 
     float3 surfN = normalize(float3(-(wR - wL) / 0.5, 1.0, -(wT - wB) / 0.5));
     float2 bedGrad = float2(bR - bL, bT - bB) / 0.5;
+    float bedSlope = length(bedGrad);
+    float2 fallDir = bedSlope > 0.02 ? (-bedGrad / bedSlope) : float2(0.0, -1.0);
 
-    // Critical: dry shoreline vertices stay horizontal at the wet neighbor's water plane
-    // tucked cleanly into the bank, NEVER climbing up a steep dry cliff.
-    float y;
-    if (h0 > 0.003) {
-        y = H0 + 0.003;
+    // STRICT Waterfall Curtain Detection:
+    // NEVER triggers on calm riverbanks or gravel mounds (where uphill flow toward the water is 0).
+    // ONLY triggers on steep drops (bedSlope > 0.40) where water is actively spilling downhill
+    // from an elevated wet lip (positive velocity dot fallDir > 0.30)!
+    float curtain = 0.0;
+    float crestBlend = 0.0;
+    float2 cascadeVel = st.xy;
+    float cascadeFoam = st.z;
+    float lipSurfY = H0;
+    float bestDrop = 0.0;
+
+    if (bedSlope > 0.38) {
+        float2 upDir = -fallDir;
+        float upScore = 0.0;
+        float2 upVelBest = st.xy;
+        float upFoamBest = st.z;
+
+        // Probe up to 6 cells uphill along the cliff so even a tall 1.2m waterfall face stays
+        // covered by one continuous parabolic water curtain leaping clear of the 0.5m terrain mesh!
+        for (int step = 1; step <= 6; ++step) {
+            float2 probeUV = clamp(uv + upDir * (float(step) * texel * 1.1), float2(0.002), float2(0.998));
+            float bUp = terrain.sample(linearS, probeUV, level(0.0)).x;
+            float hUp = max(0.0, depthMap.sample(linearS, probeUV, level(0.0)).x);
+            float4 stUp = stateMap.sample(linearS, probeUV, level(0.0));
+            float drop = bUp - b0;
+            // CRITICAL: require genuine downhill velocity spilling over the lip
+            // (calm banks have spill <= 0 so they never trigger false snow-banks!).
+            float spill = dot(stUp.xy, fallDir);
+            float activeLip = smoothstep(0.08, 0.34, drop)
+                            * smoothstep(0.012, 0.050, hUp)
+                            * smoothstep(0.08, 0.52, spill);
+            float reachWeight = 1.0 - float(step - 1) * 0.10;
+            float score = activeLip * reachWeight;
+            if (score > upScore) {
+                upScore = score;
+                upVelBest = stUp.xy;
+                upFoamBest = stUp.z;
+                lipSurfY = bUp + hUp;
+                bestDrop = drop;
+            }
+        }
+
+        float localDown = max(0.0, dot(st.xy, fallDir));
+        float directFall = smoothstep(0.36, 0.95, bedSlope)
+                         * smoothstep(0.16, 0.72, localDown)
+                         * smoothstep(0.005, 0.028, h0);
+        curtain = saturate(max(upScore * smoothstep(0.30, 0.78, bedSlope), directFall));
+        if (curtain > 0.02) {
+            cascadeVel = mix(st.xy, upVelBest + fallDir * (1.5 + 0.8 * curtain), curtain * 0.78);
+            cascadeFoam = max(st.z, upFoamBest * 0.78 + curtain * 0.55);
+            // Crest is near the top lip where water arcs cleanly over before breaking into froth.
+            crestBlend = (1.0 - smoothstep(0.12, 0.52, bestDrop)) * smoothstep(0.015, 0.065, h0);
+        }
+    }
+
+    float3 worldPos;
+    float effDepth = h0;
+    if (curtain > 0.04) {
+        // Parabolic leaping waterfall nappe: pushes 0.34..0.52m clear in front of the 0.5m
+        // SoilGrid cliff triangles so the rocky cliff NEVER z-fights or occludes the falling water!
+        float dropFrac = saturate(bestDrop / 0.95);
+        float archOut = sin(saturate(dropFrac * 0.85 + 0.15) * 3.14159265);
+        float outPush = (0.18 + 0.36 * archOut) * curtain;
+        float upLift = (0.06 + 0.16 * (1.0 - dropFrac)) * curtain;
+        float yBase = max(b0 + max(h0, 0.045), mix(b0 + 0.05, lipSurfY - 0.25 * dropFrac, 0.32 * curtain));
+        float pulse = sin(dot(q, fallDir) * 14.0 - u.time.x * 13.0 + noise(q * 4.5) * 5.0);
+        outPush += 0.024 * curtain * pulse;
+        worldPos = float3(q.x + fallDir.x * outPush, yBase + upLift, q.y + fallDir.y * outPush);
+        float3 curtainN = normalize(float3(fallDir.x * 0.88, 0.36 + 0.42 * crestBlend, fallDir.y * 0.88));
+        surfN = normalize(mix(surfN, curtainN, saturate(curtain * 0.94)));
+        effDepth = max(h0, 0.075 * curtain);
+    } else if (h0 > 0.003) {
+        // Gentle slope clearance prevents 0.5 m SoilGrid diagonal triangles from poking through
+        // the 0.25 m flowing water sheet on steep carved channel shoulders.
+        float slopeClear = 0.055 * smoothstep(0.32, 0.95, bedSlope) * smoothstep(0.012, 0.06, h0);
+        float y = H0 + 0.003 + slopeClear;
+        float speed = length(st.xy);
+        if (h0 > 0.01) {
+            float waveAmp = min(0.010, (0.0016 + 0.0044 * speed)) * smoothstep(0.01, 0.05, h0);
+            float ph = dot(q, float2(5.1, 6.7)) - u.time.x * (3.2 + 2.8 * speed);
+            y += waveAmp * sin(ph);
+        }
+        worldPos = float3(q.x, y, q.y);
     } else {
         float wetSum = 0.0;
         float wetW = 0.0;
@@ -293,33 +384,28 @@ vertex FluidVert fluidVS(
         if (hR > 0.003) { wetSum += HR; wetW += 1.0; }
         if (hB > 0.003) { wetSum += HB; wetW += 1.0; }
         if (hT > 0.003) { wetSum += HT; wetW += 1.0; }
-        if (wetW > 0.0) {
-            y = min(b0 - 0.008, wetSum / wetW - 0.006);
-        } else {
-            y = b0 - 0.025;
-        }
+        float y = wetW > 0.0 ? min(b0 - 0.008, wetSum / wetW - 0.006) : (b0 - 0.025);
+        worldPos = float3(q.x, y, q.y);
     }
 
-    float speed = length(st.xy);
-    float downhill = max(0.0, dot(st.xy, -bedGrad));
-    float fall = smoothstep(0.28, 0.90, length(bedGrad)) * smoothstep(0.08, 0.45, downhill) * smoothstep(0.008, 0.032, h0);
-    if (h0 > 0.01) {
-        float waveAmp = min(0.012, (0.0022 + 0.0055 * speed + 0.008 * fall)) * smoothstep(0.01, 0.05, h0);
-        float ph = dot(q, float2(5.1, 6.7)) - u.time.x * (3.2 + 2.8 * speed);
-        y += waveAmp * sin(ph);
-    }
-
-    float3 worldPos = float3(q.x, y, q.y);
-    return { u.vp * float4(worldPos, 1.0), worldPos, surfN, float4(st.xy, h0, st.z), bedGrad };
+    return {
+        u.vp * float4(worldPos, 1.0),
+        worldPos,
+        surfN,
+        float4(cascadeVel, effDepth, cascadeFoam),
+        bedGrad,
+        float2(curtain, crestBlend)
+    };
 }
 
+// Dual-phase flow-advected wave ripples, delicate lacy foam filigree, and cascading waterfall ribbons.
 inline float4 dynamicFlowRipples(float2 q, float2 vel, float t, float fall) {
     float speed = length(vel);
     float2 dirV = speed > 0.02 ? vel / speed : float2(0.0, -1.0);
-    float2 adv = vel * (0.62 + 0.65 * fall);
+    float2 adv = vel * (0.58 + 0.95 * fall);
 
-    float period = 0.82;
-    float ph0 = fract(t / period + 0.13 * noise(q * 2.2));
+    float period = mix(0.86, 0.42, fall);
+    float ph0 = fract(t / period + 0.14 * noise(q * 2.1));
     float ph1 = fract(ph0 + 0.5);
     float w0 = 1.0 - abs(2.0 * ph0 - 1.0);
 
@@ -327,9 +413,9 @@ inline float4 dynamicFlowRipples(float2 q, float2 vel, float t, float fall) {
     float2 p1 = q - adv * (ph1 - 0.5) + float2(17.3, 9.7);
 
     float2 side = float2(-dirV.y, dirV.x);
-    float stretch = mix(1.0, 0.24, fall);
-    float2 s0 = float2(dot(p0, side) * 11.0, dot(p0, dirV) * 11.0 * stretch);
-    float2 s1 = float2(dot(p1, side) * 11.0, dot(p1, dirV) * 11.0 * stretch);
+    float stretch = mix(0.72, 0.16, fall);
+    float2 s0 = float2(dot(p0, side) * 11.5, dot(p0, dirV) * 11.5 * stretch);
+    float2 s1 = float2(dot(p1, side) * 11.5, dot(p1, dirV) * 11.5 * stretch);
 
     float n0a = noise(s0 * 1.15);
     float n0b = noise(s0 * 2.45 + float2(3.1, 5.7));
@@ -340,21 +426,52 @@ inline float4 dynamicFlowRipples(float2 q, float2 vel, float t, float fall) {
     float2 slope1 = float2(n1a - 0.5, n1b - 0.5);
     float2 slope = mix(slope1, slope0, w0);
 
-    float f0 = 0.40 * noise(s0 * 2.9 + slope0 * 1.6) + 0.36 * noise(s0 * 6.8) + 0.24 * noise(s0 * 14.0);
-    float f1 = 0.40 * noise(s1 * 2.9 + slope1 * 1.6) + 0.36 * noise(s1 * 6.8) + 0.24 * noise(s1 * 14.0);
-    float lace = mix(f1, f0, w0);
+    // Delicate open-work lacy cellular web (lets emerald water shine through the gaps!).
+    float r0a = 1.0 - abs(noise(s0 * 2.6 + slope0 * 2.4) * 2.0 - 1.0);
+    float r0b = 1.0 - abs(noise(s0 * 6.8 - slope0 * 1.7 + float2(4.3, 8.1)) * 2.0 - 1.0);
+    float m0 = noise(s0 * 16.5 + slope0 * 2.8);
+    float l0 = 0.48 * pow(r0a, 3.0) + 0.34 * pow(r0b, 2.6) + 0.18 * pow(m0, 1.8);
 
-    float streak0 = noise(float2(dot(p0, side) * 24.0, dot(p0, dirV) * 3.2));
-    float streak1 = noise(float2(dot(p1, side) * 24.0, dot(p1, dirV) * 3.2));
-    float streaks = mix(streak1, streak0, w0);
+    float r1a = 1.0 - abs(noise(s1 * 2.6 + slope1 * 2.4) * 2.0 - 1.0);
+    float r1b = 1.0 - abs(noise(s1 * 6.8 - slope1 * 1.7 + float2(4.3, 8.1)) * 2.0 - 1.0);
+    float m1 = noise(s1 * 16.5 + slope1 * 2.8);
+    float l1 = 0.48 * pow(r1a, 3.0) + 0.34 * pow(r1b, 2.6) + 0.18 * pow(m1, 1.8);
+    float lace = mix(l1, l0, w0);
+
+    // Long vertical streaming frothy ribbons for waterfall curtains and brisk chutes.
+    float st0a = noise(float2(dot(p0, side) * 22.0 + slope0.x * 1.6, dot(p0, dirV) * 2.2));
+    float st0b = noise(float2(dot(p0, side) * 48.0 - slope0.y * 2.0, dot(p0, dirV) * 5.8));
+    float st1a = noise(float2(dot(p1, side) * 22.0 + slope1.x * 1.6, dot(p1, dirV) * 2.2));
+    float st1b = noise(float2(dot(p1, side) * 48.0 - slope1.y * 2.0, dot(p1, dirV) * 5.8));
+    float streaks = mix(0.60 * st1a + 0.40 * st1b, 0.60 * st0a + 0.40 * st0b, w0);
 
     return float4(slope, lace, streaks);
 }
 
+// Sharp Voronoi-interference sunlit underwater caustic web projected onto the riverbed.
+inline float streamCausticWeb(float2 q, float2 vel, float2 rippleN, float h, float3 sunDir, float t) {
+    float2 refractShift = sunDir.xz / max(0.32, sunDir.y) * min(0.85, h) * 0.72 + rippleN * (0.24 + 0.28 * min(0.6, h));
+    float2 base = q + refractShift;
+    float2 flow = base - vel * (t * 0.22);
+
+    float2 a = flow * 8.4 + float2(t * 0.55, -t * 0.82);
+    float2 b = float2(flow.x * 0.81 - flow.y * 0.59, flow.x * 0.59 + flow.y * 0.81) * 11.2 + float2(-t * 0.74, t * 0.48);
+
+    float w1 = sin(a.x + 1.45 * sin(a.y * 0.92 + t * 1.15)) + cos(a.y + 1.35 * sin(a.x * 0.88 - t * 0.95));
+    float w2 = sin(b.x + 1.30 * cos(b.y * 1.05 - t * 1.32)) + cos(b.y + 1.25 * cos(b.x * 0.94 + t * 1.08));
+
+    float net1 = pow(saturate(1.0 - abs(w1) * 0.58), 5.0);
+    float net2 = pow(saturate(1.0 - abs(w2) * 0.58), 5.0);
+    float fine = pow(saturate(1.0 - abs(sin(flow.x * 23.0 + flow.y * 17.0 - t * 2.4) + cos(flow.x * 16.0 - flow.y * 25.0 + t * 2.1)) * 0.52), 4.5);
+
+    float depthEnv = smoothstep(0.008, 0.055, h) * (1.0 - smoothstep(0.30, 1.45, h));
+    return saturate((net1 * 0.82 + net2 * 0.72 + fine * 0.30) * depthEnv);
+}
+
 inline float3 sculptPreviewTint(float mode) {
-    if (mode > 2.5) return float3(0.20, 0.88, 0.56); // smooth: emerald-mint
-    if (mode > 1.5) return float3(0.96, 0.58, 0.16); // raise: warm terracotta-amber
-    return float3(0.16, 0.72, 0.98);                 // dig: crisp river-cyan
+    if (mode > 2.5) return float3(0.20, 0.88, 0.56);
+    if (mode > 1.5) return float3(0.96, 0.58, 0.16);
+    return float3(0.16, 0.72, 0.98);
 }
 
 fragment half4 fluidFS(
@@ -365,7 +482,8 @@ fragment half4 fluidFS(
     texture2d<float> reflection [[texture(22)]],
     texture2d<float> terrain [[texture(29)]],
     texture2d<float> depthTex [[texture(30)]],
-    depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]])
+    depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]],
+    texture2d<float> underWater [[texture(DETAIL_SLOT(35))]])
 {
     LOAD_BEHIND(bottom)
     float3 p = in.p;
@@ -374,37 +492,40 @@ fragment half4 fluidFS(
     float2 q = p.xz;
     float2 uvGrid = fluidWorldToUV(q);
     float hPix = max(0.0, depthTex.sample(linearS, uvGrid).x);
-    float h = min(in.kin.z, hPix);
-    if (h < 0.0035) discard_fragment();
+    float curtain = saturate(in.extra.x);
+    float crest = saturate(in.extra.y);
+    float h = max(min(in.kin.z, hPix), curtain * 0.068);
+    if (h < 0.0032 && curtain < 0.05) discard_fragment();
 
     float edgeFade = (1.0 - smoothstep(29.6, 31.2, abs(p.x))) * (1.0 - smoothstep(29.6, 31.2, abs(p.z)));
-    float shoreAlpha = smoothstep(0.0035, 0.018, h) * edgeFade;
+    float shoreAlpha = max(smoothstep(0.0032, 0.017, h), smoothstep(0.05, 0.25, curtain)) * edgeFade;
     if (shoreAlpha < 0.01) discard_fragment();
 
     float2 vel = in.kin.xy;
     float speed = length(vel);
-    float simFoam = in.kin.w;
+    float simFoam = saturate(in.kin.w);
     float2 bedGrad = in.grad;
     float bedSlope = length(bedGrad);
     float downhill = max(0.0, dot(vel, -bedGrad));
-    // Waterfall curtain activates ONLY where water actually rushes downhill over a step!
-    float fall = smoothstep(0.26, 0.85, bedSlope) * smoothstep(0.06, 0.42, downhill) * smoothstep(0.010, 0.042, h);
+    float slopeFall = smoothstep(0.42, 1.02, bedSlope) * smoothstep(0.32, 0.95, downhill) * smoothstep(0.010, 0.042, h);
+    float fall = saturate(max(curtain, slopeFall));
+
     float t = u.time.x;
     float day = u.sun.w;
     float rain = u.time.y;
 
     float3 view = normalize(u.eye.xyz - p);
     float dist = distance(p, u.eye.xyz);
-    float close = 1.0 - smoothstep(7.0, 34.0, dist);
+    float close = 1.0 - smoothstep(8.0, 36.0, dist);
 
     float4 ripples = dynamicFlowRipples(q, vel, t, fall);
-    float rippleGain = (0.16 + 0.18 * saturate(speed * 0.85) + 0.16 * simFoam + 0.15 * fall) * close;
+    float rippleGain = (0.14 + 0.16 * saturate(speed * 0.85) + 0.14 * simFoam + 0.24 * fall) * close;
 
     float3 baseN = normalize(in.normal);
     float2 cap = float2(
-        sin(q.x * 23.0 + q.y * 19.0 - t * 5.2 + ripples.z * 3.0),
-        cos(q.x * 17.0 - q.y * 27.0 + t * 4.7)
-    ) * (0.03 + 0.05 * saturate(speed)) * close;
+        sin(q.x * 24.0 + q.y * 18.0 - t * 5.6 + ripples.z * 3.4),
+        cos(q.x * 16.0 - q.y * 28.0 + t * 5.0)
+    ) * (0.025 + 0.045 * saturate(speed)) * close;
 
     float3 n = normalize(baseN + float3(ripples.x * rippleGain + cap.x, 0.0, ripples.y * rippleGain + cap.y));
     float nv = saturate(dot(n, view));
@@ -417,62 +538,121 @@ fragment half4 fluidFS(
     float2 rr = uv + normalProj * mix(0.14, 0.04, saturate(dist / 18.0));
     float reflEdge = smoothstep(-0.01, 0.045, min(min(rr.x, rr.y), min(1.0 - rr.x, 1.0 - rr.y)));
     float3 envSky = sky(reflect(-view, n), u);
-    float3 glint = mix(envSky, reflection.sample(linearS, clamp(rr, 0.0, 1.0)).rgb, reflEdge * (1.0 - fall * 0.85));
-    glint *= float3(0.84, 0.90, 0.86);
+    float3 glint = mix(envSky, reflection.sample(linearS, clamp(rr, 0.0, 1.0)).rgb, reflEdge * (1.0 - fall * 0.88));
+    glint *= float3(0.86, 0.93, 0.88);
 
     VistaWeather vw = vistaWeather(u);
     float sun = sunlight(p, n, 0.012, shadows, fineShade, u) * cloudDapple(p, u, vw);
+    float summer = u.fluid.y;
+    if (summer > 0.05 && vw.directClear > 0.15) {
+        float2 dapQ = q * 0.62 + float2(0.04, -0.02) * t;
+        float dap = noise(dapQ) * 0.62 + noise(dapQ * 2.35 - float2(0.06, 0.05) * t) * 0.38;
+        float canopyMask = smoothstep(0.7, 3.6, fluidBankDist(q));
+        sun *= mix(1.0, 0.68 + 0.44 * smoothstep(0.28, 0.72, dap), summer * canopyMask * 0.58);
+    }
     float sunWater = sun * vw.directClear;
 
-    // Clear emerald mountain-stream Beer-Lambert optics over the submerged pebble bed.
-    float optical = min(2.2, h / max(0.55, sqrt(0.42 + 0.58 * nv * nv)));
-    float3 transmit = exp(-float3(1.88, 0.84, 0.80) * optical);
-    float3 scatter = mix(float3(0.022, 0.225, 0.190), float3(0.09, 0.34, 0.30), fall * 0.72);
-    scatter *= mix(float3(1.0), float3(1.10, 0.92, 0.82), vw.lowSun * (1.0 - vw.overcast * 0.7));
-    scatter = mix(scatter, scatter * float3(0.84, 0.90, 0.95), vw.overcast * 0.45);
-    float3 tint = (1.0 - transmit) * scatter * (0.38 + 0.62 * sunWater) * (0.12 + day);
-
-    // Bright velocity-advected caustics shimmering across shallow pebble beds.
-    float caustic = 0.0;
-    if (close > 0.01 && fall < 0.65) {
-        float2 cUV = q - vel * (t * 0.24);
-        float c1 = sin(16.0 * cUV.x + 11.0 * cUV.y + ripples.z * 5.4 - t * 2.3);
-        float c2 = sin(13.0 * cUV.x - 18.0 * cUV.y + ripples.x * 4.6 + t * 1.9);
-        caustic = pow(saturate(1.0 - abs(c1 + c2) * 0.44), 4.5) * (1.0 - smoothstep(0.08, 0.95, h));
+    // True Snell refraction of the submerged pebble riverbed using bedImage (DETAIL_SLOT(35)).
+    float3 bed = min(float3(bottom.rgb), float3(1.15));
+    if (underWater.get_width() > 64 && fall < 0.50 && close > 0.02) {
+        float2 screenUV = in.position.xy / u.screen.xy;
+        float3 refr = refract(-view, n, 0.75019);
+        float travel = min(0.55, h) / max(0.36, -refr.y);
+        float3 hit = p + refr * (travel * 0.62);
+        float4 hitClip = u.vp * float4(hit, 1.0);
+        float2 hitUV = hitClip.xy / max(0.001, hitClip.w) * float2(0.5, -0.5) + 0.5;
+        float2 deltaUV = hitUV - screenUV;
+        float maxShift = 0.040 * smoothstep(0.01, 0.14, h);
+        float shiftLen = length(deltaUV);
+        if (shiftLen > maxShift) deltaUV *= maxShift / shiftLen;
+        float2 border = min(screenUV, 1.0 - screenUV);
+        float edgeGuard = smoothstep(0.0, 0.055, min(border.x, border.y));
+        float2 sampleUV = clamp(screenUV + deltaUV * edgeGuard * (1.0 - fall), float2(0.001), float2(0.999));
+        float hAtHit = depthTex.sample(linearS, fluidWorldToUV(hit.xz)).x;
+        float validRefr = smoothstep(0.006, 0.028, hAtHit) * edgeGuard * close * (1.0 - fall * 1.5);
+        if (validRefr > 0.01) {
+            float3 refrCol = min(underWater.sample(linearS, sampleUV).rgb, float3(1.25));
+            bed = mix(bed, refrCol, saturate(validRefr));
+        }
     }
 
-    float3 bed = min(float3(bottom.rgb), float3(0.94));
-    float3 water = bed * transmit * (1.0 + 0.85 * sunWater * caustic * close) + tint;
+    // Physical Beer-Lambert mountain-stream absorption:
+    // Crystal-clear over shallow pebbles (0..0.25m), rich luminous emerald in deeper pools (>0.5m).
+    float optical = min(2.6, h / max(0.48, sqrt(0.36 + 0.64 * nv * nv)));
+    float3 sigma = float3(2.42, 0.58, 0.74);
+    float3 transmit = exp(-sigma * optical);
 
-    float fresnel = 0.028 + 0.94 * pow(1.0 - nv, 4.4);
-    float3 color = mix(water, glint, fresnel * (1.0 - fall * 0.42));
+    float3 deepScatter = mix(float3(0.009, 0.095, 0.076), float3(0.036, 0.235, 0.195), fall * 0.85);
+    deepScatter += float3(0.014, 0.165, 0.130) * crest * (0.45 + 0.55 * sunWater);
+    deepScatter *= mix(float3(1.0), float3(1.10, 0.92, 0.82), vw.lowSun * (1.0 - vw.overcast * 0.7));
+    deepScatter = mix(deepScatter, deepScatter * float3(0.84, 0.90, 0.95), vw.overcast * 0.45);
+    float3 tint = (1.0 - transmit) * deepScatter * (0.42 + 0.58 * sunWater) * (0.12 + day);
 
-    // Whitewater foam: lacy rapids, breach surges, waterfall curtain streaks & brisk obstacle collars.
-    float foamMask = smoothstep(0.38, 0.74, ripples.z + 0.30 * simFoam) * smoothstep(0.08, 0.58, simFoam);
-    float curtainFoam = fall * smoothstep(0.14, 0.68, ripples.w + 0.36 * simFoam + 0.20 * saturate(speed));
-    float collar = smoothstep(0.06, 0.012, h) * smoothstep(0.55, 1.35, speed) * smoothstep(0.42, 0.78, ripples.z);
-    float totalFoam = saturate(max(foamMask * 0.90, curtainFoam * 1.15) + collar * 0.40);
+    // Crisp sunlight caustics dancing on submerged pebbles and sand.
+    float caustic = 0.0;
+    if (close > 0.01 && fall < 0.50) {
+        caustic = streamCausticWeb(q, vel, n.xz, h, u.sun.xyz, t);
+    }
+
+    float3 litBed = bed * transmit * (1.0 + 1.55 * sunWater * caustic * close);
+    litBed += float3(0.22, 0.29, 0.19) * sunWater * day * caustic * transmit * close * 0.48;
+    float3 water = litBed + tint;
+
+    // Translucent jewel-emerald waterfall body peeking through frothy cascading whitewater ribbons.
+    if (fall > 0.04) {
+        float3 emeraldCore = float3(0.048, 0.30, 0.24) * (0.45 + 0.65 * sunWater) * (0.14 + day);
+        float backGlow = pow(saturate(dot(-view, u.sun.xyz)), 3.0) * sunWater * day;
+        emeraldCore += float3(0.09, 0.36, 0.29) * backGlow * (0.45 + 0.55 * crest);
+        water = mix(water, emeraldCore, saturate(fall * (0.58 + 0.28 * crest)));
+    }
+
+    float fresnel = 0.020 + 0.95 * pow(1.0 - nv, 4.8);
+    fresnel *= mix(0.68, 1.0, smoothstep(0.04, 0.26, h));
+    float3 color = mix(water, glint, fresnel * (1.0 - fall * 0.55));
+
+    // --- Organic Multi-Scale Velocity-Advected Lacy Foam & Cascading Waterfall Ribbons ---
+    // Calm water and quiet riverbanks stay 100% crystal-clear (zero solid white snow-banks!).
+    float foamDrive = smoothstep(0.16, 0.78, simFoam) * smoothstep(0.22, 0.85, speed + simFoam * 0.65);
+    float laceWeb = smoothstep(0.30, 0.72, ripples.z + 0.18 * simFoam) * foamDrive;
+    float streakTrail = smoothstep(0.48, 0.82, ripples.w + 0.14 * simFoam) * foamDrive * smoothstep(0.45, 1.25, speed);
+
+    // Cascading vertical frothy ribbons down true waterfall curtains (translucent emerald crest -> lacy froth).
+    float crestClear = crest * 0.65;
+    float ribbonMain = smoothstep(0.22 + crestClear * 0.26, 0.74, ripples.w + 0.28 * fall + 0.18 * simFoam);
+    float ribbonLace = smoothstep(0.28, 0.76, ripples.z * 0.60 + ripples.w * 0.45 + 0.14 * fall);
+    float curtainFoam = fall * saturate(ribbonMain * 0.84 + ribbonLace * 0.38 + (1.0 - crest) * 0.16);
+
+    // Subtle delicate froth around brisk split-flow obstacles / raised gravel bars (never a thick snow ring!).
+    float collar = smoothstep(0.042, 0.008, h) * smoothstep(0.58, 1.45, speed) * smoothstep(0.38, 0.74, ripples.z) * 0.42;
+
+    float totalFoam = saturate(max(laceWeb * 0.66 + streakTrail * 0.28, curtainFoam * 0.96) + collar);
 
     if (totalFoam > 0.002) {
-        float3 foamTint = mix(float3(0.90, 0.95, 0.96), float3(0.66, 0.72, 0.76), vw.overcast * 0.6);
-        foamTint *= mix(float3(1.0), float3(1.08, 0.94, 0.84), vw.lowSun * (1.0 - vw.overcast * 0.7));
-        float lit = (0.46 + 0.54 * sunWater) * (0.10 + day);
-        float boost = 1.0 + 0.26 * fall * sunWater;
-        color = mix(color, foamTint * lit * boost, totalFoam);
+        float3 foamShade = mix(float3(0.54, 0.68, 0.70), float3(0.46, 0.52, 0.58), vw.overcast * 0.65);
+        float3 foamLit = mix(float3(0.95, 0.98, 0.99), float3(0.68, 0.74, 0.78), vw.overcast * 0.6);
+        foamLit *= mix(float3(1.0), float3(1.08, 0.94, 0.84), vw.lowSun * (1.0 - vw.overcast * 0.7));
+        float nlFoam = 0.35 + 0.65 * saturate(dot(n, u.sun.xyz) * 0.6 + 0.4);
+        float3 foamCol = mix(foamShade, foamLit, saturate(0.28 + 0.72 * sunWater * nlFoam)) * (0.12 + day);
+        foamCol *= 1.0 + 0.22 * fall * sunWater;
+        color = mix(color, foamCol, totalFoam);
     }
 
+    // Sparkling specular sun glints on ripples & wet crests.
     if (sunWater * day > 0.001) {
-        float specPow = mix(360.0, 92.0, max(rain, max(fall * 0.7, totalFoam * 0.5)));
-        float highlight = pow(saturate(dot(n, normalize(view + u.sun.xyz))), specPow);
-        float3 sunSpec = mix(float3(3.0, 2.55, 2.05), float3(3.1, 1.55, 0.75), vw.lowSun);
-        color += sunWater * day * highlight * sunSpec * (1.0 - totalFoam * 0.65);
+        float3 halfV = normalize(view + u.sun.xyz);
+        float nh = saturate(dot(n, halfV));
+        float specPow = mix(460.0, 96.0, max(rain, max(fall * 0.72, totalFoam * 0.55)));
+        float highlight = pow(nh, specPow);
+        float sparkle = pow(nh, 68.0) * smoothstep(0.64, 0.92, ripples.z + 0.25 * (ripples.x - ripples.y)) * close * (1.0 - fall);
+        float3 sunSpec = mix(float3(3.2, 2.75, 2.15), float3(3.2, 1.55, 0.75), vw.lowSun);
+        color += sunWater * day * (highlight + sparkle * 0.85) * sunSpec * (1.0 - totalFoam * 0.62);
     }
 
     if (u.preview.w > 0.0 && u.fluid.w > 0.5) {
         float d = distance(q, u.preview.xz);
         float3 ringCol = sculptPreviewTint(u.fluid.w);
         float ring = 1.0 - smoothstep(0.04, 0.11, abs(d - u.preview.w));
-        float fill = 0.10 * (1.0 - step(u.preview.w, d));
+        float fill = 0.09 * (1.0 - step(u.preview.w, d));
         color += ringCol * (ring * 0.85 + fill);
     }
 
@@ -482,13 +662,14 @@ fragment half4 fluidFS(
     return half4(half3(blended), 0.38h);
 }
 
-// --- Dynamic Waterfall Mist & High-Speed Breach Spray Particles ---
+// --- Dynamic Waterfall Plunge-Pool Mist & Crisp Spray Droplets ---
 
 struct SprayDrop {
     float4 position [[position]];
     float2 uv;
     float alpha;
     float3 color;
+    float kind; // 0 = mist plume, 1 = crisp water droplet
 };
 
 vertex SprayDrop fluidSprayVS(
@@ -499,8 +680,8 @@ vertex SprayDrop fluidSprayVS(
     texture2d<float> depthMap [[texture(1)]],
     texture2d<float> stateMap [[texture(2)]])
 {
-    uint cellIdx = iid / 2u;
-    uint sub = iid & 1u;
+    uint cellIdx = iid / 3u;
+    uint sub = iid % 3u;
     uint gx = (cellIdx % 64u) * 4u + 2u;
     uint gz = (cellIdx / 64u) * 4u + 2u;
     float2 uvTex = (float2(gx, gz) + 0.5) / 256.0;
@@ -520,12 +701,12 @@ vertex SprayDrop fluidSprayVS(
     float slope = length(bedGrad);
     float downhill = max(0.0, dot(st.xy, -bedGrad));
 
-    // Only emit mist/spray at true waterfalls and forceful high-speed breaches (never on calm streams).
-    float fallEnergy = smoothstep(0.35, 0.95, slope) * smoothstep(0.22, 0.75, downhill) * smoothstep(0.012, 0.05, h);
-    float rushEnergy = smoothstep(0.45, 0.85, foam) * smoothstep(1.25, 2.2, speed) * smoothstep(0.02, 0.08, h);
-    float energy = max(fallEnergy, rushEnergy);
-    if (energy < 0.14 || h < 0.012) {
-        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), 0.0, float3(0.0) };
+    // Strictly emit mist & spray ONLY at true active waterfalls (steep + fast downhill discharge)!
+    float fallEnergy = smoothstep(0.48, 1.05, slope) * smoothstep(0.42, 1.10, downhill) * smoothstep(0.015, 0.06, h);
+    float surgeSpray = smoothstep(0.60, 0.92, foam) * smoothstep(1.35, 2.4, speed) * smoothstep(0.025, 0.09, h);
+    float energy = max(fallEnergy, surgeSpray);
+    if (energy < 0.28 || h < 0.015) {
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), 0.0, float3(0.0), 0.0 };
     }
 
     float2 key = float2(float(gx) + float(sub) * 19.3, float(gz) + float(sub) * 31.7);
@@ -533,37 +714,131 @@ vertex SprayDrop fluidSprayVS(
     float r2 = hash(key + 11.4);
     float r3 = hash(key + 27.9);
 
-    float life = 0.52 + 0.42 * r1;
+    bool isMist = (sub == 0u);
+    float life = isMist ? (1.45 + 0.85 * r1) : (0.46 + 0.34 * r1);
     float age = fract(u.time.x / life + r2) * life;
     float frac = age / life;
 
-    float2 baseXZ = float2(-32.0 + (float(gx) + (r1 - 0.5) * 2.8) * 0.25,
-                           -32.0 + (float(gz) + (r3 - 0.5) * 2.8) * 0.25);
-    float3 vel3 = float3(st.x * 0.5 + (r2 - 0.5) * 0.45,
-                         0.65 + 0.95 * energy * (0.5 + 0.5 * r3),
-                         st.y * 0.5 + (r1 - 0.5) * 0.45);
-    float3 pos = float3(baseXZ.x, b0 + h + 0.02, baseXZ.y) + vel3 * age - float3(0.0, 3.2 * age * age, 0.0);
+    float2 baseXZ = float2(-32.0 + (float(gx) + (r1 - 0.5) * 3.0) * 0.25,
+                           -32.0 + (float(gz) + (r3 - 0.5) * 3.0) * 0.25);
+    float3 pos;
+    float radius;
+    float alpha;
+    if (isMist) {
+        float2 fallDir = slope > 0.05 ? (-bedGrad / slope) : float2(0.0, -1.0);
+        float3 drift = float3(fallDir.x * 0.42 + (r2 - 0.5) * 0.28,
+                              0.32 + 0.45 * energy * (0.6 + 0.4 * r3),
+                              fallDir.y * 0.42 + (r1 - 0.5) * 0.28);
+        pos = float3(baseXZ.x + fallDir.x * 0.25, b0 + h + 0.05, baseXZ.y + fallDir.y * 0.25) + drift * age;
+        radius = (0.24 + 0.48 * frac) * (0.65 + 0.55 * energy);
+        float fade = smoothstep(0.0, 0.28, frac) * (1.0 - smoothstep(0.38, 1.0, frac));
+        alpha = fade * energy * 0.13;
+    } else {
+        float3 vel3 = float3(st.x * 0.52 + (r2 - 0.5) * 0.55,
+                             0.72 + 1.05 * energy * (0.5 + 0.5 * r3),
+                             st.y * 0.52 + (r1 - 0.5) * 0.55);
+        pos = float3(baseXZ.x, b0 + h + 0.04, baseXZ.y) + vel3 * age - float3(0.0, 4.6 * age * age, 0.0);
+        radius = (0.010 + 0.018 * (1.0 - frac)) * (0.7 + 0.5 * energy);
+        float fade = smoothstep(0.0, 0.14, frac) * (1.0 - smoothstep(0.55, 1.0, frac));
+        alpha = fade * energy * 0.42;
+    }
 
     float4 clip = u.vp * float4(pos, 1.0);
     if (clip.w <= 0.05) {
-        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), 0.0, float3(0.0) };
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), 0.0, float3(0.0), 0.0 };
     }
 
     float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0 - 1.0;
-    float radius = (0.026 + 0.085 * frac) * (0.6 + 0.6 * energy);
     float px = radius * u.screen.y * 1.07 * u.optics.x / clip.w;
     clip.xy += 2.0 * px * clip.w * corner / u.screen.xy;
 
-    float fade = smoothstep(0.0, 0.18, frac) * (1.0 - smoothstep(0.42, 1.0, frac));
     float day = u.sun.w;
-    float3 col = float3(0.90, 0.95, 0.97) * (0.16 + 0.84 * day);
-    return { clip, corner, fade * energy * 0.36, col };
+    float3 viewDir = normalize(pos - u.eye.xyz);
+    float forwardSun = pow(saturate(dot(viewDir, u.sun.xyz)), 3.0);
+    float3 col = mix(float3(0.88, 0.95, 0.97), float3(1.06, 1.02, 0.92), forwardSun * 0.55) * (0.16 + 0.88 * day);
+    return { clip, corner, alpha, col, isMist ? 0.0 : 1.0 };
 }
 
 fragment half4 fluidSprayFS(SprayDrop in [[stage_in]]) {
     float r2 = dot(in.uv, in.uv);
-    if (r2 >= 1.0 || in.alpha <= 0.004) discard_fragment();
-    float soft = (1.0 - r2) * (1.0 - r2);
+    if (r2 >= 1.0 || in.alpha <= 0.002) discard_fragment();
+    float soft = in.kind > 0.5 ? pow(1.0 - r2, 1.5) : pow(1.0 - r2, 3.0);
     float a = saturate(in.alpha * soft);
+    return half4(half3(in.color), half(a));
+}
+
+// --- Sunlit Summer Forest Floating Motes / Pollen (Zero-CPU 3D World-Locked Lattice) ---
+
+struct SunMote {
+    float4 position [[position]];
+    float2 uv;
+    float3 color;
+    float alpha;
+};
+
+vertex SunMote sunMotesVS(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant U &u [[buffer(1)]])
+{
+    float strength = u.fluid.z;
+    if (strength <= 0.01 || u.dive.x > 0.0 || u.cave.x > 0.0) {
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), float3(0.0), 0.0 };
+    }
+
+    float3 cell = float3(1.05, 0.68, 1.05);
+    float t = u.time.x;
+    float3 drift = float3(0.06, 0.035, -0.05) * t;
+    float3 origin = (u.eye.xyz - drift) / cell;
+    float3 key = floor(origin) + float3(float(iid % 16u), float((iid / 16u) % 8u), float(iid / 128u)) - float3(8.0, 3.0, 8.0);
+    uint3 seed = uint3(int3(key)) & uint3(31u, 15u, 31u);
+    float2 sk = float2(seed.xz) + float(seed.y) * float2(5.17, -13.41);
+    float3 r = float3(hash(sk), hash(sk + float2(3.7, 9.1)), hash(sk + float2(11.3, 4.9)));
+
+    float3 pos = (key + 0.15 + 0.70 * r) * cell + drift;
+    pos += float3(
+        0.16 * sin(t * 0.62 + r.x * 6.283 + r.y * 3.1),
+        0.11 * sin(t * 0.48 + r.z * 6.283),
+        0.16 * cos(t * 0.56 + r.y * 6.283 - r.x * 2.7)
+    );
+
+    if (pos.y < 0.06 || pos.y > 6.8 || abs(pos.x) > 34.0 || abs(pos.z) > 34.0) {
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), float3(0.0), 0.0 };
+    }
+
+    float3 delta = pos - u.eye.xyz;
+    float dist = length(delta);
+    if (dist < 0.45 || dist > 14.5) {
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), float3(0.0), 0.0 };
+    }
+
+    float4 clip = u.vp * float4(pos, 1.0);
+    if (clip.w <= 0.1) {
+        return { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), float3(0.0), 0.0 };
+    }
+
+    float streamBoost = 0.55 + 0.45 * (1.0 - smoothstep(2.5, 11.0, fluidBankDist(pos.xz)));
+    float heightFade = smoothstep(0.06, 0.45, pos.y) * (1.0 - smoothstep(4.2, 6.8, pos.y));
+    float distFade = smoothstep(0.45, 1.4, dist) * (1.0 - smoothstep(7.5, 14.5, dist));
+    float twinkle = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(t * (1.8 + 2.2 * r.x) + r.z * 31.4), 2.0);
+    float sunAlign = 0.45 + 0.55 * pow(saturate(dot(delta / dist, u.sun.xyz) * 0.5 + 0.5), 2.0);
+
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0 - 1.0;
+    float baseSize = 0.0055 + 0.0075 * r.y * r.y;
+    float px = baseSize * u.screen.y * 1.07 * u.optics.x / clip.w;
+    float coc = u.lens.y * abs(1.0 - u.lens.z / max(0.25, clip.w)) * 4.5;
+    float width = clamp(px + coc, 1.25, 0.007 * u.screen.y);
+    clip.xy += 2.0 * width * clip.w * corner / u.screen.xy;
+
+    float3 warmGold = mix(float3(1.10, 1.12, 0.96), float3(1.45, 1.28, 0.86), r.x);
+    float a = strength * streamBoost * heightFade * distFade * twinkle * sunAlign * 0.52;
+    return { clip, corner, warmGold * (0.2 + 0.95 * u.sun.w), a };
+}
+
+fragment half4 sunMotesFS(SunMote in [[stage_in]]) {
+    float r2 = dot(in.uv, in.uv);
+    if (r2 >= 1.0 || in.alpha <= 0.004) discard_fragment();
+    float core = exp(-r2 * 4.2) + 0.35 * (1.0 - r2);
+    float a = saturate(in.alpha * core * (1.0 - r2));
     return half4(half3(in.color), half(a));
 }

@@ -131,6 +131,17 @@ struct SculptOp: Codable, Equatable {
     }
 }
 
+/// Real-time aggregated fluid acoustics for spatial babbling stream, rapid chatter,
+/// and waterfall roar synthesis.
+struct FluidAcousticMetrics: Equatable {
+    var streamEnergy: Float = 0
+    var streamPan: Float = 0
+    var rapidEnergy: Float = 0
+    var waterfallEnergy: Float = 0
+    var waterfallPan: Float = 0
+    var proximity: Float = 0.35
+}
+
 /// Sparse 8x8 block of little-endian quantized Int16 / UInt16 values.
 struct SculptTile: Codable, Equatable {
     static let edge = 8
@@ -201,6 +212,9 @@ struct RiverFluidState: Codable, Equatable {
         }
         return out
     }
+
+    func decodeFluxX() -> [Float] { decodeSigned(fluxXTiles) }
+    func decodeFluxZ() -> [Float] { decodeSigned(fluxZTiles) }
 
     private func decodeSigned(_ tiles: [SculptTile]) -> [Float] {
         var out = [Float](repeating: 0, count: Self.gridSize * Self.gridSize)
@@ -1040,6 +1054,152 @@ extension World {
         sculpt.bursts.removeAll { nowTick - $0.tick > SculptBurst.lifetimeTicks || nowTick < $0.tick }
         terrainSculpt = sculpt
         keepEntitiesGroundedAndDry()
+    }
+
+    /// Lightweight spatial fluid acoustic metrics aggregated from the active shallow-water
+    /// state (or baseline stream when unsculpted) to drive real-time babbling brook,
+    /// rapid stone-chatter, and waterfall roar synthesis without GPU readback stalls.
+    func fluidAcoustics(listenerPos: V, listenerRight: V) -> FluidAcousticMetrics {
+        guard !setting.volcano else { return FluidAcousticMetrics() }
+
+        let riverNorm = max(0.35, min(2.0, Float(atmosphere?.river ?? 1.2) / 1.2))
+        guard let sculpt = terrainSculpt, !sculpt.fluid.depthTiles.isEmpty else {
+            let lz = max(-29.0, min(29.0, listenerPos.z))
+            let sx = stream(lz)
+            let nearest = V(sx, 0.0, lz)
+            let delta = nearest - listenerPos
+            let dist = length(delta)
+            let atten = 1.0 / (1.0 + dist * dist * 0.045)
+            let panRaw: Float = dist > 0.05 ? max(-1, min(1, dot(delta / dist, listenerRight))) : 0
+            let pan = panRaw * smooth(0.05, 1.2, dist) * 0.85
+            let rapidReach = smooth(-17.5, -15.0, lz) * (1 - smooth(-7.0, -4.5, lz))
+            let streamE = min(1.4, (0.48 + 0.25 * riverNorm) * atten)
+            let rapidE = min(1.2, (0.14 + 0.52 * rapidReach) * riverNorm * atten)
+            let prox = 1.0 / (1.0 + dist * 0.14)
+            return FluidAcousticMetrics(
+                streamEnergy: streamE,
+                streamPan: pan,
+                rapidEnergy: rapidE,
+                waterfallEnergy: 0,
+                waterfallPan: pan,
+                proximity: prox
+            )
+        }
+
+        let fluid = sculpt.fluid
+        let n = RiverFluidState.gridSize
+        let depths = fluid.decodeDepth()
+        let fluxX = fluid.decodeFluxX()
+        let fluxZ = fluid.decodeFluxZ()
+        let dx = RiverFluidState.cellSize
+        let coastal = setting.coastline
+
+        var streamSum: Float = 0
+        var streamPanNum: Float = 0
+        var rapidSum: Float = 0
+        var fallSum: Float = 0
+        var fallPanNum: Float = 0
+        var nearWeight: Float = 0
+        var proxNum: Float = 0
+
+        @inline(__always)
+        func bedHeight(_ gx: Int, _ gz: Int) -> Float {
+            let cx = max(0, min(n - 1, gx))
+            let cz = max(0, min(n - 1, gz))
+            let p = RiverFluidState.cellCenter(cx, cz)
+            let base = coastal ? beach(p) : ground(p)
+            return base + impactDisplacement(p) + sculptDisplacement(p)
+        }
+
+        for tile in fluid.depthTiles where tile.valid {
+            let tx = Int(tile.key) % RiverFluidState.tilesPerAxis
+            let tz = Int(tile.key) / RiverFluidState.tilesPerAxis
+            let xStart = tx * SculptTile.edge
+            let zStart = tz * SculptTile.edge
+            for ly in 0..<SculptTile.edge {
+                let gz = zStart + ly
+                let row = gz * n
+                for lx in 0..<SculptTile.edge {
+                    let gx = xStart + lx
+                    let idx = row + gx
+                    let h = depths[idx]
+                    guard h > 0.006 else { continue }
+
+                    let p = RiverFluidState.cellCenter(gx, gz)
+                    let b0 = bedHeight(gx, gz)
+                    let pos3 = V(p.x, b0 + h, p.y)
+                    let delta = pos3 - listenerPos
+                    let distSq = length_squared(delta)
+                    if distSq > 46.0 * 46.0 { continue }
+                    let dist = sqrt(distSq)
+                    let atten = 1.0 / (1.0 + distSq * 0.115)
+                    let pan: Float = dist > 0.05 ? max(-1, min(1, dot(delta / dist, listenerRight))) * smooth(0.05, 1.0, dist) : 0
+
+                    let qx = 0.5 * ((gx > 0 ? fluxX[idx - 1] : 0) + fluxX[idx])
+                    let qz = 0.5 * ((gz > 0 ? fluxZ[idx - n] : 0) + fluxZ[idx])
+                    let hEff = max(0.035, h)
+                    let vx = max(-5.0, min(5.0, qx / hEff))
+                    let vz = max(-5.0, min(5.0, qz / hEff))
+                    let speed = hypot(vx, vz)
+
+                    let bL = bedHeight(gx - 1, gz)
+                    let bR = bedHeight(gx + 1, gz)
+                    let bB = bedHeight(gx, gz - 1)
+                    let bT = bedHeight(gx, gz + 1)
+                    let dbx = (bR - bL) / (2.0 * dx)
+                    let dbz = (bT - bB) / (2.0 * dx)
+                    let slope = hypot(dbx, dbz)
+                    let downhill = max(0, -(vx * dbx + vz * dbz))
+
+                    var uphillDrop: Float = 0
+                    if gx > 0 && depths[idx - 1] > 0.012 { uphillDrop = max(uphillDrop, bL - b0) }
+                    if gx + 1 < n && depths[idx + 1] > 0.012 { uphillDrop = max(uphillDrop, bR - b0) }
+                    if gz > 0 && depths[idx - n] > 0.012 { uphillDrop = max(uphillDrop, bB - b0) }
+                    if gz + 1 < n && depths[idx + n] > 0.012 { uphillDrop = max(uphillDrop, bT - b0) }
+
+                    let sculptBump = max(0, sculptDisplacement(p))
+                    let moundNear = (gx > 0 && depths[idx - 1] < 0.012 ? 1 : 0)
+                        + (gx + 1 < n && depths[idx + 1] < 0.012 ? 1 : 0)
+                        + (gz > 0 && depths[idx - n] < 0.012 ? 1 : 0)
+                        + (gz + 1 < n && depths[idx + n] < 0.012 ? 1 : 0)
+                    let edgeChatter: Float = (moundNear > 0 && speed > 0.14) ? (0.28 + 0.45 * smooth(0.02, 0.25, sculptBump)) : 0
+
+                    let depthW = smooth(0.006, 0.12, h)
+                    let sContrib = depthW * (0.22 + 1.45 * speed) * atten
+                    let rContrib = depthW * (smooth(0.32, 1.35, speed) + edgeChatter * smooth(0.12, 0.65, speed)) * atten
+                    // Physical waterfall acoustic power scales with hydraulic potential-energy dissipation:
+                    // falling discharge (h * downhill) over steep drops.
+                    let fallSlope = smooth(0.18, 0.75, slope)
+                    let fallPower = min(0.65, h) * (downhill + 0.35 * speed * smooth(0.08, 0.36, uphillDrop))
+                    let fContrib = fallSlope * fallPower * atten
+
+                    streamSum += sContrib
+                    streamPanNum += sContrib * pan
+                    rapidSum += rContrib
+                    fallSum += fContrib
+                    fallPanNum += fContrib * pan
+                    let pW = (sContrib + fContrib * 2.0)
+                    nearWeight += pW
+                    proxNum += pW * (1.0 / (1.0 + dist * 0.14))
+                }
+            }
+        }
+
+        let streamEnergy = min(2.5, 2.2 * tanh(streamSum * 0.022 * riverNorm))
+        let rapidEnergy = min(2.5, 2.1 * tanh(rapidSum * 0.055 * riverNorm))
+        let waterfallEnergy = min(3.0, 2.8 * tanh(fallSum * 0.14 * riverNorm))
+        let streamPan = streamSum > 1e-4 ? max(-1, min(1, streamPanNum / streamSum)) : 0
+        let waterfallPan = fallSum > 1e-4 ? max(-1, min(1, fallPanNum / fallSum)) : streamPan
+        let proximity = nearWeight > 1e-4 ? max(0.08, min(1.0, proxNum / nearWeight)) : 0.25
+
+        return FluidAcousticMetrics(
+            streamEnergy: streamEnergy,
+            streamPan: streamPan,
+            rapidEnergy: rapidEnergy,
+            waterfallEnergy: waterfallEnergy,
+            waterfallPan: waterfallPan,
+            proximity: proximity
+        )
     }
 
     /// Keeps walkers (residents, pets) and terrestrial wildlife safely on dry,
