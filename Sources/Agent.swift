@@ -209,6 +209,7 @@ extension Game {
             }
             guard max(abs(p.x),abs(p.y))<(kind==4 ? 30:31) else {return failure("bounds")}
             guard kind<3 || flag("confirm")==true else {return failure("confirm")}
+            guard archive.canRecordUserAction() else {return failure("limit")}
             guard let placed=archive.inject(kind,p,request:key,recipient:target) else {return failure("no safe placement")}
             if let target {result["target"]=target}
             result["x"]=placed.x;result["z"]=placed.y

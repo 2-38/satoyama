@@ -260,7 +260,7 @@ enum VillageTransfer {
             }
             while index < entry.commands.count && entry.commands[index].tick == tick {
                 let action = entry.commands[index]
-                guard copy.applyRecordedAction(action) else { throw Problem.modified }
+                guard copy.applyRecordedAction(action, enforceLimit: false) else { throw Problem.modified }
                 index += 1
             }
             if tick == stop { break }

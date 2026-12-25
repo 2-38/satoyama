@@ -824,7 +824,9 @@ final class Game:MTKView,MTKViewDelegate {
         if tool==1 || tool==2 {msg=actions[tool]+"　場所をクリック　右クリック / Esc で解除"}
         if let kind=armedDisaster {
             msg=kind.targetingHint+"　右クリック / Esc で解除"
-        } else if tool>=3 {msg=actions[tool]+"　範囲を確認してクリック　右クリック / Esc で解除"}
+        } else if let mode=armedSculpt {
+            if until<=CACurrentMediaTime() || msg.isEmpty { msg=mode.title+"　"+mode.hint }
+        } else if tool>=3 && tool<actions.count {msg=actions[tool]+"　範囲を確認してクリック　右クリック / Esc で解除"}
         if tool==0 && msg.hasSuffix("Esc で解除") {msg=""}
         let noteChanged = note.stringValue != msg || note.isHidden != msg.isEmpty
         if noteChanged {note.stringValue=msg;note.isHidden=msg.isEmpty}

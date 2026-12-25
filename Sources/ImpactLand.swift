@@ -94,29 +94,37 @@ struct ImpactLand {
                 var updated = item
                 if hasSculpt {
                     let delta = world.sculptDisplacement(p)
-                    let slope = world.terrainSlope(p)
-                    // Clear props undercut by digging or sitting on steep carved faces.
-                    if item.shape == .pebble {
-                        if abs(delta) > 0.38 || slope > 0.68 {
-                            changed = true
-                            continue
-                        }
-                        if abs(delta) > 0.008 {
-                            var transform = item.transform
-                            transform.anchor.y += delta - 0.04 * smooth(0.05, 0.35, abs(delta))
-                            updated = Fitting(shape: item.shape, transform: transform, size: item.size, radius: item.radius)
-                            changed = true
-                        }
-                    } else {
-                        if delta < -0.06 || abs(delta) > 0.25 || slope > 0.52 {
-                            changed = true
-                            continue
-                        }
-                        if abs(delta) > 0.008 {
-                            var transform = item.transform
-                            transform.anchor.y += delta
-                            updated = Fitting(shape: item.shape, transform: transform, size: item.size, radius: item.radius)
-                            changed = true
+                    let probe: Float = 0.25
+                    let localSculpt = max(
+                        abs(delta),
+                        max(abs(world.sculptDisplacement(p + P(probe, 0))), abs(world.sculptDisplacement(p - P(probe, 0)))),
+                        max(abs(world.sculptDisplacement(p + P(0, probe))), abs(world.sculptDisplacement(p - P(0, probe))))
+                    )
+                    if localSculpt > 0.008 {
+                        let slope = world.terrainSlope(p)
+                        // Clear props undercut by digging or sitting on steep carved faces.
+                        if item.shape == .pebble {
+                            if abs(delta) > 0.38 || slope > 0.68 {
+                                changed = true
+                                continue
+                            }
+                            if abs(delta) > 0.008 {
+                                var transform = item.transform
+                                transform.anchor.y += delta - 0.04 * smooth(0.05, 0.35, abs(delta))
+                                updated = Fitting(shape: item.shape, transform: transform, size: item.size, radius: item.radius)
+                                changed = true
+                            }
+                        } else {
+                            if delta < -0.06 || abs(delta) > 0.25 || slope > 0.52 {
+                                changed = true
+                                continue
+                            }
+                            if abs(delta) > 0.008 {
+                                var transform = item.transform
+                                transform.anchor.y += delta
+                                updated = Fitting(shape: item.shape, transform: transform, size: item.size, radius: item.radius)
+                                changed = true
+                            }
                         }
                     }
                 }

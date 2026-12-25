@@ -564,6 +564,10 @@ extension Game {
                 return
             }
             guard let p=pick(event) else {say("集落の中を選んでください");return}
+            if !archive.canRecordUserAction() {
+                say("一時停止中の操作上限に達しました。再生して少し進めると続けられます",4)
+                return
+            }
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
             if tool>=3 { tool=0;renderer.preview = .zero;updateToolCursor() }
             refresh()

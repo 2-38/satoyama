@@ -314,8 +314,6 @@ class Renderer {
         rainLinear = -1
         weatherKey = nil
         weatherLastTick = -1
-        impactLand = nil
-        fluid.reset()
     }
     #if DETAIL_STUDY
     var noRefraction=false
@@ -414,6 +412,8 @@ class Renderer {
         endMonitor()
         #endif
         distantFields=nil
+        impactLand=nil
+        fluid.reset()
         resetWeatherBlend()
         animalWorld=nil
         coast=nil;tile=nil;seafloor=nil;northernShore=false

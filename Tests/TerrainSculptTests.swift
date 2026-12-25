@@ -221,24 +221,42 @@ func terrainSculptTests() throws {
     Study.require(!badSnap.validClock, "corrupted terrainSculpt in snapshot must fail validation")
 
     // Per-tick cap alignment with VillageTransfer across sculpt, inject, rename, and setInterval.
-    var capped = Archive(seed: 109)
+    // Use Archive.natural so season != nil and initial upgrade prefix commands are present at tick 0.
+    let naturalRegion = Region.japan(false)
+    var capped = Archive.natural(seed: 109, setting: naturalRegion.villageSetting(), region: naturalRegion,
+                                 at: Date(timeIntervalSince1970: 1_700_000_000), zone: TimeZone(secondsFromGMT: 0)!)
+    Study.require(capped.setInterval(6) && capped.world.season?.span == 6,
+                  "setInterval must succeed before reaching per-tick cap")
     var accepted = 0
     for _ in 0..<(Archive.perTickActionLimit + 10) {
         if capped.sculptTerrain(SculptOp(mode: .dig, from: P(5, 5), to: P(5, 5), radius: 1.0, strength: 0.2)) {
             accepted += 1
         }
     }
-    Study.require(accepted == Archive.perTickActionLimit && capped.actionsAtCurrentTick() == Archive.perTickActionLimit,
-                  "per-tick sculpt actions must cap cleanly at \(Archive.perTickActionLimit) (got \(accepted))")
-    let countAtCap = capped.commands.count
-    Study.require(capped.inject(1, P(0, 0)) == nil && capped.commands.count == countAtCap,
-                  "inject must be rejected at per-tick cap without mutating commands")
-    capped.rename("上限確認")
-    Study.require(capped.commands.count == countAtCap,
-                  "rename must be rejected at per-tick cap without mutating commands")
-    capped.setInterval(6)
-    Study.require(capped.commands.count == countAtCap,
-                  "setInterval must be rejected at per-tick cap without mutating commands")
+    Study.require(accepted == Archive.perTickUserActionLimit - 1
+                  && capped.actionsAtCurrentTick() == Archive.perTickUserActionLimit,
+                  "user actions must reserve 1 slot for setInterval (accepted=\(accepted), atTick=\(capped.actionsAtCurrentTick()))")
+    let countAtUserCap = capped.commands.count
+    Study.require(capped.inject(1, P(0, 0)) == nil && capped.commands.count == countAtUserCap,
+                  "inject must be rejected at per-tick user cap without mutating commands")
+    Study.require(!capped.rename("上限確認") && capped.commands.count == countAtUserCap,
+                  "rename must return false at per-tick user cap without mutating commands")
+    // Reserved final slot allows setInterval once so calendar advancement still succeeds.
+    Study.require(capped.setInterval(12) && capped.world.season?.span == 12
+                  && capped.actionsAtCurrentTick() == Archive.perTickActionLimit,
+                  "reserved slot must allow setInterval once at user cap")
+    let countAtHardCap = capped.commands.count
+    Study.require(!capped.setInterval(6) && capped.world.season?.span == 12 && capped.commands.count == countAtHardCap,
+                  "setInterval must fail at hard cap without changing span or commands")
+    // resume/advanceCalendar must not advance lastWall past actual steps if setInterval is blocked at hard cap.
+    let wallBefore = Study.value(capped.lastWall)
+    let consumed = capped.resume(at: wallBefore + 1)
+    Study.require(consumed == 0 && capped.lastWall == wallBefore,
+                  "resume must not advance cursor when tick is at hard cap (consumed=\(consumed))")
+    // Advancing one tick unlocks the next tick's budget cleanly.
+    capped.forward()
+    Study.require(capped.canRecordUserAction() && capped.setInterval(1) && capped.world.season?.span == 1,
+                  "next tick must restore action capacity")
 
     // Intact bridge footing stays at bridge deck height when ground underneath is dug slightly.
     var bridgeCheck = Archive(seed: 110)

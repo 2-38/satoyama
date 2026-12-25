@@ -229,5 +229,17 @@ extension VillageChecks {
                    "sculpt continuation changed state or lost the earlier file")
         try replay(sculpted.archive)
         print("VILLAGE_SYNC_SCULPT_OK format 3 retained, sculpted terrain & fluid synchronized")
+
+        // Verify a legacy-style tick-0 village with 128 actions after the natural prefix replays via VillageTransfer.
+        var fullTick0 = MobileLand.hiroshima.start(seed: 93, afternoon: true, now: now)
+        for _ in 0..<Archive.perTickUserActionLimit {
+            try expect(fullTick0.sculptTerrain(SculptOp(mode: .dig, from: P(5, 5), to: P(5, 5), radius: 1.0, strength: 0.2)),
+                       "tick-0 sculpt up to user limit must succeed")
+        }
+        try expect(fullTick0.setInterval(6), "reserved tick-0 slot must permit setInterval")
+        try expect(fullTick0.actionsAtCurrentTick() == Archive.perTickActionLimit, "expected full 128 tick-0 actions")
+        let fullData = try VillageTransfer.data(for: fullTick0, now: now)
+        let fullRebuilt = try VillageTransfer.rebuild(fullData, now: now)
+        try expect(bytes(fullRebuilt.world) == bytes(fullTick0.world), "full 128-action tick-0 village must rebuild cleanly")
     }
 }
