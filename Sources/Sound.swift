@@ -530,6 +530,7 @@ final class Soundscape {
         var lastPresentMask: UInt8 = 0
         var wasAudible = false
         var smoothMasterBird: Float = 0
+        var smoothLegacyCreek: Float = 1.0
 
         let dt: Float = 1.0 / Float(BirdClipLibrary.sampleRate)
         let gainSlew: Float = 1.0 - exp(-dt / 0.035)
@@ -750,10 +751,11 @@ final class Soundscape {
 
             library.samples.withUnsafeBufferPointer { pcmBuf in
                 let pcmBase = pcmBuf.baseAddress
-                let legacyCreekScale: Float = localForest.gain > 0.01 ? 0.18 : 1.0
+                let targetLegacyCreek: Float = localForest.gain > 0.01 ? 0.18 : 1.0
                 for j in 0..<frameCount {
-                    let rawL = synthL.sample(level, ocean, !hasRealBirds, legacyCreekScale)
-                    let rawR = synthR.sample(level, ocean, !hasRealBirds, legacyCreekScale)
+                    smoothLegacyCreek += (targetLegacyCreek - smoothLegacyCreek) * gainSlew
+                    let rawL = synthL.sample(level, ocean, !hasRealBirds, smoothLegacyCreek)
+                    let rawR = synthR.sample(level, ocean, !hasRealBirds, smoothLegacyCreek)
                     let forest = forestSynth.sample(localForest)
                     let travel = transit.sample(vehicle)
                     var mixL = rawL * 0.84 + rawR * 0.16 + forest.x + travel.x

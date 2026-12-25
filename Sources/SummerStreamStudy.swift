@@ -268,25 +268,38 @@ func summerStreamStudy(_ renderer: Renderer) throws {
         var ambR = Ambience(rng: RNG(seed: 9173))
         var audioBlock = [P](repeating: .zero, count: 1600) // 48000 / 30 fps
         var audioPeak: Float = 0
+        var warmError: Error?
         var pcmWriteError: Error?
+
+        func tryWarm(_ archive: Archive, frames: Int) {
+            guard warmError == nil else { return }
+            do {
+                try warmFluid(archive, frames: frames)
+            } catch {
+                warmError = error
+            }
+        }
 
         renderer.fluidSubsteps = 6
         let totalFrames = 630 // 21.0 seconds @ 30 fps
-        let movieBase = out.appendingPathComponent("summer-stream-demo").path
+        let finalVideoURL = out.appendingPathComponent("summer-stream-demo.mp4")
+        let tempVideoBase = out.appendingPathComponent(".summer-stream-video-\(UUID().uuidString)").path
+        let tempVideoURL = URL(fileURLWithPath: tempVideoBase + ".mp4")
+        defer { try? FileManager.default.removeItem(at: tempVideoURL) }
 
-        try movie(renderer, movieBase, totalFrames) { f in
+        try movie(renderer, tempVideoBase, totalFrames) { f in
             if f == 0 {
                 renderer.fluid.reset()
-                try? warmFluid(liveA, frames: 20)
+                tryWarm(liveA, frames: 20)
             } else if f == 150 {
                 renderer.fluid.reset()
-                try? warmFluid(liveB, frames: 32)
+                tryWarm(liveB, frames: 32)
             } else if f == 330 {
                 renderer.fluid.reset()
-                try? warmFluid(liveC, frames: 24)
+                tryWarm(liveC, frames: 24)
             } else if f == 480 {
                 renderer.fluid.reset()
-                try? warmFluid(liveForest, frames: 16)
+                tryWarm(liveForest, frames: 16)
             }
 
             let activeWorld: World
@@ -403,13 +416,13 @@ func summerStreamStudy(_ renderer: Renderer) throws {
             return activeWorld
         }
 
+        if let warmError { throw warmError }
         if let pcmWriteError { throw pcmWriteError }
         try pcmHandle.close()
         Study.require(audioPeak > 0.02 && audioPeak < 0.88, "Demo audio peak out of bounds: \(audioPeak)")
         print(String(format: "DEMO_AUDIO_SYNTH frames=%d peak=%.3f", totalFrames, audioPeak))
 
-        // Mux synchronized stereo AAC 192k soundtrack cleanly into summer-stream-demo.mp4!
-        let videoURL = URL(fileURLWithPath: movieBase + ".mp4")
+        // Mux synchronized stereo AAC 192k soundtrack cleanly into a temp file, then atomically publish summer-stream-demo.mp4.
         let muxedURL = out.appendingPathComponent(".summer-stream-mux-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: muxedURL) }
         let ffmpeg = Process()
@@ -417,7 +430,7 @@ func summerStreamStudy(_ renderer: Renderer) throws {
         let fadeOutStart = max(0.0, Double(totalFrames) / 30.0 - 0.35)
         ffmpeg.arguments = [
             "-nostdin", "-loglevel", "error", "-y",
-            "-i", videoURL.path,
+            "-i", tempVideoURL.path,
             "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", pcmURL.path,
             "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
@@ -428,7 +441,11 @@ func summerStreamStudy(_ renderer: Renderer) throws {
         try ffmpeg.run()
         ffmpeg.waitUntilExit()
         Study.require(ffmpeg.terminationStatus == 0, "ffmpeg audio mux failed with status \(ffmpeg.terminationStatus)")
-        _ = try FileManager.default.replaceItemAt(videoURL, withItemAt: muxedURL, backupItemName: nil, options: [])
+        if FileManager.default.fileExists(atPath: finalVideoURL.path) {
+            _ = try FileManager.default.replaceItemAt(finalVideoURL, withItemAt: muxedURL, backupItemName: nil, options: [])
+        } else {
+            try FileManager.default.moveItem(at: muxedURL, to: finalVideoURL)
+        }
     }
 
     renderer.preview = .zero

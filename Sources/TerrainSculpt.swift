@@ -1138,8 +1138,8 @@ extension World {
                     let qx = 0.5 * ((gx > 0 ? fluxX[idx - 1] : 0) + fluxX[idx])
                     let qz = 0.5 * ((gz > 0 ? fluxZ[idx - n] : 0) + fluxZ[idx])
                     let hEff = max(0.035, h)
-                    let vx = max(-5.0, min(5.0, qx / (dx * hEff)))
-                    let vz = max(-5.0, min(5.0, qz / (dx * hEff)))
+                    let vx = max(-5.0, min(5.0, qx / hEff))
+                    let vz = max(-5.0, min(5.0, qz / hEff))
                     let speed = hypot(vx, vz)
 
                     let bL = bedHeight(gx - 1, gz)

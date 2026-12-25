@@ -75,13 +75,13 @@ extension Mesh {
                     let nTip = normalize(bladeUp + tangent * 0.14)
 
                     // Encode Scene.msl's fern pinna shader chart:
-                    // m = 4.06 + 0.33 * r (along pinna), c.w = -3.0 + side (-4 .. -2).
+                    // m = 4.06 + 0.33 * r (along pinna), c.w (ao) = -3.0 + side (-4 .. -2), wind = 0 .. 1.
                     let k = start
-                    add(center - across * (pinnaWidth * 0.45), nBase, tint * 0.78, 4.06, -3.92, 0)
-                    add(center + across * (pinnaWidth * 0.45), nBase, tint * 0.78, 4.06, -2.08, 0)
-                    add(mid + across * (pinnaWidth * 0.56), nBase, tint * 0.98, 4.22, -2.02, 0.5)
-                    add(mid - across * (pinnaWidth * 0.56), nBase, tint * 0.98, 4.22, -3.98, 0.5)
-                    add(tip, nTip, tint * 1.12, 4.38, -3.0, 1.0)
+                    add(center - across * (pinnaWidth * 0.45), nBase, tint * 0.78, 4.06, 0, -3.92)
+                    add(center + across * (pinnaWidth * 0.45), nBase, tint * 0.78, 4.06, 0, -2.08)
+                    add(mid + across * (pinnaWidth * 0.56), nBase, tint * 0.98, 4.22, 0.5, -2.02)
+                    add(mid - across * (pinnaWidth * 0.56), nBase, tint * 0.98, 4.22, 0.5, -3.98)
+                    add(tip, nTip, tint * 1.12, 4.38, 1.0, -3.0)
                     face(k, k + 1, k + 2, k + 3)
                     i += [k + 3, k + 2, k + 4]
                 }
