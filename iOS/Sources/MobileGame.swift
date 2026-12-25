@@ -60,9 +60,15 @@ final class MobileGame: ObservableObject {
     @Published private(set) var disaster: DisasterKind?
     @Published private(set) var disasterTarget: P?
     private var disasterTargetHome: Int?
-    @Published var sculptMode: SculptMode?
-    @Published var sculptRadius: Float = 1.8
-    @Published var sculptStrength: Float = 0.75
+    @Published var sculptMode: SculptMode? {
+        didSet { if oldValue != sculptMode { dirty = true } }
+    }
+    @Published var sculptRadius: Float = 1.8 {
+        didSet { if oldValue != sculptRadius { dirty = true } }
+    }
+    @Published var sculptStrength: Float = 0.75 {
+        didSet { if oldValue != sculptStrength { dirty = true } }
+    }
     private var sculptPreviewPoint: P?
     private var lastSculptPoint: P?
 
@@ -280,6 +286,7 @@ final class MobileGame: ObservableObject {
         lifeID = nil
         gift = nil
         cancelDisaster()
+        endSculpt()
         sheet = nil
         savedError = false
         lastSave = ProcessInfo.processInfo.systemUptime
@@ -302,6 +309,7 @@ final class MobileGame: ObservableObject {
         mark = nil
         gift = nil
         cancelDisaster()
+        endSculpt()
         sheet = nil
         bannerJob?.cancel()
         message = nil
@@ -527,6 +535,7 @@ final class MobileGame: ObservableObject {
     func prepare(_ item: VillageSession.Gift) {
         guard ready else { return }
         cancelDisaster()
+        endSculpt()
         if lens.subject != nil { disengage() }
         if lens.camera.radius > 90 { homeView() }
         gift = item
@@ -543,6 +552,7 @@ final class MobileGame: ObservableObject {
         mark = nil
         message = nil
         cancelDisaster()
+        endSculpt()
         disaster = kind
     }
 
@@ -630,12 +640,18 @@ final class MobileGame: ObservableObject {
         guard let hit = projection.terrain(screenPoint, in: world, buildings: false) else { return }
         let p = hit.ground
         sculptPreviewPoint = p
+        dirty = true
         let start = began ? p : (lastSculptPoint ?? p)
         if began || lastSculptPoint == nil || distance(start, p) >= 0.16 {
-            let op = SculptOp(mode: mode, from: start, to: p, radius: sculptRadius, strength: sculptStrength)
-            if session?.sculpt(op) == true {
-                lastSculptPoint = p
-                dirty = true
+            let segments = SculptOp.segments(mode: mode, from: start, to: p, radius: sculptRadius, strength: sculptStrength)
+            var reached: P?
+            for seg in segments {
+                guard session?.sculpt(seg) == true else { break }
+                reached = seg.to
+            }
+            if let reached {
+                lastSculptPoint = reached
+                sculptPreviewPoint = reached
             }
         }
     }
@@ -651,6 +667,7 @@ final class MobileGame: ObservableObject {
         if case .resident(let id) = subject { lifeID = id }
         gift = nil
         cancelDisaster()
+        endSculpt()
         sheet = nil
         changed()
     }
@@ -684,6 +701,7 @@ final class MobileGame: ObservableObject {
         else { lens = bay ? .bay(aspect: aspect) : .river(aspect: aspect) }
         gift = nil
         cancelDisaster()
+        endSculpt()
         sheet = nil
         changed()
     }
@@ -724,6 +742,7 @@ final class MobileGame: ObservableObject {
         outside = nil
         gift = nil
         cancelDisaster()
+        endSculpt()
         sheet = nil
         changed()
     }

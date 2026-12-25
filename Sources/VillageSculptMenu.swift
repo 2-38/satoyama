@@ -17,7 +17,7 @@ final class SculptPalette: NSView {
         for mode in SculptMode.allCases {
             let b = NSButton(title: mode.title, target: self, action: #selector(pickMode(_:)))
             VillageControl.prepare(b, label: mode.title, icon: mode.symbol, title: mode.title)
-            b.tag = mode.rawValue
+            b.tag = mode.menuTag
             addSubview(b)
             modeButtons[mode] = b
         }
@@ -50,6 +50,7 @@ final class SculptPalette: NSView {
     func sync(mode: SculptMode?, radius: Float, strength: Float) {
         for (m, b) in modeButtons {
             VillageControl.selection(b, m == mode)
+            b.image = VillageControl.symbol(m.symbol)
         }
         radiusSlider.doubleValue = Double(radius)
         strengthSlider.doubleValue = Double(strength)
@@ -96,7 +97,7 @@ final class SculptPalette: NSView {
     }
 
     @objc private func pickMode(_ sender: NSButton) {
-        guard let mode = SculptMode(rawValue: sender.tag) else { return }
+        guard let mode = SculptMode.menuTool(sender.tag) else { return }
         game?.armSculpt(mode, toggle: false)
     }
 
@@ -150,12 +151,17 @@ extension Game {
     }
 
     @discardableResult
-    func applySculptStroke(from a: P, to b: P) -> Bool {
-        guard let mode = armedSculpt, canUseSculptTools else { return false }
-        let op = SculptOp(mode: mode, from: a, to: b, radius: sculptRadius, strength: sculptStrength)
-        guard archive.sculptTerrain(op) else { return false }
-        renderer.preview = F(V(b.x, world.impactFloor(b), b.y), sculptRadius)
+    func applySculptStroke(from a: P, to b: P) -> P? {
+        guard let mode = armedSculpt, canUseSculptTools else { return nil }
+        let segments = SculptOp.segments(mode: mode, from: a, to: b, radius: sculptRadius, strength: sculptStrength)
+        var reached: P?
+        for seg in segments {
+            guard archive.sculptTerrain(seg) else { break }
+            reached = seg.to
+        }
+        guard let end = reached else { return nil }
+        renderer.preview = F(V(end.x, world.impactFloor(end), end.y), sculptRadius)
         renderer.sculptPreviewMode = mode.rawValue
-        return true
+        return end
     }
 }

@@ -184,9 +184,79 @@ func terrainSculptTests() throws {
     replay.snapshots.removeAll()
     try Test.same(legacy.world, replay.past(legacy.world.tick).world)
 
+    // 8. CodeRabbit regression checks: long segment splitting, min-brush lot detection,
+    //    inland rain accumulation, counter bounds, snapshot corruption, per-tick cap, intact bridge footing, damaged blocked lot.
+    let splitSegs = SculptOp.segments(mode: .dig, from: P(-20, 0), to: P(20, 0), radius: 1.5, strength: 0.8)
+    Study.require(splitSegs.count == 3 && splitSegs.first?.from == P(-20, 0) && splitSegs.last?.to == P(20, 0)
+                  && splitSegs.allSatisfy { $0.valid },
+                  "long sculpt segments must split cleanly to the exact destination")
+
+    // Minimum-radius brush inside a house foundation between sample points.
+    var minBrush = Archive(seed: 107)
+    let offCenter = minBrush.world.site(0) + P(1.2, 1.0)
+    for _ in 0..<5 {
+        Study.require(minBrush.sculptTerrain(SculptOp(mode: .dig, from: offCenter, to: offCenter, radius: SculptOp.minRadius, strength: 1.2)))
+    }
+    Study.require(minBrush.world.sculptBlocksLot(0), "minimum-radius dig inside foundation must be detected")
+
+    // Dry inland rainfall accumulation (must not be wiped by zero threshold or quantization).
+    var rainWorld = Archive(seed: 108)
+    Study.require(rainWorld.sculptTerrain(SculptOp(mode: .dig, from: P(-18, 12), to: P(-18, 12), radius: 2.0, strength: 0.5)))
+    rainWorld.world.rain = true
+    for _ in 0..<12 { rainWorld.forward() }
+    let inlandRainDepth = rainWorld.world.dynamicWaterDepth(P(-18, 12))
+    Study.require(inlandRainDepth > 0.0005, "sustained rain must accumulate in dry inland basin (depth=\(inlandRainDepth))")
+
+    // Counter upper-bound validation & corrupted snapshot terrainSculpt rejection.
+    var badCounter = loaded
+    badCounter.world.terrainSculpt?.revision = Int.max
+    Study.require(!badCounter.validClock, "overflowing revision must fail validation")
+    badCounter = loaded
+    badCounter.world.terrainSculpt?.fluid.steps = Int.max
+    Study.require(!badCounter.validClock, "overflowing fluid steps must fail validation")
+    var badSnap = loaded
+    var corruptSnapWorld = loaded.world
+    corruptSnapWorld.terrainSculpt?.fluid.depthTiles = [SculptTile(key: 144, values: Data(count: SculptTile.byteCount))]
+    badSnap.snapshots.append(Snapshot(world: corruptSnapWorld, count: badSnap.commands.count))
+    Study.require(!badSnap.validClock, "corrupted terrainSculpt in snapshot must fail validation")
+
+    // Per-tick cap alignment with VillageTransfer.
+    var capped = Archive(seed: 109)
+    var accepted = 0
+    for _ in 0..<(Archive.perTickActionLimit + 10) {
+        if capped.sculptTerrain(SculptOp(mode: .dig, from: P(5, 5), to: P(5, 5), radius: 1.0, strength: 0.2)) {
+            accepted += 1
+        }
+    }
+    Study.require(accepted == Archive.perTickActionLimit && capped.actionsAtCurrentTick() == Archive.perTickActionLimit,
+                  "per-tick sculpt actions must cap cleanly at \(Archive.perTickActionLimit) (got \(accepted))")
+
+    // Intact bridge footing stays at bridge deck height when ground underneath is dug slightly.
+    var bridgeCheck = Archive(seed: 110)
+    let bridgePt = P(0, 0)
+    Study.require(bridge(bridgePt) && bridgeCheck.world.hasBridge)
+    let bridgeDeckY = floorY(bridgePt)
+    Study.require(bridgeCheck.sculptTerrain(SculptOp(mode: .dig, from: bridgePt, to: bridgePt, radius: 1.2, strength: 0.4)))
+    Study.require(abs(bridgeCheck.world.footing(bridgePt).y - bridgeDeckY) < 0.001,
+                  "intact bridge footing must remain on bridge deck")
+
+    // Damaged lot blocked by sculpt clears plan when damage reaches 0 on a simulation tick.
+    var damagedLot = Archive(seed: 111)
+    let lpt = damagedLot.world.site(2)
+    for _ in 0..<4 {
+        Study.require(damagedLot.sculptTerrain(SculptOp(mode: .dig, from: lpt, to: lpt, radius: 2.0, strength: 1.2)))
+    }
+    damagedLot.world.lots[2].use = .vacant
+    damagedLot.world.lots[2].plan = .home
+    damagedLot.world.lots[2].damage = 10
+    damagedLot.world.lots[2].work = 0
+    for _ in 0..<10 { damagedLot.forward() }
+    Study.require(damagedLot.world.lots[2].damage == 0 && damagedLot.world.lots[2].plan == .vacant && damagedLot.world.lots[2].work == 0,
+                  "blocked damaged lot must clear plan once damage reaches 0")
+
     print("TERRAIN_SCULPT_OK",
           "levee=\(String(format: "%.2f->%.2f", dryDepthBeforeBreach, depthAfterBreach))",
           "falls=\(String(format: "%.2f->%.2f", depthLeftBefore, depthLeftAfter))",
           "split=(\(String(format: "%.2f", leftBranch)),\(String(format: "%.2f", centerDepthAfter)),\(String(format: "%.2f", rightBranch)))",
-          "stability=ok", "grounding=ok", "persistence=ok", "versionsBackup=ok", "replay=ok")
+          "stability=ok", "grounding=ok", "persistence=ok", "versionsBackup=ok", "replay=ok", "reviewChecks=ok")
 }

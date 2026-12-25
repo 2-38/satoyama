@@ -189,7 +189,7 @@ enum VillageTransfer {
             guard (last...stop).contains(action.tick), action.p.x.isFinite, action.p.y.isFinite,
                   abs(action.p.x) < 32, abs(action.p.y) < 32 else { throw Problem.modified }
             perTick = action.tick == last ? perTick + 1 : 1
-            guard perTick <= 128 else { throw Problem.size }
+            guard perTick <= Archive.perTickActionLimit else { throw Problem.size }
             guard action.agreement == nil, (action.name?.utf8.count ?? 0) <= 256,
                   (action.recipient?.utf8.count ?? 0) <= 128 else { throw Problem.incompatible }
             switch action.kind {

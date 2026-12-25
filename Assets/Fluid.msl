@@ -377,7 +377,7 @@ fragment half4 fluidFS(
     float h = min(in.kin.z, hPix);
     if (h < 0.0035) discard_fragment();
 
-    float edgeFade = (1.0 - smoothstep(29.8, 31.3, abs(p.x))) * (1.0 - smoothstep(29.6, 31.2, abs(p.z)));
+    float edgeFade = (1.0 - smoothstep(29.6, 31.2, abs(p.x))) * (1.0 - smoothstep(29.6, 31.2, abs(p.z)));
     float shoreAlpha = smoothstep(0.0035, 0.018, h) * edgeFade;
     if (shoreAlpha < 0.01) discard_fragment();
 
@@ -560,11 +560,10 @@ vertex SprayDrop fluidSprayVS(
     return { clip, corner, fade * energy * 0.36, col };
 }
 
-fragment half4 fluidSprayFS(SprayDrop in [[stage_in]], BEHIND(backdrop)) {
-    LOAD_BEHIND(backdrop)
+fragment half4 fluidSprayFS(SprayDrop in [[stage_in]]) {
     float r2 = dot(in.uv, in.uv);
     if (r2 >= 1.0 || in.alpha <= 0.004) discard_fragment();
     float soft = (1.0 - r2) * (1.0 - r2);
     float a = saturate(in.alpha * soft);
-    return half4(mix(backdrop.rgb, half3(in.color), half(a)), backdrop.a);
+    return half4(half3(in.color), half(a));
 }

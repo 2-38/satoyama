@@ -369,7 +369,9 @@ extension World {
         guard !isWilderness else {return}
         for j in lots.indices where lots[j].damage>0 {
             lots[j].damage=max(0,lots[j].damage-2)
-            if lots[j].damage==0 && !craterBlocksLot(j) && !sculptBlocksLot(j) {lots[j].work=5}
+            if lots[j].damage==0 {
+                if craterBlocksLot(j) || sculptBlocksLot(j) {lots[j].plan = .vacant} else {lots[j].work=5}
+            }
         }
         let human=Float(population)
         let companions:Float=season?.households==nil ? 0:Float(people.count-population)

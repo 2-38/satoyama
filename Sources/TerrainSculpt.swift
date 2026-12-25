@@ -102,6 +102,33 @@ struct SculptOp: Codable, Equatable {
             strength: max(Self.minStrength, min(Self.maxStrength, strength))
         )
     }
+
+    /// Splits a stroke segment into one or more valid segments each within `maxSegmentLength`
+    /// so long drags or CLI paths reach the exact target endpoint.
+    static func segments(mode: SculptMode, from: P, to: P,
+                         radius: Float = 1.8, strength: Float = 0.75) -> [SculptOp] {
+        guard from.x.isFinite && from.y.isFinite && to.x.isFinite && to.y.isFinite,
+              radius.isFinite && strength.isFinite else { return [] }
+        let f = simd_clamp(from, P(repeating: -Self.domainLimit), P(repeating: Self.domainLimit))
+        let t = simd_clamp(to, P(repeating: -Self.domainLimit), P(repeating: Self.domainLimit))
+        let r = max(Self.minRadius, min(Self.maxRadius, radius))
+        let s = max(Self.minStrength, min(Self.maxStrength, strength))
+        let delta = t - f
+        let len = length(delta)
+        if len <= Self.maxSegmentLength {
+            return [SculptOp(mode: mode, from: f, to: t, radius: r, strength: s)]
+        }
+        let count = max(2, Int(ceil(len / Self.maxSegmentLength)))
+        var out: [SculptOp] = []
+        out.reserveCapacity(count)
+        var prev = f
+        for step in 1...count {
+            let next = step == count ? t : (f + delta * (Float(step) / Float(count)))
+            out.append(SculptOp(mode: mode, from: prev, to: next, radius: r, strength: s))
+            prev = next
+        }
+        return out
+    }
 }
 
 /// Sparse 8x8 block of little-endian quantized Int16 / UInt16 values.
@@ -124,7 +151,7 @@ struct RiverFluidState: Codable, Equatable {
     static let tilesPerAxis = gridSize / SculptTile.edge // 12
     static let halfExtent: Float = 32.0
     static let cellSize: Float = (halfExtent * 2.0) / Float(gridSize) // 0.666667 m
-    static let depthScale: Float = 2000.0 // 0.5 mm per unit, range [0, 32.76 m]
+    static let depthScale: Float = 8000.0 // 0.125 mm per unit, range [0, 8.19 m]
     static let fluxScale: Float = 2000.0  // 0.0005 m^2/s per unit, range [-16.38, +16.38]
     static let maxDepth: Float = 8.0
     static let maxFlux: Float = 12.0
@@ -135,7 +162,7 @@ struct RiverFluidState: Codable, Equatable {
     var steps: Int = 0
 
     var isValid: Bool {
-        steps >= 0 && checkTiles(depthTiles) && checkTiles(fluxXTiles) && checkTiles(fluxZTiles)
+        (0...(Int.max / 2)).contains(steps) && checkTiles(depthTiles) && checkTiles(fluxXTiles) && checkTiles(fluxZTiles)
     }
 
     private func checkTiles(_ list: [SculptTile]) -> Bool {
@@ -308,6 +335,74 @@ struct RiverFluidState: Codable, Equatable {
         return nil
     }
 
+    func hasDepthExceeding(_ threshold: Float, minX: Float, maxX: Float, minZ: Float, maxZ: Float) -> Bool {
+        guard !depthTiles.isEmpty else { return false }
+        let gx0 = max(0, min(Self.gridSize - 1, Int(floor((minX + Self.halfExtent) / Self.cellSize))))
+        let gx1 = max(0, min(Self.gridSize - 1, Int(floor((maxX + Self.halfExtent) / Self.cellSize))))
+        let gz0 = max(0, min(Self.gridSize - 1, Int(floor((minZ + Self.halfExtent) / Self.cellSize))))
+        let gz1 = max(0, min(Self.gridSize - 1, Int(floor((maxZ + Self.halfExtent) / Self.cellSize))))
+        let tx0 = gx0 / SculptTile.edge, tx1 = gx1 / SculptTile.edge
+        let tz0 = gz0 / SculptTile.edge, tz1 = gz1 / SculptTile.edge
+        let rawThreshold = UInt16(min(Float(UInt16.max), (threshold * Self.depthScale).rounded(.down)))
+        for tz in tz0...tz1 {
+            for tx in tx0...tx1 {
+                let key = UInt16(tz * Self.tilesPerAxis + tx)
+                guard let tile = findTile(depthTiles, key: key), tile.valid else { continue }
+                let lx0 = max(0, gx0 - tx * SculptTile.edge)
+                let lx1 = min(SculptTile.edge - 1, gx1 - tx * SculptTile.edge)
+                let ly0 = max(0, gz0 - tz * SculptTile.edge)
+                let ly1 = min(SculptTile.edge - 1, gz1 - tz * SculptTile.edge)
+                let hit = tile.values.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+                    for ly in ly0...ly1 {
+                        for lx in lx0...lx1 {
+                            let o = (ly * SculptTile.edge + lx) * 2
+                            let bits = UInt16(raw[o]) | (UInt16(raw[o + 1]) << 8)
+                            if bits > rawThreshold { return true }
+                        }
+                    }
+                    return false
+                }
+                if hit { return true }
+            }
+        }
+        return false
+    }
+
+    func vegetationWetHash(minX: Float, maxX: Float, minZ: Float, maxZ: Float, threshold: Float = 0.08) -> Int {
+        guard !depthTiles.isEmpty else { return 0 }
+        let gx0 = max(0, min(Self.gridSize - 1, Int(floor((minX + Self.halfExtent) / Self.cellSize))))
+        let gx1 = max(0, min(Self.gridSize - 1, Int(floor((maxX + Self.halfExtent) / Self.cellSize))))
+        let gz0 = max(0, min(Self.gridSize - 1, Int(floor((minZ + Self.halfExtent) / Self.cellSize))))
+        let gz1 = max(0, min(Self.gridSize - 1, Int(floor((maxZ + Self.halfExtent) / Self.cellSize))))
+        let tx0 = gx0 / SculptTile.edge, tx1 = gx1 / SculptTile.edge
+        let tz0 = gz0 / SculptTile.edge, tz1 = gz1 / SculptTile.edge
+        let rawThreshold = UInt16(min(Float(UInt16.max), (threshold * Self.depthScale).rounded(.down)))
+        var h: UInt64 = 14695981039346656037
+        for tz in tz0...tz1 {
+            for tx in tx0...tx1 {
+                let key = UInt16(tz * Self.tilesPerAxis + tx)
+                guard let tile = findTile(depthTiles, key: key), tile.valid else { continue }
+                let lx0 = max(0, gx0 - tx * SculptTile.edge)
+                let lx1 = min(SculptTile.edge - 1, gx1 - tx * SculptTile.edge)
+                let ly0 = max(0, gz0 - tz * SculptTile.edge)
+                let ly1 = min(SculptTile.edge - 1, gz1 - tz * SculptTile.edge)
+                tile.values.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                    for ly in ly0...ly1 {
+                        for lx in lx0...lx1 {
+                            let o = (ly * SculptTile.edge + lx) * 2
+                            let bits = UInt16(raw[o]) | (UInt16(raw[o + 1]) << 8)
+                            if bits > rawThreshold {
+                                let cell = UInt64((tz * SculptTile.edge + ly) * Self.gridSize + (tx * SculptTile.edge + lx))
+                                h = (h ^ (cell &+ 1)) &* 1099511628211
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Int(truncatingIfNeeded: h)
+    }
+
     static func initial(bed: (P) -> Float, coastal: Bool, tide: Float) -> RiverFluidState {
         let n = gridSize
         var h = [Float](repeating: 0, count: n * n)
@@ -348,7 +443,7 @@ struct RiverFluidState: Codable, Equatable {
         let dt: Float = 0.045
         let gravity: Float = 9.81
         let damping: Float = 1.0 / (1.0 + 1.35 * dt)
-        let rainAdd: Float = rain ? 0.00055 * dt : 0
+        let rainAdd: Float = rain ? 0.0018 * dt : 0
         let discharge = max(0.35, min(2.2, riverFlow))
 
         var b = [Float](repeating: 0, count: n * n)
@@ -484,7 +579,7 @@ struct RiverFluidState: Codable, Equatable {
                     if gz + 1 < n { net -= qz[idx] }
                     if gz > 0 { net += qz[idx - n] }
                     var d = h[idx] + net * invDx
-                    if !d.isFinite || d < 0.0002 { d = 0 }
+                    if !d.isFinite || d < 0.00001 { d = 0 }
                     // Open perimeter edge absorbs water cleanly so nothing piles up at diorama wall.
                     if gx == 0 || gx == n - 1 || gz == 0 || gz == n - 1 {
                         d *= 0.65
@@ -497,7 +592,7 @@ struct RiverFluidState: Codable, Equatable {
                 }
             }
             h = nextH
-            steps += 1
+            if steps < Int.max / 2 { steps += 1 }
         }
 
         depthTiles = Self.encodeDepth(h)
@@ -533,7 +628,7 @@ struct TerrainSculpt: Codable, Equatable {
     var revision: Int = 0
 
     var isValid: Bool {
-        guard revision >= 0, fluid.isValid, bursts.count <= 32 else { return false }
+        guard (0...(Int.max / 2)).contains(revision), fluid.isValid, bursts.count <= 32 else { return false }
         let maxKey = UInt16(Self.tilesPerAxis * Self.tilesPerAxis)
         var prev = -1
         for tile in tiles {
@@ -589,6 +684,46 @@ struct TerrainSculpt: Codable, Equatable {
         let raw = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz
         let fade = 1 - smooth(30.4, 31.8, edge)
         return raw * fade
+    }
+
+    func hasDisplacementExceeding(_ threshold: Float, minX: Float, maxX: Float, minZ: Float, maxZ: Float) -> Bool {
+        guard !tiles.isEmpty else { return false }
+        let gx0 = max(0, min(Self.gridSize - 1, Int(floor((minX + Self.halfExtent) / Self.pitch))))
+        let gx1 = max(0, min(Self.gridSize - 1, Int(floor((maxX + Self.halfExtent) / Self.pitch))))
+        let gz0 = max(0, min(Self.gridSize - 1, Int(floor((minZ + Self.halfExtent) / Self.pitch))))
+        let gz1 = max(0, min(Self.gridSize - 1, Int(floor((maxZ + Self.halfExtent) / Self.pitch))))
+        let tx0 = gx0 / SculptTile.edge, tx1 = gx1 / SculptTile.edge
+        let tz0 = gz0 / SculptTile.edge, tz1 = gz1 / SculptTile.edge
+        let inv: Float = 1.0 / Self.heightScale
+        for tz in tz0...tz1 {
+            for tx in tx0...tx1 {
+                let key = UInt16(tz * Self.tilesPerAxis + tx)
+                guard let idx = findTileIndex(key: key) else { continue }
+                let tile = tiles[idx]
+                guard tile.valid else { continue }
+                let lx0 = max(0, gx0 - tx * SculptTile.edge)
+                let lx1 = min(SculptTile.edge - 1, gx1 - tx * SculptTile.edge)
+                let ly0 = max(0, gz0 - tz * SculptTile.edge)
+                let ly1 = min(SculptTile.edge - 1, gz1 - tz * SculptTile.edge)
+                let hit = tile.values.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+                    for ly in ly0...ly1 {
+                        let pz = -Self.halfExtent + (Float(tz * SculptTile.edge + ly) + 0.5) * Self.pitch
+                        for lx in lx0...lx1 {
+                            let o = (ly * SculptTile.edge + lx) * 2
+                            let bits = Int16(bitPattern: UInt16(raw[o]) | (UInt16(raw[o + 1]) << 8))
+                            let v = abs(Float(bits) * inv)
+                            if v <= threshold { continue }
+                            let px = -Self.halfExtent + (Float(tx * SculptTile.edge + lx) + 0.5) * Self.pitch
+                            let fade = 1 - smooth(30.4, 31.8, max(abs(px), abs(pz)))
+                            if v * fade > threshold { return true }
+                        }
+                    }
+                    return false
+                }
+                if hit { return true }
+            }
+        }
+        return false
     }
 
     func denseGrid() -> [Float] {
@@ -723,7 +858,7 @@ struct TerrainSculpt: Codable, Equatable {
         }
 
         storeGrid(grid)
-        revision += 1
+        if revision < Int.max / 2 { revision += 1 }
     }
 }
 
@@ -778,16 +913,25 @@ extension World {
     func sculptBlocksLot(_ j: Int) -> Bool {
         guard let sculpt = terrainSculpt else { return false }
         let c = site(j)
-        let offsets: [P] = [
-            .zero, P(-2.4, -2.0), P(2.4, -2.0), P(-2.4, 2.0), P(2.4, 2.0),
-            P(0, -2.2), P(0, 2.2), P(-2.6, 0), P(2.6, 0)
-        ]
-        for off in offsets {
-            let q = c + off
-            if abs(sculpt.displacement(at: q)) > 0.22 { return true }
-            if sculpt.fluid.sampleDepth(at: q) > 0.12 { return true }
+        // Check every 0.25 m heightfield cell and 0.67 m fluid cell across the 6.3 x 4.72 m house footprint
+        // so even a minimum-radius brush digging inside the foundation is never missed.
+        let minX = c.x - 3.15, maxX = c.x + 3.15
+        let minZ = c.y - 2.36, maxZ = c.y + 2.36
+        if sculpt.hasDisplacementExceeding(0.22, minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ) {
+            return true
+        }
+        if sculpt.fluid.hasDepthExceeding(0.12, minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ) {
+            return true
         }
         return false
+    }
+
+    func woodlandSculptKey(for j: Int) -> Int {
+        guard let sculpt = terrainSculpt else { return 0 }
+        let c = lotCenter(j)
+        let w: Float = j < 12 ? 4.01 : 4.5
+        let wetHash = sculpt.fluid.vegetationWetHash(minX: c.x - w, maxX: c.x + w, minZ: c.y - 5.0, maxZ: c.y + 5.0)
+        return Int(truncatingIfNeeded: (UInt64(bitPattern: Int64(sculpt.revision)) &* 0x9e3779b97f4a7c15) ^ UInt64(bitPattern: Int64(wetHash)))
     }
 
     func sculptBlocksVegetation(_ p: P) -> Bool {

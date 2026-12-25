@@ -90,12 +90,15 @@ extension Mesh {
                 let d = dir(rng.r(0, tau))
                 let vx = rng.r(0.35, 1.6) * (0.6 + 0.3 * span)
                 let vy = rng.r(0.85, 2.2) * (b.mode == .dig ? 1.05 : 0.8)
+                let radial = rng.r(0.04, span * 0.55)
+                let baseR = rng.r(0.012, 0.032)
+                let shade = rng.r(0.75, 1.18)
                 let h = age * vy - 4.9 * age * age
                 guard h > -0.10 else { continue }
-                let pos = origin + d * (rng.r(0.04, span * 0.55) + age * vx) + up * max(-0.05, h)
-                let r = rng.r(0.012, 0.032) * (1 - smooth(0.55, 1.2, age))
+                let pos = origin + d * (radial + age * vx) + up * max(-0.05, h)
+                let r = baseR * (1 - smooth(0.55, 1.2, age))
                 guard r > 0.004 else { continue }
-                let tint = b.wet ? rgb(0x524c44) : rgb(0x8c7b66) * rng.r(0.75, 1.18)
+                let tint = b.wet ? rgb(0x524c44) : rgb(0x8c7b66) * shade
                 oval(pos, V(r * 1.15, r * 0.78, r), tint, 3, 6, 0.24)
             }
             // Subtle earth dust puffs or fine water droplets.
@@ -104,13 +107,16 @@ extension Mesh {
                 let d = dir(rng.r(0, tau))
                 let speed = rng.r(0.25, 1.1) * span
                 let life = b.wet ? rng.r(0.45, 0.85) : rng.r(0.65, 1.15)
+                let liftRate = b.wet ? rng.r(1.0, 2.1) : rng.r(0.22, 0.65)
+                let radial = rng.r(0.04, span * 0.45)
+                let sizeRand = b.wet ? rng.r(0.014, 0.036) : rng.r(0.6, 1.05)
                 guard age < life else { continue }
                 let frac = age / life
                 let rise = b.wet
-                    ? (age * rng.r(1.0, 2.1) - 4.2 * age * age)
-                    : (0.05 + age * rng.r(0.22, 0.65))
-                let pos = origin + d * (rng.r(0.04, span * 0.45) + speed * sqrt(age + 0.02)) + up * max(0.02, rise)
-                let size = (b.wet ? rng.r(0.014, 0.036) : (0.045 + sqrt(age) * 0.085) * rng.r(0.6, 1.05))
+                    ? (age * liftRate - 4.2 * age * age)
+                    : (0.05 + age * liftRate)
+                let pos = origin + d * (radial + speed * sqrt(age + 0.02)) + up * max(0.02, rise)
+                let size = (b.wet ? sizeRand : (0.045 + sqrt(age) * 0.085) * sizeRand)
                     * (1 - smooth(0.40, 1.0, frac))
                 guard size > 0.005 else { continue }
                 let color = b.wet ? rgb(0xd4eef2) : rgb(0xa68d6f)

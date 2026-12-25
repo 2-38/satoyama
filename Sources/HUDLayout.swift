@@ -150,7 +150,14 @@ extension Game {
             if let b=buttons[340] { VillageControl.size(b,s) }
         }
 
-        let activeBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY : (!controls.isHidden ? controls.frame.maxY : 16)
+        let baseBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY : (!controls.isHidden ? controls.frame.maxY : 16)
+        let showSculpt = creation == nil && replay == nil && renderer.underground.mode == 0 && armedSculpt != nil
+        sculptPalette.isHidden = !showSculpt
+        if showSculpt {
+            sculptPalette.sync(mode: armedSculpt, radius: sculptRadius, strength: sculptStrength)
+            sculptPalette.layoutBar(centerX: bounds.midX, bottom: baseBarMaxY + ceil(10 * k), maxWidth: bounds.width - 28, scale: k)
+        }
+        let activeBarMaxY = showSculpt ? sculptPalette.frame.maxY : baseBarMaxY
         let font = NSFont.systemFont(ofSize:13*k,weight:.medium)
         note.font=font
         let natural = ceil(max(note.cell?.cellSize.width ?? 0,
@@ -186,12 +193,6 @@ extension Game {
         if !lineagePanel.isHidden { lineagePanel.update(self,available:space,scale:min(k,1.15)) }
         if !lifePanel.isHidden { lifePanel.update(self,available:space,scale:min(k,1.15)) }
 
-        let showSculpt = creation == nil && replay == nil && renderer.underground.mode == 0 && armedSculpt != nil
-        sculptPalette.isHidden = !showSculpt
-        if showSculpt {
-            sculptPalette.sync(mode: armedSculpt, radius: sculptRadius, strength: sculptStrength)
-            sculptPalette.layoutBar(centerX: bounds.midX, bottom: 16 + ceil(46 * k) + ceil(10 * k), maxWidth: bounds.width - 28, scale: k)
-        }
         let details:[NSView]=[journalPanel,lineagePanel,lifePanel,horizonPanel,waterBudgetPanel,conversationPanel,chart,ecologyInspector,logScroll]
         let active = details.first { !$0.isHidden }
         buttons[41]?.isHidden = active == nil

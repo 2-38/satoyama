@@ -32,12 +32,9 @@ struct ImpactLand {
             let craterShift = world.impactDisplacement(p)
             let sculptShift = hasSculpt ? world.sculptDisplacement(p) : 0
             let shift = craterShift + sculptShift
-            let depth = hasSculpt ? world.dynamicWaterDepth(p) : 0
-            if shift == 0 && depth < 0.03 { continue }
-            if shift != 0 {
-                soil[j].p.y += shift
-                altered[j] = true
-            }
+            if shift == 0 { continue }
+            soil[j].p.y += shift
+            altered[j] = true
             if craterShift != 0 {
                 let bare = smooth(0.003, 0.18, abs(craterShift))
                 let layers = 0.055 * sin(8.4 * soil[j].p.y + 0.83 * p.x + 0.54 * p.y)
@@ -45,11 +42,11 @@ struct ImpactLand {
                 soil[j].c.y += bare * (scorched - soil[j].c.y)
                 soil[j].c.z *= 1 - bare
             }
-            if sculptShift != 0 || depth > 0.03 {
-                // Suppress turf/grass blades where earth is dug, raised or flooded.
+            if sculptShift != 0 {
+                // Suppress static turf/grass blades where earth is dug or raised;
+                // transient water wetness is applied dynamically in Scene.msl from fluidInfo.
                 let sculptBare = smooth(0.02, 0.14, abs(sculptShift))
-                let wetBare = smooth(0.025, 0.08, depth)
-                soil[j].c.z *= 1 - max(sculptBare, wetBare)
+                soil[j].c.z *= 1 - sculptBare
             }
             low = min(low, soil[j].p.y)
             high = max(high, soil[j].p.y)
@@ -95,9 +92,8 @@ struct ImpactLand {
                 var updated = item
                 if hasSculpt {
                     let delta = world.sculptDisplacement(p)
-                    let depth = world.dynamicWaterDepth(p)
                     let slope = world.terrainSlope(p)
-                    // Clear props undercut by digging, sitting on steep carved faces, or newly submerged.
+                    // Clear props undercut by digging or sitting on steep carved faces.
                     if item.shape == .pebble {
                         if abs(delta) > 0.38 || slope > 0.68 {
                             changed = true
@@ -110,7 +106,7 @@ struct ImpactLand {
                             changed = true
                         }
                     } else {
-                        if delta < -0.06 || abs(delta) > 0.25 || slope > 0.52 || (delta != 0 && depth > 0.07) {
+                        if delta < -0.06 || abs(delta) > 0.25 || slope > 0.52 {
                             changed = true
                             continue
                         }

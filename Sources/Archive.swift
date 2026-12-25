@@ -48,6 +48,22 @@ struct Archive:Codable {
         inject(kind.rawValue, p) != nil
     }
 
+    static let perTickActionLimit = 128
+
+    func actionsAtCurrentTick() -> Int {
+        var count = 0
+        for event in commands.reversed() {
+            if event.tick != world.tick { break }
+            count += 1
+        }
+        return count
+    }
+
+    func canRecordActions(_ count: Int) -> Bool {
+        guard count >= 0 else { return false }
+        return actionsAtCurrentTick() + count <= Self.perTickActionLimit
+    }
+
     @discardableResult
     mutating func sculptTerrain(_ op: SculptOp) -> Bool {
         let clamped = op.clamped
@@ -69,7 +85,8 @@ struct Archive:Codable {
     @discardableResult
     mutating func applyRecordedAction(_ e: Event) -> Bool {
         if e.kind == World.sculptEventKind {
-            guard e.tick == world.tick, let op = e.sculpt, op.valid,
+            guard e.tick == world.tick, actionsAtCurrentTick() < Self.perTickActionLimit,
+                  let op = e.sculpt, op.valid,
                   e.name == nil, e.agreement == nil, e.branchID == nil,
                   e.recipient == nil, e.rim == nil, e.cupReturn == nil, e.span == nil else { return false }
             format = max(format, Self.sculptFormat)
@@ -689,8 +706,14 @@ extension Archive {
         }
         func validWorld(_ point: World, count: Int) -> Bool {
             guard point.effects.allSatisfy({ valid($0, in: point) }) else { return false }
-            if format < Self.meteorFormat { return point.impactCraters == nil }
             guard (0...commands.count).contains(count), (0...world.tick).contains(point.tick) else { return false }
+            let hasSculptBefore = commands.prefix(count).contains { $0.kind == World.sculptEventKind }
+            if hasSculptBefore {
+                guard format >= Self.sculptFormat, point.terrainSculpt?.isValid == true else { return false }
+            } else if point.terrainSculpt != nil {
+                return false
+            }
+            if format < Self.meteorFormat { return point.impactCraters == nil }
             var expected: [ImpactCrater] = []
             var active: [Event] = []
             for (index, event, kind) in disasters where index < count && kind.leavesCrater {

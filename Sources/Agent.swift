@@ -142,12 +142,27 @@ extension Game {
         case "sculpt":
             guard !world.setting.volcano else {return failure("volcano")}
             guard let modeStr=r["mode"] as? String,let mode=SculptMode(cliName:modeStr) else {return failure("mode")}
-            let radius=Float(number("radius") ?? Double(sculptRadius))
-            let strength=Float(number("strength") ?? Double(sculptStrength))
+            let radius:Float
+            if r["radius"] != nil {
+                guard let v=number("radius") else {return failure("radius")}
+                radius=Float(v)
+            } else {
+                radius=sculptRadius
+            }
+            let strength:Float
+            if r["strength"] != nil {
+                guard let v=number("strength") else {return failure("strength")}
+                strength=Float(v)
+            } else {
+                strength=sculptStrength
+            }
             guard (SculptOp.minRadius...SculptOp.maxRadius).contains(radius) else {return failure("radius")}
             guard (SculptOp.minStrength...SculptOp.maxStrength).contains(strength) else {return failure("strength")}
             var stroke:[P]=[]
-            if let rawPoints=r["points"] as? [Object],!rawPoints.isEmpty,rawPoints.count<=64 {
+            if r["points"] != nil {
+                guard let rawPoints=r["points"] as? [Object],!rawPoints.isEmpty,rawPoints.count<=64 else {
+                    return failure("points")
+                }
                 for item in rawPoints {
                     guard let nx=item["x"] as? NSNumber,CFGetTypeID(nx) != CFBooleanGetTypeID(),nx.doubleValue.isFinite,
                           let nz=item["z"] as? NSNumber,CFGetTypeID(nz) != CFBooleanGetTypeID(),nz.doubleValue.isFinite else {
@@ -163,21 +178,21 @@ extension Game {
             guard stroke.allSatisfy({abs($0.x)<=SculptOp.domainLimit && abs($0.y)<=SculptOp.domainLimit}) else {
                 return failure("bounds")
             }
-            var applied=0
+            var ops:[SculptOp]=[]
             if stroke.count==1 {
-                let op=SculptOp(mode:mode,from:stroke[0],to:stroke[0],radius:radius,strength:strength)
-                guard archive.sculptTerrain(op) else {return failure("sculpt failed")}
-                applied=1
+                ops=SculptOp.segments(mode:mode,from:stroke[0],to:stroke[0],radius:radius,strength:strength)
             } else {
                 for k in 0..<(stroke.count-1) {
-                    let op=SculptOp(mode:mode,from:stroke[k],to:stroke[k+1],radius:radius,strength:strength)
-                    guard archive.sculptTerrain(op) else {return failure("sculpt failed")}
-                    applied+=1
+                    ops.append(contentsOf:SculptOp.segments(mode:mode,from:stroke[k],to:stroke[k+1],radius:radius,strength:strength))
                 }
+            }
+            guard !ops.isEmpty,archive.canRecordActions(ops.count) else {return failure("limit")}
+            for seg in ops {
+                guard archive.sculptTerrain(seg) else {return failure("sculpt failed")}
             }
             let tip=stroke.last!
             result["mode"]=mode.cliName
-            result["segments"]=applied
+            result["segments"]=ops.count
             result["revision"]=world.terrainSculpt?.revision ?? 0
             result["ground"]=world.terrainGround(tip)
             result["waterDepth"]=world.dynamicWaterDepth(tip)

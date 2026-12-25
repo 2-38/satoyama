@@ -78,6 +78,13 @@ final class FluidSolver {
         sprayDesc.vertexFunction = sprayVS
         sprayDesc.fragmentFunction = sprayFS
         sprayDesc.colorAttachments[0].pixelFormat = .rgba16Float
+        sprayDesc.colorAttachments[0].isBlendingEnabled = true
+        sprayDesc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        sprayDesc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        sprayDesc.colorAttachments[0].rgbBlendOperation = .add
+        sprayDesc.colorAttachments[0].sourceAlphaBlendFactor = .zero
+        sprayDesc.colorAttachments[0].destinationAlphaBlendFactor = .one
+        sprayDesc.colorAttachments[0].alphaBlendOperation = .add
         sprayDesc.depthAttachmentPixelFormat = .depth32Float
         sprayPipe = try device.makeRenderPipelineState(descriptor: sprayDesc)
 
@@ -89,7 +96,7 @@ final class FluidSolver {
             return t
         }
 
-        terrainTex = try makeTex(.rg32Float, shared: true)
+        terrainTex = try makeTex(.rg32Float, shared: false)
         depthTex = [try makeTex(.r32Float), try makeTex(.r32Float)]
         fluxTex = [try makeTex(.rgba32Float), try makeTex(.rgba32Float)]
         stateTex = [try makeTex(.rgba16Float), try makeTex(.rgba16Float)]
@@ -151,7 +158,7 @@ final class FluidSolver {
             || syncedCraterCount != cratersCount
 
         if terrainChanged {
-            uploadTerrain(world, sculpt)
+            uploadTerrain(cmd, world, sculpt)
             syncedSculptRev = sculpt.revision
             syncedCraterCount = cratersCount
         }
@@ -214,7 +221,27 @@ final class FluidSolver {
         return true
     }
 
-    private func uploadTerrain(_ world: World, _ sculpt: TerrainSculpt) {
+    private func stageCopy<T>(_ cmd: MTLCommandBuffer, _ data: [T], format: MTLPixelFormat, into target: MTLTexture) {
+        let n = Self.gridSize
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: n, height: n, mipmapped: false)
+        desc.storageMode = .shared
+        desc.usage = .shaderRead
+        guard let staging = device.makeTexture(descriptor: desc) else { return }
+        data.withUnsafeBytes { raw in
+            staging.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0,
+                            withBytes: raw.baseAddress!, bytesPerRow: n * MemoryLayout<T>.stride)
+        }
+        if let blit = cmd.makeBlitCommandEncoder() {
+            blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0,
+                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                      sourceSize: MTLSize(width: n, height: n, depth: 1),
+                      to: target, destinationSlice: 0, destinationLevel: 0,
+                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            blit.endEncoding()
+        }
+    }
+
+    private func uploadTerrain(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) {
         let n = Self.gridSize
         let dx: Float = 64.0 / Float(n)
         let deltas = sculpt.denseGrid()
@@ -233,10 +260,7 @@ final class FluidSolver {
                 rg[row + gx] = SIMD2<Float>(base + crater + d, d)
             }
         }
-        rg.withUnsafeBytes { raw in
-            terrainTex.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0,
-                               withBytes: raw.baseAddress!, bytesPerRow: n * MemoryLayout<SIMD2<Float>>.stride)
-        }
+        stageCopy(cmd, rg, format: .rg32Float, into: terrainTex)
     }
 
     private func uploadInitialFluid(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) {
@@ -267,29 +291,10 @@ final class FluidSolver {
             }
         }
 
-        func stageCopy<T>(_ data: [T], format: MTLPixelFormat, into target: MTLTexture) {
-            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: n, height: n, mipmapped: false)
-            desc.storageMode = .shared
-            desc.usage = .shaderRead
-            guard let staging = device.makeTexture(descriptor: desc) else { return }
-            data.withUnsafeBytes { raw in
-                staging.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0,
-                                withBytes: raw.baseAddress!, bytesPerRow: n * MemoryLayout<T>.stride)
-            }
-            if let blit = cmd.makeBlitCommandEncoder() {
-                blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0,
-                          sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-                          sourceSize: MTLSize(width: n, height: n, depth: 1),
-                          to: target, destinationSlice: 0, destinationLevel: 0,
-                          destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-                blit.endEncoding()
-            }
-        }
-
         ping = 0
-        stageCopy(depthData, format: .r32Float, into: depthTex[0])
-        stageCopy(fluxData, format: .rgba32Float, into: fluxTex[0])
-        stageCopy(stateData, format: .rgba16Float, into: stateTex[0])
+        stageCopy(cmd, depthData, format: .r32Float, into: depthTex[0])
+        stageCopy(cmd, fluxData, format: .rgba32Float, into: fluxTex[0])
+        stageCopy(cmd, stateData, format: .rgba16Float, into: stateTex[0])
     }
 
     func draw(_ encoder: MTLRenderCommandEncoder, _ view: ViewCone,

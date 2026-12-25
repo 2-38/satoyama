@@ -244,6 +244,7 @@ class Renderer {
     #endif
     private var distantFields:(Hinterland,Batch)?
     var tiles=[Int:(Int,Batch)]()
+    private var tileSculptKeys=[Int:Int]()
     private var parcelRoots=[Int:[P]]()
     private var perimeter=[P](),coastalPerimeter=[P]()
     var homeViewRoots:[P] {groveRoots + (coast==nil ? perimeter:coastalPerimeter)}
@@ -879,10 +880,10 @@ class Renderer {
             }
             let entry=lights != nil && world.builtDoor(j)
             if entry {entries.append(j)}
-            let sculptTag = (world.season != nil && lot.key == 0 && world.hasTerrainSculpt)
-                ? (world.terrainSculpt?.revision ?? 0) & 0x3ff : 0
-            let tileKey=(entry ? key+1_000_000_000_000:key) + sculptTag * 10_000_000_000
-            if tiles[j]?.0 != tileKey {
+            let sculptKey = (world.season != nil && lot.key == 0 && world.hasTerrainSculpt)
+                ? world.woodlandSculptKey(for: j) : 0
+            let tileKey=entry ? key+1_000_000_000_000:key
+            if tiles[j]?.0 != tileKey || tileSculptKeys[j] != sculptKey {
                 let mesh=Mesh(instanced:true)
                 parcelRoots[j]=nil
                 if key == -1 {
@@ -898,6 +899,7 @@ class Renderer {
                     mesh.entranceHall(world.threshold(at:j),wood)
                 }
                 tiles[j]=(tileKey,Batch(mesh,device))
+                tileSculptKeys[j]=sculptKey
             }
             var batch=tiles[j]!.1
             batch.field=world.farmVisualState(j)

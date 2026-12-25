@@ -327,8 +327,7 @@ extension Game {
         window?.makeFirstResponder(self)
         if armedSculpt != nil && !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.shift) {
             if let p=pick(event,allowBuildings:false) {
-                lastSculptPoint=p
-                _ = applySculptStroke(from:p,to:p)
+                lastSculptPoint=applySculptStroke(from:p,to:p)
                 dragged=true
             }
         }
@@ -344,8 +343,9 @@ extension Game {
             if let p=pick(event,allowBuildings:false) {
                 let start=lastSculptPoint ?? p
                 if lastSculptPoint==nil || distance(start,p)>=0.16 {
-                    _ = applySculptStroke(from:start,to:p)
-                    lastSculptPoint=p
+                    if let reached=applySculptStroke(from:start,to:p) {
+                        lastSculptPoint=reached
+                    }
                 } else {
                     renderer.preview=F(V(p.x,world.impactFloor(p),p.y),sculptRadius)
                 }
@@ -517,7 +517,7 @@ extension Game {
     }
     override func mouseUp(with event:NSEvent) {
         defer {mouseIsDown=false;lastSculptPoint=nil}
-        if armedSculpt != nil && !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.shift) {
+        if armedSculpt != nil {
             return
         }
         if creatingAt != nil {

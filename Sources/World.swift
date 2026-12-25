@@ -242,7 +242,13 @@ struct World:Codable {
             if let j=people.lastIndex(where:{$0.species==0}) { if let id=people[j].identity {lineage?.leave(id,tick,false)};people.remove(at:j) }
         }
         for j in lots.indices {
-            if lots[j].damage>0 { lots[j].damage=max(0,lots[j].damage-10); if lots[j].damage==0 && !craterBlocksLot(j) && !sculptBlocksLot(j) { lots[j].work=170 }; continue }
+            if lots[j].damage>0 {
+                lots[j].damage=max(0,lots[j].damage-10)
+                if lots[j].damage==0 {
+                    if craterBlocksLot(j) || sculptBlocksLot(j) { lots[j].plan = .vacant } else { lots[j].work=170 }
+                }
+                continue
+            }
             if lots[j].work>0 && surplus>1 {
                 lots[j].work=max(0,lots[j].work-(priority==2 ? 20:10))
                 if lots[j].work==0 { lots[j].use=lots[j].plan; lots[j].plan = .vacant }
