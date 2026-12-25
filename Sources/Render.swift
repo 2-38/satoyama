@@ -314,6 +314,8 @@ class Renderer {
         rainLinear = -1
         weatherKey = nil
         weatherLastTick = -1
+        impactLand = nil
+        fluid.reset()
     }
     #if DETAIL_STUDY
     var noRefraction=false
@@ -941,8 +943,10 @@ class Renderer {
             }
         } else {grading=nil}
         let sculptRev = world.terrainSculpt?.revision ?? 0
+        let sculptTiles = world.terrainSculpt?.tiles ?? []
         if world.hasDeformedTerrain,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
-            if impactLand?.source !== batches[slot].verts || impactLand?.craters != craters || impactLand?.sculptRevision != sculptRev {
+            if impactLand?.source !== batches[slot].verts || impactLand?.craters != craters
+                || impactLand?.sculptRevision != sculptRev || impactLand?.sculptTiles != sculptTiles {
                 impactLand=ImpactLand(batches[slot],world,craters,device)
             }
             if let impactLand {batches[slot]=impactLand.batch}

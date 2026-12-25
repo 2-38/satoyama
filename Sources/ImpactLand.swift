@@ -7,6 +7,7 @@ struct ImpactLand {
     let source: MTLBuffer
     let craters: [ImpactCrater]
     let sculptRevision: Int
+    let sculptTiles: [SculptTile]
     let batch: Batch
 
     init?(_ ground: Batch, _ world: World, _ craters: [ImpactCrater], _ device: MTLDevice) {
@@ -15,6 +16,7 @@ struct ImpactLand {
         source = ground.verts
         self.craters = craters
         self.sculptRevision = world.terrainSculpt?.revision ?? 0
+        self.sculptTiles = world.terrainSculpt?.tiles ?? []
         var surface = ground
         surface.verts = copy
         let vertices = copy.contents().bindMemory(to: Vertex.self, capacity: copy.length / MemoryLayout<Vertex>.stride)

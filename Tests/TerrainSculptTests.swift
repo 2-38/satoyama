@@ -220,7 +220,7 @@ func terrainSculptTests() throws {
     badSnap.snapshots.append(Snapshot(world: corruptSnapWorld, count: badSnap.commands.count))
     Study.require(!badSnap.validClock, "corrupted terrainSculpt in snapshot must fail validation")
 
-    // Per-tick cap alignment with VillageTransfer.
+    // Per-tick cap alignment with VillageTransfer across sculpt, inject, rename, and setInterval.
     var capped = Archive(seed: 109)
     var accepted = 0
     for _ in 0..<(Archive.perTickActionLimit + 10) {
@@ -230,6 +230,15 @@ func terrainSculptTests() throws {
     }
     Study.require(accepted == Archive.perTickActionLimit && capped.actionsAtCurrentTick() == Archive.perTickActionLimit,
                   "per-tick sculpt actions must cap cleanly at \(Archive.perTickActionLimit) (got \(accepted))")
+    let countAtCap = capped.commands.count
+    Study.require(capped.inject(1, P(0, 0)) == nil && capped.commands.count == countAtCap,
+                  "inject must be rejected at per-tick cap without mutating commands")
+    capped.rename("上限確認")
+    Study.require(capped.commands.count == countAtCap,
+                  "rename must be rejected at per-tick cap without mutating commands")
+    capped.setInterval(6)
+    Study.require(capped.commands.count == countAtCap,
+                  "setInterval must be rejected at per-tick cap without mutating commands")
 
     // Intact bridge footing stays at bridge deck height when ground underneath is dug slightly.
     var bridgeCheck = Archive(seed: 110)

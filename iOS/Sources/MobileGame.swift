@@ -645,9 +645,16 @@ final class MobileGame: ObservableObject {
         if began || lastSculptPoint == nil || distance(start, p) >= 0.16 {
             let segments = SculptOp.segments(mode: mode, from: start, to: p, radius: sculptRadius, strength: sculptStrength)
             var reached: P?
+            var hitLimit = false
             for seg in segments {
-                guard session?.sculpt(seg) == true else { break }
+                guard session?.sculpt(seg) == true else {
+                    if session?.live.canRecordActions(1) == false { hitLimit = true }
+                    break
+                }
                 reached = seg.to
+            }
+            if hitLimit {
+                announce("一時停止中の操作上限に達しました。再生して少し進めると続けられます")
             }
             if let reached {
                 lastSculptPoint = reached

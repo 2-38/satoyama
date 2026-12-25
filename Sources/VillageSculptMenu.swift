@@ -155,9 +155,16 @@ extension Game {
         guard let mode = armedSculpt, canUseSculptTools else { return nil }
         let segments = SculptOp.segments(mode: mode, from: a, to: b, radius: sculptRadius, strength: sculptStrength)
         var reached: P?
+        var hitLimit = false
         for seg in segments {
-            guard archive.sculptTerrain(seg) else { break }
+            guard archive.sculptTerrain(seg) else {
+                if !archive.canRecordActions(1) { hitLimit = true }
+                break
+            }
             reached = seg.to
+        }
+        if hitLimit {
+            say("一時停止中の操作上限に達しました。再生して少し進めると続けられます", 4)
         }
         guard let end = reached else { return nil }
         renderer.preview = F(V(end.x, world.impactFloor(end), end.y), sculptRadius)

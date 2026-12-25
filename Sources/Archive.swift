@@ -40,6 +40,7 @@ struct Archive:Codable {
         if history.count>200 { history.removeFirst() }
     }
     mutating func rename(_ name:String,_ id:Int?=nil){
+        guard actionsAtCurrentTick() < Self.perTickActionLimit else { return }
         let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
     }
@@ -84,8 +85,9 @@ struct Archive:Codable {
 
     @discardableResult
     mutating func applyRecordedAction(_ e: Event) -> Bool {
+        guard actionsAtCurrentTick() < Self.perTickActionLimit else { return false }
         if e.kind == World.sculptEventKind {
-            guard e.tick == world.tick, actionsAtCurrentTick() < Self.perTickActionLimit,
+            guard e.tick == world.tick,
                   let op = e.sculpt, op.valid,
                   e.name == nil, e.agreement == nil, e.branchID == nil,
                   e.recipient == nil, e.rim == nil, e.cupReturn == nil, e.span == nil else { return false }
@@ -755,7 +757,8 @@ extension Archive {
     // The duration is part of the command stream. Player input at this tick
     // retains its order and remains replayable with no snapshots or wall time.
     mutating func setInterval(_ duration:Int) {
-        guard let season=world.season,season.span != duration,(1...Season.pulse).contains(duration) else {return}
+        guard let season=world.season,season.span != duration,(1...Season.pulse).contains(duration),
+              actionsAtCurrentTick() < Self.perTickActionLimit else {return}
         let e=Event(tick:world.tick,kind:13,p:.zero,span:duration)
         commands.append(e)
         world.act(e)

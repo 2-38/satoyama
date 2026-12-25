@@ -158,14 +158,14 @@ final class FluidSolver {
             || syncedCraterCount != cratersCount
 
         if terrainChanged {
-            uploadTerrain(cmd, world, sculpt)
+            guard uploadTerrain(cmd, world, sculpt) else { return initialized }
             syncedSculptRev = sculpt.revision
             syncedCraterCount = cratersCount
         }
 
         var stepsToRun = max(1, min(16, substeps))
         if worldSwitched {
-            uploadInitialFluid(cmd, world, sculpt)
+            guard uploadInitialFluid(cmd, world, sculpt) else { return false }
             syncedWorldSeed = world.setting.seed
             syncedCoastal = world.setting.coastline
             initialized = true
@@ -221,27 +221,27 @@ final class FluidSolver {
         return true
     }
 
-    private func stageCopy<T>(_ cmd: MTLCommandBuffer, _ data: [T], format: MTLPixelFormat, into target: MTLTexture) {
+    private func stageCopy<T>(_ cmd: MTLCommandBuffer, _ data: [T], format: MTLPixelFormat, into target: MTLTexture) -> Bool {
         let n = Self.gridSize
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: n, height: n, mipmapped: false)
         desc.storageMode = .shared
         desc.usage = .shaderRead
-        guard let staging = device.makeTexture(descriptor: desc) else { return }
+        guard let staging = device.makeTexture(descriptor: desc) else { return false }
         data.withUnsafeBytes { raw in
             staging.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0,
                             withBytes: raw.baseAddress!, bytesPerRow: n * MemoryLayout<T>.stride)
         }
-        if let blit = cmd.makeBlitCommandEncoder() {
-            blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0,
-                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-                      sourceSize: MTLSize(width: n, height: n, depth: 1),
-                      to: target, destinationSlice: 0, destinationLevel: 0,
-                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-            blit.endEncoding()
-        }
+        guard let blit = cmd.makeBlitCommandEncoder() else { return false }
+        blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: n, height: n, depth: 1),
+                  to: target, destinationSlice: 0, destinationLevel: 0,
+                  destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.endEncoding()
+        return true
     }
 
-    private func uploadTerrain(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) {
+    private func uploadTerrain(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) -> Bool {
         let n = Self.gridSize
         let dx: Float = 64.0 / Float(n)
         let deltas = sculpt.denseGrid()
@@ -260,10 +260,10 @@ final class FluidSolver {
                 rg[row + gx] = SIMD2<Float>(base + crater + d, d)
             }
         }
-        stageCopy(cmd, rg, format: .rg32Float, into: terrainTex)
+        return stageCopy(cmd, rg, format: .rg32Float, into: terrainTex)
     }
 
-    private func uploadInitialFluid(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) {
+    private func uploadInitialFluid(_ cmd: MTLCommandBuffer, _ world: World, _ sculpt: TerrainSculpt) -> Bool {
         let n = Self.gridSize
         let dx: Float = 64.0 / Float(n)
 
@@ -292,9 +292,12 @@ final class FluidSolver {
         }
 
         ping = 0
-        stageCopy(cmd, depthData, format: .r32Float, into: depthTex[0])
-        stageCopy(cmd, fluxData, format: .rgba32Float, into: fluxTex[0])
-        stageCopy(cmd, stateData, format: .rgba16Float, into: stateTex[0])
+        guard stageCopy(cmd, depthData, format: .r32Float, into: depthTex[0]),
+              stageCopy(cmd, fluxData, format: .rgba32Float, into: fluxTex[0]),
+              stageCopy(cmd, stateData, format: .rgba16Float, into: stateTex[0]) else {
+            return false
+        }
+        return true
     }
 
     func draw(_ encoder: MTLRenderCommandEncoder, _ view: ViewCone,
