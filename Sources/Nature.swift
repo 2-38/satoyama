@@ -253,6 +253,7 @@ extension Mesh {
                 rod(middle,middle+V(0.05,0.21,-0.23),0.021,0.004,bark,23,6)
             }
         }
+        placeRiverFernsAndMossStones(coastal:coastal,unbuilt:unbuilt)
         if unbuilt {return}
         if instanced {timberBridge(&rng);return}
         for j in 0..<43 {

@@ -673,12 +673,57 @@ inline float3 horizonSkyBase(texture3d<half> lut,float3 d,VistaWeather w,constan
     float veil=smoothstep(.42,1.,w.overcast)*.72+w.rain*.24;
     return mix(clear,deck,saturate(veil));
 }
+// Volumetric-feel Japanese summer Cumulonimbus (入道雲) density field.
+inline float cumulonimbusField(float3 dUp, float drift, thread float& towerElev) {
+    float az=atan2(dUp.z,dUp.x);
+    float elev=saturate(dUp.y);
+    float density=0.;
+    towerElev=0.;
+    // Three grand thunderhead banks placed around the summer horizon so both river
+    // vistas and pond reflections showcase billowing sunlit clouds.
+    const float centers[3]={1.48,-1.72,0.22};
+    const float widths[3]={0.44,0.38,0.34};
+    const float heights[3]={0.50,0.44,0.38};
+    for(int k=0;k<3;k++) {
+        float cAz=centers[k]+drift*(k==1 ? -.7:1.);
+        float dAz=atan2(sin(az-cAz),cos(az-cAz));
+        float w=widths[k];
+        if(abs(dAz)>w*1.9)continue;
+        float hMax=heights[k];
+        // Stacked cauliflower domes: wide flat base + towering central turret + flanking puffs.
+        float2 p=float2(dAz/w,(elev-0.065)/max(0.05,hMax-0.065));
+        float dome0=1.-length((p-float2(0.00,0.22))*float2(1.05,1.85));
+        float dome1=1.-length((p-float2(-0.34,0.30))*float2(1.55,1.95));
+        float dome2=1.-length((p-float2(0.36,0.28))*float2(1.50,1.90));
+        float dome3=1.-length((p-float2(-0.08,0.56))*float2(1.55,1.55));
+        float dome4=1.-length((p-float2(0.14,0.72))*float2(1.85,1.60));
+        float dome5=1.-length((p-float2(-0.02,0.88))*float2(2.15,1.85));
+        float base=max(max(dome0,dome1),dome2);
+        float spire=max(max(dome3,dome4),dome5);
+        float shape=max(base,spire)*smoothstep(0.035,0.115,elev);
+        if(shape>-0.35) {
+            float2 nUV=float2(dAz*6.8+float(k)*9.7+drift*3.5,elev*10.5-drift*1.8);
+            float warp=noise(nUV*1.1);
+            float billow=noise(nUV+0.35*float2(warp,1.-warp))*0.54
+                        +noise(nUV*2.35-float2(1.7,3.1))*0.30
+                        +noise(nUV*5.1+float2(4.2,-2.3))*0.16;
+            float d=shape+(billow-0.46)*0.72;
+            if(d>density) {
+                density=d;
+                towerElev=saturate(p.y);
+            }
+        }
+    }
+    return density;
+}
+
 float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
     VistaWeather w=vistaWeather(u);
     float elev=saturate(d.y);
     float3 dUp=normalize(float3(d.x,max(1e-5,d.y),d.z));
     float twi=smoothstep(-.21,-.02,w.alt);
     float veil=smoothstep(.42,1.,w.overcast)*.72+w.rain*.24;
+    float summer=u.fluid.y;
     bool needNight=twi<.9999 || w.day<.9999 || w.twilight>.0001;
     float3 night=float3(0.);
     if(needNight) {
@@ -703,6 +748,11 @@ float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
         float4 air=clearSkySample(lut,dUp,u.sun.xz,w.alt,u.wAux.w);
         float gain=14.*min(4.,sqrt(.019/max(.0004,air.a)));
         clear=mix(night,air.rgb*gain,twi);
+        // Deep vivid Japanese summer azure zenith contrasting with luminous horizon.
+        if(summer>.05) {
+            float azureMix=summer*smoothstep(.08,.62,elev)*(1.-w.overcast*.8)*(1.-w.lowSun*.65)*w.day;
+            clear=mix(clear,clear*float3(.74,.90,1.20),azureMix*.78);
+        }
         float band=exp(-elev*7.5);
         clear+=float3(.48,.19,.07)*band*w.lowSun*(.28+.72*pow(sunAz,2.5))*(1.-w.overcast*.80)*twi;
     }
@@ -747,6 +797,31 @@ float3 daylightSky(texture3d<half> lut,float3 d, constant U& u) {
                     cloudCol=mix(duskCloud,cloudDay,dayCloudMix);
                 }
                 skyCol=mix(clear,cloudCol,saturate(cloudAlpha*(.34+.66*w.overcast)));
+            }
+        }
+        // Towering sunlit summer Cumulonimbus (入道雲) rising above the valley horizon.
+        if(summer>.15 && veil<.78 && w.day>.08 && elev>.025 && elev<.74) {
+            float cbDrift=u.time.x*.00055;
+            float towerH=0.;
+            float cbDens=cumulonimbusField(dUp,cbDrift,towerH);
+            float cbAlpha=smoothstep(.02,.28,cbDens)*smoothstep(.15,.65,summer)*(1.-veil*1.15)*(1.-w.rain);
+            if(cbAlpha>.002) {
+                float unusedH=0.;
+                float3 towardSun=normalize(dUp+sunDir*.085+float3(0.,.04,0.));
+                float dSun1=cumulonimbusField(towardSun,cbDrift,unusedH);
+                float dSun2=cumulonimbusField(normalize(dUp+sunDir*.18+float3(0.,.07,0.)),cbDrift,unusedH);
+                float occl=saturate((dSun1*.65+dSun2*.35-cbDens)*2.9+.38);
+                float topLit=saturate(towerH*1.25+.14)*(1.-occl*.78);
+                float3 cbSun=mix(float3(1.44,1.42,1.34),float3(1.68,.88,.48),w.lowSun);
+                float3 cbShadow=mix(float3(.34,.48,.74),float3(.36,.30,.50),w.lowSun);
+                float silverRim=pow(g,6.)*.34*(1.-cbAlpha*.35)*w.sunVis;
+                float3 cbCol=mix(cbShadow,cbSun,saturate(topLit*.90+.10))+cbSun*silverRim;
+                // Blend lower cloud base gently into warm-blue summer aerial horizon.
+                cbCol=mix(clear*1.02,cbCol,smoothstep(.03,.13,elev));
+                float cbDay=smoothstep(.05,.55,w.day)*(.30+.70*w.sunVis);
+                cbCol=mix(night*1.25,cbCol,cbDay);
+                skyCol=mix(skyCol,cbCol,saturate(cbAlpha*.98));
+                cloudAlpha=max(cloudAlpha,cbAlpha*.94);
             }
         }
         if(veil>.0001) {
@@ -2299,7 +2374,8 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
                 grass*=1.-saturate(max(sculptMix,smoothstep(.05,.45,wetMix)));
             }
             float2 sod=uv*.84+float2(.061*tuft,.067*noise(q*.73));
-            albedo=mix(albedo*1.16,maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*float3(.83,1.,.74),grass);
+            float3 grassTint=figures ? float3(.83,1.,.74):mix(float3(.83,1.,.74),float3(.66,1.06,.56),u.fluid.y*.78);
+            albedo=mix(albedo*1.16,maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*grassTint,grass);
             arm=mix(arm,maps[11].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb,grass);
             bump=mix(bump,maps[10].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).xyz*2.-1.,grass);
 
@@ -2327,29 +2403,52 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
                 bump=mix(bump,relief,wear);
             }
             if(!figures && (fixedKind==0 || fixedKind==1 || fixedKind == -3) && u.fluid.x>.5 && (sculptMix>.002 || wetMix>.002)) {
-                // Expose warm river pebbles, sand & cobbles on carved beds and raised gravel mounds.
-                float2 gravelUV=soilUV(q*1.45);
+                // Organic river gravel, cobbles, and wet mossy gorge cliff rock.
+                float2 gravelUV=soilUV(q*1.55);
                 float3 gravelCol=pathMaps[0].sample(repeatS,gravelUV).rgb;
                 float3 gravelArm=pathMaps[2].sample(repeatS,gravelUV).rgb;
                 float3 gravelNor=pathMaps[1].sample(repeatS,gravelUV).xyz*2.-1.;
-                float steep=smoothstep(.24,.72,1.-n.y);
-                float2 rockUV=uv*1.25+float2(0.,p.y*.55);
+
+                // Natural warped multi-scale pebble & sand mottle (avoids regular grid dots).
+                float2 warpQ=q+float2(noise(q*3.1)-.5,noise(q*3.1+7.4)-.5)*.22;
+                float2 pc=warpQ*5.4;
+                float2 pCell=floor(pc),pSub=fract(pc)-.5;
+                float pId=hash(pCell);
+                float2 pOff=(float2(hash(pCell+11.7),hash(pCell+29.3))-.5)*.46;
+                float2 pVec=pSub-pOff;
+                float pR=.22+.18*hash(pCell+47.1);
+                float pebble=1.-smoothstep(pR*.52,pR*1.06,length(pVec));
+                float3 stoneHue=mix(float3(.48,.45,.40),float3(.72,.65,.54),pId);
+                if(pId<.26) stoneHue=mix(stoneHue,float3(.30,.38,.22),.58);
+                else if(pId>.82) stoneHue=float3(.74,.73,.68);
+                float fineGravel=.84+.28*noise(q*19.0)+.14*noise(q*47.0);
+                float flatBed=smoothstep(.52,.88,n.y);
+                float3 pebbleBed=mix(gravelCol*float3(1.16,1.06,.90)*fineGravel,stoneHue*1.08,pebble*flatBed*.36);
+
+                float steep=smoothstep(.16,.58,1.-n.y);
+                float2 rockUV=uv*1.45+float2(0.,p.y*.72);
                 float3 rockCol=maps[6].sample(repeatS,rockUV).rgb;
-                float pebbleVar=.88+.26*noise(q*8.5)+.14*noise(q*23.);
-                float3 bedCol=mix(gravelCol*float3(1.22,1.12,.96)*pebbleVar,rockCol*float3(1.06,1.04,1.0),steep*.78);
-                float3 bedArm=mix(gravelArm,float3(.88,.58,0.),steep*.78);
-                float expose=saturate(max(sculptMix,max(wetMix*.82,steep*sculptMix)));
+                float3 rockNor=maps[7].sample(repeatS,rockUV).xyz*2.-1.;
+                float mossCap=smoothstep(.32,.76,noise(q*2.4+p.y*1.6))*(.35+.65*u.fluid.y)*wetMix;
+                float3 gorgeRock=mix(rockCol*float3(.78,.80,.76),float3(.14,.28,.08),mossCap*.62);
+                float3 bedCol=mix(pebbleBed,gorgeRock,steep*.90);
+                float3 bedArm=mix(gravelArm,float3(.86,.42,0.),steep*.90);
+                float3 bedNor=mix(normalize(gravelNor+float3(pVec.x,pVec.y,0.)*pebble*flatBed*.85),rockNor,steep*.88);
+                float expose=saturate(max(sculptMix,max(wetMix*.88,steep*sculptMix)));
                 albedo=mix(albedo,bedCol,expose);
                 arm=mix(arm,bedArm,expose);
-                bump=mix(bump,gravelNor,expose);
-                // Wet sheen: darkens porous gravel & sand naturally, adding glossy wet highlights
-                // without chrome-like white washout on steep banks.
-                float upFacing=smoothstep(.38,.88,n.y);
-                float glossy=saturate(wetMix*upFacing*(1.-smoothstep(.008,.055,fl.r)*.45));
-                albedo*=mix(1.,.58,wetMix*.85);
-                arm.y=mix(arm.y,.14,wetMix*.88);
-                bump.xy*=1.-.18*glossy;
-                film=max(film,glossy*.30);
+                bump=mix(bump,bedNor,expose);
+
+                // Keep submerged pebbles crisp & bright for Beer-Lambert crystal transmission;
+                // give exposed wet gravel & riverbanks deep wet darkening + glossy sheen.
+                float submerged=smoothstep(.004,.032,fl.r);
+                float upFacing=smoothstep(.34,.88,n.y);
+                float exposedWet=wetMix*(1.-submerged*.72);
+                float dampComp=1./max(.68,1.-(1.-smoothstep(-.03,.48,p.y))*.32);
+                albedo*=mix(1.,mix(.58,1.02*dampComp,submerged),wetMix*.88);
+                arm.y=mix(arm.y,mix(.10,.36,submerged),wetMix*.90);
+                bump.xy*=1.-.18*exposedWet*upFacing;
+                film=max(film,exposedWet*upFacing*.46);
             }
             base=albedo*base.y;
         } else if(m==2)base=mix(albedo*.93,base,.28)*float3(.91,.92,.95);
@@ -2517,6 +2616,10 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
         float4 tex=leaf.sample(repeatS,float2((in.m-14.)*2.5,in.c.w));
         if(tex.a<.39) { discard_fragment(); return float4(0.); }
         base*=tex.r/max(.01,tex.a)*1.32*float3(.86+tex.g*.27,1.,.93);
+        if(!figures && u.fluid.y>.05 && base.g>=base.r*.88) {
+            // Hydrated lush Japanese summer foliage canopy (preserves autumn reds/ambers).
+            base*=mix(float3(1.),float3(.82,1.08,.76),u.fluid.y*.65);
+        }
         if(tex.b>.45) base=float3(.29,.17,.09);
         ao=.96; m=4;
     }
@@ -3000,6 +3103,7 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
             float film=.89+.18*dapple+.132*edge;
             base*=film+close*(.23*stem+.097*pow(saturate(vein),4.));
             base+=float3(.09,.077,.024)*stem*close;
+            if(!figures && u.fluid.y>.05) base*=mix(float3(1.),float3(.82,1.10,.76),u.fluid.y*.55);
             rough=.46+.11*dapple;
             ao=.65+.31*sqrt(r);
         } else if(u.field.w>.5) {
@@ -4954,6 +5058,23 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
             n=normalize(mix(n,surface,near));
             rough=mix(rough,mix(.89,.197,moist)*(1.-submerged)+submerged*.57,near);
         }
+        if(!figures && (fixedKind==0 || fixedKind==50) && u.fluid.x>.5 && abs(p.x)<31.8 && abs(p.z)<31.8) {
+            float4 fl=fluidInfo.sample(linearS,(p.xz+32.)/64.);
+            float dynWet=saturate(fl.g);
+            float dynSub=smoothstep(.005,.05,fl.r);
+            float lushMoss=u.fluid.y*smoothstep(.25,.78,rockNormal.y)*saturate(dynWet*.75+in.local.x*.45)*(1.-dynSub*.85);
+            base=mix(base,float3(.14,.32,.07)*(.68+.52*noise(p.xz*6.2)),lushMoss*.58);
+            base*=mix(1.,mix(.64,.90,dynSub),dynWet*.72);
+            rough=mix(rough,mix(.14,.42,dynSub),dynWet*.78);
+            film=max(film,dynWet*(1.-dynSub)*.32);
+        }
+    }
+    if(!figures && m==340) {
+        // Glossy chestnut-mahogany beetle chitin (Trypoxylus dichotomus).
+        float micro=noise(p.xz*165.+p.y*120.);
+        base*=0.90+0.18*micro;
+        rough=0.14+0.05*micro;
+        ao=0.86+0.14*saturate(n.y*.5+.5);
     }
 #endif
     if(m==304) {
@@ -6006,6 +6127,15 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
 #endif
     VistaWeather vw=vistaWeather(u);
     float opacity=cloudDapple(p,u,vw);
+    // Dappled summer canopy sunlight (木漏れ日) dancing softly across riverside foliage, rocks, and banks.
+    if(u.fluid.y>.05 && vw.directClear>.15 && !figures && u.stage.y==0. && abs(p.x)<15. && abs(p.z)<32. && p.y<3.4) {
+        float bankD=abs(p.x-(1.2*sin(p.z*.26)+.32*sin(p.z*.55)));
+        float groveZone=smoothstep(.4,2.8,bankD)*(1.-smoothstep(6.5,14.,bankD));
+        float2 dapQ=p.xz*.58+float2(.032,-.018)*t;
+        float dap=noise(dapQ)*.60+noise(dapQ*2.3-float2(.048,.036)*t)*.40;
+        float dappleLight=mix(.62,1.14,smoothstep(.26,.74,dap));
+        opacity*=mix(1.,dappleLight,u.fluid.y*groveZone*.62);
+    }
     sun*=opacity;
 #ifndef SATOYAMA_SIMULATOR
     scattering*=opacity;
@@ -6457,7 +6587,16 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
               *(.16+.586*nv)*mix(1.,.367,smoothstep(-.003,.004,in.local.y));
     }
 #endif
-    if(m==4) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.85;
+    if(m==4) {
+        float sBoost=figures ? 1.:(1.+.48*u.fluid.y);
+        color+=albedo*light*pow(saturate(dot(-view,l)),2.7)*sun*day*.85*sBoost;
+    }
+    if(!figures && m==340) {
+        float3 r=reflect(-view,n);
+        float rim=pow(1.-nv,4.2);
+        float3 env=mix(float3(.04,.09,.05),float3(.42,.66,.88),smoothstep(-.1,.55,r.y));
+        color+=day*(env*(.04+.26*rim)+float3(.16,.05,.02)*rim*.28);
+    }
     if(m==97) color+=albedo*light*pow(saturate(dot(-view,l)),3.)*sun*day*.42;
     float nocturnal=1.;
     if(day<1. && figures && (m==31 || m==30 || m==118)) {
@@ -7247,7 +7386,8 @@ inline float4 resolveLens(Screen in,constant U& u,texture2d<float> img,depth2d<f
             float2 offset=float2(cos(a),sin(a))/size;
             glow+=max(img.sample(linearS,uv+offset*(float(j)+1.)*2.).rgb-.89,0.);
         }
-        c=c*(1.-ao*min(1.,hdr.a)*float3(.84,.903,.928))+glow*.009;
+        float summerGlow=u.dive.x==0. && u.cave.x==0. && u.stage.y==0. ? u.fluid.y*u.sun.w : 0.;
+        c=c*(1.-ao*min(1.,hdr.a)*float3(.84,.903,.928))+glow*(.009+.0065*summerGlow);
         if(u.dive.x>0.)c=sunThrough(c,uv,d,u);
         c=mix(c,blurred,factor);
     }

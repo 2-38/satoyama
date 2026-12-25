@@ -116,6 +116,7 @@ enum Piece:Int,CaseIterable {
     case jack,archFrame,bracePair,walkPlate,guardEnd,starter
     case screenNet,screenHem
     case valleyCedar,valleyOak
+    case riverFern,kabuto
     var thinFilm:Bool {wingFilm || self == .screenNet}
     var wingFilm:Bool {
         switch self {
@@ -226,6 +227,8 @@ enum Piece:Int,CaseIterable {
         case .yunomi:return V(38,112,348)
         case .inside:return V(32,122,347)
         case .valleyCedar,.valleyOak:return V(48,113,262)
+        case .riverFern:return V(36,122,360)
+        case .kabuto:return V(58,196,540)
         case .shorePine:return V(23,66,158)
         case .oakCopse:return V(22,69,168)
         case .mountainCedar:return V(42,92,195)
@@ -402,6 +405,8 @@ enum Piece:Int,CaseIterable {
         case .yunomi:m.kiln(level)
         case .inside:m.liquidGrid(level,true)
         case .valleyCedar,.valleyOak:m.valleyTree(level,self == .valleyCedar)
+        case .riverFern:m.riverFern(level)
+        case .kabuto:m.kabutoBeetle(level)
         case .shorePine:m.headlandTree(level,true)
         case .oakCopse:m.headlandTree(level,false)
         case .mountainCedar:m.mountainTree(level,true)
@@ -609,7 +614,7 @@ final class Parts {
     private lazy var grass=spans.contains{Parts.verge($0.2)}
     static func verge(_ shape:Piece)->Bool {
         switch shape {
-        case .sward,.oat,.shingle,.trefoil,.undergrass,.clover:return true
+        case .sward,.oat,.shingle,.trefoil,.undergrass,.clover,.riverFern:return true
         default:return false
         }
     }
@@ -1109,7 +1114,7 @@ final class DetailLibrary {
                      .bellisHead,.bellisStem,.bellisLeaves,.shaga,.oni,.shagaStem,.irisFan,.oniStem,
                      .azaleaFlower,.hawkHead,.hawkBud,
                      .peacock,.tiger,.peacockFront,.peacockBack,.tigerFront,.tigerBack,
-                     .darner,.damsel,.dragonReed:
+                     .darner,.damsel,.dragonReed,.kabuto:
                     // A coarse cross-section can cut across a fine one
                     // by several mm. A sub-mm shadow texel can resolve
                     // that difference as a triangle on the glaze.

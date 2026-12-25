@@ -217,6 +217,7 @@ final class Soundscape {
     private var levels = SIMD4<Float>(0.2, 0, 1, 0)
     private var coast: Float = 0
     private var scene = BirdSceneState()
+    private var forestCue = SummerForestCue()
     private var ride = JourneySound()
     private var updateScratch = Array(repeating: BirdEmitter(), count: BirdSceneState.maxEmitters)
     private var lastFade: Float = 1
@@ -231,6 +232,7 @@ final class Soundscape {
                 levels = .zero
                 coast = 0
                 scene.birdGain = 0
+                forestCue = SummerForestCue()
                 ride = JourneySound()
             } else {
                 scene.birdGain = lastFade
@@ -455,12 +457,22 @@ final class Soundscape {
         let trackedKey = (trackedSlot ?? -1) * 100_000 + (trackedSparrow ?? -1)
         let sceneKey = (world.setting.seed &* 31) ^ UInt64(max(0, world.setting.terrain) * 4 + (world.setting.coastline ? 1 : 0) + (world.community.north ? 2 : 0))
 
+        let forest = SummerForestCue.make(
+            world,
+            listenerPos: listenerPos,
+            listenerRight: right,
+            fade: fade * travel.outside,
+            paused: paused,
+            underground: underground
+        )
+
         lock.lock()
         lastFade = fade * travel.outside
         ride = travel
         ride.placement *= muted ? 0 : fade
         levels = muted ? .zero : adjustedLevels * lastFade
         coast = muted ? 0 : parameters.1 * lastFade
+        forestCue = muted ? SummerForestCue() : forest
         scene.listenerPos = listenerPos
         scene.listenerRight = right
         scene.hour = world.hour
@@ -502,6 +514,8 @@ final class Soundscape {
 
         var synthL = Ambience(rng: RNG(seed: 81))
         var synthR = Ambience(rng: RNG(seed: 9173))
+        var forestSynth = SpatialStreamForestSynth(seed: 0x5A70_2026)
+        var localForest = SummerForestCue()
         var ocean: Float = 0
         var level = SIMD4<Float>.zero
 
@@ -528,6 +542,7 @@ final class Soundscape {
                 level = self.levels
                 vehicle = self.ride
                 ocean = self.coast
+                localForest = self.forestCue
                 localScene.listenerPos = self.scene.listenerPos
                 localScene.listenerRight = self.scene.listenerRight
                 localScene.hour = self.scene.hour
@@ -735,12 +750,14 @@ final class Soundscape {
 
             library.samples.withUnsafeBufferPointer { pcmBuf in
                 let pcmBase = pcmBuf.baseAddress
+                let legacyCreekScale: Float = localForest.gain > 0.01 ? 0.18 : 1.0
                 for j in 0..<frameCount {
-                    let rawL = synthL.sample(level, ocean, !hasRealBirds)
-                    let rawR = synthR.sample(level, ocean, !hasRealBirds)
+                    let rawL = synthL.sample(level, ocean, !hasRealBirds, legacyCreekScale)
+                    let rawR = synthR.sample(level, ocean, !hasRealBirds, legacyCreekScale)
+                    let forest = forestSynth.sample(localForest)
                     let travel = transit.sample(vehicle)
-                    var mixL = rawL * 0.84 + rawR * 0.16 + travel.x
-                    var mixR = rawR * 0.84 + rawL * 0.16 + travel.y
+                    var mixL = rawL * 0.84 + rawR * 0.16 + forest.x + travel.x
+                    var mixR = rawR * 0.84 + rawL * 0.16 + forest.y + travel.y
 
                     smoothMasterBird += (targetMasterBird - smoothMasterBird) * masterSlew
 

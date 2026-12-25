@@ -79,48 +79,51 @@ extension Mesh {
     func sculptEffects(_ world: World, _ bursts: [SculptBurst], _ time: Float) {
         for (idx, b) in bursts.enumerated() {
             let age = time - Float(b.tick) * 0.1
-            guard age >= 0 && age < 1.55 else { continue }
+            guard age >= 0 && age < 0.85 else { continue }
             var rng = RNG(seed: UInt64(b.tick &* 2654435761) ^ UInt64(idx &* 97 + 13))
             let baseY = world.terrainGround(b.p)
-            let origin = V(b.p.x, baseY + 0.04, b.p.y)
-            let span = min(2.4, max(0.55, b.radius * 0.65))
-            // Flying small pebbles & gravel clods.
-            let pebbleCount = b.mode == .smooth ? 5 : 10
+            let origin = V(b.p.x, baseY + 0.02, b.p.y)
+            let span = min(1.85, max(0.45, b.radius * 0.52))
+            // Fine realistic river gravel grains & sand flicks (small, fast-settling arcs; no floating balls).
+            let pebbleCount = b.mode == .smooth ? 6 : 14
             for _ in 0..<pebbleCount {
                 let d = dir(rng.r(0, tau))
-                let vx = rng.r(0.35, 1.6) * (0.6 + 0.3 * span)
-                let vy = rng.r(0.85, 2.2) * (b.mode == .dig ? 1.05 : 0.8)
-                let radial = rng.r(0.04, span * 0.55)
-                let baseR = rng.r(0.012, 0.032)
-                let shade = rng.r(0.75, 1.18)
-                let h = age * vy - 4.9 * age * age
-                guard h > -0.10 else { continue }
-                let pos = origin + d * (radial + age * vx) + up * max(-0.05, h)
-                let r = baseR * (1 - smooth(0.55, 1.2, age))
-                guard r > 0.004 else { continue }
-                let tint = b.wet ? rgb(0x524c44) : rgb(0x8c7b66) * shade
-                oval(pos, V(r * 1.15, r * 0.78, r), tint, 3, 6, 0.24)
+                let vx = rng.r(0.28, 1.25) * (0.55 + 0.25 * span)
+                let vy = rng.r(0.55, 1.55) * (b.mode == .dig ? 1.05 : 0.78)
+                let radial = rng.r(0.03, span * 0.48)
+                let baseR = rng.r(0.005, 0.015)
+                let shade = rng.r(0.72, 1.18)
+                let h = age * vy - 6.8 * age * age
+                guard h > -0.04 else { continue }
+                let pos = origin + d * (radial + age * vx) + up * max(0.0, h)
+                let r = baseR * (1 - smooth(0.32, 0.65, age))
+                guard r > 0.002 else { continue }
+                let tint = b.wet ? rgb(0x46423c) * shade : rgb(0x7c6e5c) * shade
+                oval(pos, V(r * 1.22, r * 0.72, r * 0.95), tint, 3, 5, 0.22)
             }
-            // Subtle earth dust puffs or fine water droplets.
-            let puffCount = b.mode == .smooth ? 4 : 7
-            for _ in 0..<puffCount {
+            // Crisp fine water splash streaks (when wet) or tiny subtle low-hugging earth flecks (when dry).
+            let splashCount = b.wet ? 16 : (b.mode == .smooth ? 4 : 8)
+            for _ in 0..<splashCount {
                 let d = dir(rng.r(0, tau))
-                let speed = rng.r(0.25, 1.1) * span
-                let life = b.wet ? rng.r(0.45, 0.85) : rng.r(0.65, 1.15)
-                let liftRate = b.wet ? rng.r(1.0, 2.1) : rng.r(0.22, 0.65)
-                let radial = rng.r(0.04, span * 0.45)
-                let sizeRand = b.wet ? rng.r(0.014, 0.036) : rng.r(0.6, 1.05)
+                let speed = rng.r(0.35, 1.35) * (0.5 + 0.3 * span)
+                let life = b.wet ? rng.r(0.28, 0.56) : rng.r(0.26, 0.48)
+                let liftRate = b.wet ? rng.r(0.85, 1.85) : rng.r(0.38, 0.85)
+                let radial = rng.r(0.03, span * 0.46)
+                let sizeRand = b.wet ? rng.r(0.004, 0.011) : rng.r(0.006, 0.014)
                 guard age < life else { continue }
                 let frac = age / life
-                let rise = b.wet
-                    ? (age * liftRate - 4.2 * age * age)
-                    : (0.05 + age * liftRate)
-                let pos = origin + d * (radial + speed * sqrt(age + 0.02)) + up * max(0.02, rise)
-                let size = (b.wet ? sizeRand : (0.045 + sqrt(age) * 0.085) * sizeRand)
-                    * (1 - smooth(0.40, 1.0, frac))
-                guard size > 0.005 else { continue }
-                let color = b.wet ? rgb(0xd4eef2) : rgb(0xa68d6f)
-                oval(pos, V(repeating: size), color, b.wet ? 14 : 17, 7, 0.16)
+                let rise = age * liftRate - (b.wet ? 5.8 : 4.2) * age * age
+                guard rise > -0.02 else { continue }
+                let pos = origin + d * (radial + speed * age) + up * max(0.008, rise)
+                let size = sizeRand * (1 - smooth(0.45, 1.0, frac))
+                guard size > 0.0018 else { continue }
+                if b.wet {
+                    let velDir = normalize(d * speed + up * (liftRate - 11.6 * age))
+                    let side = normalize(cross(velDir, up + east * 0.01)) * size
+                    blade(pos - velDir * (size * 1.6), pos + velDir * (size * 2.2), side, rgb(0xdcf5f7), 0)
+                } else {
+                    oval(pos, V(size * 1.1, size * 0.75, size), rgb(0x8e7960), 3, 5, 0.14)
+                }
             }
         }
     }

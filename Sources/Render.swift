@@ -222,6 +222,18 @@ class Renderer {
     }
     // Looking down from an aircraft is different from backing away to
     // inspect the wooden model. Aerial views always include the horizon.
+    static func summerFactor(_ world: World) -> Float {
+        let local = (world.month + (world.setting.latitude < 0 ? 6 : 0)) % 12
+        switch local {
+        case 6, 7: return 1.0
+        case 5: return 0.84
+        case 8: return 0.58
+        case 4: return 0.36
+        case 3: return 0.14
+        default: return 0.0
+        }
+    }
+
     var airborne=false,showLandscape=false
     #if !SAVER
     var visiting:HouseVisit?
@@ -248,6 +260,7 @@ class Renderer {
     private var parcelRoots=[Int:[P]]()
     private var perimeter=[P](),coastalPerimeter=[P]()
     var homeViewRoots:[P] {groveRoots + (coast==nil ? perimeter:coastalPerimeter)}
+    private(set) var lastBeetleTrunk:Placement?
     var groveRoots:[P] {
         Mesh.riverMaples.map{$0.0} + (0..<36).flatMap{parcelRoots[$0] ?? []}
     }
@@ -1038,6 +1051,11 @@ class Renderer {
         #else
         let actorsMesh=dynamic
         #endif
+        lastBeetleTrunk = nil
+        if compareLineage == nil, let trunk = SummerBeetle.findMapleTrunk(in: batches.first?.parts) {
+            lastBeetleTrunk = trunk
+            SummerBeetle.place(actorsMesh, world, trunk, world.seconds + (fraction - 1) * 0.1)
+        }
         if !actorsMesh.i.isEmpty || !actorsMesh.parts.isEmpty {
             let (vb,ib)=uploadMesh(actorsMesh,&actorVerts,&actorIndices)
             batches.append(Batch(actorsMesh,device,dynamic:true,reusedVerts:vb,reusedIndices:ib))
@@ -1263,7 +1281,9 @@ class Renderer {
         #else
         let throughLap=dynamic.lapCenters.contains{distance_squared($0,camera.eye)<1.44}
         #endif
-        if u.dive.w>0 || u.dive.z<0 || throughLap {
+        let wantsFluid = underground.mode == 0 && compareLineage == nil && globe == nil
+            && world.terrainSculpt != nil && !world.setting.volcano
+        if u.dive.w>0 || u.dive.z<0 || throughLap || (wantsFluid && u.dive.x == 0) {
             if bedImage?.width != w || bedImage?.height != h {
                 bedImage=texture(w,h,.rgba16Float)
             }
@@ -1288,9 +1308,12 @@ class Renderer {
             }
         }
         let cmd=queue.makeCommandBuffer()!
-        let fluidActive = underground.mode == 0 && compareLineage == nil && globe == nil
-            && fluid.update(cmd, world, substeps: fluidSubsteps)
-        u.fluid = F(fluidActive ? 1 : 0, 0, 0, Float(sculptPreviewMode))
+        let fluidActive = wantsFluid && fluid.update(cmd, world, substeps: fluidSubsteps)
+        let summer = Self.summerFactor(world)
+        let motesStrength: Float = (underground.mode == 0 && compareLineage == nil && globe == nil
+            && !world.setting.volcano && u.dive.x == 0 && !world.rain && summer > 0.15 && u.sun.w > 0.25)
+            ? summer * (1 - smooth(12, 28, apparentRadius)) * smooth(0.25, 0.7, u.sun.w) : 0
+        u.fluid = F(fluidActive ? 1 : 0, summer, motesStrength, Float(sculptPreviewMode))
         if let p=patches.pass(device,camera.eye,&u) {
             #if DETAIL_STUDY || !SAVER
             stageClock?.mark("sunpatch",p)
@@ -1780,6 +1803,9 @@ class Renderer {
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
                 if fluidActive && u.dive.x == 0 {
                     fluid.draw(e, lensView, readDepth, less)
+                }
+                if u.fluid.z > 0.01 && u.dive.x == 0 && underground.mode == 0 && globe == nil {
+                    fluid.drawSunMotes(e, readDepth, less)
                 }
                 if !world.setting.volcano && underground.mode==0 && u.dive.x<=1 &&
                     length_squared(lensView.eye-V(0,0,-11.2))<13*13 {

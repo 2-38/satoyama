@@ -86,6 +86,18 @@ extension Mesh {
             }
             if clear(p,0.08) || world.sculptBlocksVegetation(p) {clip(v0,i0,p0)}
         }
+        // Damp woodland ferns clustering naturally in riverside groves (independent RNG stream).
+        if instanced {
+            var fernRng = RNG(seed: (world.setting.seed &* 0x9e3779b97f4a7c15) ^ UInt64(j &* 131 + 17))
+            for _ in 0..<18 {
+                let p = center + P(fernRng.r(-w, w), fernRng.r(-4.8, 4.8))
+                let bd = bank(p)
+                guard abs(p.x) > 3.65, bd > 2.25, bd < 7.8 else { continue }
+                guard !clear(p, 0.38), !world.sculptBlocksVegetation(p) else { continue }
+                let scale = fernRng.r(0.72, 1.32) * (1.10 - 0.08 * smooth(2.5, 7.5, bd))
+                placeWoodlandFern(p, scale, &fernRng, lift: world.terrainDisplacement(p))
+            }
+        }
         return roots
     }
 

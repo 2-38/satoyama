@@ -113,6 +113,7 @@ import Foundation
         if CommandLine.arguments.contains("--disasters") {try disasterTests();try meteorTests();return}
         if CommandLine.arguments.contains("--meteors") {try meteorTests();return}
         if CommandLine.arguments.contains("--sculpt") {try terrainSculptTests();return}
+        if CommandLine.arguments.contains("--summer-stream") {try summerStreamTests();return}
         if CommandLine.arguments.contains("--observe-integrate") {try observeIntegrationTests();return}
         if CommandLine.arguments.contains("--lineage") {
             let auditDir: URL? = {
@@ -139,6 +140,7 @@ import Foundation
         try disasterTests()
         try meteorTests()
         try terrainSculptTests()
+        try summerStreamTests()
         try lineageTests()
         try sparrowTrials()
         try sparrowNestTrials()

@@ -31,6 +31,7 @@ final class FluidSolver {
     private let integratePipe: MTLComputePipelineState
     private let surfacePipe: MTLRenderPipelineState
     private let sprayPipe: MTLRenderPipelineState
+    private let motesPipe: MTLRenderPipelineState
 
     private let terrainTex: MTLTexture     // rg32Float: (bedHeight, sculptDelta)
     private let depthTex: [MTLTexture]     // r32Float ping-pong
@@ -60,7 +61,9 @@ final class FluidSolver {
               let surfVS = library.makeFunction(name: "fluidVS"),
               let surfFS = library.makeFunction(name: "fluidFS"),
               let sprayVS = library.makeFunction(name: "fluidSprayVS"),
-              let sprayFS = library.makeFunction(name: "fluidSprayFS") else {
+              let sprayFS = library.makeFunction(name: "fluidSprayFS"),
+              let motesVS = library.makeFunction(name: "sunMotesVS"),
+              let motesFS = library.makeFunction(name: "sunMotesFS") else {
             throw NSError(domain: "Satoyama.Fluid", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Missing Metal Fluid shaders"])
         }
@@ -87,6 +90,20 @@ final class FluidSolver {
         sprayDesc.colorAttachments[0].alphaBlendOperation = .add
         sprayDesc.depthAttachmentPixelFormat = .depth32Float
         sprayPipe = try device.makeRenderPipelineState(descriptor: sprayDesc)
+
+        let motesDesc = MTLRenderPipelineDescriptor()
+        motesDesc.vertexFunction = motesVS
+        motesDesc.fragmentFunction = motesFS
+        motesDesc.colorAttachments[0].pixelFormat = .rgba16Float
+        motesDesc.colorAttachments[0].isBlendingEnabled = true
+        motesDesc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        motesDesc.colorAttachments[0].destinationRGBBlendFactor = .one
+        motesDesc.colorAttachments[0].rgbBlendOperation = .add
+        motesDesc.colorAttachments[0].sourceAlphaBlendFactor = .zero
+        motesDesc.colorAttachments[0].destinationAlphaBlendFactor = .one
+        motesDesc.colorAttachments[0].alphaBlendOperation = .add
+        motesDesc.depthAttachmentPixelFormat = .depth32Float
+        motesPipe = try device.makeRenderPipelineState(descriptor: motesDesc)
 
         func makeTex(_ format: MTLPixelFormat, _ size: Int = Self.gridSize, shared: Bool = false) throws -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size, height: size, mipmapped: false)
@@ -337,13 +354,21 @@ final class FluidSolver {
             instanceCount: visible.count
         )
 
-        // Draw dynamic waterfall mist & breach spray droplets without overwriting depth.
+        // Draw dynamic waterfall mist plumes & crisp breach spray droplets without overwriting depth.
         encoder.setRenderPipelineState(sprayPipe)
         encoder.setDepthStencilState(readDepth)
         encoder.setVertexTexture(terrainTex, index: 0)
         encoder.setVertexTexture(depthTex[ping], index: 1)
         encoder.setVertexTexture(stateTex[ping], index: 2)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 64 * 64 * 2)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 64 * 64 * 3)
+        encoder.setDepthStencilState(lessDepth)
+    }
+
+    func drawSunMotes(_ encoder: MTLRenderCommandEncoder,
+                      _ readDepth: MTLDepthStencilState, _ lessDepth: MTLDepthStencilState) {
+        encoder.setRenderPipelineState(motesPipe)
+        encoder.setDepthStencilState(readDepth)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 16 * 8 * 16)
         encoder.setDepthStencilState(lessDepth)
     }
 }
