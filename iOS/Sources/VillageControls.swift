@@ -31,7 +31,9 @@ struct VillageControls: View {
                         .glassEffect(in: .rect(cornerRadius: 19)).allowsHitTesting(false)
                 }
                 Spacer(minLength: 0)
-                if let disaster = game.disaster {
+                if let mode = game.sculptMode {
+                    sculptControls(mode)
+                } else if let disaster = game.disaster {
                     disasterControls(disaster)
                 } else if let item = game.gift {
                     HStack(spacing: 12) {
@@ -114,6 +116,8 @@ struct VillageControls: View {
             Section {
                 Button("食料と水", systemImage: "drop") { game.show(.water) }
                 if !game.reviewing {
+                    Button("地形を彫る", systemImage: "paintbrush.pointed") { game.beginSculpt(.dig) }
+                        .disabled(!game.canSculpt)
                     Menu("災害", systemImage: "exclamationmark.triangle") {
                         Button(DisasterKind.explosion.actionTitle, systemImage: DisasterKind.explosion.symbol) {
                             game.prepareDisaster(.explosion)
@@ -145,6 +149,42 @@ struct VillageControls: View {
         .tint(.primary)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("村のメニュー")
+    }
+
+    private func sculptControls(_ mode: SculptMode) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(SculptMode.allCases, id: \.self) { m in
+                    Button {
+                        game.sculptMode = m
+                    } label: {
+                        Label(m.title, systemImage: m.symbol)
+                            .font(.subheadline.weight(m == mode ? .semibold : .regular))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(m == mode ? .accentColor : .secondary)
+                }
+                Spacer(minLength: 4)
+                Button("完了", systemImage: "xmark", action: game.endSculpt)
+                    .labelStyle(.iconOnly).buttonStyle(.plain)
+                    .frame(width: 40, height: 40).contentShape(.rect)
+            }
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Text(String(format: "径 %.1fm", game.sculptRadius))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Slider(value: $game.sculptRadius, in: SculptOp.minRadius...SculptOp.maxRadius)
+                }
+                HStack(spacing: 6) {
+                    Text(String(format: "強 %d%%", Int((game.sculptStrength * 100).rounded())))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Slider(value: $game.sculptStrength, in: SculptOp.minStrength...SculptOp.maxStrength)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .glassEffect(in: .rect(cornerRadius: 22))
     }
 
     private func disasterControls(_ kind: DisasterKind) -> some View {

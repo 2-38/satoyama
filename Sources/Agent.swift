@@ -59,6 +59,14 @@ extension Game {
         if section=="events" || section=="all" {
             out["events"]=archive.history.filter{$0.tick<=w.tick}.suffix(30).map{["tick":$0.tick,"title":$0.title] as Object}
         }
+        if section=="terrain" || section=="all" {
+            out["terrain"]=[
+                "sculpted":w.hasTerrainSculpt,
+                "revision":w.terrainSculpt?.revision ?? 0,
+                "activeTiles":w.terrainSculpt?.tiles.count ?? 0,
+                "fluidSteps":w.terrainSculpt?.fluid.steps ?? 0
+            ] as Object
+        }
         out["drinks"]=(w.sips ?? []).suffix(24).map(drinkEntry)
         return out
     }
@@ -94,7 +102,7 @@ extension Game {
         if op=="water_result" {return waterResult(r)}
         if op=="observe" {
             let s=r["section"] as? String ?? "all"
-            guard ["all","people","lots","animals","events","conversation"].contains(s) else {return failure("section")}
+            guard ["all","people","lots","animals","events","conversation","terrain"].contains(s) else {return failure("section")}
             return observe(s)
         }
         guard agentMode>=2,agentMode==3 || ["water","food"].contains(op) else {return failure("permission")}
@@ -131,6 +139,64 @@ extension Game {
             renderer.camera.radius=4;renderer.camera.pitch=0.74
             if let j {renderer.camera.yaw=world.people[j].p.x<0 ? 1.57:-1.57}
             if let wild {renderer.camera=renderer.wildlifeLens(wild,world)}
+        case "sculpt":
+            guard !world.setting.volcano else {return failure("volcano")}
+            guard let modeStr=r["mode"] as? String,let mode=SculptMode(cliName:modeStr) else {return failure("mode")}
+            let radius:Float
+            if r["radius"] != nil {
+                guard let v=number("radius") else {return failure("radius")}
+                radius=Float(v)
+            } else {
+                radius=sculptRadius
+            }
+            let strength:Float
+            if r["strength"] != nil {
+                guard let v=number("strength") else {return failure("strength")}
+                strength=Float(v)
+            } else {
+                strength=sculptStrength
+            }
+            guard (SculptOp.minRadius...SculptOp.maxRadius).contains(radius) else {return failure("radius")}
+            guard (SculptOp.minStrength...SculptOp.maxStrength).contains(strength) else {return failure("strength")}
+            var stroke:[P]=[]
+            if r["points"] != nil {
+                guard let rawPoints=r["points"] as? [Object],!rawPoints.isEmpty,rawPoints.count<=64 else {
+                    return failure("points")
+                }
+                for item in rawPoints {
+                    guard let nx=item["x"] as? NSNumber,CFGetTypeID(nx) != CFBooleanGetTypeID(),nx.doubleValue.isFinite,
+                          let nz=item["z"] as? NSNumber,CFGetTypeID(nz) != CFBooleanGetTypeID(),nz.doubleValue.isFinite else {
+                        return failure("points")
+                    }
+                    stroke.append(P(Float(nx.doubleValue),Float(nz.doubleValue)))
+                }
+            } else if let x=number("x"),let z=number("z") {
+                stroke=[P(Float(x),Float(z))]
+            } else {
+                return failure("coordinates")
+            }
+            guard stroke.allSatisfy({abs($0.x)<=SculptOp.domainLimit && abs($0.y)<=SculptOp.domainLimit}) else {
+                return failure("bounds")
+            }
+            var ops:[SculptOp]=[]
+            if stroke.count==1 {
+                ops=SculptOp.segments(mode:mode,from:stroke[0],to:stroke[0],radius:radius,strength:strength)
+            } else {
+                for k in 0..<(stroke.count-1) {
+                    ops.append(contentsOf:SculptOp.segments(mode:mode,from:stroke[k],to:stroke[k+1],radius:radius,strength:strength))
+                }
+            }
+            guard !ops.isEmpty,archive.canRecordActions(ops.count) else {return failure("limit")}
+            for seg in ops {
+                guard archive.sculptTerrain(seg) else {return failure("sculpt failed")}
+            }
+            let tip=stroke.last!
+            result["mode"]=mode.cliName
+            result["segments"]=ops.count
+            result["revision"]=world.terrainSculpt?.revision ?? 0
+            result["ground"]=world.terrainGround(tip)
+            result["waterDepth"]=world.dynamicWaterDepth(tip)
+            say("外部AI　地形・"+mode.title)
         case "food","water","demolish","meteor":
             let kind=["food":1,"water":2,"demolish":3,"meteor":4][op]!
             let p:P
@@ -143,6 +209,7 @@ extension Game {
             }
             guard max(abs(p.x),abs(p.y))<(kind==4 ? 30:31) else {return failure("bounds")}
             guard kind<3 || flag("confirm")==true else {return failure("confirm")}
+            guard archive.canRecordUserAction() else {return failure("limit")}
             guard let placed=archive.inject(kind,p,request:key,recipient:target) else {return failure("no safe placement")}
             if let target {result["target"]=target}
             result["x"]=placed.x;result["z"]=placed.y

@@ -215,6 +215,10 @@ extension Game {
             return
         }
         guard !testing,let b=selectedLineageBranch() ?? selectedBranch(world) else {return}
+        guard archive.canRecordUserAction() else {
+            say("一時停止中の操作上限に達しました。再生して少し進めると名前を変更できます",4)
+            return
+        }
         let alert=NSAlert()
         alert.messageText="架空種 #\(b.id) に名前をつける"
         let field=NSTextField(string:b.name)
@@ -225,7 +229,13 @@ extension Game {
         window?.makeFirstResponder(self)
         if answer == .alertFirstButtonReturn {
             let name=String(field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).prefix(12))
-            if !name.isEmpty {archive.rename(name,b.id);refresh();save()}
+            if !name.isEmpty {
+                guard archive.rename(name,b.id) else {
+                    say("一時停止中の操作上限に達しました。再生して少し進めると名前を変更できます",4)
+                    return
+                }
+                refresh();save()
+            }
         }
     }
     func fieldGuide(_ w:World)->String {

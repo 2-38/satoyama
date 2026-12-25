@@ -163,8 +163,8 @@ extension Mesh {
             }
         }
     }
-    func grasses(_ p:P,_ h:Float,_ rng:inout RNG){
-        let base=pos(p)-up*0.025, color=rgb(0x9eaf46)*rng.r(0.7,1.15)
+    func grasses(_ p:P,_ h:Float,_ rng:inout RNG,lift:Float=0){
+        let base=pos(p)+up*lift-up*0.025, color=rgb(0x9eaf46)*rng.r(0.7,1.15)
         if instanced {
             let angle=rng.r(0,tau),ripe=rng.r()<0.14
             // Preserve all subsequent tree, stone and flower placements.

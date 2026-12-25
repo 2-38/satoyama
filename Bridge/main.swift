@@ -23,7 +23,11 @@ let fields:Object=[
     "confirm":["type":"boolean","const":true],
     "speed":["type":"integer","enum":[0,1,4,16,48,120]],
     "rain":["type":"boolean"],
-    "section":["type":"string","enum":["people","animals","lots","events","conversation","all"]]
+    "section":["type":"string","enum":["people","animals","lots","events","conversation","terrain","all"]],
+    "mode":["type":"string","enum":["dig","raise","smooth"]],
+    "radius":["type":"number","minimum":0.6,"maximum":5.0],
+    "strength":["type":"number","minimum":0.15,"maximum":1.5],
+    "points":["type":"array","minItems":1,"maxItems":64,"items":["type":"object","properties":["x":["type":"number"],"z":["type":"number"]],"required":["x","z"],"additionalProperties":false]]
 ]
 let specs:[(String,String,[String],[String])]=[
     ("observe","Read the current world. people includes thirst (0..1, high means thirsty) and recent drinking events. Request section=conversation explicitly for the most recent conversation, including only lines already shown in the game. Omitted or all excludes dialogue.",[],["section"]),
@@ -33,6 +37,7 @@ let specs:[(String,String,[String],[String])]=[
     ("weather","Set rain on or off.",["rain"],[]),
     ("time","Change speed. Zero pauses.",["speed"],[]),
     ("follow","Track a person or animal.",["target"],[]),
+    ("sculpt","Sculpt terrain in real time (dig, raise, or smooth) along x,z or a polyline of points, coupled with shallow-water river flow.",["mode"],["x","z","points","radius","strength"]),
     ("demolish","Destructive. Demolish at x,z only on explicit approval.",["x","z","confirm"],[]),
     ("meteor","Destructive. Meteor at x,z only on explicit approval.",["x","z","confirm"],[])
 ]

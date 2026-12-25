@@ -10,6 +10,7 @@ struct VillageFrame {
     let framing: AnimalFraming?
     let visit: HouseVisit?
     let preview: F
+    let sculptPreviewMode: Int
     let airborne: Bool
     let voyage: SpaceVoyage?
     let daylight: Bool
@@ -113,6 +114,7 @@ private final class VillagePainter: @unchecked Sendable {
                 }
                 renderer.visiting = frame.visit
                 renderer.preview = frame.preview
+                renderer.sculptPreviewMode = frame.sculptPreviewMode
                 renderer.airborne = frame.airborne
                 renderer.voyage = frame.voyage
                 renderer.steadyDaylight = frame.daylight
@@ -277,7 +279,22 @@ final class VillageCanvas: UIView, UIGestureRecognizerDelegate {
         guard active, let game else { return }
         if gesture === select, gesture.state == .ended {
             let tap = select.location(in: self)
-            game.tap(P(Float(tap.x), Float(tap.y)))
+            let p = P(Float(tap.x), Float(tap.y))
+            if game.sculptMode != nil {
+                game.sculptStroke(at: p, began: true, ended: false)
+                game.sculptStroke(at: p, began: false, ended: true)
+            } else {
+                game.tap(p)
+            }
+        } else if gesture === rotate, game.sculptMode != nil {
+            let loc = rotate.location(in: self)
+            let p = P(Float(loc.x), Float(loc.y))
+            switch rotate.state {
+            case .began: game.sculptStroke(at: p, began: true, ended: false)
+            case .changed: game.sculptStroke(at: p, began: false, ended: false)
+            case .ended, .cancelled, .failed: game.sculptStroke(at: p, began: false, ended: true)
+            default: break
+            }
         } else if gesture.state == .changed {
             if let pan = gesture as? UIPanGestureRecognizer {
                 let delta = pan.translation(in: self)

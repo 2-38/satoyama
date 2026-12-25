@@ -9,7 +9,8 @@ struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     static let disasterFormat = 2
     static let meteorFormat = 3
-    static func supportsFormat(_ format: Int) -> Bool { (1...meteorFormat).contains(format) }
+    static let sculptFormat = 4
+    static func supportsFormat(_ format: Int) -> Bool { (1...sculptFormat).contains(format) }
 
     static func requiredFormat(for disaster: DisasterKind) -> Int {
         disaster.leavesCrater ? meteorFormat : disasterFormat
@@ -38,17 +39,56 @@ struct Archive:Codable {
         history.append(News(number:serial,tick:world.tick,category:type,title:title,day:world.season == nil ? nil:world.day))
         if history.count>200 { history.removeFirst() }
     }
-    mutating func rename(_ name:String,_ id:Int?=nil){
+    @discardableResult
+    mutating func rename(_ name:String,_ id:Int?=nil)->Bool {
+        guard canRecordUserAction() else { return false }
         let e=Event(tick:world.tick,kind:9,p:.zero,name:name,branchID:id)
         commands.append(e);world.act(e)
+        return true
     }
     @discardableResult
     mutating func triggerDisaster(_ kind: DisasterKind, at p: P) -> Bool {
         inject(kind.rawValue, p) != nil
     }
 
+    static let perTickActionLimit = 128
+    /// Reserves one slot per tick for `setInterval` so calendar advancement / resume never fails.
+    static let perTickUserActionLimit = perTickActionLimit - 1
+
+    private static func isUpgradeEventKind(_ kind: Int) -> Bool {
+        kind == 11 || kind == 12 || (14...20).contains(kind)
+    }
+
+    /// Counts non-upgrade commands recorded at `world.tick` (matching `VillageTransfer.checkActions`).
+    func actionsAtCurrentTick() -> Int {
+        var count = 0
+        for event in commands.reversed() {
+            if event.tick != world.tick { break }
+            if !Self.isUpgradeEventKind(event.kind) { count += 1 }
+        }
+        return count
+    }
+
+    func canRecordActions(_ count: Int) -> Bool {
+        guard count >= 0 else { return false }
+        return actionsAtCurrentTick() + count <= Self.perTickUserActionLimit
+    }
+
+    func canRecordUserAction() -> Bool {
+        canRecordActions(1)
+    }
+
+    @discardableResult
+    mutating func sculptTerrain(_ op: SculptOp) -> Bool {
+        let clamped = op.clamped
+        guard clamped.valid else { return false }
+        let e = Event(tick: world.tick, kind: World.sculptEventKind, p: clamped.to, sculpt: clamped)
+        return applyRecordedAction(e)
+    }
+
     @discardableResult
     mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil,legacy:Bool=false)->P? {
+        guard canRecordUserAction() else {return nil}
         var e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
         if kind==2 && !legacy {
             guard let place=world.bowlPosition(p,target:recipient) else {return nil}
@@ -58,7 +98,22 @@ struct Archive:Codable {
     }
 
     @discardableResult
-    mutating func applyRecordedAction(_ e: Event) -> Bool {
+    mutating func applyRecordedAction(_ e: Event, enforceLimit: Bool = true) -> Bool {
+        if enforceLimit && !Self.isUpgradeEventKind(e.kind) {
+            let cap = e.kind == 13 ? Self.perTickActionLimit : Self.perTickUserActionLimit
+            guard actionsAtCurrentTick() < cap else { return false }
+        }
+        if e.kind == World.sculptEventKind {
+            guard e.tick == world.tick,
+                  let op = e.sculpt, op.valid,
+                  e.name == nil, e.agreement == nil, e.branchID == nil,
+                  e.recipient == nil, e.rim == nil, e.cupReturn == nil, e.span == nil else { return false }
+            format = max(format, Self.sculptFormat)
+            commands.append(e)
+            world.act(e)
+            detect()
+            return true
+        }
         let disaster = DisasterKind(rawValue: e.kind)
         if let disaster {
             guard e.tick == world.tick, disaster.valid(e, coastal: world.setting.coastline) else { return false }
@@ -651,8 +706,18 @@ extension Archive {
             guard let kind = DisasterKind(rawValue: event.kind) else { return nil }
             return (offset, event, kind)
         }
-        let required = disasters.reduce(1) { max($0, Self.requiredFormat(for: $1.2)) }
+        let hasSculptCommand = commands.contains { $0.kind == World.sculptEventKind }
+        let disasterRequired = disasters.reduce(1) { max($0, Self.requiredFormat(for: $1.2)) }
+        let required = hasSculptCommand ? max(disasterRequired, Self.sculptFormat) : disasterRequired
         guard format == required else { return false }
+        if hasSculptCommand {
+            for event in commands where event.kind == World.sculptEventKind {
+                guard let op = event.sculpt, op.valid, event.tick >= 0, event.tick <= world.tick else { return false }
+            }
+            guard world.terrainSculpt?.isValid == true else { return false }
+        } else if world.terrainSculpt != nil {
+            return false
+        }
         func valid(_ e: Event, in world: World) -> Bool {
             guard let kind = DisasterKind(rawValue: e.kind) else { return true }
             return format >= Self.requiredFormat(for: kind) && e.tick >= 0 && e.tick <= world.tick
@@ -660,8 +725,14 @@ extension Archive {
         }
         func validWorld(_ point: World, count: Int) -> Bool {
             guard point.effects.allSatisfy({ valid($0, in: point) }) else { return false }
-            if format < Self.meteorFormat { return point.impactCraters == nil }
             guard (0...commands.count).contains(count), (0...world.tick).contains(point.tick) else { return false }
+            let hasSculptBefore = commands.prefix(count).contains { $0.kind == World.sculptEventKind }
+            if hasSculptBefore {
+                guard format >= Self.sculptFormat, point.terrainSculpt?.isValid == true else { return false }
+            } else if point.terrainSculpt != nil {
+                return false
+            }
+            if format < Self.meteorFormat { return point.impactCraters == nil }
             var expected: [ImpactCrater] = []
             var active: [Event] = []
             for (index, event, kind) in disasters where index < count && kind.leavesCrater {
@@ -702,22 +773,30 @@ extension Archive {
     }
     // The duration is part of the command stream. Player input at this tick
     // retains its order and remains replayable with no snapshots or wall time.
-    mutating func setInterval(_ duration:Int) {
-        guard let season=world.season,season.span != duration,(1...Season.pulse).contains(duration) else {return}
+    @discardableResult
+    mutating func setInterval(_ duration:Int)->Bool {
+        guard let season=world.season,(1...Season.pulse).contains(duration) else {return false}
+        if season.span == duration {return true}
+        guard actionsAtCurrentTick() < Self.perTickActionLimit else {return false}
         let e=Event(tick:world.tick,kind:13,p:.zero,span:duration)
         commands.append(e)
         world.act(e)
+        return true
     }
-    mutating func advanceCalendar(_ tenths:Int,reset:Bool=true) {
-        guard tenths>0,world.season != nil else {return}
+    @discardableResult
+    mutating func advanceCalendar(_ tenths:Int,reset:Bool=true)->Int {
+        guard tenths>0,world.season != nil else {return 0}
         var remaining=tenths
+        var advanced=0
         while remaining>0 {
             let amount=world.spanForActions(min(remaining,Season.pulse))
-            setInterval(amount)
+            guard setInterval(amount) else {break}
             forward()
             remaining-=amount
+            advanced+=amount
         }
         if reset {setInterval(1)}
+        return advanced
     }
     // The cursor is advanced only by the elapsed time actually consumed.
     // Reading the list of worlds, watching a replay and saving a checkpoint
@@ -726,9 +805,9 @@ extension Archive {
     mutating func resume(at instant:Int,limit:Int=Season.year)->Int {
         guard let cursor=lastWall,world.season != nil,instant>cursor,limit>0 else {return 0}
         let amount=min(limit,instant-cursor)
-        advanceCalendar(amount)
-        lastWall=cursor+amount
-        return amount
+        let actual=advanceCalendar(amount)
+        lastWall=cursor+actual
+        return actual
     }
 }
 

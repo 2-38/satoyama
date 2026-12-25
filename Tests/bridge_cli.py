@@ -6,7 +6,7 @@ import sys
 
 EXPECTED_TOOLS = {
     "observe", "water_result", "water", "food",
-    "weather", "time", "follow", "demolish", "meteor",
+    "weather", "time", "follow", "sculpt", "demolish", "meteor",
 }
 MODERN_META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",

@@ -488,6 +488,7 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],BEHIND(bottom),
     float3 p=in.p;
     if(u.cave.x==1. && p.z>u.cave.y) discard_fragment();
     float2 q=p.xz;
+    if(u.fluid.x>.5 && u.dive.x==0. && abs(q.x)<29.6 && abs(q.y)<29.6) discard_fragment();
     float day=u.sun.w,t=u.time.x, rain=u.time.y;
     float3 view=normalize(u.eye.xyz-p);
     float dist=distance(p,u.eye.xyz);
@@ -730,7 +731,8 @@ fragment half4 streamFS(FlowPoint in [[stage_in]],BEHIND(bottom),
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
     if(u.preview.w>0.) {
         float d=distance(q,u.preview.xz);
-        color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
+        float3 previewCol=u.fluid.w>.5 ? (u.fluid.w>2.5 ? float3(.20,.88,.56):(u.fluid.w>1.5 ? float3(.96,.58,.16):float3(.16,.72,.98))):float3(1,.15,.015);
+        color+=previewCol*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
     float4 haze=aerialHaze(p,view,dist,sea>=1. ? 1114:0,u,vw);
     // The estuary cannot change to a whole column of maritime haze

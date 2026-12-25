@@ -240,6 +240,7 @@ struct Scenery:Codable {
     var districts:[District]?,hazards:[Hazard]?,ferry:Ferry?,weather:Atmosphere?
     var gifts:[Event]?,effects:[Event]?,heights:Data?,setting:Setting?
     var impactCraters: [ImpactCrater]?
+    var terrainSculpt: TerrainSculpt?
     // Local numeric-only tour viewpoints explicitly opted in for this world (max 3).
     // No names, UUIDs, geographic coordinates, person info, or history.
     var viewpoints:[TourPose]?
@@ -276,6 +277,7 @@ struct Scenery:Codable {
         func visual(_ e:Event)->Event { Event(tick:e.tick,kind:e.kind,p:e.p,rim:e.rim) }
         gifts=w.gifts.suffix(64).map(visual);effects=w.effects.suffix(64).map(visual)
         impactCraters=w.impactCraters
+        terrainSculpt=w.terrainSculpt
         if let region {heights=region.heights.map{Int16(clamping:$0)}.withUnsafeBytes{Data($0)}}
         if let viewpoints {
             let valid = viewpoints.filter {
@@ -335,6 +337,10 @@ struct Scenery:Codable {
                           && (DisasterKind.meteorImpactTick...w.tick).contains(crater.impactTick)
                   }) else { return nil }
             w.impactCraters=impactCraters
+        }
+        if let terrainSculpt {
+            guard terrainSculpt.isValid else { return nil }
+            w.terrainSculpt=terrainSculpt
         }
         if let wagtails {
             guard terrain==1,season != nil,wagtails.valid else {return nil}

@@ -150,7 +150,14 @@ extension Game {
             if let b=buttons[340] { VillageControl.size(b,s) }
         }
 
-        let activeBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY : (!controls.isHidden ? controls.frame.maxY : 16)
+        let baseBarMaxY = !globeBar.isHidden ? globeBar.frame.maxY : (!controls.isHidden ? controls.frame.maxY : 16)
+        let showSculpt = creation == nil && replay == nil && renderer.underground.mode == 0 && armedSculpt != nil
+        sculptPalette.isHidden = !showSculpt
+        if showSculpt {
+            sculptPalette.sync(mode: armedSculpt, radius: sculptRadius, strength: sculptStrength)
+            sculptPalette.layoutBar(centerX: bounds.midX, bottom: baseBarMaxY + ceil(10 * k), maxWidth: bounds.width - 28, scale: k)
+        }
+        let activeBarMaxY = showSculpt ? sculptPalette.frame.maxY : baseBarMaxY
         let font = NSFont.systemFont(ofSize:13*k,weight:.medium)
         note.font=font
         let natural = ceil(max(note.cell?.cellSize.width ?? 0,
@@ -193,7 +200,7 @@ extension Game {
             setGlassVisible(!view.isHidden, plate, in: hud)
             guard !view.isHidden else { continue }
             let rect = view === note ? view.frame.insetBy(dx:-16*k,dy:-8) : view.frame
-            let corner = view === note || view === top ? rect.height/2 : 23
+            let corner = (view === note || view === top || view === sculptPalette) ? rect.height/2 : 23
             plate.fit(rect, radius:corner, inCanvas:true)
             if view === active, let b=buttons[41] {
                 if b.superview !== plate.body { plate.body.addSubview(b) }
@@ -222,7 +229,7 @@ extension Game {
         }
     }
     func panel(_ view: NSView, passthrough: Bool = false) {
-        let plate = GlassIsland(interactive:view === top)
+        let plate = GlassIsland(interactive: view === top || view === sculptPalette)
         plate.body.addSubview(view)
         plates.append((view,plate))
         if passthrough { hud.passthroughViews.append(plate) }

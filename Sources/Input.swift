@@ -197,6 +197,9 @@ extension Game {
             return
         }
         if let n=Int(key), n<=5 { command(n);return }
+        if key=="6" { armSculpt(.dig); return }
+        if key=="7" { armSculpt(.raise); return }
+        if key=="8" { armSculpt(.smooth); return }
         switch key {
         case "c":
             let installed=FileManager.default.fileExists(atPath:residentChoice.file(modelFolder).path)
@@ -322,11 +325,31 @@ extension Game {
         mouseIsDown=true
         dragged=false;cursor=event.locationInWindow
         window?.makeFirstResponder(self)
+        if armedSculpt != nil && !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.shift) {
+            if let p=pick(event,allowBuildings:false) {
+                lastSculptPoint=applySculptStroke(from:p,to:p)
+                dragged=true
+            }
+        }
     }
     override func mouseDragged(with event:NSEvent){
         if creatingAt != nil {return}
         if event.modifierFlags.contains(.shift) {
             if creation==nil && renderer.underground.mode==0 {rightMouseDragged(with:event)}
+            return
+        }
+        if armedSculpt != nil && !event.modifierFlags.contains(.option) {
+            dragged=true
+            if let p=pick(event,allowBuildings:false) {
+                let start=lastSculptPoint ?? p
+                if lastSculptPoint==nil || distance(start,p)>=0.16 {
+                    if let reached=applySculptStroke(from:start,to:p) {
+                        lastSculptPoint=reached
+                    }
+                } else {
+                    renderer.preview=F(V(p.x,world.impactFloor(p),p.y),sculptRadius)
+                }
+            }
             return
         }
         let d=event.locationInWindow
@@ -441,7 +464,15 @@ extension Game {
         return nil
     }
     func updatePreview(for event:NSEvent) {
-        guard creation==nil,replay==nil,renderer.underground.mode==0 else {renderer.preview = .zero;return}
+        guard creation==nil,replay==nil,renderer.underground.mode==0 else {renderer.preview = .zero;renderer.sculptPreviewMode=0;return}
+        if let mode=armedSculpt {
+            renderer.sculptPreviewMode=mode.rawValue
+            if let p=pick(event,allowBuildings:false) {
+                renderer.preview=F(V(p.x,world.impactFloor(p),p.y),sculptRadius)
+            } else {renderer.preview = .zero}
+            return
+        }
+        renderer.sculptPreviewMode=0
         if let kind=armedDisaster {
             if let p=pick(event,allowBuildings:kind != .tsunami),world.canTriggerDisaster(kind,at:p) {
                 renderer.preview=F(V(p.x,world.impactFloor(p),p.y),kind.previewRadius)
@@ -485,7 +516,10 @@ extension Game {
         return bestErr<Float.infinity ? (bestT,bestErr):nil
     }
     override func mouseUp(with event:NSEvent) {
-        defer {mouseIsDown=false}
+        defer {mouseIsDown=false;lastSculptPoint=nil}
+        if armedSculpt != nil {
+            return
+        }
         if creatingAt != nil {
             if !dragged {finishCreation()}
             return
@@ -530,6 +564,10 @@ extension Game {
                 return
             }
             guard let p=pick(event) else {say("集落の中を選んでください");return}
+            if !archive.canRecordUserAction() {
+                say("一時停止中の操作上限に達しました。再生して少し進めると続けられます",4)
+                return
+            }
             if archive.inject(tool,p)==nil {say("器を置ける平らな場所を選んでください")}
             if tool>=3 { tool=0;renderer.preview = .zero;updateToolCursor() }
             refresh()

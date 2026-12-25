@@ -149,8 +149,25 @@ enum Paving {
 extension World {
     func footing(_ p:P,_ plan:Paving.Plan?=nil)->V {
         if !hasBridge && bridge(p) {return V(p.x,impactGround(p),p.y)}
-        if impactDisplacement(p) != 0 {return V(p.x,impactFloor(p),p.y)}
         let paving=plan ?? Paving.Layout(self).map(Paving.Plan.init)
+        let crater=impactDisplacement(p)
+        if crater != 0 {return V(p.x,impactFloor(p),p.y)}
+        let sculpt=sculptDisplacement(p)
+        if sculpt != 0 {
+            if bridge(p) && hasBridge && !impactBridgeDestroyed {
+                return V(p.x,Paving.height(p,era>=3,paving),p.y)
+            }
+            if era>=3 && abs(p.x)>=2.70 && abs(p.x)<=Paving.reach+0.56 && abs(p.y)<=32.15 {
+                var surface:Float=0
+                for part in paving?.parts ?? Paving.slabs {
+                    let dx=abs(p.x-part.center.x)-part.size.x*0.5
+                    let dz=abs(p.y-part.center.z)-part.size.z*0.5
+                    if max(dx,dz)<=0 {surface=max(surface,part.center.y+part.size.y*0.5)}
+                }
+                if surface>0 {return V(p.x,max(surface,impactFloor(p)),p.y)}
+            }
+            return V(p.x,impactFloor(p),p.y)
+        }
         return V(p.x,Paving.height(p,era>=3,paving),p.y)
     }
 }

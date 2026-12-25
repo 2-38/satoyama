@@ -123,8 +123,8 @@ struct Roadside {
     }
 }
 extension Mesh {
-    func groundcover(_ p:P,_ scale:Float,_ moss:Float,_ r:inout RNG,_ flowers:Bool) {
-        let q=V(p.x,ground(p),p.y)
+    func groundcover(_ p:P,_ scale:Float,_ moss:Float,_ r:inout RNG,_ flowers:Bool,lift:Float=0) {
+        let q=V(p.x,ground(p)+lift,p.y)
         let theta=r.r(0,tau)
         let color=V(r.r(0.61,0.79),r.r(0.74,0.89),r.r(0.68,0.91))*(1.08-0.192*moss)
         let z=dir(theta),x=cross(up,z)

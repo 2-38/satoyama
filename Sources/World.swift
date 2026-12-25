@@ -56,7 +56,7 @@ struct Lot:Codable {
     }
     var key:Int { use.rawValue*100+plan.rawValue*10+(damage>0 ? 1:0)+(work>0 ? 2:0) }
 }
-struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool?; var span:Int? }
+struct Event:Codable { var tick,kind:Int; var p:P; var name:String?; var agreement:Agreement?; var branchID:Int?; var recipient:String?; var rim:Bool?; var cupReturn:Bool?; var span:Int?; var sculpt:SculptOp? }
 struct Person:Codable {
     var species:Int // 0 villagers, 1 dogs, 2 cats
     var p:P
@@ -114,6 +114,7 @@ struct World:Codable {
     var habitat:Float=0.8, priority=0
     var people=[Person](), effects=[Event](), gifts=[Event]()
     var impactCraters: [ImpactCrater]?
+    var terrainSculpt: TerrainSculpt?
     var hour:Float {
         if let origin=setting.origin,let season {
             return Float((origin.time+season.elapsed)%Season.day)/Float(Season.hour)
@@ -146,6 +147,7 @@ struct World:Codable {
         people.append(Person(species:species,p:start,goal:p,heading:rng.r(0,tau),hunger:rng.r(0.1,0.7),trait:rng.r()))
     }
     mutating func act(_ e:Event) {
+        if e.kind == Self.sculptEventKind { applySculpt(e); return }
         if let kind = DisasterKind(rawValue: e.kind) { startSandboxDisaster(e, kind); return }
         if e.kind==20 {
             beginSocialLife()
@@ -240,7 +242,13 @@ struct World:Codable {
             if let j=people.lastIndex(where:{$0.species==0}) { if let id=people[j].identity {lineage?.leave(id,tick,false)};people.remove(at:j) }
         }
         for j in lots.indices {
-            if lots[j].damage>0 { lots[j].damage=max(0,lots[j].damage-10); if lots[j].damage==0 && !craterBlocksLot(j) { lots[j].work=170 }; continue }
+            if lots[j].damage>0 {
+                lots[j].damage=max(0,lots[j].damage-10)
+                if lots[j].damage==0 {
+                    if craterBlocksLot(j) || sculptBlocksLot(j) { lots[j].plan = .vacant } else { lots[j].work=170 }
+                }
+                continue
+            }
             if lots[j].work>0 && surplus>1 {
                 lots[j].work=max(0,lots[j].work-(priority==2 ? 20:10))
                 if lots[j].work==0 { lots[j].use=lots[j].plan; lots[j].plan = .vacant }
@@ -255,7 +263,7 @@ struct World:Codable {
             return l.damage+l.work==0 && l.use != .vacant && j != 3 && j != 5 &&
                 (era==3 ? (l.use == .shop && j%2==0) : (l.use != .flat && l.use != .tower && j != 12 && j != 13))
         }
-        let empty=order.prefix(limit).first { lots[$0].key==0 && !craterBlocksLot($0) }
+        let empty=order.prefix(limit).first { lots[$0].key==0 && !craterBlocksLot($0) && !sculptBlocksLot($0) }
         guard let j=(upgrade ? old:nil) ?? empty ?? (era>=3 ? old:nil) else { return }
         let target:Use
         if era==4 { target=j%3==0 || j%5==0 ? .flat:.tower }
@@ -695,6 +703,7 @@ struct World:Codable {
             people[j]=a
         }
         keepWalkersOutsideCraters()
+        stepTerrainFluid()
         if socialStart != nil {
             settleVisits()
             if season?.changedPulse==true {introduceCompanions()}
@@ -715,7 +724,7 @@ extension World {
         for j in people.indices where j<previous.people.count {
             let a=previous.people[j], b=people[j]
             if a.species != b.species || a.identity != b.identity || a.pet?.id != b.pet?.id {continue}
-            if impactCraters == nil || distance_squared(a.p,b.p) < 1 {
+            if (impactCraters == nil && terrainSculpt == nil) || distance_squared(a.p,b.p) < 1 {
                 copy.people[j].p=a.p+(b.p-a.p)*t
             }
             copy.people[j].heading=a.heading+atan2(sin(b.heading-a.heading),cos(b.heading-a.heading))*t

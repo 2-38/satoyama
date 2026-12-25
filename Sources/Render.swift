@@ -40,6 +40,7 @@ struct Uniforms {
     var sectionBed=(F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero,F.zero)
     var survey=F.zero
     var rail=F.zero
+    var fluid=F.zero
 }
 // Collect the lanterns actually hanging under the eaves, including a
 // cottage's random yaw. The batches are rebuilt at completion or damage.
@@ -162,6 +163,9 @@ class Renderer {
     private var previousTick:Int?
     let patches:SunPatches
     let water:WaterSheet, currents,gauze,awns,dewdrop,fin,windshield:MTLRenderPipelineState
+    let fluid:FluidSolver
+    var sculptPreviewMode:Int=0
+    var fluidSubsteps:Int=6
     private let pool:RainPool,film,splash:MTLRenderPipelineState
     #if DETAIL_STUDY
     var hidePools=false,hideLivePool=false,poolSites=[F](),poolRings=[F]()
@@ -240,6 +244,7 @@ class Renderer {
     #endif
     private var distantFields:(Hinterland,Batch)?
     var tiles=[Int:(Int,Batch)]()
+    private var tileSculptKeys=[Int:Int]()
     private var parcelRoots=[Int:[P]]()
     private var perimeter=[P](),coastalPerimeter=[P]()
     var homeViewRoots:[P] {groveRoots + (coast==nil ? perimeter:coastalPerimeter)}
@@ -407,6 +412,8 @@ class Renderer {
         endMonitor()
         #endif
         distantFields=nil
+        impactLand=nil
+        fluid.reset()
         resetWeatherBlend()
         animalWorld=nil
         coast=nil;tile=nil;seafloor=nil;northernShore=false
@@ -453,7 +460,7 @@ class Renderer {
             throw CocoaError(.fileNoSuchFile)
         }
         let meshShading=d.supportsFamily(.apple7) && d.supportsFamily(.metal3)
-        var modules=["Scene.msl","Current.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
+        var modules=["Scene.msl","Current.msl","Fluid.msl","Instances.msl","Underground.msl","Soil.msl","Pools.msl"]+(meshShading ? ["Groom.msl","Meadow.msl"]:[])
         #if !SAVER
         modules+=["Voyage.msl","Monitor.msl"]
         #endif
@@ -616,6 +623,7 @@ class Renderer {
         perimeter=border
         worldBatch=Batch(m,d)
         water=try WaterSheet(d,m.riffles,lib,currents)
+        fluid=try FluidSolver(d,lib)
         #if MOBILE
         shade=texture(2048,2048,.depth32Float)
         #else
@@ -638,7 +646,7 @@ class Renderer {
         less=r.less;readDepth=r.readDepth;backgroundDepth=r.backgroundDepth
         particles=r.particles;spray=r.spray
         worldBatch=r.worldBatch;fittings=r.fittings;groom=r.groom;topsoil=r.topsoil
-        meadow=r.meadow;patches=r.patches;water=r.water;currents=r.currents;gauze=r.gauze
+        meadow=r.meadow;patches=r.patches;water=r.water;fluid=r.fluid;currents=r.currents;gauze=r.gauze
         awns=r.awns;dewdrop=r.dewdrop;fin=r.fin;windshield=r.windshield
         pool=r.pool;film=r.film;splash=r.splash;orbital=r.orbital;monitorPipe=r.monitorPipe;joineryPipe=r.joineryPipe
         coast=r.coast;coastalGround=r.coastalGround;perimeter=r.perimeter;northernShore=r.northernShore
@@ -874,8 +882,10 @@ class Renderer {
             }
             let entry=lights != nil && world.builtDoor(j)
             if entry {entries.append(j)}
+            let sculptKey = (world.season != nil && lot.key == 0 && world.hasTerrainSculpt)
+                ? world.woodlandSculptKey(for: j) : 0
             let tileKey=entry ? key+1_000_000_000_000:key
-            if tiles[j]?.0 != tileKey {
+            if tiles[j]?.0 != tileKey || tileSculptKeys[j] != sculptKey {
                 let mesh=Mesh(instanced:true)
                 parcelRoots[j]=nil
                 if key == -1 {
@@ -891,6 +901,7 @@ class Renderer {
                     mesh.entranceHall(world.threshold(at:j),wood)
                 }
                 tiles[j]=(tileKey,Batch(mesh,device))
+                tileSculptKeys[j]=sculptKey
             }
             var batch=tiles[j]!.1
             batch.field=world.farmVisualState(j)
@@ -931,8 +942,11 @@ class Renderer {
                 batches[slot].parcels=grading.parcels
             }
         } else {grading=nil}
-        if !craters.isEmpty,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
-            if impactLand?.source !== batches[slot].verts || impactLand?.craters != craters {
+        let sculptRev = world.terrainSculpt?.revision ?? 0
+        let sculptTiles = world.terrainSculpt?.tiles ?? []
+        if world.hasDeformedTerrain,let slot=batches.firstIndex(where:{$0.groundGrid != nil}) {
+            if impactLand?.source !== batches[slot].verts || impactLand?.craters != craters
+                || impactLand?.sculptRevision != sculptRev || impactLand?.sculptTiles != sculptTiles {
                 impactLand=ImpactLand(batches[slot],world,craters,device)
             }
             if let impactLand {batches[slot]=impactLand.batch}
@@ -1274,6 +1288,9 @@ class Renderer {
             }
         }
         let cmd=queue.makeCommandBuffer()!
+        let fluidActive = underground.mode == 0 && compareLineage == nil && globe == nil
+            && fluid.update(cmd, world, substeps: fluidSubsteps)
+        u.fluid = F(fluidActive ? 1 : 0, 0, 0, Float(sculptPreviewMode))
         if let p=patches.pass(device,camera.eye,&u) {
             #if DETAIL_STUDY || !SAVER
             stageClock?.mark("sunpatch",p)
@@ -1481,7 +1498,7 @@ class Renderer {
             stageClock?.lap("detail")
             #endif
         }
-        let dryBanks=outdoor && clearance<=0.076 && camera.radius<30 && u.dive.w==0 &&
+        let dryBanks=outdoor && !fluidActive && clearance<=0.076 && camera.radius<30 && u.dive.w==0 &&
             batches.first?.groundGrid != nil
         let window=u.dive.x>0 ? MTLScissorRect(x:0,y:0,width:ref.width,height:ref.height):
             WaterSheet.mirrorWindow(vp,lensView,world.setting.volcano,coast != nil,world.tide,
@@ -1534,6 +1551,7 @@ class Renderer {
             e.setFragmentTexture(dermis,index:detailSlot(38))
             e.setFragmentTexture(undertone,index:detailSlot(39))
             e.setFragmentTexture(ocular,index:detailSlot(40))
+            e.setFragmentTexture(fluidActive ? fluid.infoTex : fluid.fallbackInfo, index: detailSlot(35))
             e.setDepthStencilState(less); e.setRenderPipelineState(scene)
             contacts.withUnsafeBytes { bytes in
                 e.setFragmentBytes(bytes.baseAddress!,length:bytes.count,index:2)
@@ -1760,6 +1778,9 @@ class Renderer {
                 #endif
                 e.setRenderPipelineState(currents)
                 waterPatches=water.draw(e,world,camera,coast != nil,u.time.x,seafloor,lensView)
+                if fluidActive && u.dive.x == 0 {
+                    fluid.draw(e, lensView, readDepth, less)
+                }
                 if !world.setting.volcano && underground.mode==0 && u.dive.x<=1 &&
                     length_squared(lensView.eye-V(0,0,-11.2))<13*13 {
                     // Depth-test against rocks and the deformed surface. Keep

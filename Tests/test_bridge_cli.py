@@ -120,7 +120,7 @@ INFO = {
 VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 TOOLS = sorted([
     "observe", "water_result", "water", "food",
-    "weather", "time", "follow", "demolish", "meteor",
+    "weather", "time", "follow", "sculpt", "demolish", "meteor",
 ])
 TOOL_SET = set(TOOLS)
 DEFINITIONS = [{"name": name} for name in TOOLS]

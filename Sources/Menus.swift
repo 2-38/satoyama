@@ -22,6 +22,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
             populateDisasterMenu(menu)
             return
         }
+        if menu.title=="地形" {
+            populateSculptMenu(menu)
+            return
+        }
         if menu.title=="保存した世界" {
             populateVillageSlots(menu)
             return
@@ -125,6 +129,8 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         edit.addItem(withTitle:"すべてを選択",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         _=group("時間",[(6,"一時停止　Space",""),(7,"倍率を切り替える　F","")]+Season.rates.enumerated().map{(60+$0.offset,Season.speedLabel($0.element),"")}+[(-1,"",""),(8,"過去を再生　T",""),(46,"タイムラプスを書き出す…","")])
         _=group("世話",[(0,"鑑賞に戻る　0",""),(1,"食べ物を置く　1",""),(2,"水を置く　2",""),(5,"天気を変える　5","")])
+        let sculptMenu=group("地形",[])
+        populateSculptMenu(sculptMenu)
         let disasters=group("災害",[])
         populateDisasterMenu(disasters)
         populate(disasters,[(-1,"",""),(3,"小規模な解体　3",""),(4,"小規模な隕石　4","")])
@@ -199,6 +205,10 @@ extension Game:NSMenuItemValidation,NSMenuDelegate {
         if let kind=DisasterKind.menuTool(id) {
             item.state=armedDisaster==kind ? .on:.off
             return canUseDisasterTools && (kind != .tsunami || world.setting.coastline)
+        }
+        if let mode=SculptMode.menuTool(id) {
+            item.state=armedSculpt==mode ? .on:.off
+            return canUseSculptTools
         }
         if (360...362).contains(id) {
             guard canUseVillageSync && !editingText else { return false }

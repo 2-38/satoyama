@@ -189,7 +189,7 @@ enum VillageTransfer {
             guard (last...stop).contains(action.tick), action.p.x.isFinite, action.p.y.isFinite,
                   abs(action.p.x) < 32, abs(action.p.y) < 32 else { throw Problem.modified }
             perTick = action.tick == last ? perTick + 1 : 1
-            guard perTick <= 128 else { throw Problem.size }
+            guard perTick <= Archive.perTickActionLimit else { throw Problem.size }
             guard action.agreement == nil, (action.name?.utf8.count ?? 0) <= 256,
                   (action.recipient?.utf8.count ?? 0) <= 128 else { throw Problem.incompatible }
             switch action.kind {
@@ -208,6 +208,12 @@ enum VillageTransfer {
                     upgrade += 1
                 } else {
                     guard streetAndSparrow.insert(action.kind).inserted else { throw Problem.modified }
+                }
+            case World.sculptEventKind:
+                guard format >= Archive.sculptFormat, let op = action.sculpt, op.valid,
+                      action.name == nil, action.agreement == nil, action.branchID == nil,
+                      action.recipient == nil, action.rim == nil, action.cupReturn == nil, action.span == nil else {
+                    throw Problem.modified
                 }
             default:
                 guard let kind = DisasterKind(rawValue: action.kind), format >= Archive.requiredFormat(for: kind)
@@ -254,7 +260,7 @@ enum VillageTransfer {
             }
             while index < entry.commands.count && entry.commands[index].tick == tick {
                 let action = entry.commands[index]
-                guard copy.applyRecordedAction(action) else { throw Problem.modified }
+                guard copy.applyRecordedAction(action, enforceLimit: false) else { throw Problem.modified }
                 index += 1
             }
             if tick == stop { break }
