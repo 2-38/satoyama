@@ -6,6 +6,9 @@ extension Mesh {
         let time=world.seconds+0.1*(fraction-1)
         hazards(world,time)
         let sandboxFlash=disasterEffects(world,time,eye,debris)
+        if let bursts=world.terrainSculpt?.bursts,!bursts.isEmpty {
+            sculptEffects(world,bursts,time)
+        }
         if world.era==4 { traffic(time,world.impactCraters ?? []) }
         var rng=RNG(seed:421)
         for e in world.effects where e.kind==4 || e.kind==3 {
@@ -71,5 +74,48 @@ extension Mesh {
             }
         }
         return sandboxFlash.w > flash.w ? sandboxFlash : flash
+    }
+
+    func sculptEffects(_ world: World, _ bursts: [SculptBurst], _ time: Float) {
+        for (idx, b) in bursts.enumerated() {
+            let age = time - Float(b.tick) * 0.1
+            guard age >= 0 && age < 1.55 else { continue }
+            var rng = RNG(seed: UInt64(b.tick &* 2654435761) ^ UInt64(idx &* 97 + 13))
+            let baseY = world.terrainGround(b.p)
+            let origin = V(b.p.x, baseY + 0.04, b.p.y)
+            let span = min(2.4, max(0.55, b.radius * 0.65))
+            // Flying small pebbles & gravel clods.
+            let pebbleCount = b.mode == .smooth ? 5 : 10
+            for _ in 0..<pebbleCount {
+                let d = dir(rng.r(0, tau))
+                let vx = rng.r(0.35, 1.6) * (0.6 + 0.3 * span)
+                let vy = rng.r(0.85, 2.2) * (b.mode == .dig ? 1.05 : 0.8)
+                let h = age * vy - 4.9 * age * age
+                guard h > -0.10 else { continue }
+                let pos = origin + d * (rng.r(0.04, span * 0.55) + age * vx) + up * max(-0.05, h)
+                let r = rng.r(0.012, 0.032) * (1 - smooth(0.55, 1.2, age))
+                guard r > 0.004 else { continue }
+                let tint = b.wet ? rgb(0x524c44) : rgb(0x8c7b66) * rng.r(0.75, 1.18)
+                oval(pos, V(r * 1.15, r * 0.78, r), tint, 3, 6, 0.24)
+            }
+            // Subtle earth dust puffs or fine water droplets.
+            let puffCount = b.mode == .smooth ? 4 : 7
+            for _ in 0..<puffCount {
+                let d = dir(rng.r(0, tau))
+                let speed = rng.r(0.25, 1.1) * span
+                let life = b.wet ? rng.r(0.45, 0.85) : rng.r(0.65, 1.15)
+                guard age < life else { continue }
+                let frac = age / life
+                let rise = b.wet
+                    ? (age * rng.r(1.0, 2.1) - 4.2 * age * age)
+                    : (0.05 + age * rng.r(0.22, 0.65))
+                let pos = origin + d * (rng.r(0.04, span * 0.45) + speed * sqrt(age + 0.02)) + up * max(0.02, rise)
+                let size = (b.wet ? rng.r(0.014, 0.036) : (0.045 + sqrt(age) * 0.085) * rng.r(0.6, 1.05))
+                    * (1 - smooth(0.40, 1.0, frac))
+                guard size > 0.005 else { continue }
+                let color = b.wet ? rgb(0xd4eef2) : rgb(0xa68d6f)
+                oval(pos, V(repeating: size), color, b.wet ? 14 : 17, 7, 0.16)
+            }
+        }
     }
 }

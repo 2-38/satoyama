@@ -13,8 +13,16 @@ extension Mesh {
             let scale = ageScale * a.frameScale
             let phase=t*2+Float(a.id), active=a.state != "休息"
             let p=a.p
-            var o=pos(p)
-            if s == .fish {o.y = a.swimmingLevel(t,scale)}
+            var o=w.footing(p,paving)
+            if s == .fish {
+                let swim=a.swimmingLevel(t,scale)
+                if w.hasTerrainSculpt {
+                    let bed=w.terrainGround(p), surf=w.dynamicWaterSurface(p)
+                    o.y=min(surf-0.025,max(bed+0.035,surf+swim))
+                } else {
+                    o.y=swim
+                }
+            }
             if s == .heron {o=a.wadingPoint(w,scale,paving)}
             if s == .firefly {if !active { continue }; o.y=0.87+0.29*sin(phase)}
             if s == .bat {if !active {continue};o.y=3.85+0.78*cos(phase)}

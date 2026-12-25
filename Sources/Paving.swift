@@ -149,7 +149,7 @@ enum Paving {
 extension World {
     func footing(_ p:P,_ plan:Paving.Plan?=nil)->V {
         if !hasBridge && bridge(p) {return V(p.x,impactGround(p),p.y)}
-        if impactDisplacement(p) != 0 {return V(p.x,impactFloor(p),p.y)}
+        if terrainDisplacement(p) != 0 {return V(p.x,impactFloor(p),p.y)}
         let paving=plan ?? Paving.Layout(self).map(Paving.Plan.init)
         return V(p.x,Paving.height(p,era>=3,paving),p.y)
     }

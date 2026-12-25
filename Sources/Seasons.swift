@@ -277,7 +277,7 @@ extension World {
     func chooseLand(_ use: Use, around camp: Int?) -> Int? {
         var best: Int?, score = -Float.infinity
         let fields = lots.indices.filter{ lots[$0].use != .vacant }
-        for j in lots.indices where lots[j].key == 0 && !craterBlocksLot(j) {
+        for j in lots.indices where lots[j].key == 0 && !craterBlocksLot(j) && !sculptBlocksLot(j) {
             let p = site(j)
             let shore = bank(p)
             let orchard = use == .farm
@@ -369,7 +369,7 @@ extension World {
         guard !isWilderness else {return}
         for j in lots.indices where lots[j].damage>0 {
             lots[j].damage=max(0,lots[j].damage-2)
-            if lots[j].damage==0 && !craterBlocksLot(j) {lots[j].work=5}
+            if lots[j].damage==0 && !craterBlocksLot(j) && !sculptBlocksLot(j) {lots[j].work=5}
         }
         let human=Float(population)
         let companions:Float=season?.households==nil ? 0:Float(people.count-population)
@@ -576,7 +576,7 @@ extension World {
             if renewal {beginRenewal(&s)}
             return
         }
-        var selected=homes.isEmpty && lots[camp].key==0 && !craterBlocksLot(camp) ? camp:chooseLand(target,around:camp)
+        var selected=homes.isEmpty && lots[camp].key==0 && !craterBlocksLot(camp) && !sculptBlocksLot(camp) ? camp:chooseLand(target,around:camp)
         if renewal && target == .tower && selected==nil {
             target = .flat
             selected=chooseLand(.flat,around:camp)

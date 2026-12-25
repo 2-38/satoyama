@@ -211,5 +211,23 @@ extension VillageChecks {
                    "meteor continuation changed state or lost the earlier file")
         try replay(received.archive)
         print("VILLAGE_SYNC_METEOR_OK format 2 retained, crater synchronized")
+
+        let meteorBytes = try Data(contentsOf: received.store.url)
+        let sculptPoint = P(5.5, 4.0)
+        try expect(source.sculptTerrain(SculptOp(mode: .dig, from: P(stream(4.0), 4.0), to: sculptPoint, radius: 1.8, strength: 1.1)),
+                   "sculpt stroke could not be applied")
+        for _ in 0..<12 { source.forward() }
+        let fourth = try sync.publish(source)
+        let sculpted = try VillageSync.install(sync.receive(fourth), in: local, at: now)
+        try expect(fourth.parent == third.id && sculpted.archive.id == source.id && !sculpted.keptLocal,
+                   "sculpt did not continue the existing village")
+        try expect(sculpted.archive.format == Archive.sculptFormat &&
+                   sculpted.archive.world.terrainGround(sculptPoint) < ground(sculptPoint) - 0.1,
+                   "sculpt checkpoint did not retain terrain carving")
+        try expect(bytes(sculpted.archive.world) == bytes(source.world) &&
+                   Data(contentsOf: received.store.earlierWorld(received.archive)) == meteorBytes,
+                   "sculpt continuation changed state or lost the earlier file")
+        try replay(sculpted.archive)
+        print("VILLAGE_SYNC_SCULPT_OK format 3 retained, sculpted terrain & fluid synchronized")
     }
 }

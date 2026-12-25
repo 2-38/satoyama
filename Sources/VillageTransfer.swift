@@ -209,6 +209,12 @@ enum VillageTransfer {
                 } else {
                     guard streetAndSparrow.insert(action.kind).inserted else { throw Problem.modified }
                 }
+            case World.sculptEventKind:
+                guard format >= Archive.sculptFormat, let op = action.sculpt, op.valid,
+                      action.name == nil, action.agreement == nil, action.branchID == nil,
+                      action.recipient == nil, action.rim == nil, action.cupReturn == nil, action.span == nil else {
+                    throw Problem.modified
+                }
             default:
                 guard let kind = DisasterKind(rawValue: action.kind), format >= Archive.requiredFormat(for: kind)
                 else { throw Problem.incompatible }

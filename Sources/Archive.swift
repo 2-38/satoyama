@@ -9,7 +9,8 @@ struct Snapshot:Codable { let world:World; let count:Int }
 struct Archive:Codable {
     static let disasterFormat = 2
     static let meteorFormat = 3
-    static func supportsFormat(_ format: Int) -> Bool { (1...meteorFormat).contains(format) }
+    static let sculptFormat = 4
+    static func supportsFormat(_ format: Int) -> Bool { (1...sculptFormat).contains(format) }
 
     static func requiredFormat(for disaster: DisasterKind) -> Int {
         disaster.leavesCrater ? meteorFormat : disasterFormat
@@ -48,6 +49,14 @@ struct Archive:Codable {
     }
 
     @discardableResult
+    mutating func sculptTerrain(_ op: SculptOp) -> Bool {
+        let clamped = op.clamped
+        guard clamped.valid else { return false }
+        let e = Event(tick: world.tick, kind: World.sculptEventKind, p: clamped.to, sculpt: clamped)
+        return applyRecordedAction(e)
+    }
+
+    @discardableResult
     mutating func inject(_ kind:Int,_ p:P,request:String?=nil,recipient:String?=nil,legacy:Bool=false)->P? {
         var e=Event(tick:world.tick,kind:kind,p:p,name:request,recipient:recipient)
         if kind==2 && !legacy {
@@ -59,6 +68,16 @@ struct Archive:Codable {
 
     @discardableResult
     mutating func applyRecordedAction(_ e: Event) -> Bool {
+        if e.kind == World.sculptEventKind {
+            guard e.tick == world.tick, let op = e.sculpt, op.valid,
+                  e.name == nil, e.agreement == nil, e.branchID == nil,
+                  e.recipient == nil, e.rim == nil, e.cupReturn == nil, e.span == nil else { return false }
+            format = max(format, Self.sculptFormat)
+            commands.append(e)
+            world.act(e)
+            detect()
+            return true
+        }
         let disaster = DisasterKind(rawValue: e.kind)
         if let disaster {
             guard e.tick == world.tick, disaster.valid(e, coastal: world.setting.coastline) else { return false }
@@ -651,8 +670,18 @@ extension Archive {
             guard let kind = DisasterKind(rawValue: event.kind) else { return nil }
             return (offset, event, kind)
         }
-        let required = disasters.reduce(1) { max($0, Self.requiredFormat(for: $1.2)) }
+        let hasSculptCommand = commands.contains { $0.kind == World.sculptEventKind }
+        let disasterRequired = disasters.reduce(1) { max($0, Self.requiredFormat(for: $1.2)) }
+        let required = hasSculptCommand ? max(disasterRequired, Self.sculptFormat) : disasterRequired
         guard format == required else { return false }
+        if hasSculptCommand {
+            for event in commands where event.kind == World.sculptEventKind {
+                guard let op = event.sculpt, op.valid, event.tick >= 0, event.tick <= world.tick else { return false }
+            }
+            guard world.terrainSculpt?.isValid == true else { return false }
+        } else if world.terrainSculpt != nil {
+            return false
+        }
         func valid(_ e: Event, in world: World) -> Bool {
             guard let kind = DisasterKind(rawValue: e.kind) else { return true }
             return format >= Self.requiredFormat(for: kind) && e.tick >= 0 && e.tick <= world.tick

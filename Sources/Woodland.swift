@@ -19,7 +19,7 @@ extension Mesh {
             i.removeSubrange(i0...)
         }
         let northern=world.setting.terrain==2
-        func floor(_ q:P) -> V {V(q.x,ground(q),q.y)}
+        func floor(_ q:P) -> V {V(q.x,world.terrainGround(q),q.y)}
         let w:Float=j<12 ? 4.01:4.5
         var roots=[P]()
         let moss=rgb(northern ? 0x587545:0x6a8335)
@@ -31,18 +31,20 @@ extension Mesh {
             let p=center+P(rng.r(-w+0.9,w-0.9),rng.r(-3.1,3.1))
             guard abs(p.x)>5.2,bank(p)>3.45,!roots.contains(where:{distance($0,p)<1.93}) else {continue}
             roots.append(p)
+            let v0=v.count,i0=i.count,p0=parts.count
             let roll=rng.r(),h=rng.r(3.85,9.8)
-            let v=floor(p)
+            let vPos=floor(p)
             if roll<(northern ? 0.64:0.42) {
-                cedar(v,h,&rng,true)
+                cedar(vPos,h,&rng,true)
             } else {
                 let tone=canopy[Int(rng.r(0,Float(canopy.count)))]
-                maple(v,h/7.4,rgb(tone),&rng)
+                maple(vPos,h/7.4,rgb(tone),&rng)
             }
             for k in 0..<5 {
                 let d=dir(Float(k)*2.4+roll)
-                rod(v+up*0.24,v+d*rng.r(0.28,0.72)-up*0.04,0.10,0.028,bark,23,4)
+                rod(vPos+up*0.24,vPos+d*rng.r(0.28,0.72)-up*0.04,0.10,0.028,bark,23,4)
             }
+            if world.sculptBlocksVegetation(p) {clip(v0,i0,p0)}
         }
         for _ in 0..<19 {
             let p=center+P(rng.r(-w,w),rng.r(-4.95,4.95))
@@ -55,7 +57,7 @@ extension Mesh {
             } else if rng.r()<0.54 {
                 rock(q,V(unit,unit*0.6,unit*1.18),stone*rng.r(0.76,1.14),0.45,3)
             }
-            if clear(p,unit*0.81) {clip(v0,i0,p0)}
+            if clear(p,unit*0.81) || world.sculptBlocksVegetation(p) {clip(v0,i0,p0)}
         }
         for _ in 0..<235 {
             let p=center+P(rng.r(-w,w),rng.r(-5,5))
@@ -81,7 +83,7 @@ extension Mesh {
                     else {oval(tip,V(0.035,0.021,0.035),c,4,5,0.17)}
                 }
             }
-            if clear(p,0.08) {clip(v0,i0,p0)}
+            if clear(p,0.08) || world.sculptBlocksVegetation(p) {clip(v0,i0,p0)}
         }
         return roots
     }

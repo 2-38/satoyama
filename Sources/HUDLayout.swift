@@ -186,6 +186,12 @@ extension Game {
         if !lineagePanel.isHidden { lineagePanel.update(self,available:space,scale:min(k,1.15)) }
         if !lifePanel.isHidden { lifePanel.update(self,available:space,scale:min(k,1.15)) }
 
+        let showSculpt = creation == nil && replay == nil && renderer.underground.mode == 0 && armedSculpt != nil
+        sculptPalette.isHidden = !showSculpt
+        if showSculpt {
+            sculptPalette.sync(mode: armedSculpt, radius: sculptRadius, strength: sculptStrength)
+            sculptPalette.layoutBar(centerX: bounds.midX, bottom: 16 + ceil(46 * k) + ceil(10 * k), maxWidth: bounds.width - 28, scale: k)
+        }
         let details:[NSView]=[journalPanel,lineagePanel,lifePanel,horizonPanel,waterBudgetPanel,conversationPanel,chart,ecologyInspector,logScroll]
         let active = details.first { !$0.isHidden }
         buttons[41]?.isHidden = active == nil
@@ -193,7 +199,7 @@ extension Game {
             setGlassVisible(!view.isHidden, plate, in: hud)
             guard !view.isHidden else { continue }
             let rect = view === note ? view.frame.insetBy(dx:-16*k,dy:-8) : view.frame
-            let corner = view === note || view === top ? rect.height/2 : 23
+            let corner = (view === note || view === top || view === sculptPalette) ? rect.height/2 : 23
             plate.fit(rect, radius:corner, inCanvas:true)
             if view === active, let b=buttons[41] {
                 if b.superview !== plate.body { plate.body.addSubview(b) }
@@ -222,7 +228,7 @@ extension Game {
         }
     }
     func panel(_ view: NSView, passthrough: Bool = false) {
-        let plate = GlassIsland(interactive:view === top)
+        let plate = GlassIsland(interactive: view === top || view === sculptPalette)
         plate.body.addSubview(view)
         plates.append((view,plate))
         if passthrough { hud.passthroughViews.append(plate) }

@@ -48,6 +48,7 @@ struct U {
     float4 sectionBed[12];
     float4 survey;
     float4 rail;
+    float4 fluid;
 };
 // Same order as lotCenter. Local site offsets and walls are smaller
 // than half the pitch. This also covers instanced window furnishings.
@@ -2211,6 +2212,7 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
   array<texture2d<float>,3> pathMaps [[texture(25)]],
   texture2d<float> parcelWear [[texture(29)]],texture2d<float> closeMirror [[texture(30)]],
   depth2d<float> fineShade [[texture(DETAIL_SLOT(31))]],array<texture2d<float>,3> aggregate [[texture(DETAIL_SLOT(32))]],
+  texture2d<float> fluidInfo [[texture(DETAIL_SLOT(35))]],
   texture3d<float> roomLight [[texture(DETAIL_SLOT(36))]],texture2d<float> atlas [[texture(DETAIL_SLOT(37))]],
   texture2d<float> dermis [[texture(DETAIL_SLOT(38))]],
   texture2d<float> undertone [[texture(DETAIL_SLOT(39))]],texture2d<float> ocular [[texture(DETAIL_SLOT(40))]]) {
@@ -2268,6 +2270,7 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
 #else
     constexpr bool surroundings=true;
 #endif
+    float film=0.;
     if(surroundings && ((m>=1 && m<=3) || m==23 || m==24)){
         int idx=m==1 ? 0:m==2 ? 18:m==23 ? 12:m==24 ? 15:6;
         float3 axis=abs(n);
@@ -2287,6 +2290,14 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
             float4 track=roadSurface(q,u,parcelWear);
             float tuft=track.x,fleck=track.y,border=track.z,wear=track.w;
             float grass=saturate(base.z*(noise(q*.45)*.75+.49));
+            float4 fl=float4(0.);
+            float sculptMix=0., wetMix=0.;
+            if(!figures && (fixedKind==0 || fixedKind==1 || fixedKind == -3) && u.fluid.x>.5 && abs(q.x)<31.8 && abs(q.y)<31.8) {
+                fl=fluidInfo.sample(linearS,(q+32.)/64.);
+                wetMix=saturate(fl.g);
+                sculptMix=smoothstep(.015,.16,abs(fl.b));
+                grass*=1.-saturate(max(sculptMix,smoothstep(.05,.45,wetMix)));
+            }
             float2 sod=uv*.84+float2(.061*tuft,.067*noise(q*.73));
             albedo=mix(albedo*1.16,maps[9].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb*float3(.83,1.,.74),grass);
             arm=mix(arm,maps[11].sample(repeatS,sod,gradient2d(box.a*.33,box.b*.33)).rgb,grass);
@@ -2315,6 +2326,31 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
                 arm=mix(arm,grade,wear);
                 bump=mix(bump,relief,wear);
             }
+            if(!figures && (fixedKind==0 || fixedKind==1 || fixedKind == -3) && u.fluid.x>.5 && (sculptMix>.002 || wetMix>.002)) {
+                // Expose warm river pebbles, sand & cobbles on carved beds and raised gravel mounds.
+                float2 gravelUV=soilUV(q*1.45);
+                float3 gravelCol=pathMaps[0].sample(repeatS,gravelUV).rgb;
+                float3 gravelArm=pathMaps[2].sample(repeatS,gravelUV).rgb;
+                float3 gravelNor=pathMaps[1].sample(repeatS,gravelUV).xyz*2.-1.;
+                float steep=smoothstep(.24,.72,1.-n.y);
+                float2 rockUV=uv*1.25+float2(0.,p.y*.55);
+                float3 rockCol=maps[6].sample(repeatS,rockUV).rgb;
+                float pebbleVar=.88+.26*noise(q*8.5)+.14*noise(q*23.);
+                float3 bedCol=mix(gravelCol*float3(1.22,1.12,.96)*pebbleVar,rockCol*float3(1.06,1.04,1.0),steep*.78);
+                float3 bedArm=mix(gravelArm,float3(.88,.58,0.),steep*.78);
+                float expose=saturate(max(sculptMix,max(wetMix*.82,steep*sculptMix)));
+                albedo=mix(albedo,bedCol,expose);
+                arm=mix(arm,bedArm,expose);
+                bump=mix(bump,gravelNor,expose);
+                // Wet sheen: darkens porous gravel & sand naturally, adding glossy wet highlights
+                // without chrome-like white washout on steep banks.
+                float upFacing=smoothstep(.38,.88,n.y);
+                float glossy=saturate(wetMix*upFacing*(1.-smoothstep(.008,.055,fl.r)*.45));
+                albedo*=mix(1.,.58,wetMix*.85);
+                arm.y=mix(arm.y,.14,wetMix*.88);
+                bump.xy*=1.-.18*glossy;
+                film=max(film,glossy*.30);
+            }
             base=albedo*base.y;
         } else if(m==2)base=mix(albedo*.93,base,.28)*float3(.91,.92,.95);
         else if(m==23) base=albedo*1.08;
@@ -2322,9 +2358,8 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
         else base*=albedo*1.71;
         float3 tangent=normalize(cross(n,abs(n.x)>.8 ? float3(0,0,1):float3(1,0,0)));
         n=normalize(n+(tangent*bump.y+cross(n,tangent)*bump.x)*.65);
-        ao*=arm.x; rough=clamp(arm.y,.32,1.);
+        ao*=arm.x; rough=clamp(arm.y,film>.05 ? .08:.32,1.);
     }
-    float film=0.;
     if(m==161 || m==162) {
         // Use the same metric UVs as the displaced mesh. Tiny, exposed
         // chips stay light after the binder around them takes on water.
@@ -6814,7 +6849,8 @@ fragment float4 sceneFS(SurfaceIn hit [[stage_in]],constant U& u [[buffer(1)]],
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(p,u.blast.xyz)*.18);
     if(u.preview.w>0.){
         float d=distance(p.xz,u.preview.xz);
-        color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
+        float3 previewCol=u.fluid.w>.5 ? (u.fluid.w>2.5 ? float3(.20,.88,.56):(u.fluid.w>1.5 ? float3(.96,.58,.16):float3(.16,.72,.98))):float3(1,.15,.015);
+        color+=previewCol*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
     if(contacts[0].x>.5 && dist<7.7 && n.y>.46 && (m<=3 || (m>=161 && m<=164)))
         color*=contactShadow(p,n,contacts);

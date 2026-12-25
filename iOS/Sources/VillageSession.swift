@@ -168,6 +168,12 @@ final class VillageSession {
     }
 
     @discardableResult
+    func sculpt(_ op: SculptOp) -> Bool {
+        guard canAct else { return false }
+        return live.sculptTerrain(op)
+    }
+
+    @discardableResult
     func review(tick: Int) -> Bool {
         guard canAct, tick >= 0, tick <= live.world.tick,
               JournalCatalog.replayability(forTick: tick, in: live) == .exact else { return false }

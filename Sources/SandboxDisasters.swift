@@ -165,10 +165,10 @@ extension World {
         return (bowl < 0 ? bowl : lip) * (1 - smooth(33.5, 36, edge))
     }
 
-    func impactGround(_ p: P) -> Float { ground(p) + impactDisplacement(p) }
+    func impactGround(_ p: P) -> Float { ground(p) + terrainDisplacement(p) }
 
     func impactFloor(_ p: P) -> Float {
-        let displacement = impactDisplacement(p)
+        let displacement = terrainDisplacement(p)
         if bridge(p) && impactBridgeDestroyed { return ground(p) + displacement }
         if displacement != 0 && setting.coastline { return beach(p) + displacement }
         return floorY(p) + displacement

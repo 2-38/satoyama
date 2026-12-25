@@ -130,6 +130,9 @@ final class Game:MTKView,MTKViewDelegate {
     }
     private var followLift:Float=0,followAngle:Float=0
     var speed=0,frozen=false,tool=0
+    var sculptRadius:Float=1.8, sculptStrength:Float=0.75
+    var lastSculptPoint:P?
+    let sculptPalette=SculptPalette(frame:.zero)
     private var toolbarWasVisible=false
     var hudHidden=false {
         didSet {
@@ -324,6 +327,8 @@ final class Game:MTKView,MTKViewDelegate {
         hud.interactiveContainers.append(lineagePanel)
         lifePanel.prepare(self);panel(lifePanel);lifePanel.isHidden=true
         hud.interactiveContainers.append(lifePanel)
+        sculptPalette.prepare(self);panel(sculptPalette);sculptPalette.isHidden=true
+        hud.interactiveContainers.append(sculptPalette)
         panel(top)
         installShelves()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(updateMaterial(_:)),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
@@ -380,7 +385,7 @@ final class Game:MTKView,MTKViewDelegate {
         viewpointTour.stop(keepResume:true)
         clearTourVisualTransition()
         closeDetails();summaryOpen=false
-        tool=0;renderer.preview = .zero;updateToolCursor()
+        tool=0;renderer.preview = .zero;renderer.sculptPreviewMode=0;lastSculptPoint=nil;updateToolCursor()
         renderer.underground.mode=0;renderer.clearPortrait();renderer.resetWeatherBlend();portraitMode=false
         wildlifeID=nil;inspectedLot=nil;genealogy=nil;showTalk=false;watchTalk=false;guide=false;watchBird=false;watchFerry=false
         closeLook=nil;follow=nil;followSpringRadius=nil
@@ -395,6 +400,7 @@ final class Game:MTKView,MTKViewDelegate {
     }
     func command(_ j:Int){
         if let kind=DisasterKind.menuTool(j) { armDisaster(kind); return }
+        if let mode=SculptMode.menuTool(j) { armSculpt(mode); return }
         switch j {
         case 360: chooseVillageSyncFolder(); return
         case 361: handOffVillage(); return
@@ -438,7 +444,7 @@ final class Game:MTKView,MTKViewDelegate {
         if j<=4 || [8,9,10,17,18,20,44].contains(j){closeLook=nil}
         switch j {
         case 0...4:
-            if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero;updateToolCursor() }
+            if replay==nil { tool=tool==j ? 0:j;until=0;releaseFollow();renderer.preview = .zero;renderer.sculptPreviewMode=0;lastSculptPoint=nil;updateToolCursor() }
             if tool>0 { say(actions[tool]+"　場所をクリック　右クリック / Esc で解除") }
         case 5: if replay==nil { archive.inject(5,.zero) }
         case 46: exportMovie()
@@ -687,7 +693,7 @@ final class Game:MTKView,MTKViewDelegate {
             buttons[40]?.title=when
             buttons[40]?.setAccessibilityLabel("世界の統計"+when)
         }
-        let cancelLabel=tool>=3 ? (armedDisaster?.title ?? actions[tool])+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
+        let cancelLabel=tool>=3 ? (armedSculpt?.title ?? armedDisaster?.title ?? actions[tool])+"を解除":(tool==1 || tool==2 ? "解除":"地上に戻る")
         if buttons[0]?.title != cancelLabel {
             buttons[0]?.setAccessibilityLabel(cancelLabel)
             buttons[0]?.title=cancelLabel

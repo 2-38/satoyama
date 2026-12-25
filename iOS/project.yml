@@ -78,6 +78,7 @@ targets:
           - FieldMarks.swift
           - Fishery.swift
           - Flatbed.swift
+          - FluidSolver.swift
           - Footpaths.swift
           - Footwear.swift
           - Frontage.swift
@@ -196,6 +197,7 @@ targets:
           - Sward.swift
           - Tableware.swift
           - Tepal.swift
+          - TerrainSculpt.swift
           - Terrapin.swift
           - TimberBridge.swift
           - Topsoil.swift

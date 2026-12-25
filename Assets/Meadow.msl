@@ -280,7 +280,8 @@ fragment half4 grassFS(Sheath in [[stage_in]],constant U& u [[buffer(1)]],
     color+=u.blast.w*float3(4.,1.5,.45)/(1.+distance_squared(in.p,u.blast.xyz)*.18);
     if(u.preview.w>0.) {
         float d=distance(in.p.xz,u.preview.xz);
-        color+=float3(1,.15,.015)*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
+        float3 previewCol=u.fluid.w>.5 ? (u.fluid.w>2.5 ? float3(.20,.88,.56):(u.fluid.w>1.5 ? float3(.96,.58,.16):float3(.16,.72,.98))):float3(1,.15,.015);
+        color+=previewCol*(.13*(1.-step(u.preview.w,d))+1.-smoothstep(.05,.1,abs(d-u.preview.w)));
     }
     return half4(half3(color),half(.59-.27*day*direct*front));
 }

@@ -41,7 +41,7 @@ final class MobileGame: ObservableObject {
         didSet {
             lastTime = nil
             dirty = true
-            if sheet != nil { cancelDisaster() }
+            if sheet != nil { cancelDisaster(); endSculpt() }
         }
     }
     @Published var gift: VillageSession.Gift?
@@ -52,7 +52,7 @@ final class MobileGame: ObservableObject {
     @Published private(set) var importJob: VillageImport?
     @Published var afternoon = true
     @Published var controlsHidden = false {
-        didSet { if controlsHidden { cancelDisaster() } }
+        didSet { if controlsHidden { cancelDisaster(); endSculpt() } }
     }
     @Published var lifeID: Int?
     @Published var mark: P?
@@ -60,6 +60,11 @@ final class MobileGame: ObservableObject {
     @Published private(set) var disaster: DisasterKind?
     @Published private(set) var disasterTarget: P?
     private var disasterTargetHome: Int?
+    @Published var sculptMode: SculptMode?
+    @Published var sculptRadius: Float = 1.8
+    @Published var sculptStrength: Float = 0.75
+    private var sculptPreviewPoint: P?
+    private var lastSculptPoint: P?
 
     init(shelf: VillageShelf = .local, seed: UInt64 = .random(in: 1...999_999)) {
         selection = seed
@@ -440,13 +445,20 @@ final class MobileGame: ObservableObject {
                          fraction: fraction, now: now)
         }
         let preview: F
-        if let disaster, let target = disasterTarget {
+        let sculptPreviewMode: Int
+        if let mode = sculptMode, let pt = sculptPreviewPoint {
+            preview = F(V(pt.x, world.impactFloor(pt), pt.y), sculptRadius)
+            sculptPreviewMode = mode.rawValue
+        } else if let disaster, let target = disasterTarget {
             preview = F(pos(target), disaster.previewRadius)
+            sculptPreviewMode = 0
         } else {
             preview = .zero
+            sculptPreviewMode = sculptMode?.rawValue ?? 0
         }
         return VillageFrame(id: record.id, world: world, region: record.region, seed: record.origin,
                             camera: camera, framing: lens.framing, visit: lens.room, preview: preview,
+                            sculptPreviewMode: sculptPreviewMode,
                             airborne: lens.sightCamera?.sight.airborne ?? false, voyage: lens.sightCamera?.voyage,
                             daylight: session?.daylight ?? true, fraction: fraction, timestamp: now)
     }
@@ -578,6 +590,54 @@ final class MobileGame: ObservableObject {
             dirty = true
         }
         disasterTargetHome = nil
+    }
+
+    var canSculpt: Bool {
+        canStageDisaster && !world.setting.volcano && lens.room == nil && lens.sightCamera == nil
+    }
+
+    func beginSculpt(_ mode: SculptMode = .dig) {
+        guard canSculpt else { return }
+        if lens.subject != nil { disengage() }
+        if lens.camera.radius > 75 { homeView() }
+        gift = nil
+        mark = nil
+        cancelDisaster()
+        sculptMode = mode
+        lastSculptPoint = nil
+        sculptPreviewPoint = nil
+        announce(mode.title + "・1本指ドラッグで編集、2本指で視点移動")
+        changed()
+    }
+
+    func endSculpt() {
+        if sculptMode != nil {
+            sculptMode = nil
+            lastSculptPoint = nil
+            sculptPreviewPoint = nil
+            dirty = true
+        }
+    }
+
+    func sculptStroke(at screenPoint: P, began: Bool, ended: Bool) {
+        guard canTouch, let mode = sculptMode else { return }
+        if ended {
+            lastSculptPoint = nil
+            dirty = true
+            return
+        }
+        let projection = TouchProjection(lens.resolved(in: world), size: size)
+        guard let hit = projection.terrain(screenPoint, in: world, buildings: false) else { return }
+        let p = hit.ground
+        sculptPreviewPoint = p
+        let start = began ? p : (lastSculptPoint ?? p)
+        if began || lastSculptPoint == nil || distance(start, p) >= 0.16 {
+            let op = SculptOp(mode: mode, from: start, to: p, radius: sculptRadius, strength: sculptStrength)
+            if session?.sculpt(op) == true {
+                lastSculptPoint = p
+                dirty = true
+            }
+        }
     }
 
     func focus(_ subject: TouchLens.Subject) {
